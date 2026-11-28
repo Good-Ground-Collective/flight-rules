@@ -47,12 +47,18 @@ describe("CommitGuard.commitsWithMessage", () => {
 });
 
 describe("CommitGuard.decide", () => {
-  it("denies with a reason naming the CLI and the bypass", () => {
+  it("denies with a reason naming the CLI verbs and git raw", () => {
     const decision = configured.decide(bash('git commit -m "fix: x"'));
     expect(decision?.hookSpecificOutput.permissionDecision).toBe("deny");
     expect(decision?.hookSpecificOutput.hookEventName).toBe("PreToolUse");
     expect(decision?.hookSpecificOutput.permissionDecisionReason).toContain("flight-rules git commit");
-    expect(decision?.hookSpecificOutput.permissionDecisionReason).toContain("FLIGHT_RULES_RAW_GIT=1");
+    const reason = decision?.hookSpecificOutput.permissionDecisionReason ?? "";
+    expect(reason).toContain("flight-rules git commit --amend");
+    expect(reason).toContain("flight-rules git merge <ref>");
+    expect(reason).toContain("flight-rules git raw --reason");
+    expect(reason).toContain("git commit --cleanup=whitespace -F <absolute printed path>");
+    expect(reason).toContain("Only `git commit` calls that write a message are guarded");
+    expect(reason).not.toContain("FLIGHT_RULES_RAW_GIT");
   });
 
   it("allows commits in a repo without flight-rules config", () => {

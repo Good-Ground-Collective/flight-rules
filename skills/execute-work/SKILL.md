@@ -49,7 +49,14 @@ Some harnesses refuse any command that runs git on the agent's behalf; a worktre
 
   The commit guard lets this through because the file carries the CLI's `Flight-Rules-Version` trailer. Use the same `<path>` set the CLI form would take.
 
-- **Push (step 7).** `git push --set-upstream origin <branch>`. There is still no force push.
+- **Push (step 7).** `git push --set-upstream origin <branch>`. Force still needs the human; see the push step.
+- **Bring the branch up to date, or reword HEAD.** Use the CLI verbs even in plain-git mode; they are guarded the same way and write the message for you:
+
+  ```bash
+  flight-rules git merge <ref>
+  flight-rules git merge --continue
+  flight-rules git commit --amend --type <type> --scope <id> --description "<description>"
+  ```
 
 ## Process
 
@@ -337,7 +344,7 @@ For flight-rules, this must pass: it ignores release-owned output and rejects re
 flight-rules git push
 ```
 
-There is no force flag. If the push is rejected, stop and tell the user — do not reach for raw git to get around it.
+If the push is rejected, stop and tell the user. Do not reach for raw git to get around it. `flight-rules git push --force` exists (it pushes with `--force-with-lease`), but it needs the human's approval: the permission prompt on that call, or a grant the human made themselves with `! flight-rules git force-grant --hours <n>`. Never run `force-grant` yourself; the hook denies it.
 
 **Write the PR body — dispatch the `tech-writer` agent in `author` mode.** The
 body is not yours to hand-write; a human reads it, so a human's editor writes it.
@@ -445,7 +452,7 @@ Give the user, in this order:
 - **Never let an unverified change reach a PR.** `verified: true` is the only key that unlocks step 7.
 - **Review remediation is private and verified.** Follow step 8 and `flight-rules doc review-remediation`: triage first, then one bounded follow-up pass. Reverify the original contract and accepted fixes before publishing changes. No self-review comments, summaries, state markers or approval/hold decisions on the PR.
 - **Never tick contract checkboxes.** The `items[].done` flags are read-only to this skill; the verifier's itemized verdict is the record of what passed. A ticked box in a tracker is a claim nobody checked.
-- **All git and tracker mutations go through `flight-rules`.** Never hand-rolled `git commit`/`checkout`/`push`, never host-generated commits, never native tracker APIs (`gh issue edit`, the Jira REST API) for state changes. Read-only inspection with plain `git` or `gh` is fine. The plugin's commit guard hook blocks a raw `git commit` in any repo with flight-rules config. When it fires, switch to `flight-rules git commit`; do not reach for the `FLIGHT_RULES_RAW_GIT=1` bypass during a run. The one exception to running git through `flight-rules` is plain-git mode, above, which still takes its message and branch name from the CLI.
+- **All git and tracker mutations go through `flight-rules`.** Never hand-rolled `git commit`/`checkout`/`push`, never host-generated commits, never native tracker APIs (`gh issue edit`, the Jira REST API) for state changes. Read-only inspection with plain `git` or `gh` is fine. The plugin's commit guard hook blocks a raw `git commit` in any repo with flight-rules config. Only commits that write a message are guarded, so `git push`, `git merge` and `git reset` never need a bypass. When the guard fires, switch to `flight-rules git commit` (`--all` and `--amend` included) or `flight-rules git merge <ref>`, or in plain-git mode to `flight-rules commit-message` plus `git commit -F` with the absolute path inlined. Use `flight-rules git raw --reason "<why>" -- <git args>` only when the CLI genuinely cannot express the operation, and never during a run without a stated reason. Do not set `FLIGHT_RULES_RAW_GIT=1`; that is a fallback for a human's own terminal. To rewrite history with `--force`, get the human's approval as described in the push step. The one exception to running git through `flight-rules` is plain-git mode, above, which still takes its message and branch name from the CLI.
 - **`openQuestions` and `UNVERIFIABLE` always reach the user, unanswered.** The agents ask when they are genuinely unsure. Answering on their behalf converts a flagged unknown into a silent guess — which is the exact failure the loop exists to prevent.
 - **Never overrule the verifier.** A FAIL you disagree with is still a FAIL. Feed it back to the implementer or stop.
 
@@ -461,7 +468,7 @@ When a red gate below stops the run, report it, with the step you were on and th
 - **Verifier returns `UNVERIFIABLE`** → do not treat it as PASS and do not treat it as FAIL, and **do not iterate**. Stop before spending another iteration, surface the criterion and the verifier's question to the user, and ask how to proceed. An untestable criterion is usually a ticket bug, not a code bug — another implementation pass cannot fix it. This takes precedence over any FAIL in the same result.
 - **Either agent returns `openQuestions`** → surface them unanswered, alongside whatever else that iteration produced.
 - **Third consecutive FAIL in either pass** → stop. Present the itemized evidence from the final verification, state that three iterations were used, and **leave the branch intact** with the work in place so a human can pick it up. Do not commit, do not push, do not open a PR, and do not move the ticket to in-review. For initial implementation, leave it in-progress. If remediation failed after the PR opened, keep that PR and the in-review status, and report the unpushed work to the caller.
-- **`git push` rejected** → stop and report. There is no force flag, and inventing one with raw git is not the fix.
+- **`git push` rejected** → stop and report. Force needs the human's approval (the permission prompt, or a human-run `! flight-rules git force-grant`); never run `force-grant` yourself, and do not work around the rejection with raw git.
 - **`pr create` fails on `repo`** — either `repo (owner/repo) is required in config to create pull requests` or `Invalid repo format …`. This is a config error, not a work error, and by the time you see it **the commit has landed and the branch is pushed**. So: fix `repo` with `flight-rules config set repo "<owner/repo>"` (confirm the value with the user first) and re-run **only** the `pr create` command, then carry on to the in-review transition. Do **not** redo the implement/verify loop, do not re-commit, and do **not** fall back to raw `gh pr create` — that bypasses the PR template, so the body would lose the authored What/Why sections, the OTS Materials block and the ticket link, which is the whole point of routing through the CLI. Re-run `pr create` with the same authored fields the tech-writer produced and the same `--attach` set — don't re-summon the agent and don't hand-write a body. If the user can't supply a valid `owner/repo`, stop and report the branch name and commit sha so the PR can be opened by hand.
 - **`pr create` exits non-zero but printed a PR URL** → a partial attachment upload. The PR exists, with the files that did upload. Do **not** run `pr create` again — that opens a duplicate. Record the URL, note which attachments failed for the step 9 report, and carry on to the in-review transition. The missing images can be attached to the PR later by hand.
 - **`ticket comment` fails** → report it in step 9 and finish the run. The PR is open, the work is verified, and the ticket has moved; the comment is the only thing missing, and it can be posted by hand from the manifest. Do not roll the ticket status back and do not retry the loop.
