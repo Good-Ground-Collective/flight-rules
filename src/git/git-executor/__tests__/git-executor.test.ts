@@ -43,46 +43,92 @@ describe("NodeGitExecutor.stage", () => {
 });
 
 describe("NodeGitExecutor.commit", () => {
-  it("restricts the commit to the named paths with --only", async () => {
+  const argvFor = async (spec: Parameters<NodeGitExecutor["commit"]>[0]) => {
     const exec = makeExec();
-    const executor = new NodeGitExecutor({ execFile: exec });
-    await executor.commit("feat(scope): description", ["src/foo.ts", "src/bar.ts"]);
-    expect(exec).toHaveBeenCalledWith(
-      "git",
-      [
-        "commit",
-        "--cleanup=whitespace",
-        "--only",
-        "-m",
-        "feat(scope): description",
-        "--",
-        "src/foo.ts",
-        "src/bar.ts",
-      ],
-      expect.any(Object),
-    );
-  });
+    await new NodeGitExecutor({ execFile: exec }).commit(spec);
+    return exec.mock.calls[0]?.[1] as string[];
+  };
 
-  it("commits the whole index when no paths are given", async () => {
-    const exec = makeExec();
-    const executor = new NodeGitExecutor({ execFile: exec });
-    await executor.commit("feat(scope): description");
-    expect(exec).toHaveBeenCalledWith(
-      "git",
-      ["commit", "--cleanup=whitespace", "-m", "feat(scope): description"],
-      expect.any(Object),
-    );
+  it("restricts the commit to the named paths with --only", async () => {
+    expect(
+      await argvFor({ message: "feat(scope): description", files: ["src/foo.ts", "src/bar.ts"] }),
+    ).toEqual([
+      "commit",
+      "--cleanup=whitespace",
+      "-m",
+      "feat(scope): description",
+      "--only",
+      "--",
+      "src/foo.ts",
+      "src/bar.ts",
+    ]);
   });
 
   it("commits the whole index rather than passing --only with an empty pathspec", async () => {
+    expect(await argvFor({ message: "feat(scope): description", files: [] })).toEqual([
+      "commit",
+      "--cleanup=whitespace",
+      "-m",
+      "feat(scope): description",
+    ]);
+  });
+
+  it("passes -a for --all", async () => {
+    expect(await argvFor({ message: "m1", all: true })).toEqual([
+      "commit",
+      "--cleanup=whitespace",
+      "-a",
+      "-m",
+      "m1",
+    ]);
+  });
+
+  it("reuses HEAD's message with --amend --no-edit when no message is given", async () => {
+    expect(await argvFor({ amend: true })).toEqual([
+      "commit",
+      "--cleanup=whitespace",
+      "--amend",
+      "--no-edit",
+    ]);
+  });
+
+  it("combines --amend with -a or --only paths", async () => {
+    expect(await argvFor({ amend: true, all: true })).toEqual([
+      "commit",
+      "--cleanup=whitespace",
+      "-a",
+      "--amend",
+      "--no-edit",
+    ]);
+    expect(await argvFor({ amend: true, files: ["a.txt"] })).toEqual([
+      "commit",
+      "--cleanup=whitespace",
+      "--amend",
+      "--no-edit",
+      "--only",
+      "--",
+      "a.txt",
+    ]);
+  });
+
+  it("rebuilds the message with --amend -m", async () => {
+    expect(await argvFor({ amend: true, message: "fix(x): y" })).toEqual([
+      "commit",
+      "--cleanup=whitespace",
+      "--amend",
+      "-m",
+      "fix(x): y",
+    ]);
+  });
+
+  it("rejects a missing message unless amending, and --all with files, before any git call", async () => {
     const exec = makeExec();
     const executor = new NodeGitExecutor({ execFile: exec });
-    await executor.commit("feat(scope): description", []);
-    expect(exec).toHaveBeenCalledWith(
-      "git",
-      ["commit", "--cleanup=whitespace", "-m", "feat(scope): description"],
-      expect.any(Object),
+    await expect(executor.commit({})).rejects.toThrow(/message is required/);
+    await expect(executor.commit({ message: "m1", all: true, files: ["a"] })).rejects.toThrow(
+      /--all/,
     );
+    expect(exec).not.toHaveBeenCalled();
   });
 });
 
@@ -120,9 +166,84 @@ describe("NodeGitExecutor.commit against a real repository", () => {
     ].join("\n");
     const executor = new NodeGitExecutor({ cwd: dir });
     await executor.stage(["a.txt"]);
-    await executor.commit(message, ["a.txt"]);
+    await executor.commit({ message, files: ["a.txt"] });
     const { stdout } = await inRepo("git", ["log", "-1", "--format=%B"]);
     expect(stdout.trimEnd()).toBe(message);
+  });
+
+  const seedCommit = async () => {
+    const executor = new NodeGitExecutor({ cwd: dir });
+    await executor.stage(["a.txt"]);
+    await executor.commit({ message: "feat(KAN-1): seed\n\n## Why\n\nkept" , files: ["a.txt"] });
+    return executor;
+  };
+
+  it("keeps # lines in a reused message under commit.cleanup=strip", async () => {
+    const executor = await seedCommit();
+    writeFileSync(join(dir, "a.txt"), "changed\n");
+    await executor.commit({ amend: true, all: true });
+    expect(await executor.getHeadMessage()).toBe("feat(KAN-1): seed\n\n## Why\n\nkept");
+  });
+
+  it("amends only the named paths and leaves HEAD's other changes in place", async () => {
+    const executor = await seedCommit();
+    writeFileSync(join(dir, "b.txt"), "b\n");
+    await inRepo("git", ["add", "b.txt"]);
+    await executor.commit({ message: "feat(KAN-1): add b", files: ["b.txt"] });
+    writeFileSync(join(dir, "a.txt"), "changed\n");
+    await inRepo("git", ["add", "a.txt"]);
+    await executor.commit({ amend: true, files: ["a.txt"] });
+    const { stdout: files } = await inRepo("git", ["show", "--name-only", "--format=", "HEAD"]);
+    expect(files.trim().split("\n").sort()).toEqual(["a.txt", "b.txt"]);
+    const { stdout: count } = await inRepo("git", ["rev-list", "--count", "HEAD"]);
+    expect(count.trim()).toBe("2");
+  });
+
+  it("commits tracked changes with --all but not untracked files", async () => {
+    const executor = await seedCommit();
+    writeFileSync(join(dir, "a.txt"), "changed\n");
+    writeFileSync(join(dir, "untracked.txt"), "u\n");
+    await executor.commit({ message: "fix(KAN-1): tracked only", all: true });
+    const { stdout } = await inRepo("git", ["show", "--name-only", "--format=", "HEAD"]);
+    expect(stdout.trim()).toBe("a.txt");
+  });
+
+  it("refuses to amend when there is no commit yet", async () => {
+    const executor = new NodeGitExecutor({ cwd: dir });
+    expect(await executor.amendSafety()).toMatch(/no commit/);
+  });
+
+  it("allows amending an unpublished commit", async () => {
+    const executor = await seedCommit();
+    expect(await executor.amendSafety()).toBeUndefined();
+  });
+
+  it("refuses to amend a HEAD that is on a remote", async () => {
+    const executor = await seedCommit();
+    const bare = mkdtempSync(join(tmpdir(), "fr-git-bare-"));
+    try {
+      await inRepo("git", ["init", "-q", "--bare", bare]);
+      await inRepo("git", ["remote", "add", "origin", bare]);
+      await inRepo("git", ["push", "-q", "origin", "HEAD"]);
+      await inRepo("git", ["fetch", "-q", "origin"]);
+      expect(await executor.amendSafety()).toMatch(/remote/);
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to amend a merge commit", async () => {
+    const executor = await seedCommit();
+    await inRepo("git", ["checkout", "-q", "-b", "side"]);
+    writeFileSync(join(dir, "side.txt"), "s\n");
+    await inRepo("git", ["add", "side.txt"]);
+    await inRepo("git", ["commit", "-q", "-m", "side"]);
+    await inRepo("git", ["checkout", "-q", "-"]);
+    writeFileSync(join(dir, "main.txt"), "m\n");
+    await inRepo("git", ["add", "main.txt"]);
+    await inRepo("git", ["commit", "-q", "-m", "main"]);
+    await inRepo("git", ["merge", "-q", "--no-ff", "-m", "merge", "side"]);
+    expect(await executor.amendSafety()).toMatch(/merge/);
   });
 });
 
