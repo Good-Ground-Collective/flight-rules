@@ -1206,18 +1206,495 @@ var UnifiedDiffChanges = class _UnifiedDiffChanges {
     }
   }
 };
+
+// src/code-review/flight-rules-extensions.ts
+import { z as z10 } from "zod";
+var mandateStates = [
+  "enforced",
+  "waived",
+  "reviewed",
+  "not_applicable"
+];
+var lintStatuses = ["absent", "ran", "failed"];
+var fileStates = [
+  "reviewed",
+  "skipped_generated",
+  "skipped_binary",
+  "not_applicable"
+];
+var MandateStateSchema = z10.enum(mandateStates);
+var LintStatusSchema = z10.enum(lintStatuses);
+var MandateCoverageSchema = z10.strictObject({
+  id: z10.string().min(1),
+  charter: z10.string().min(1),
+  state: MandateStateSchema,
+  files: z10.array(z10.string()),
+  note: z10.string().max(2e3).optional()
+});
+var FileCoverageSchema = z10.strictObject({
+  path: ReviewPathSchema,
+  state: z10.enum(fileStates),
+  hunks_reviewed: z10.number().int().min(0).optional(),
+  note: z10.string().max(2e3).optional()
+});
+var FlightRulesExtensionSchema = z10.strictObject({
+  charterCoverage: z10.strictObject({
+    charters: z10.array(z10.string().min(1)).min(1),
+    mandates: z10.array(MandateCoverageSchema)
+  }),
+  coverage: z10.strictObject({ files: z10.array(FileCoverageSchema) }).optional(),
+  lint: z10.strictObject({
+    status: LintStatusSchema,
+    detail: z10.string().min(1).max(2e3)
+  }),
+  counts: z10.strictObject({
+    tierA: z10.number().int().min(0),
+    tierB: z10.number().int().min(0),
+    holistic: z10.number().int().min(0)
+  })
+});
+var OptionsSchema = z10.strictObject({
+  lintStatuses: z10.array(LintStatusSchema).min(1).optional(),
+  mandateStates: z10.array(MandateStateSchema).min(1).optional()
+});
+var ReviewLikeSchema = z10.object({
+  review_complete: z10.boolean(),
+  incomplete_reason: z10.string().optional(),
+  extensions: z10.record(z10.string(), z10.unknown()).optional()
+});
+var ProblemsInputSchema = z10.object({
+  review: ReviewLikeSchema,
+  tierA: z10.array(z10.string()),
+  charters: z10.array(z10.string()),
+  options: OptionsSchema.optional()
+});
+var FileCoverageInputSchema = z10.object({
+  review: ReviewLikeSchema,
+  changedPaths: z10.array(ReviewPathSchema)
+});
+var TransportSchemaSchema = z10.looseObject({
+  properties: z10.record(z10.string(), z10.unknown()),
+  required: z10.array(z10.string())
+});
+var FlightRulesExtensions = class {
+  defaults;
+  constructor(props = {}) {
+    this.defaults = OptionsSchema.parse(props);
+  }
+  problems(input) {
+    const { review, tierA, charters, options } = ProblemsInputSchema.parse(input);
+    const problems = [];
+    if (!review.review_complete)
+      problems.push(
+        `the reviewer reported an incomplete review: ${review.incomplete_reason || "no reason given"}`
+      );
+    const parsed = FlightRulesExtensionSchema.safeParse(
+      review.extensions?.flight_rules
+    );
+    if (!parsed.success) {
+      problems.push(
+        `extensions.flight_rules is missing or invalid: ${parsed.error.issues[0]?.message ?? "unknown"}`
+      );
+      return problems;
+    }
+    const { lintStatuses: lint, mandateStates: states } = this.resolve(options);
+    const extension = parsed.data;
+    if (!lint.includes(extension.lint.status))
+      problems.push(`lint status ${extension.lint.status} is not allowed`);
+    const disallowed = extension.charterCoverage.mandates.filter(
+      (mandate) => !states.includes(mandate.state)
+    );
+    if (disallowed.length > 0)
+      problems.push(
+        `mandate state is not allowed for ${disallowed.map((mandate) => `${mandate.id} (${mandate.state})`).join(", ")}`
+      );
+    const coverage = extension.charterCoverage;
+    const missingCharters = charters.filter(
+      (id) => !coverage.charters.includes(id)
+    );
+    if (missingCharters.length > 0)
+      problems.push(`charter coverage omits ${missingCharters.join(", ")}`);
+    const accounted = new Set(coverage.mandates.map((mandate) => mandate.id));
+    const missing = tierA.filter((id) => !accounted.has(id));
+    if (missing.length > 0)
+      problems.push(`Tier A coverage omits ${missing.join(", ")}`);
+    return problems;
+  }
+  fileCoverageProblems(input) {
+    const { review, changedPaths } = FileCoverageInputSchema.parse(input);
+    const parsed = FlightRulesExtensionSchema.safeParse(
+      review.extensions?.flight_rules
+    );
+    if (!parsed.success) return [];
+    const listed = (parsed.data.coverage?.files ?? []).map((file) => file.path);
+    const problems = [];
+    const accounted = new Set(listed);
+    const missing = [...new Set(changedPaths)].filter(
+      (path) => !accounted.has(path)
+    );
+    if (missing.length > 0)
+      problems.push(`file coverage omits ${missing.join(", ")}`);
+    const seen = /* @__PURE__ */ new Set();
+    const duplicated = /* @__PURE__ */ new Set();
+    for (const path of listed) {
+      if (seen.has(path) && !duplicated.has(path)) {
+        duplicated.add(path);
+        problems.push(`file coverage lists ${path} twice`);
+      }
+      seen.add(path);
+    }
+    return problems;
+  }
+  withExtension(transportSchema, options) {
+    const transport = structuredClone(
+      TransportSchemaSchema.parse(transportSchema)
+    );
+    const { lintStatuses: lint, mandateStates: states } = this.resolve(
+      OptionsSchema.parse(options ?? {})
+    );
+    const restricted = FlightRulesExtensionSchema.extend({
+      charterCoverage: z10.strictObject({
+        charters: z10.array(z10.string().min(1)).min(1),
+        mandates: z10.array(
+          MandateCoverageSchema.extend({ state: z10.enum(states) })
+        )
+      }),
+      lint: z10.strictObject({
+        status: z10.enum(lint),
+        detail: z10.string().min(1).max(2e3)
+      })
+    });
+    const extension = {
+      ...z10.toJSONSchema(restricted, { target: "draft-07" })
+    };
+    delete extension.$schema;
+    return {
+      ...transport,
+      properties: {
+        ...transport.properties,
+        extensions: {
+          type: "object",
+          properties: { flight_rules: extension },
+          required: ["flight_rules"],
+          additionalProperties: false
+        }
+      },
+      required: [.../* @__PURE__ */ new Set([...transport.required, "extensions"])]
+    };
+  }
+  resolve(options) {
+    return {
+      lintStatuses: options?.lintStatuses ?? this.defaults.lintStatuses ?? [...lintStatuses],
+      mandateStates: options?.mandateStates ?? this.defaults.mandateStates ?? [...mandateStates]
+    };
+  }
+};
+
+// src/code-review/review-ensemble.ts
+import { createHash as createHash2 } from "node:crypto";
+import { z as z11 } from "zod";
+var VerdictSchema = z11.strictObject({
+  key: z11.string().regex(/^[a-f0-9]{16}$/),
+  verdict: z11.enum(["confirmed", "rejected"]),
+  reason: z11.string()
+}).refine(
+  (value) => value.verdict !== "rejected" || value.reason.trim().length > 0,
+  {
+    message: "a rejected verdict requires a reason",
+    path: ["reason"]
+  }
+);
+var mandateStrictness = {
+  not_applicable: 0,
+  waived: 1,
+  reviewed: 2,
+  enforced: 3
+};
+var fileStrictness = {
+  not_applicable: 0,
+  skipped_generated: 1,
+  skipped_binary: 1,
+  reviewed: 2
+};
+var severityRank = { trivial: 0, minor: 1, major: 2, critical: 3 };
+var typeRank = { clarify: 1, fix: 2, decide: 3 };
+var similarityThreshold = 0.5;
+var ReviewEnsemble = class _ReviewEnsemble {
+  static key(finding) {
+    const text = [
+      finding.path,
+      finding.start_line ?? "",
+      finding.line,
+      finding.subject
+    ].join("|");
+    return createHash2("sha256").update(text).digest("hex").slice(0, 16);
+  }
+  static merge(input) {
+    const { primary } = input;
+    _ReviewEnsemble.checkLenses(input.lenses, primary);
+    const lenses = input.lenses.map((lens) => reviewContract.parse(lens));
+    const lead = lenses[primary];
+    if (lead === void 0)
+      throw new InvalidReviewError("primary lens index is out of range");
+    const groups = _ReviewEnsemble.group(lenses);
+    const trace = [];
+    const findings = [];
+    for (const members of groups) {
+      findings.push(_ReviewEnsemble.combine(members));
+      const survivor = members[0];
+      if (members.length > 1 && survivor !== void 0) {
+        trace.push({
+          survivor: _ReviewEnsemble.key(survivor.finding),
+          merged: members.slice(1).map((member) => _ReviewEnsemble.key(member.finding)),
+          lens_indexes: [...new Set(members.map((member) => member.lens))]
+        });
+      }
+    }
+    const incomplete = lenses.filter((lens) => !lens.review_complete);
+    const reasons = incomplete.map((lens) => lens.incomplete_reason?.trim() ?? "").filter((reason) => reason.length > 0);
+    const extensions = _ReviewEnsemble.extensions(lenses, primary);
+    const draft = {
+      contract_version: lead.contract_version,
+      schema_revision: lead.schema_revision,
+      head_sha: lead.head_sha,
+      summary: lead.summary,
+      outcome: lead.outcome,
+      outcome_reason: lead.outcome_reason,
+      remaining_risk: lead.remaining_risk,
+      review_complete: incomplete.length === 0,
+      ...incomplete.length === 0 ? {} : { incomplete_reason: [...new Set(reasons)].join("; ") },
+      findings,
+      prior_findings: _ReviewEnsemble.priorFindings(lenses, primary),
+      ...extensions === void 0 ? {} : { extensions }
+    };
+    const normalized = reviewContract.parse(draft);
+    const outcome = _ReviewEnsemble.outcome(normalized, lead.outcome);
+    return { review: reviewContract.parse({ ...normalized, outcome }), trace };
+  }
+  static applyVerdicts(review, verdicts) {
+    const parsed = reviewContract.parse(review);
+    const checked = z11.array(VerdictSchema).parse(verdicts);
+    const problems = [];
+    const byKey = /* @__PURE__ */ new Map();
+    for (const verdict of checked) {
+      if (byKey.has(verdict.key))
+        problems.push(`duplicate verdict for key ${verdict.key}`);
+      else byKey.set(verdict.key, verdict);
+    }
+    const known = new Set(
+      parsed.findings.map((finding) => _ReviewEnsemble.key(finding))
+    );
+    for (const key of byKey.keys()) {
+      if (!known.has(key)) problems.push(`unknown verdict key ${key}`);
+    }
+    const dropped = [];
+    const kept = parsed.findings.filter((finding) => {
+      const key = _ReviewEnsemble.key(finding);
+      const verdict = byKey.get(key);
+      if (verdict?.verdict !== "rejected") return true;
+      dropped.push({ key, reason: verdict.reason });
+      return false;
+    });
+    if (dropped.length === 0) return { review: parsed, dropped, problems };
+    const filtered = { ...parsed, findings: kept };
+    const outcome = _ReviewEnsemble.outcome(
+      reviewContract.parse(filtered),
+      parsed.outcome
+    );
+    return {
+      review: reviewContract.parse({ ...filtered, outcome }),
+      dropped,
+      problems
+    };
+  }
+  static checkLenses(lenses, primary) {
+    const first = lenses[0];
+    if (first === void 0)
+      throw new InvalidReviewError("an ensemble needs at least one lens");
+    if (!Number.isInteger(primary) || primary < 0 || primary >= lenses.length) {
+      throw new InvalidReviewError("primary lens index is out of range");
+    }
+    for (const lens of lenses) {
+      if (lens.head_sha !== first.head_sha) {
+        throw new InvalidReviewError("lenses reviewed different heads");
+      }
+      if (lens.contract_version !== first.contract_version) {
+        throw new InvalidReviewError("lenses use different contract versions");
+      }
+      if (lens.schema_revision !== first.schema_revision) {
+        throw new InvalidReviewError("lenses use different schema revisions");
+      }
+    }
+  }
+  static group(lenses) {
+    const groups = [];
+    lenses.forEach((lens, index) => {
+      for (const finding of lens.findings) {
+        const home = groups.find((members) => {
+          const survivor = members[0];
+          return survivor !== void 0 && members.every((member) => member.lens !== index) && _ReviewEnsemble.sameIssue(survivor.finding, finding);
+        });
+        if (home === void 0) groups.push([{ finding, lens: index }]);
+        else home.push({ finding, lens: index });
+      }
+    });
+    return groups;
+  }
+  static sameIssue(left, right) {
+    if (left.path !== right.path) return false;
+    if ("type" in left !== "type" in right) return false;
+    if (!_ReviewEnsemble.overlaps(left, right)) return false;
+    if (left.category !== void 0 && left.category === right.category)
+      return true;
+    return _ReviewEnsemble.similarity(left.subject, right.subject) >= similarityThreshold;
+  }
+  static overlaps(left, right) {
+    if (left.line === 0 || right.line === 0) return left.line === right.line;
+    const leftStart = left.start_line ?? left.line;
+    const rightStart = right.start_line ?? right.line;
+    return leftStart <= right.line && rightStart <= left.line;
+  }
+  static similarity(left, right) {
+    const leftTokens = new Set(left.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+    const rightTokens = new Set(right.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+    const shared = [...leftTokens].filter(
+      (token) => rightTokens.has(token)
+    ).length;
+    const union = leftTokens.size + rightTokens.size - shared;
+    return union === 0 ? 0 : shared / union;
+  }
+  static combine(members) {
+    const survivor = members[0]?.finding;
+    if (survivor === void 0)
+      throw new InvalidReviewError("cannot combine an empty group");
+    if (!("type" in survivor)) return survivor;
+    const actions = members.map((member) => member.finding).filter((finding) => "type" in finding);
+    let winner = survivor.type;
+    let severity = survivor.severity;
+    for (const action of actions) {
+      if (typeRank[action.type] > typeRank[winner]) winner = action.type;
+      if (severityRank[action.severity] > severityRank[severity])
+        severity = action.severity;
+    }
+    const merged = {
+      ...survivor,
+      type: winner,
+      severity,
+      blocking: actions.some((action) => action.blocking)
+    };
+    if (winner !== "decide" || survivor.type === "decide")
+      return NewFindingSchema.parse(merged);
+    const decision = actions.find(
+      (action) => action.type === "decide"
+    );
+    return NewFindingSchema.parse({
+      ...merged,
+      decision_owner: decision?.decision_owner,
+      decision_options: decision?.decision_options
+    });
+  }
+  static priorFindings(lenses, primary) {
+    const lead = lenses[primary];
+    if (lead === void 0) return [];
+    return lead.prior_findings.map((entry) => {
+      if (entry.status === "still_open") return entry;
+      for (const [index, lens] of lenses.entries()) {
+        if (index === primary) continue;
+        const veto = lens.prior_findings.find(
+          (other) => other.id === entry.id && other.status === "still_open"
+        );
+        if (veto !== void 0) return veto;
+      }
+      return entry;
+    });
+  }
+  static extensions(lenses, primary) {
+    const own = lenses[primary]?.extensions;
+    if (own?.["flight_rules"] === void 0) return own;
+    const extensions = lenses.flatMap((lens) => {
+      const raw = lens.extensions?.["flight_rules"];
+      return raw === void 0 ? [] : [FlightRulesExtensionSchema.parse(raw)];
+    });
+    const lead = FlightRulesExtensionSchema.parse(own["flight_rules"]);
+    const files = _ReviewEnsemble.unionFiles(extensions);
+    const merged = {
+      ...lead,
+      charterCoverage: {
+        ...lead.charterCoverage,
+        mandates: _ReviewEnsemble.unionMandates(extensions)
+      },
+      ...files === void 0 ? {} : { coverage: { files } }
+    };
+    return { ...own, flight_rules: merged };
+  }
+  static unionMandates(extensions) {
+    const union = /* @__PURE__ */ new Map();
+    for (const mandate of extensions.flatMap(
+      (entry) => entry.charterCoverage.mandates
+    )) {
+      const current = union.get(mandate.id);
+      if (current === void 0) {
+        union.set(mandate.id, mandate);
+        continue;
+      }
+      const files = [.../* @__PURE__ */ new Set([...current.files, ...mandate.files])];
+      const winner = mandateStrictness[mandate.state] > mandateStrictness[current.state] ? mandate : current;
+      union.set(mandate.id, { ...winner, files });
+    }
+    return [...union.values()];
+  }
+  static unionFiles(extensions) {
+    const lists = extensions.flatMap(
+      (entry) => entry.coverage ? [entry.coverage.files] : []
+    );
+    if (lists.length === 0) return void 0;
+    const union = /* @__PURE__ */ new Map();
+    for (const file of lists.flat()) {
+      const current = union.get(file.path);
+      if (current === void 0) {
+        union.set(file.path, file);
+        continue;
+      }
+      const winner = fileStrictness[file.state] > fileStrictness[current.state] ? file : current;
+      const hunks = [current.hunks_reviewed, file.hunks_reviewed].filter(
+        (count) => count !== void 0
+      );
+      union.set(file.path, {
+        ...winner,
+        ...hunks.length === 0 ? {} : { hunks_reviewed: Math.max(...hunks) }
+      });
+    }
+    return [...union.values()];
+  }
+  static outcome(review, claimed) {
+    if (!review.review_complete) return "INCOMPLETE";
+    const blockers = review.findings.filter((finding) => finding.blocking);
+    if (blockers.some((finding) => "type" in finding && finding.type === "decide")) {
+      return "ESCALATE";
+    }
+    if (blockers.length > 0) return "CHANGES_NEEDED";
+    return claimed === "CHANGES_NEEDED" || claimed === "ESCALATE" ? "APPROVED" : claimed;
+  }
+};
 export {
   ActionableFindingSchema,
   DecisionAnswerSchema,
   EvidenceReviewPlanner,
+  FileCoverageSchema,
   FileReviewPolicy,
   FindingRecordSchema,
+  FlightRulesExtensionSchema,
+  FlightRulesExtensions,
   GhReviewGitHubApi,
   GitHubReviewVerifier,
   InvalidReviewError,
   JsonReviewCodec,
+  LintStatusSchema,
+  MandateCoverageSchema,
+  MandateStateSchema,
   NewFindingSchema,
   PriorFindingSchema,
+  ReviewEnsemble,
   ReviewEvidenceSchema,
   ReviewPolicyError,
   ReviewSchema,
@@ -1226,6 +1703,7 @@ export {
   TransportReviewSchema,
   UnifiedDiffChanges,
   ValidatedReviewVerifier,
+  VerdictSchema,
   ZodReviewContract,
   reviewContract,
   reviewContractVersion,
