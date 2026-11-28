@@ -254,6 +254,7 @@ describe("git push command", () => {
       branch: "feat/25-sample",
       remote: "origin",
       setUpstream: true,
+      force: false,
     });
     expect(write).toHaveBeenCalledWith(expect.stringContaining('"branch":"feat/25-sample"') as string);
     write.mockRestore();
@@ -267,15 +268,20 @@ describe("git push command", () => {
       branch: "feat/25-sample",
       remote: "upstream",
       setUpstream: false,
+      force: false,
     });
   });
 
-  it("has no force option", () => {
-    const push = createGitCommand(createGitCommandRegistry(makeMockExecutor())).commands.find(
-      (c) => c.name() === "push",
-    );
-    expect(push).toBeDefined();
-    expect(push?.options.some((o) => o.long === "--force")).toBe(false);
+  it("passes --force through to the executor", async () => {
+    const executor = makeMockExecutor();
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(executor, ["push", "--force"]);
+    expect(executor.push).toHaveBeenCalledWith({
+      branch: "feat/25-sample",
+      remote: "origin",
+      setUpstream: true,
+      force: true,
+    });
   });
 });
 

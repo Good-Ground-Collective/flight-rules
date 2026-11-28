@@ -56,7 +56,11 @@ const GitCheckoutInputSchema = z
   })
   .strict();
 const GitPushInputSchema = z
-  .object({ remote: z.string().min(1).default("origin"), setUpstream: z.boolean().default(true) })
+  .object({
+    remote: z.string().min(1).default("origin"),
+    setUpstream: z.boolean().default(true),
+    force: z.boolean().default(false).describe("Push with --force-with-lease; an agent call needs the human to approve it or hold a force grant"),
+  })
   .strict();
 const GitMergeInputSchema = z
   .object({ ref: z.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z.boolean().default(false) })
@@ -358,9 +362,10 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
       branch: await this.props.git.getCurrentBranch(),
       remote: input.remote,
       setUpstream: input.setUpstream,
+      force: input.force,
     };
     await this.props.git.push(spec);
-    return spec;
+    return { branch: spec.branch, remote: spec.remote, setUpstream: spec.setUpstream };
   }
 
   private async merge(input: z.infer<typeof GitMergeInputSchema>) {

@@ -344,6 +344,17 @@ describe("NodeGitExecutor.push", () => {
     expect(exec).toHaveBeenCalledWith("git", ["push", "origin", "feat/35-x"], expect.any(Object));
   });
 
+  it("pushes with --force-with-lease when forced and never a bare --force", async () => {
+    const exec = makeExec();
+    const executor = new NodeGitExecutor({ execFile: exec });
+    await executor.push({ branch: "feat/35-x", force: true });
+    expect(exec).toHaveBeenCalledWith(
+      "git",
+      ["push", "--force-with-lease", "--set-upstream", "origin", "feat/35-x"],
+      expect.any(Object),
+    );
+  });
+
   it("honours an explicit remote", async () => {
     const exec = makeExec();
     const executor = new NodeGitExecutor({ execFile: exec });
