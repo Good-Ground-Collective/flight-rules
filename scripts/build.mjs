@@ -144,6 +144,16 @@ const reviewBuild = await esbuild.build({
   metafile: true,
 });
 assertNoIntegrationImports("review entry", reviewBuild.metafile);
+const reviewEvalBuild = await esbuild.build({
+  entryPoints: [fileURLToPath(new URL("../src/code-review/eval/index.ts", import.meta.url))],
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  packages: "external",
+  outfile: fileURLToPath(new URL("../dist/review-eval.js", import.meta.url)),
+  metafile: true,
+});
+assertNoIntegrationImports("review eval entry", reviewEvalBuild.metafile);
 const { reviewContract } = await import(new URL("../dist/review.js", import.meta.url));
 const contractsDir = fileURLToPath(new URL("../contracts/code-review", import.meta.url));
 mkdirSync(contractsDir, { recursive: true });

@@ -111,9 +111,10 @@ try {
     `
 import { appVersion, createFlightRules } from "@good-ground-collective/flight-rules";
 import { FileReviewPolicy, reviewContract } from "@good-ground-collective/flight-rules/review";
+import { EvalCaseSchema, ReviewEvalScorer } from "@good-ground-collective/flight-rules/review/eval";
 import { instructionCatalog, MapOperationRegistry } from "@good-ground-collective/flight-rules/sdk";
 const policy = new FileReviewPolicy();
-if (!appVersion || !createFlightRules({ cwd: process.cwd(), env: {} }) || !reviewContract || !policy || !instructionCatalog || !MapOperationRegistry) throw new Error("consumer exports unavailable");
+if (!appVersion || !createFlightRules({ cwd: process.cwd(), env: {} }) || !reviewContract || !policy || !instructionCatalog || !MapOperationRegistry || !EvalCaseSchema || !ReviewEvalScorer) throw new Error("consumer exports unavailable");
 `,
   );
   run(
@@ -145,10 +146,11 @@ if (!appVersion || !createFlightRules({ cwd: process.cwd(), env: {} }) || !revie
     import assert from 'node:assert/strict';
     import { appVersion } from '@good-ground-collective/flight-rules';
     import { FileReviewPolicy, reviewContract } from '@good-ground-collective/flight-rules/review';
+    import { EvalCaseSchema, ReviewEvalScorer } from '@good-ground-collective/flight-rules/review/eval';
     import { instructionCatalog, MapOperationRegistry } from '@good-ground-collective/flight-rules/sdk';
     assert.equal(appVersion, ${JSON.stringify(packageVersion)});
     assert.ok(new FileReviewPolicy().load().method.length > 0);
-    assert.ok(reviewContract && instructionCatalog && MapOperationRegistry);
+    assert.ok(reviewContract && instructionCatalog && MapOperationRegistry && EvalCaseSchema && ReviewEvalScorer);
     console.log('root, review, neutral SDK imports passed');
   `,
     ],
