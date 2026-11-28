@@ -24,7 +24,7 @@ const makeMockExecutor = (): GitExecutor => ({
 });
 
 const run = (executor: GitExecutor, args: string[]) =>
-  createGitCommand(createGitCommandRegistry(executor)).parseAsync(args, { from: "user" });
+  createGitCommand(createGitCommandRegistry(executor), () => executor).parseAsync(args, { from: "user" });
 
 describe("git commit command", () => {
   beforeEach(() => {
@@ -66,7 +66,7 @@ describe("git commit command", () => {
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     vi.stubEnv("AI_AGENT", "");
 
-    await createGitCommand(registry).parseAsync(
+    await createGitCommand(registry, () => executor).parseAsync(
       [
         "commit",
         "--file",
@@ -191,7 +191,7 @@ describe("git commit command", () => {
     const executor = makeMockExecutor();
     const errOutput = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     await expect(
-      createGitCommand(createGitCommandRegistry(executor))
+      createGitCommand(createGitCommandRegistry(executor), () => executor)
         .exitOverride()
         .parseAsync(["bogus"], { from: "user" }),
     ).rejects.toThrow(CommanderError);

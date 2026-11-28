@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFlightRules } from "../../flight-rules/flight-rules.js";
+import { createGitCommand } from "../../git/commands/commit/command.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../operation-registry.js";
 
 let root: string;
@@ -405,7 +406,7 @@ describe("git-commit --all and --amend", () => {
     expect(git(repo, "rev-parse", "HEAD")).toBe(before);
   });
 
-  it("refuses to amend a published HEAD unless forced", async () => {
+  it("refuses to amend a published HEAD, and gives git-commit no force input", async () => {
     git(repo, "push", "-q", "origin", "main");
     git(repo, "fetch", "-q", "origin");
     const registry = registryFor();
@@ -413,10 +414,25 @@ describe("git-commit --all and --amend", () => {
     const refused = await registry.invoke("git-commit", { amend: true });
     expect(refused.status).not.toBe("success");
     expect(git(repo, "rev-parse", "HEAD")).toBe(before);
-    await expect(registry.invoke("git-commit", { amend: true, force: true })).resolves.toMatchObject({
-      status: "success",
-      data: { amended: true },
-    });
+    await expect(registry.invoke("git-commit", { amend: true, force: true })).rejects.toThrow();
+    expect(git(repo, "rev-parse", "HEAD")).toBe(before);
+    const commit = registry.admitted().find((operation) => operation.id === "git-commit");
+    expect(commit?.input?.map((field) => field.name)).not.toContain("force");
+  });
+
+  it("lets the CLI amend a published HEAD with --force", async () => {
+    git(repo, "push", "-q", "origin", "main");
+    git(repo, "fetch", "-q", "origin");
+    const before = git(repo, "rev-parse", "HEAD");
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const executor = createFlightRules({ cwd: repo, env }).git();
+    const run = (args: string[]) => createGitCommand(registryFor(), () => executor).parseAsync(args, { from: "user" });
+    await expect(run(["commit", "--amend"])).rejects.toThrow();
+    expect(git(repo, "rev-parse", "HEAD")).toBe(before);
+    writeFileSync(join(repo, "forced.txt"), "forced\n");
+    await run(["commit", "--amend", "--force", "--file", "forced.txt"]);
+    write.mockRestore();
+    expect(git(repo, "rev-parse", "HEAD")).not.toBe(before);
   });
 
   it("gives git-push no force input, so MCP callers cannot force a push", async () => {

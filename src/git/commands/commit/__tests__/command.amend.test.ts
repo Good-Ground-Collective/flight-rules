@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { execFileSync } from "node:child_process";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { CommanderError } from "commander";
 import type { GitExecutor } from "../../../git-executor/git-executor.js";
 import { createGitCommand } from "../command.js";
@@ -24,7 +25,18 @@ const makeMockExecutor = (): GitExecutor => ({
 });
 
 const run = (executor: GitExecutor, args: string[]) =>
-  createGitCommand(createGitCommandRegistry(executor)).parseAsync(args, { from: "user" });
+  createGitCommand(createGitCommandRegistry(executor), () => executor).parseAsync(args, { from: "user" });
+
+const realHead = (): string =>
+  execFileSync("git", ["-C", process.cwd(), "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+
+let headBefore: string;
+beforeEach(() => {
+  headBefore = realHead();
+});
+afterEach(() => {
+  expect(realHead(), "a test amended the real repository HEAD").toBe(headBefore);
+});
 
 const fullMessage = ["--type", "feat", "--scope", "cli", "--description", "add thing"];
 
@@ -102,8 +114,20 @@ describe("git commit --all and --amend", () => {
     await expect(run(executor, ["commit", "--amend"])).rejects.toThrow(/already on a remote/);
     expect(executor.commit).not.toHaveBeenCalled();
 
+    vi.mocked(executor.amendSafety).mockClear();
     await run(executor, ["commit", "--amend", "--force"]);
+    expect(executor.amendSafety).not.toHaveBeenCalled();
     expect(executor.commit).toHaveBeenCalledOnce();
+  });
+
+  it("rebuilds the message on a forced amend with message flags", async () => {
+    const executor = makeMockExecutor();
+    vi.mocked(executor.amendSafety).mockResolvedValue("cannot amend: published");
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(executor, ["commit", "--amend", "--force", ...fullMessage]);
+    expect(executor.commit).toHaveBeenCalledWith(
+      expect.objectContaining({ amend: true, message: expect.stringContaining("feat(cli): add thing") }),
+    );
   });
 
   it("still requires type, scope and description without --amend", async () => {

@@ -120,7 +120,9 @@ npm run check:source-status
 flight-rules git push
 ```
 
-There is no force flag. A rejected push stops the run and is reported.
+A rejected push stops the run and is reported. Force exists but needs the human's approval, through the permission prompt or a human-run `! flight-rules git force-grant`; never run `force-grant` yourself.
+
+To bring the PR branch up to date with its base, use `flight-rules git merge <base>` (then `flight-rules git merge --continue` after resolving conflicts), never a raw `git merge`. Run it only when the human asked for it or a fix needs it, then verify as usual before pushing.
 
 Triage with no accepted fixes skips remediation and push.
 
@@ -184,7 +186,7 @@ Report to the caller, in this order: attempts used; per-criterion verdicts for e
 - **Triage `needs_input` or `openQuestions`** → hold the affected findings (step 5) and remediate the rest; reply `needs_input` threads with the escalation, held `fix` threads that the fix was accepted but held behind the named question, `ignore` threads with their explanation; list the questions and held threads in the summary.
 - **Verifier `UNVERIFIABLE`, `openQuestions`, malformed output or unavailable worker** → stop the pass, push nothing, reply `needs_input` in the affected threads with the question, and report. Questions reach a human only through the thread replies and summary when questions are disabled.
 - **Third consecutive FAIL** → stop, push nothing, leave the work uncommitted, reply in each `fix` thread that the fix was not verified, and summarize the itemized evidence.
-- **`git push` rejected** → stop and report; no force.
+- **`git push` rejected** → stop and report; force needs the human's approval, and an agent never runs `force-grant`.
 - **`pr thread-reply` fails** → continue with the remaining threads, list the failed thread in the summary and the report. Do not retry in a loop.
 - **`pr comment` fails** → report it to the caller; do not post a second summary.
 

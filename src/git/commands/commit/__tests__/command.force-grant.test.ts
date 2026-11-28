@@ -10,7 +10,7 @@ import { createGitCommandRegistry } from "../../../../operations/__tests__/git-c
 import { createGitCommand } from "../command.js";
 
 const run = (args: string[]) =>
-  createGitCommand(createGitCommandRegistry({} as GitExecutor)).parseAsync(["force-grant", ...args], { from: "user" });
+  createGitCommand(createGitCommandRegistry({} as GitExecutor), () => ({}) as GitExecutor).parseAsync(["force-grant", ...args], { from: "user" });
 
 describe("git force-grant command", () => {
   let repo: string;

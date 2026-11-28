@@ -11,7 +11,7 @@ import { createGitCommandRegistry } from "../../../../operations/__tests__/git-c
 const attribution = "Co-Authored-By: Claude <noreply@anthropic.com>";
 
 const run = (args: string[]) =>
-  createGitCommand(createGitCommandRegistry({} as GitExecutor)).parseAsync(["raw", ...args], { from: "user" });
+  createGitCommand(createGitCommandRegistry({} as GitExecutor), () => ({}) as GitExecutor).parseAsync(["raw", ...args], { from: "user" });
 
 describe("git raw command against a real repo", () => {
   let repo: string;
