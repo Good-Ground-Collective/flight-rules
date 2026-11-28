@@ -17,6 +17,8 @@ const makeMockExecutor = (): GitExecutor => ({
   startBranch: vi.fn().mockResolvedValue({ branch: "feat/25-sample", renamedFrom: null }),
   getCurrentBranch: vi.fn().mockResolvedValue("feat/25-sample"),
   push: vi.fn().mockResolvedValue(undefined),
+  merge: vi.fn().mockResolvedValue({ fastForward: false, upToDate: false }),
+  continueMerge: vi.fn().mockResolvedValue(undefined),
 });
 
 const run = (executor: GitExecutor, args: string[]) =>

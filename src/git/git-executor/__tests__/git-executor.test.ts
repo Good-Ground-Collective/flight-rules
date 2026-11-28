@@ -248,3 +248,21 @@ describe("NodeGitExecutor.push", () => {
     expect(exec).not.toHaveBeenCalled();
   });
 });
+
+describe("NodeGitExecutor merge argv", () => {
+  it("merges with --no-edit and never forces --no-ff", async () => {
+    const exec = vi.fn().mockResolvedValue({ stdout: "abc\n", stderr: "" });
+    await new NodeGitExecutor({ execFile: exec }).merge("origin/main");
+    expect(exec).toHaveBeenCalledWith(
+      "git",
+      ["merge", "--no-edit", "origin/main"],
+      expect.any(Object),
+    );
+  });
+
+  it("continues a merge with a bare commit --no-edit", async () => {
+    const exec = vi.fn().mockResolvedValue({ stdout: "", stderr: "" });
+    await new NodeGitExecutor({ execFile: exec }).continueMerge();
+    expect(exec).toHaveBeenCalledWith("git", ["commit", "--no-edit"], expect.any(Object));
+  });
+});

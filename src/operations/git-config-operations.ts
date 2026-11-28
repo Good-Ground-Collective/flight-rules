@@ -5,6 +5,7 @@ import { branchNamer } from "../git/branch-namer/branch-namer.js";
 import { DefaultCommitMessageBuilder } from "../git/commit-message-builder/commit-message-builder.js";
 import { CommitMessageInputSchema } from "../git/commit-message-builder/commit-message.schema.js";
 import type { GitExecutor } from "../git/git-executor/git-executor.js";
+import { DetachedHeadMergeError } from "../git/git-executor/merge-errors.js";
 import type { ConfigStore, ConfigScope } from "../shared/config-store.js";
 import { configScopes } from "../shared/config-store.js";
 import type { OperationEffect } from "./operation.schema.js";
@@ -35,6 +36,17 @@ const GitCheckoutInputSchema = z
 const GitPushInputSchema = z
   .object({ remote: z.string().min(1).default("origin"), setUpstream: z.boolean().default(true) })
   .strict();
+const GitMergeInputSchema = z
+  .object({ ref: z.string().min(1).optional(), continue: z.boolean().default(false) })
+  .strict()
+  .superRefine((input, ctx) => {
+    if ((input.ref === undefined) === !input.continue) {
+      ctx.addIssue({
+        code: "custom",
+        message: "pass exactly one of a ref to merge or --continue",
+      });
+    }
+  });
 const CommitMessageOutputSchema = z.object({ message: z.string() });
 const BranchNameInputSchema = z
   .object({ type: z.string().min(1), scope: z.string().min(1), description: z.string().optional() })
@@ -136,6 +148,21 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
         GitPushInputSchema,
         z.object({ branch: z.string(), remote: z.string(), setUpstream: z.boolean() }),
         (input) => this.push(input),
+      ),
+      this.descriptor(
+        "git-merge",
+        "Merge a ref into the current branch in the launch checkout.",
+        ["write", "process"],
+        ["git", "merge"],
+        GitMergeInputSchema,
+        z.object({
+          ref: z.string().nullable(),
+          sha: z.string(),
+          fastForward: z.boolean(),
+          upToDate: z.boolean(),
+          continued: z.boolean(),
+        }),
+        (input) => this.merge(input),
       ),
       this.descriptor(
         "commit-message",
@@ -288,6 +315,24 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
     };
     await this.props.git.push(spec);
     return spec;
+  }
+
+  private async merge(input: z.infer<typeof GitMergeInputSchema>) {
+    if ((await this.props.git.getCurrentBranch()) === "HEAD") throw new DetachedHeadMergeError();
+
+    if (input.ref === undefined) {
+      await this.props.git.continueMerge();
+      return {
+        ref: null,
+        sha: await this.props.git.getCommitSha(),
+        fastForward: false,
+        upToDate: false,
+        continued: true,
+      };
+    }
+
+    const result = await this.props.git.merge(input.ref);
+    return { ref: input.ref, sha: await this.props.git.getCommitSha(), ...result, continued: false };
   }
 
   private message(input: z.infer<typeof CommitMessageInputSchema>): string {

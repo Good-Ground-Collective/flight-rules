@@ -497,6 +497,9 @@ describe("local discovery operations", () => {
       const push = await runAndCompare(["git", "push"], "git-push");
       expect(push.rendered).toEqual(push.data);
 
+      const merge = await runAndCompare(["git", "merge", "HEAD"], "git-merge");
+      expect(merge.rendered).toEqual(merge.data);
+
       const messagePath = join(root, "cli-parity-message.txt");
       const message = await runAndCompare(
         [

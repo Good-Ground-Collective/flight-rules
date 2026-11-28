@@ -33,6 +33,10 @@ type GitPushOptions = {
   setUpstream: boolean;
 };
 
+type GitMergeOptions = {
+  continue: boolean;
+};
+
 export function createGitCommand(registry: OperationRegistry): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
@@ -105,6 +109,26 @@ export function createGitCommand(registry: OperationRegistry): Command {
         "git-push",
         { remote: opts.remote, setUpstream: opts.setUpstream },
         z.object({ branch: z.string(), remote: z.string(), setUpstream: z.boolean() }),
+      );
+      process.stdout.write(JSON.stringify(result) + "\n");
+    });
+
+  git
+    .command("merge")
+    .exitOverride()
+    .argument("[ref]", "branch, tag or commit to merge into the current branch")
+    .option("--continue", "commit a conflicted merge once every path is resolved and staged", false)
+    .action(async (ref: string | undefined, opts: GitMergeOptions) => {
+      const result = await operations.invoke(
+        "git-merge",
+        { ...(ref === undefined ? {} : { ref }), continue: opts.continue },
+        z.object({
+          ref: z.string().nullable(),
+          sha: z.string(),
+          fastForward: z.boolean(),
+          upToDate: z.boolean(),
+          continued: z.boolean(),
+        }),
       );
       process.stdout.write(JSON.stringify(result) + "\n");
     });
