@@ -105,11 +105,14 @@ describe("built library smoke test", () => {
         "-e",
         `
       import { FileReviewPolicy, reviewContract } from '@good-ground-collective/flight-rules/review'
+      import { EvalCaseSchema, ReviewEvalScorer } from '@good-ground-collective/flight-rules/review/eval'
       import { FlightRulesMcpServer, StdioFlightRulesMcpTransport } from '@good-ground-collective/flight-rules/mcp'
       import full from '@good-ground-collective/flight-rules/review/schema' with { type: 'json' }
       import transport from '@good-ground-collective/flight-rules/review/transport-schema' with { type: 'json' }
       console.log(JSON.stringify({
         policy: new FileReviewPolicy().load().method.includes('fix, clarify and decide'),
+        evalCase: typeof EvalCaseSchema.parse,
+        scorer: typeof ReviewEvalScorer,
         mcp: typeof FlightRulesMcpServer,
         serve: typeof StdioFlightRulesMcpTransport,
         full: JSON.stringify(full) === JSON.stringify(reviewContract.schemas().full),
@@ -121,6 +124,8 @@ describe("built library smoke test", () => {
     );
     expect(JSON.parse(output)).toEqual({
       policy: true,
+      evalCase: "function",
+      scorer: "function",
       mcp: "function",
       serve: "function",
       full: true,
@@ -142,7 +147,7 @@ describe("built library smoke test", () => {
       { cwd: root, encoding: "utf8" },
     );
     expect(JSON.parse(output)).toEqual({ runtime: "function" });
-    for (const entry of ["index.js", "sdk.js", "review.js"]) {
+    for (const entry of ["index.js", "sdk.js", "review.js", "review-eval.js"]) {
       const bundle = readFileSync(new URL(entry, dist), "utf8");
       expect(bundle).not.toMatch(/from ["'](?:deepagents|langchain|@langchain\/)/);
     }
@@ -172,6 +177,7 @@ describe("built library smoke test", () => {
       "index.js",
       "sdk.js",
       "review.js",
+      "review-eval.js",
       "mcp.js",
       "../bin/flight-rules.mjs",
       "claude/bin/flight-rules.mjs",
@@ -230,6 +236,10 @@ describe("built library smoke test", () => {
       ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
       "./package.json": "./package.json",
       "./review": { types: "./dist/code-review/index.d.ts", import: "./dist/review.js" },
+      "./review/eval": {
+        types: "./dist/code-review/eval/index.d.ts",
+        import: "./dist/review-eval.js",
+      },
       "./sdk": { types: "./dist/sdk/index.d.ts", import: "./dist/sdk.js" },
       "./sdk/claude-agent": {
         types: "./dist/sdk/claude-agent/index.d.ts",

@@ -16,7 +16,7 @@ PR-controlled files. Release CI publishes with its repository GITHUB_TOKEN;
 the release job requests packages: write. This PR does not publish a package
 or grant cross-repo access until merged/released through that workflow.
 
-The package exports `./review`, `./review/schema` and `./review/transport-schema`.
+The package exports `./review`, `./review/eval`, `./review/schema` and `./review/transport-schema`.
 It also ships the canonical contract, charters and method in docs/.
 
 `load({ paths })` selects the core coding charter plus every language charter
@@ -191,3 +191,47 @@ string; it is stable across passes and separate from `JsonReviewCodec.fingerprin
 fingerprints and refreshes `line`, `start_line` and `severity` of re-seen ones.
 `FollowUpBundleSchema` is `{ version: 1, entries }`. The consumer persists the
 bundle in its own marker; it is not part of the review state.
+
+## Evaluation
+
+`@good-ground-collective/flight-rules/review/eval` measures how much of a known
+issue set a reviewer finds. It is a separate entry so the runtime review bundle
+carries no scorer code, and it ships no model SDK.
+
+`EvalCaseSchema` is `{ id, repo, base_sha, head_sha, dataset, exhaustive
+(default false), issues }`, where each issue is `{ id, path, start_line?, line,
+category?, severity?, description }`. Set `exhaustive` only when `issues` is the
+complete ground truth; precision is reported only then.
+
+`Judge` is `judge(issue, finding): Promise<{ same: boolean; reason: string }>`.
+The consumer chooses the model and credentials.
+
+`new ReviewEvalScorer({ judge, lineWindow? })` (default window 5).
+`score(case, review, { cost_usd, duration_ms })` matches one-to-one. A finding
+is a candidate for an issue when it shares the path and overlaps the issue's
+range widened by `lineWindow`, or has line 0. The judge sees only candidates,
+nearest first, one call at a time. Informational findings are neither matched
+nor false positives. The result has `matches`, `missed_issue_ids`,
+`unmatched_finding_indexes`, `recall`, `precision` (exhaustive cases only),
+`cost_usd` and `duration_ms`. Metrics with an empty denominator are undefined
+and omitted: recall for a case with no issues, precision for a review with no
+actionable findings.
+
+`aggregate(scores)` groups repeats by case and reports, per case and overall,
+mean and sample standard deviation (0 for one run) of recall, precision, cost
+and duration, plus union recall: the share of issues matched in at least one
+repeat. Runs and cases where a metric is undefined are excluded from its
+mean, standard deviation and union recall; when every run lacks it, the
+aggregate metric is omitted too, as is overall union recall for a dataset with
+no issues.
+
+```ts
+import { EvalCaseSchema, ReviewEvalScorer } from "@good-ground-collective/flight-rules/review/eval";
+
+const scorer = new ReviewEvalScorer({ judge: myJudge });
+const scores = [];
+for (const review of repeats) {
+  scores.push(await scorer.score(EvalCaseSchema.parse(raw), review, { cost_usd, duration_ms }));
+}
+const report = scorer.aggregate(scores);
+```
