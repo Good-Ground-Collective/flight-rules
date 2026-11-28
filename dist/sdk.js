@@ -2113,6 +2113,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["git commit", "git-commit"],
       ["git checkout", "git-checkout"],
       ["git push", "git-push"],
+      ["git merge", "git-merge"],
       ["commit-message", "commit-message"],
       ["branch-name", "branch-name"],
       ["check", "check"],
@@ -4646,6 +4647,14 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
   }
 };
 
+// src/git/git-executor/merge-errors.ts
+var DetachedHeadMergeError = class extends Error {
+  name = "DetachedHeadMergeError";
+  constructor() {
+    super("cannot merge into a detached HEAD \u2014 check out a branch first");
+  }
+};
+
 // src/operations/git-config-operations.ts
 var ConfigScopeSchema = z37.enum(configScopes);
 var ConfigSetInputSchema = z37.object({
@@ -4684,6 +4693,14 @@ var GitCheckoutInputSchema = z37.object({
   from: z37.string().optional()
 }).strict();
 var GitPushInputSchema = z37.object({ remote: z37.string().min(1).default("origin"), setUpstream: z37.boolean().default(true) }).strict();
+var GitMergeInputSchema = z37.object({ ref: z37.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z37.boolean().default(false) }).strict().superRefine((input, ctx) => {
+  if (input.ref === void 0 === !input.continue) {
+    ctx.addIssue({
+      code: "custom",
+      message: "pass exactly one of a ref to merge or --continue"
+    });
+  }
+});
 var CommitMessageOutputSchema = z37.object({ message: z37.string() });
 var BranchNameInputSchema = z37.object({ type: z37.string().min(1), scope: z37.string().min(1), description: z37.string().optional() }).strict();
 var ConfigOperationPolicySchema = z37.object({
@@ -4769,6 +4786,21 @@ var DefaultGitConfigOperations = class {
         GitPushInputSchema,
         z37.object({ branch: z37.string(), remote: z37.string(), setUpstream: z37.boolean() }),
         (input) => this.push(input)
+      ),
+      this.descriptor(
+        "git-merge",
+        "Merge a ref into the current branch in the launch checkout.",
+        ["write", "process"],
+        ["git", "merge"],
+        GitMergeInputSchema,
+        z37.object({
+          ref: z37.string().nullable(),
+          sha: z37.string(),
+          fastForward: z37.boolean(),
+          upToDate: z37.boolean(),
+          continued: z37.boolean()
+        }),
+        (input) => this.merge(input)
       ),
       this.descriptor(
         "commit-message",
@@ -4917,6 +4949,21 @@ var DefaultGitConfigOperations = class {
     };
     await this.props.git.push(spec);
     return spec;
+  }
+  async merge(input) {
+    if (await this.props.git.getCurrentBranch() === "HEAD") throw new DetachedHeadMergeError();
+    if (input.ref === void 0) {
+      await this.props.git.continueMerge();
+      return {
+        ref: null,
+        sha: await this.props.git.getCommitSha(),
+        fastForward: false,
+        upToDate: false,
+        continued: true
+      };
+    }
+    const result = await this.props.git.merge(input.ref);
+    return { ref: input.ref, sha: await this.props.git.getCommitSha(), ...result, continued: false };
   }
   message(input) {
     return new DefaultCommitMessageBuilder({

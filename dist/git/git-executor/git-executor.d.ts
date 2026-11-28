@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type BranchSpec } from "../branch-namer/branch-namer.js";
 export type { BranchSpec } from "../branch-namer/branch-namer.js";
+export { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
 type ExecFileFn = (file: string, args: readonly string[], options?: {
     cwd?: string;
     env?: NodeJS.ProcessEnv;
@@ -24,6 +25,11 @@ export declare const PushSpecSchema: z.ZodObject<{
     setUpstream: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strip>;
 export type PushSpec = z.input<typeof PushSpecSchema>;
+/** What a merge did to the current branch. */
+export interface MergeResult {
+    fastForward: boolean;
+    upToDate: boolean;
+}
 export declare const CommitSpecSchema: z.ZodObject<{
     message: z.ZodOptional<z.ZodString>;
     files: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -57,6 +63,10 @@ export interface GitExecutor {
     startBranch(spec: BranchSpec, from?: string): Promise<BranchStart>;
     getCurrentBranch(): Promise<string>;
     push(spec: PushSpec): Promise<void>;
+    /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
+    merge(ref: string): Promise<MergeResult>;
+    /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
+    continueMerge(): Promise<void>;
 }
 export declare class NodeGitExecutor implements GitExecutor {
     private readonly execFile;
@@ -72,6 +82,11 @@ export declare class NodeGitExecutor implements GitExecutor {
     startBranch(spec: BranchSpec, from?: string): Promise<BranchStart>;
     getCurrentBranch(): Promise<string>;
     push(spec: PushSpec): Promise<void>;
+    merge(ref: string): Promise<MergeResult>;
+    continueMerge(): Promise<void>;
+    private mergeInProgress;
+    private unmergedPaths;
+    private conflictMessage;
     private isDisposableWorktreeBranch;
     private defaultBranch;
     private succeeds;

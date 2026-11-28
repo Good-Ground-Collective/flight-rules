@@ -4264,6 +4264,23 @@ var BranchNamer = class {
 };
 var branchNamer = new BranchNamer();
 
+// src/git/git-executor/merge-errors.ts
+var MergeConflictError = class extends Error {
+  name = "MergeConflictError";
+};
+var NoMergeInProgressError = class extends Error {
+  name = "NoMergeInProgressError";
+  constructor() {
+    super("no merge in progress");
+  }
+};
+var DetachedHeadMergeError = class extends Error {
+  name = "DetachedHeadMergeError";
+  constructor() {
+    super("cannot merge into a detached HEAD \u2014 check out a branch first");
+  }
+};
+
 // src/git/git-executor/git-executor.ts
 var NodeGitExecutorPropsSchema = z28.object({
   cwd: z28.string().min(1).optional(),
@@ -4363,6 +4380,43 @@ var NodeGitExecutor = class {
     if (parsed.setUpstream) args.push("--set-upstream");
     args.push(parsed.remote, parsed.branch);
     await this.run(args);
+  }
+  async merge(ref) {
+    const before = await this.getCommitSha();
+    try {
+      await this.run(["merge", "--no-edit", "--", ref]);
+    } catch (error) {
+      if (await this.mergeInProgress()) {
+        throw new MergeConflictError(await this.conflictMessage(ref), { cause: error });
+      }
+      throw error;
+    }
+    const after = await this.getCommitSha();
+    if (after === before) return { fastForward: false, upToDate: true };
+    const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
+    const isMergeCommit = stdout.trim().split(/\s+/).length > 2;
+    return { fastForward: !isMergeCommit, upToDate: false };
+  }
+  async continueMerge() {
+    if (!await this.mergeInProgress()) throw new NoMergeInProgressError();
+    const unmerged = await this.unmergedPaths();
+    if (unmerged.length > 0) {
+      throw new MergeConflictError(
+        `unresolved conflicts remain in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``
+      );
+    }
+    await this.run(["commit", "--no-edit"]);
+  }
+  mergeInProgress() {
+    return this.succeeds(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  }
+  async unmergedPaths() {
+    const { stdout } = await this.run(["diff", "--name-only", "--diff-filter=U"]);
+    return stdout.split("\n").filter((path) => path !== "");
+  }
+  async conflictMessage(ref) {
+    const unmerged = await this.unmergedPaths();
+    return `merge of ${ref} stopped on conflicts in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``;
   }
   async isDisposableWorktreeBranch(current, from) {
     if (current === "HEAD") return false;
@@ -9100,6 +9154,14 @@ var GitCheckoutInputSchema = z47.object({
   from: z47.string().optional()
 }).strict();
 var GitPushInputSchema = z47.object({ remote: z47.string().min(1).default("origin"), setUpstream: z47.boolean().default(true) }).strict();
+var GitMergeInputSchema = z47.object({ ref: z47.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z47.boolean().default(false) }).strict().superRefine((input, ctx) => {
+  if (input.ref === void 0 === !input.continue) {
+    ctx.addIssue({
+      code: "custom",
+      message: "pass exactly one of a ref to merge or --continue"
+    });
+  }
+});
 var CommitMessageOutputSchema = z47.object({ message: z47.string() });
 var BranchNameInputSchema = z47.object({ type: z47.string().min(1), scope: z47.string().min(1), description: z47.string().optional() }).strict();
 var ConfigOperationPolicySchema = z47.object({
@@ -9185,6 +9247,21 @@ var DefaultGitConfigOperations = class {
         GitPushInputSchema,
         z47.object({ branch: z47.string(), remote: z47.string(), setUpstream: z47.boolean() }),
         (input) => this.push(input)
+      ),
+      this.descriptor(
+        "git-merge",
+        "Merge a ref into the current branch in the launch checkout.",
+        ["write", "process"],
+        ["git", "merge"],
+        GitMergeInputSchema,
+        z47.object({
+          ref: z47.string().nullable(),
+          sha: z47.string(),
+          fastForward: z47.boolean(),
+          upToDate: z47.boolean(),
+          continued: z47.boolean()
+        }),
+        (input) => this.merge(input)
       ),
       this.descriptor(
         "commit-message",
@@ -9333,6 +9410,21 @@ var DefaultGitConfigOperations = class {
     };
     await this.props.git.push(spec);
     return spec;
+  }
+  async merge(input) {
+    if (await this.props.git.getCurrentBranch() === "HEAD") throw new DetachedHeadMergeError();
+    if (input.ref === void 0) {
+      await this.props.git.continueMerge();
+      return {
+        ref: null,
+        sha: await this.props.git.getCommitSha(),
+        fastForward: false,
+        upToDate: false,
+        continued: true
+      };
+    }
+    const result = await this.props.git.merge(input.ref);
+    return { ref: input.ref, sha: await this.props.git.getCommitSha(), ...result, continued: false };
   }
   message(input) {
     return new DefaultCommitMessageBuilder({

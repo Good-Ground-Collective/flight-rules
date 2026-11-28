@@ -52,6 +52,7 @@ export declare class DefaultGitConfigOperations implements GitConfigOperations {
     private commit;
     private checkout;
     private push;
+    private merge;
     private message;
 }
 export {};

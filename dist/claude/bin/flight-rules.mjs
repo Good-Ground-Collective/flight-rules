@@ -30514,6 +30514,23 @@ var BranchNamer = class {
 };
 var branchNamer = new BranchNamer();
 
+// src/git/git-executor/merge-errors.ts
+var MergeConflictError = class extends Error {
+  name = "MergeConflictError";
+};
+var NoMergeInProgressError = class extends Error {
+  name = "NoMergeInProgressError";
+  constructor() {
+    super("no merge in progress");
+  }
+};
+var DetachedHeadMergeError = class extends Error {
+  name = "DetachedHeadMergeError";
+  constructor() {
+    super("cannot merge into a detached HEAD \u2014 check out a branch first");
+  }
+};
+
 // src/git/git-executor/git-executor.ts
 var NodeGitExecutorPropsSchema = external_exports.object({
   cwd: external_exports.string().min(1).optional(),
@@ -30613,6 +30630,43 @@ var NodeGitExecutor = class {
     if (parsed.setUpstream) args.push("--set-upstream");
     args.push(parsed.remote, parsed.branch);
     await this.run(args);
+  }
+  async merge(ref) {
+    const before = await this.getCommitSha();
+    try {
+      await this.run(["merge", "--no-edit", "--", ref]);
+    } catch (error62) {
+      if (await this.mergeInProgress()) {
+        throw new MergeConflictError(await this.conflictMessage(ref), { cause: error62 });
+      }
+      throw error62;
+    }
+    const after = await this.getCommitSha();
+    if (after === before) return { fastForward: false, upToDate: true };
+    const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
+    const isMergeCommit = stdout.trim().split(/\s+/).length > 2;
+    return { fastForward: !isMergeCommit, upToDate: false };
+  }
+  async continueMerge() {
+    if (!await this.mergeInProgress()) throw new NoMergeInProgressError();
+    const unmerged = await this.unmergedPaths();
+    if (unmerged.length > 0) {
+      throw new MergeConflictError(
+        `unresolved conflicts remain in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``
+      );
+    }
+    await this.run(["commit", "--no-edit"]);
+  }
+  mergeInProgress() {
+    return this.succeeds(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  }
+  async unmergedPaths() {
+    const { stdout } = await this.run(["diff", "--name-only", "--diff-filter=U"]);
+    return stdout.split("\n").filter((path3) => path3 !== "");
+  }
+  async conflictMessage(ref) {
+    const unmerged = await this.unmergedPaths();
+    return `merge of ${ref} stopped on conflicts in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``;
   }
   async isDisposableWorktreeBranch(current, from) {
     if (current === "HEAD") return false;
@@ -49165,6 +49219,14 @@ var GitCheckoutInputSchema = external_exports.object({
   from: external_exports.string().optional()
 }).strict();
 var GitPushInputSchema = external_exports.object({ remote: external_exports.string().min(1).default("origin"), setUpstream: external_exports.boolean().default(true) }).strict();
+var GitMergeInputSchema = external_exports.object({ ref: external_exports.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: external_exports.boolean().default(false) }).strict().superRefine((input2, ctx) => {
+  if (input2.ref === void 0 === !input2.continue) {
+    ctx.addIssue({
+      code: "custom",
+      message: "pass exactly one of a ref to merge or --continue"
+    });
+  }
+});
 var CommitMessageOutputSchema = external_exports.object({ message: external_exports.string() });
 var BranchNameInputSchema = external_exports.object({ type: external_exports.string().min(1), scope: external_exports.string().min(1), description: external_exports.string().optional() }).strict();
 var ConfigOperationPolicySchema = external_exports.object({
@@ -49250,6 +49312,21 @@ var DefaultGitConfigOperations = class {
         GitPushInputSchema,
         external_exports.object({ branch: external_exports.string(), remote: external_exports.string(), setUpstream: external_exports.boolean() }),
         (input2) => this.push(input2)
+      ),
+      this.descriptor(
+        "git-merge",
+        "Merge a ref into the current branch in the launch checkout.",
+        ["write", "process"],
+        ["git", "merge"],
+        GitMergeInputSchema,
+        external_exports.object({
+          ref: external_exports.string().nullable(),
+          sha: external_exports.string(),
+          fastForward: external_exports.boolean(),
+          upToDate: external_exports.boolean(),
+          continued: external_exports.boolean()
+        }),
+        (input2) => this.merge(input2)
       ),
       this.descriptor(
         "commit-message",
@@ -49398,6 +49475,21 @@ var DefaultGitConfigOperations = class {
     };
     await this.props.git.push(spec);
     return spec;
+  }
+  async merge(input2) {
+    if (await this.props.git.getCurrentBranch() === "HEAD") throw new DetachedHeadMergeError();
+    if (input2.ref === void 0) {
+      await this.props.git.continueMerge();
+      return {
+        ref: null,
+        sha: await this.props.git.getCommitSha(),
+        fastForward: false,
+        upToDate: false,
+        continued: true
+      };
+    }
+    const result = await this.props.git.merge(input2.ref);
+    return { ref: input2.ref, sha: await this.props.git.getCommitSha(), ...result, continued: false };
   }
   message(input2) {
     return new DefaultCommitMessageBuilder({
@@ -55011,6 +55103,20 @@ function createGitCommand(registry2) {
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
+  git.command("merge").exitOverride().argument("[ref]", "branch, tag or commit to merge into the current branch").option("--continue", "commit a conflicted merge once every path is resolved and staged", false).action(async (ref, opts) => {
+    const result = await operations.invoke(
+      "git-merge",
+      { ...ref === void 0 ? {} : { ref }, continue: opts.continue },
+      external_exports.object({
+        ref: external_exports.string().nullable(),
+        sha: external_exports.string(),
+        fastForward: external_exports.boolean(),
+        upToDate: external_exports.boolean(),
+        continued: external_exports.boolean()
+      })
+    );
+    process.stdout.write(JSON.stringify(result) + "\n");
+  });
   return git;
 }
 
@@ -55166,7 +55272,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.7.0";
+var appVersion = false ? "0.0.0-dev" : "3.8.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -55392,6 +55498,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["git commit", "git-commit"],
       ["git checkout", "git-checkout"],
       ["git push", "git-push"],
+      ["git merge", "git-merge"],
       ["commit-message", "commit-message"],
       ["branch-name", "branch-name"],
       ["check", "check"],
