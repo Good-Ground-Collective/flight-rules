@@ -12,6 +12,8 @@ vi.mock("node:fs", () => ({
 const makeMockExecutor = (): GitExecutor => ({
   stage: vi.fn().mockResolvedValue(undefined),
   commit: vi.fn().mockResolvedValue(undefined),
+  getHeadMessage: vi.fn().mockResolvedValue("feat(cli): previous\n\nFlight-Rules-Version: 1.0.0"),
+  amendSafety: vi.fn().mockResolvedValue(undefined),
   getCommitSha: vi.fn().mockResolvedValue("abc123"),
   checkout: vi.fn().mockResolvedValue("feat/25-sample"),
   startBranch: vi.fn().mockResolvedValue({ branch: "feat/25-sample", renamedFrom: null }),
@@ -45,7 +47,12 @@ describe("git commit command", () => {
     ]);
     expect(vi.mocked(executor.stage)).toHaveBeenCalledWith(["src/foo.ts"]);
     expect(vi.mocked(executor.commit)).toHaveBeenCalledOnce();
-    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith(expect.any(String), ["src/foo.ts"]);
+    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith({
+      message: expect.any(String),
+      all: false,
+      amend: false,
+      files: ["src/foo.ts"],
+    });
     expect(output).toHaveBeenCalledWith(expect.stringContaining('"sha":"abc123"') as string);
     output.mockRestore();
   });
@@ -102,10 +109,12 @@ describe("git commit command", () => {
       "add thing",
     ]);
     expect(vi.mocked(executor.stage)).toHaveBeenCalledWith(["src/foo.ts", "src/bar.ts"]);
-    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith(expect.any(String), [
-      "src/foo.ts",
-      "src/bar.ts",
-    ]);
+    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith({
+      message: expect.any(String),
+      all: false,
+      amend: false,
+      files: ["src/foo.ts", "src/bar.ts"],
+    });
     output.mockRestore();
   });
 
@@ -123,7 +132,12 @@ describe("git commit command", () => {
       "add thing",
     ]);
     expect(vi.mocked(executor.stage)).toHaveBeenCalledWith([]);
-    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith(expect.any(String), []);
+    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith({
+      message: expect.any(String),
+      all: false,
+      amend: false,
+      files: [],
+    });
     output.mockRestore();
   });
 

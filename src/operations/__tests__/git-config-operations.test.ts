@@ -299,3 +299,84 @@ describe("git and configuration operations", () => {
     }
   });
 });
+
+describe("git-commit --all and --amend", () => {
+  const registryFor = () =>
+    new MapOperationRegistry({
+      operations: createFlightRules({ cwd: repo, env }).gitConfigOperations().operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["write", "process"] }),
+    });
+  const message = { type: "fix", scope: "FRT-1", description: "first pass" };
+
+  it("commits tracked changes with --all and leaves untracked files out", async () => {
+    writeFileSync(join(repo, "tracked.txt"), "changed\n");
+    writeFileSync(join(repo, "untracked.txt"), "u\n");
+    await expect(registryFor().invoke("git-commit", { ...message, all: true })).resolves.toMatchObject({
+      status: "success",
+      data: { amended: false },
+    });
+    expect(git(repo, "show", "--name-only", "--format=", "HEAD")).toBe("tracked.txt");
+  });
+
+  it("rejects --all together with files at the operation schema", async () => {
+    writeFileSync(join(repo, "tracked.txt"), "changed\n");
+    const before = git(repo, "rev-parse", "HEAD");
+    await expect(
+      registryFor().invoke("git-commit", { ...message, all: true, files: ["tracked.txt"] }),
+    ).rejects.toThrow(/all cannot be combined with files/);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  it("keeps HEAD's message with a bare --amend and changes the SHA but not the parent", async () => {
+    const parent = git(repo, "rev-parse", "HEAD");
+    const registry = registryFor();
+    writeFileSync(join(repo, "tracked.txt"), "first\n");
+    await registry.invoke("git-commit", { ...message, all: true });
+    const first = git(repo, "rev-parse", "HEAD");
+    writeFileSync(join(repo, "tracked.txt"), "more\n");
+    const result = await registry.invoke("git-commit", { amend: true, all: true });
+    expect(result).toMatchObject({
+      status: "success",
+      data: { amended: true, message: expect.stringContaining("fix(FRT-1): first pass") },
+    });
+    expect(git(repo, "rev-parse", "HEAD")).not.toBe(first);
+    expect(git(repo, "rev-parse", "HEAD~1")).toBe(parent);
+  });
+
+  it("rebuilds the message when message flags are given", async () => {
+    const registry = registryFor();
+    writeFileSync(join(repo, "tracked.txt"), "first\n");
+    await registry.invoke("git-commit", { ...message, all: true });
+    await expect(
+      registry.invoke("git-commit", {
+        type: "feat",
+        scope: "FRT-2",
+        description: "second pass",
+        amend: true,
+      }),
+    ).resolves.toMatchObject({ status: "success", data: { amended: true } });
+    expect(git(repo, "log", "-1", "--format=%s")).toBe("feat(FRT-2): second pass");
+  });
+
+  it("requires the full type, scope and description set when amending with a message flag", async () => {
+    const before = git(repo, "rev-parse", "HEAD");
+    await expect(
+      registryFor().invoke("git-commit", { amend: true, type: "fix" }),
+    ).rejects.toThrow(/scope is required/);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  it("refuses to amend a published HEAD unless forced", async () => {
+    git(repo, "push", "-q", "origin", "main");
+    git(repo, "fetch", "-q", "origin");
+    const registry = registryFor();
+    const before = git(repo, "rev-parse", "HEAD");
+    const refused = await registry.invoke("git-commit", { amend: true });
+    expect(refused.status).not.toBe("success");
+    expect(git(repo, "rev-parse", "HEAD")).toBe(before);
+    await expect(registry.invoke("git-commit", { amend: true, force: true })).resolves.toMatchObject({
+      status: "success",
+      data: { amended: true },
+    });
+  });
+});
