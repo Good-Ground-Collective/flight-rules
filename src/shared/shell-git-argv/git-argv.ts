@@ -17,7 +17,21 @@ export interface GitMessageFile {
   resolved: boolean;
 }
 
+/**
+ * One message-carrying flag in a git invocation, in any spelling git accepts.
+ * `start` and `width` locate its tokens in `args`; `leading` holds the boolean
+ * short flags written in the same cluster, such as the `a` of `-am`.
+ */
+export interface GitMessageFlag {
+  kind: "message" | "file";
+  value: string;
+  start: number;
+  width: number;
+  leading: string;
+}
+
 interface GitArgvProps {
+  globals: string[];
   subcommand: string | undefined;
   args: string[];
   argsUnresolved: boolean[];
@@ -30,6 +44,8 @@ interface GitArgvProps {
  * `-C` option is applied in order.
  */
 export class GitArgv {
+  /** The global options written between `git` and the subcommand. */
+  readonly globals: string[];
   /** The git subcommand, or undefined when the invocation names none. */
   readonly subcommand: string | undefined;
   /** The tokens after the subcommand. */
@@ -39,6 +55,7 @@ export class GitArgv {
   private readonly argsUnresolved: boolean[];
 
   private constructor(props: GitArgvProps) {
+    this.globals = props.globals;
     this.subcommand = props.subcommand;
     this.args = props.args;
     this.argsUnresolved = props.argsUnresolved;
@@ -56,12 +73,50 @@ export class GitArgv {
     return undefined;
   }
 
+  /** Every `-m` and `-F` flag before a bare `--`, in the order written. */
+  messageFlags(): GitMessageFlag[] {
+    const flags: GitMessageFlag[] = [];
+    for (let i = 0; i < this.args.length; i++) {
+      const arg = this.args[i] ?? "";
+      if (arg === "--") break;
+      const flag = this.messageFlagAt(arg, this.args[i + 1], i);
+      if (flag === undefined) continue;
+      flags.push(flag);
+      i += flag.width - 1;
+    }
+    return flags;
+  }
+
+  /** The absolute location of a message file named relative to the effective directory, or undefined when it cannot be known. */
+  resolveMessagePath(value: string): string | undefined {
+    if (isAbsolute(value)) return value;
+    if (this.dir === undefined) return undefined;
+    return resolve(this.dir, value);
+  }
+
+  private messageFlagAt(arg: string, next: string | undefined, start: number): GitMessageFlag | undefined {
+    const long = /^--(message|file)(?:=([\s\S]*))?$/.exec(arg);
+    if (long !== null) {
+      const kind = long[1] === "message" ? "message" : "file";
+      if (long[2] !== undefined) return { kind, value: long[2], start, width: 1, leading: "" };
+      if (next === undefined) return undefined;
+      return { kind, value: next, start, width: 2, leading: "" };
+    }
+    const short = /^-([aenqvsiopz]*)([mF])([\s\S]*)$/.exec(arg);
+    if (short === null) return undefined;
+    const kind = short[2] === "m" ? "message" : "file";
+    const leading = short[1] ?? "";
+    const attached = short[3] ?? "";
+    if (attached !== "") return { kind, value: attached, start, width: 1, leading };
+    if (next === undefined) return undefined;
+    return { kind, value: next, start, width: 2, leading };
+  }
+
   private locate(value: string | undefined, unresolved: boolean): GitMessageFile | undefined {
     if (value === undefined) return undefined;
     if (unresolved || value === "-") return { path: value, resolved: false };
-    if (isAbsolute(value)) return { path: value, resolved: true };
-    if (this.dir === undefined) return { path: value, resolved: false };
-    return { path: resolve(this.dir, value), resolved: true };
+    const path = this.resolveMessagePath(value);
+    return path === undefined ? { path: value, resolved: false } : { path, resolved: true };
   }
 
   /** The git invocation in `segment`, or undefined when the segment runs another program. `cwd` is where the command starts. */
@@ -73,6 +128,7 @@ export class GitArgv {
     if (program === undefined || !gitProgram.test(program)) return undefined;
     i++;
 
+    const globalsStart = i;
     let dir = cwd;
     while (i < tokens.length && (tokens[i] ?? "").startsWith("-")) {
       if (tokens[i] === "-C") {
@@ -82,6 +138,7 @@ export class GitArgv {
     }
 
     return new GitArgv({
+      globals: tokens.slice(globalsStart, i),
       subcommand: tokens[i],
       args: tokens.slice(i + 1),
       argsUnresolved: unresolved.slice(i + 1),

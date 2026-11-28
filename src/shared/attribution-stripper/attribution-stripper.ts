@@ -20,7 +20,7 @@ const attributionLine = new RegExp(String.raw`(?:^|\r?\n)[ \t]*${trailerText}${l
 
 /** Commands whose text carries a commit message or a PR body. */
 const messageCommand =
-  /(^|[\s;&|(])(?:git\b[^\n;&|]*\bcommit\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+commit|pr\s+create)\b)/;
+  /(^|[\s;&|(])(?:git\b[^\n;&|]*\b(?:commit|merge)\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+(?:commit|raw)|pr\s+create)\b)/;
 
 /**
  * Removes the attribution trailers Claude Code appends to commits and PR

@@ -28,6 +28,20 @@ describe("PreBashHook", () => {
     expect(out).toMatchObject({ hookSpecificOutput: { updatedInput: { command: 'FLIGHT_RULES_RAW_GIT=1 git commit -m "fix: x"' } } });
   });
 
+  it("strips attribution from a raw git commit whose reason holds shell operators", () => {
+    const hook = new PreBashHook({ guard: new CommitGuard({ isConfigured: () => true, env: {} }) });
+    const out = hook.handle(bash(`flight-rules git raw --reason "a; b | c" -- commit -m "fix: x\n\n${trailer}"`));
+    expect(out).toMatchObject({
+      hookSpecificOutput: { updatedInput: { command: 'flight-rules git raw --reason "a; b | c" -- commit -m "fix: x"' } },
+    });
+  });
+
+  it("strips attribution from a merge message", () => {
+    const hook = new PreBashHook({ guard: new CommitGuard({ isConfigured: () => true, env: {} }) });
+    const out = hook.handle(bash(`git merge -m "merge: x\n\n${trailer}" topic`));
+    expect(out).toMatchObject({ hookSpecificOutput: { updatedInput: { command: 'git merge -m "merge: x" topic' } } });
+  });
+
   it("returns nothing for commands with nothing to change", () => {
     const hook = new PreBashHook({ guard: new CommitGuard({ isConfigured: () => false, env: {} }) });
     expect(hook.handle(bash("git status"))).toBeUndefined();

@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
-import { Command, Option } from "commander";
+import { Command, CommanderError, Option } from "commander";
 import { semanticTypes } from "../../semantic-types.js";
 import { z } from "zod";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
+import { NodeGitPassthrough } from "../../git-passthrough/git-passthrough.js";
+import { RawGitInvocation } from "../../raw-git-invocation/raw-git-invocation.js";
+import { RawGitReasonSchema } from "../../raw-git-invocation/raw-git-reason.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
 
 // eslint-disable-next-line preflight/no-loose-functions -- collect is module-level behaviour awaiting a home on a service; tracked in KAN-39
@@ -38,6 +41,10 @@ type GitPushOptions = {
 
 type GitMergeOptions = {
   continue: boolean;
+};
+
+type GitRawOptions = {
+  reason: string;
 };
 
 export function createGitCommand(registry: OperationRegistry): Command {
@@ -160,6 +167,30 @@ export function createGitCommand(registry: OperationRegistry): Command {
         }),
       );
       process.stdout.write(JSON.stringify(result) + "\n");
+    });
+
+  git
+    .command("raw")
+    .exitOverride()
+    .description(
+      "run git as given, recording why. Commit and merge messages from -m and -F lose Claude attribution (-F files are copied, never edited) and the commit gains a Flight-Rules-Raw trailer. Reused messages (-c, -C, --fixup, --squash, --amend without a message) are kept as they are. Other subcommands run unchanged. CLI only; never an MCP tool",
+    )
+    .requiredOption("--reason <reason>", "why raw git is needed; one line, recorded on the commit")
+    .argument("<git-args...>", "arguments for git, after a literal --")
+    .action(async (gitArgs: string[], opts: GitRawOptions) => {
+      const reason = RawGitReasonSchema.safeParse(opts.reason);
+      if (!reason.success) {
+        process.stderr.write(`error: ${reason.error.issues[0]?.message ?? "invalid --reason"}\n`);
+        throw new CommanderError(1, "flight-rules.git-raw-reason", "");
+      }
+      const prepared = new RawGitInvocation({ args: gitArgs, reason: reason.data }).prepare();
+      try {
+        if (prepared.note !== undefined) process.stderr.write(`${prepared.note}\n`);
+        const code = await new NodeGitPassthrough().run(prepared.args);
+        if (code !== 0) throw new CommanderError(code, "flight-rules.git-raw", "");
+      } finally {
+        prepared.cleanup();
+      }
     });
 
   return git;

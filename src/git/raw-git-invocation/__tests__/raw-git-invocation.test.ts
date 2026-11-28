@@ -1,0 +1,127 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { RawGitInvocation } from "../raw-git-invocation.js";
+import { RawGitMessageFileError } from "../raw-git-errors.js";
+
+const attribution = "Co-Authored-By: Claude <noreply@anthropic.com>";
+const trailer = ["--trailer", "Flight-Rules-Raw: r"];
+
+describe("RawGitInvocation", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "fr-raw-invocation-"));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const prepare = (args: string[], extra: { readStdin?: () => string } = {}) =>
+    new RawGitInvocation({ args, reason: "r", cwd: root, ...extra }).prepare();
+
+  it.each([
+    ["-m x -m attribution", ["commit", "-m", "x", "-m", attribution]],
+    ["-mx", ["commit", "-mx", "-m", attribution]],
+    ["--message x", ["commit", "--message", "x", "--message", attribution]],
+    ["--message=x", ["commit", "--message=x", `--message=${attribution}`]],
+    ["-m with one attributed value", ["commit", "-m", `x\n\n${attribution}`]],
+  ])("strips and drops empty values for %s", (_name, args) => {
+    const prepared = prepare(args);
+    expect(prepared.args).toEqual(["commit", "-m", "x", ...trailer]);
+    expect(prepared.note).toBeUndefined();
+  });
+
+  it("keeps other flags and the global options in place", () => {
+    const prepared = prepare(["-C", root, "commit", "--amend", "-m", "x", "--allow-empty"]);
+    expect(prepared.args).toEqual(["-C", root, "commit", "--amend", "-m", "x", "--allow-empty", ...trailer]);
+  });
+
+  it("keeps the all flag of a clustered -am", () => {
+    expect(prepare(["commit", "-am", `x\n\n${attribution}`]).args).toEqual(["commit", "-a", "-m", "x", ...trailer]);
+  });
+
+  it("leaves text after a bare -- alone", () => {
+    expect(prepare(["commit", "-m", "x", "--", "-mfile"]).args).toEqual(["commit", "-m", "x", "--", "-mfile", ...trailer]);
+  });
+
+  it.each([
+    ["-F path", (path: string) => ["-F", path]],
+    ["-Fpath", (path: string) => [`-F${path}`]],
+    ["--file path", (path: string) => ["--file", path]],
+    ["--file=path", (path: string) => [`--file=${path}`]],
+  ])("commits from an attribution-free copy of the file for %s", (_name, flag) => {
+    const original = join(root, "msg.txt");
+    writeFileSync(original, `feat: x\n\nbody\n\n${attribution}\n`);
+    const prepared = prepare(["commit", ...flag(original)]);
+    const copy = prepared.args[2] as string;
+
+    expect(prepared.args.slice(0, 2)).toEqual(["commit", "-F"]);
+    expect(prepared.args.slice(3)).toEqual(trailer);
+    expect(copy).not.toBe(original);
+    expect(readFileSync(copy, "utf8")).toBe("feat: x\n\nbody\n");
+    expect(readFileSync(original, "utf8")).toContain(attribution);
+
+    prepared.cleanup();
+    expect(existsSync(copy)).toBe(false);
+  });
+
+  it("resolves a relative -F against the -C directories", () => {
+    mkdirSync(join(root, "sub"));
+    writeFileSync(join(root, "sub", "msg.txt"), `x\n${attribution}\n`);
+    const prepared = prepare(["-C", "sub", "commit", "-F", "msg.txt"]);
+    expect(readFileSync(prepared.args[4] as string, "utf8")).toBe("x\n");
+    prepared.cleanup();
+  });
+
+  it("reads standard input for -F -", () => {
+    const prepared = prepare(["commit", "-F", "-"], { readStdin: () => `x\n\n${attribution}\n` });
+    expect(readFileSync(prepared.args[2] as string, "utf8")).toBe("x\n");
+    prepared.cleanup();
+  });
+
+  it("fails on an unreadable message file", () => {
+    expect(() => prepare(["commit", "-F", join(root, "missing.txt")])).toThrow(RawGitMessageFileError);
+  });
+
+  it("adds the trailer to a merge as a final -m paragraph", () => {
+    const prepared = prepare(["merge", "--no-ff", "-m", `merge x\n\n${attribution}`, "topic"]);
+    expect(prepared.args).toEqual(["merge", "--no-ff", "-m", "merge x", "topic", "-m", "Flight-Rules-Raw: r"]);
+  });
+
+  it("adds the trailer to the copy of a merge message file", () => {
+    const original = join(root, "m.txt");
+    writeFileSync(original, `merge x\n${attribution}\n`);
+    const prepared = prepare(["merge", "-F", original, "topic"]);
+    expect(readFileSync(prepared.args[2] as string, "utf8")).toBe("merge x\n\nFlight-Rules-Raw: r\n");
+    prepared.cleanup();
+  });
+
+  it("gives a merge without a message no trailer", () => {
+    const prepared = prepare(["merge", "--no-edit", "topic"]);
+    expect(prepared.args).toEqual(["merge", "--no-edit", "topic"]);
+    expect(prepared.note).toBeUndefined();
+  });
+
+  it("keeps a commit that reuses a message as it is", () => {
+    expect(prepare(["commit", "--amend", "--no-edit"]).args).toEqual(["commit", "--amend", "--no-edit"]);
+    expect(prepare(["commit", "-C", "HEAD"]).args).toEqual(["commit", "-C", "HEAD"]);
+  });
+
+  it("runs a subcommand that writes no message unchanged with a note", () => {
+    const prepared = prepare(["status", "-m", "x"]);
+    expect(prepared.args).toEqual(["status", "-m", "x"]);
+    expect(prepared.note).toBe("flight-rules: `git status` writes no message; plain git is fine.");
+  });
+
+  it.each([[""], ["   "], ["a\nb"], ["a\r\nb"]])("rejects the reason %j", (reason) => {
+    expect(() => new RawGitInvocation({ args: ["status"], reason, cwd: root })).toThrow();
+  });
+
+  it("records a trimmed reason", () => {
+    const prepared = new RawGitInvocation({ args: ["commit", "-m", "x"], reason: "  why  ", cwd: root }).prepare();
+    expect(prepared.args).toEqual(["commit", "-m", "x", "--trailer", "Flight-Rules-Raw: why"]);
+  });
+});

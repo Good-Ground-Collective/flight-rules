@@ -189,6 +189,11 @@ const excludedRoutes = [
       "Starts a local stdio transport whose operations are registered from the shared catalog.",
   },
   {
+    path: ["git", "raw"],
+    aliases: [],
+    reason: "Runs host git with inherited stdio; deliberately not an operation so it is never served over MCP.",
+  },
+  {
     path: ["hook", "pre-bash"],
     aliases: ["guard-commit"],
     reason: "Consumes Claude hook payloads and governs host shell commands.",
