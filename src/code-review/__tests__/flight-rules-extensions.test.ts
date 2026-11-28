@@ -195,15 +195,6 @@ describe("fileCoverageProblems", () => {
     ).toEqual(["file coverage lists a.ts twice"]);
   });
 
-  it("does not require deleted files and uses the new path for renames", () => {
-    expect(
-      policy.fileCoverageProblems({
-        review: withFiles(["new.ts"]),
-        changedPaths: ["new.ts"],
-      }),
-    ).toEqual([]);
-  });
-
   it("returns early when the extension is missing or invalid", () => {
     expect(
       policy.fileCoverageProblems({
@@ -268,6 +259,30 @@ describe("withExtension", () => {
       fr.properties.charterCoverage.properties.mandates.items.properties.state
         .enum,
     ).toEqual(["reviewed", "waived", "not_applicable"]);
+  });
+
+  it("matches the JSON Schema of the restricted extension schema for the same options", () => {
+    const restricted = FlightRulesExtensionSchema.extend({
+      charterCoverage: z.strictObject({
+        charters: z.array(z.string().min(1)).min(1),
+        mandates: z.array(
+          MandateCoverageSchema.extend({ state: z.enum(["reviewed"]) }),
+        ),
+      }),
+      lint: z.strictObject({
+        status: z.enum(["ran"]),
+        detail: z.string().min(1).max(2000),
+      }),
+    });
+    const { $schema, ...expected } = z.toJSONSchema(restricted, {
+      target: "draft-07",
+    });
+    expect($schema).toBeDefined();
+    const out = policy.withExtension(transport, {
+      lintStatuses: ["ran"],
+      mandateStates: ["reviewed"],
+    });
+    expect(flightRules(out)).toEqual(expected);
   });
 
   it("keeps all states by default and rejects a malformed transport schema", () => {

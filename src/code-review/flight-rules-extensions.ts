@@ -93,7 +93,11 @@ export interface ReviewExtensionPolicy {
     charters: string[];
     options?: FlightRulesExtensionOptions;
   }): string[];
-  /** Changed paths the reviewer did not account for in `coverage.files`, and duplicate entries. */
+  /**
+   * Changed paths the reviewer did not account for in `coverage.files`, and duplicate entries.
+   * Callers pass the changed paths as they are at the head: renamed files under their new path,
+   * deleted files left out.
+   */
   fileCoverageProblems(input: {
     review: z.input<typeof ReviewLikeSchema>;
     changedPaths: string[];
@@ -121,9 +125,10 @@ export class FlightRulesExtensions implements ReviewExtensionPolicy {
       problems.push(
         `the reviewer reported an incomplete review: ${review.incomplete_reason || "no reason given"}`,
       );
-    const parsed = FlightRulesExtensionSchema.safeParse(
-      review.extensions?.flight_rules,
-    );
+    const parsed = this.extensionSchema({
+      lintStatuses: [...lintStatuses],
+      mandateStates: [...mandateStates],
+    }).safeParse(review.extensions?.flight_rules);
     if (!parsed.success) {
       problems.push(
         `extensions.flight_rules is missing or invalid: ${parsed.error.issues[0]?.message ?? "unknown"}`,
@@ -192,17 +197,9 @@ export class FlightRulesExtensions implements ReviewExtensionPolicy {
     const { lintStatuses: lint, mandateStates: states } = this.resolve(
       OptionsSchema.parse(options ?? {}),
     );
-    const restricted = FlightRulesExtensionSchema.extend({
-      charterCoverage: z.strictObject({
-        charters: z.array(z.string().min(1)).min(1),
-        mandates: z.array(
-          MandateCoverageSchema.extend({ state: z.enum(states) }),
-        ),
-      }),
-      lint: z.strictObject({
-        status: z.enum(lint),
-        detail: z.string().min(1).max(2000),
-      }),
+    const restricted = this.extensionSchema({
+      lintStatuses: lint,
+      mandateStates: states,
     });
     const extension: Record<string, unknown> = {
       ...z.toJSONSchema(restricted, { target: "draft-07" }),
@@ -221,6 +218,26 @@ export class FlightRulesExtensions implements ReviewExtensionPolicy {
       },
       required: [...new Set([...transport.required, "extensions"])],
     };
+  }
+
+  private extensionSchema(allowed: {
+    lintStatuses: LintStatus[];
+    mandateStates: MandateState[];
+  }) {
+    return FlightRulesExtensionSchema.extend({
+      charterCoverage: z.strictObject({
+        charters: z.array(z.string().min(1)).min(1),
+        mandates: z.array(
+          MandateCoverageSchema.extend({
+            state: z.enum(allowed.mandateStates),
+          }),
+        ),
+      }),
+      lint: z.strictObject({
+        status: z.enum(allowed.lintStatuses),
+        detail: z.string().min(1).max(2000),
+      }),
+    });
   }
 
   private resolve(options: z.output<typeof OptionsSchema> | undefined): {
