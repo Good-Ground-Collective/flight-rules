@@ -25,6 +25,7 @@ export interface IssueMatch {
   reason: string;
 }
 export interface CaseScore {
+  dataset: string;
   case_id: string;
   exhaustive: boolean;
   issue_count: number;
@@ -41,13 +42,14 @@ export interface MetricSummary {
   stddev: number;
 }
 export interface CaseAggregate {
+  dataset: string;
   case_id: string;
   runs: number;
   recall?: MetricSummary;
   union_recall?: number;
   precision?: MetricSummary;
-  cost_usd: MetricSummary;
-  duration_ms: MetricSummary;
+  cost_usd?: MetricSummary;
+  duration_ms?: MetricSummary;
 }
 export interface AggregateReport {
   cases: CaseAggregate[];
@@ -56,8 +58,8 @@ export interface AggregateReport {
     recall?: MetricSummary;
     union_recall?: number;
     precision?: MetricSummary;
-    cost_usd: MetricSummary;
-    duration_ms: MetricSummary;
+    cost_usd?: MetricSummary;
+    duration_ms?: MetricSummary;
   };
 }
 
@@ -121,6 +123,7 @@ export class ReviewEvalScorer {
     const actionable = this.actionableIndexes(parsedReview.findings);
     const unmatched = actionable.filter((index) => !claimed.has(index));
     const score: CaseScore = {
+      dataset: parsedCase.dataset,
       case_id: parsedCase.id,
       exhaustive: parsedCase.exhaustive,
       issue_count: parsedCase.issues.length,
@@ -149,11 +152,13 @@ export class ReviewEvalScorer {
     const byCase = new Map<string, CaseScore[]>();
 
     for (const run of runs) {
-      byCase.set(run.case_id, [...(byCase.get(run.case_id) ?? []), run]);
+      const key = JSON.stringify([run.dataset, run.case_id]);
+
+      byCase.set(key, [...(byCase.get(key) ?? []), run]);
     }
 
-    const summaries = [...byCase.entries()].map(([caseId, caseRuns]) =>
-      this.summarize(caseId, caseRuns),
+    const summaries = [...byCase.values()].map((caseRuns) =>
+      this.summarize(caseRuns),
     );
     const matchedAcrossCases = summaries.reduce(
       (sum, entry) => sum + entry.unionMatched,
@@ -171,13 +176,13 @@ export class ReviewEvalScorer {
         ...this.recallSummary(runs),
         ...this.unionRecall(matchedAcrossCases, issuesAcrossCases),
         ...this.precisionSummary(runs),
-        cost_usd: this.summary(runs.map((run) => run.cost_usd)),
-        duration_ms: this.summary(runs.map((run) => run.duration_ms)),
+        ...this.costSummary(runs),
       },
     };
   }
 
-  private summarize(caseId: string, runs: CaseScore[]): CaseSummary {
+  private summarize(runs: CaseScore[]): CaseSummary {
+    const [first] = runs;
     const matchedIssues = new Set(
       runs.flatMap((run) => run.matches.map((match) => match.issue_id)),
     );
@@ -187,14 +192,28 @@ export class ReviewEvalScorer {
       unionMatched: matchedIssues.size,
       issueCount,
       aggregate: {
-        case_id: caseId,
+        dataset: first?.dataset ?? "",
+        case_id: first?.case_id ?? "",
         runs: runs.length,
         ...this.recallSummary(runs),
         ...this.unionRecall(matchedIssues.size, issueCount),
         ...this.precisionSummary(runs),
-        cost_usd: this.summary(runs.map((run) => run.cost_usd)),
-        duration_ms: this.summary(runs.map((run) => run.duration_ms)),
+        ...this.costSummary(runs),
       },
+    };
+  }
+
+  private costSummary(runs: CaseScore[]): {
+    cost_usd?: MetricSummary;
+    duration_ms?: MetricSummary;
+  } {
+    if (runs.length === 0) {
+      return {};
+    }
+
+    return {
+      cost_usd: this.summary(runs.map((run) => run.cost_usd)),
+      duration_ms: this.summary(runs.map((run) => run.duration_ms)),
     };
   }
 
@@ -226,7 +245,7 @@ export class ReviewEvalScorer {
   private summary(values: number[]): MetricSummary {
     const parsed = ScoreListSchema.parse(values);
     const mean =
-      parsed.reduce((sum, value) => sum + value, 0) / (parsed.length || 1);
+      parsed.reduce((sum, value) => sum + value, 0) / parsed.length;
 
     if (parsed.length < 2) {
       return { mean, stddev: 0 };

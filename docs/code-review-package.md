@@ -217,13 +217,16 @@ nor false positives. The result has `matches`, `missed_issue_ids`,
 and omitted: recall for a case with no issues, precision for a review with no
 actionable findings.
 
-`aggregate(scores)` groups repeats by case and reports, per case and overall,
+`score` also returns the case's `dataset`. `aggregate(scores)` groups repeats by
+dataset and case id, so equal case ids in different datasets stay separate, and reports, per case and overall,
 mean and sample standard deviation (0 for one run) of recall, precision, cost
 and duration, plus union recall: the share of issues matched in at least one
 repeat. Runs and cases where a metric is undefined are excluded from its
 mean, standard deviation and union recall; when every run lacks it, the
 aggregate metric is omitted too, as is overall union recall for a dataset with
-no issues.
+no issues. Aggregating an empty list omits every metric, cost and duration
+included. An issue's `start_line`, when present, must not exceed a positive
+`line`; a file-level issue (`line: 0`) has no `start_line`.
 
 ```ts
 import { EvalCaseSchema, ReviewEvalScorer } from "@good-ground-collective/flight-rules/review/eval";

@@ -203,10 +203,10 @@ describe("ReviewEvalScorer", () => {
     expect(only?.recall?.mean).toBe(0.5);
     expect(only?.recall?.stddev).toBe(0);
     expect(only?.union_recall).toBe(1);
-    expect(only?.cost_usd.mean).toBe(2);
-    expect(only?.cost_usd.stddev).toBeCloseTo(Math.SQRT2, 10);
+    expect(only?.cost_usd?.mean).toBe(2);
+    expect(only?.cost_usd?.stddev).toBeCloseTo(Math.SQRT2, 10);
     expect(report.overall.union_recall).toBe(1);
-    expect(report.overall.duration_ms.mean).toBe(200);
+    expect(report.overall.duration_ms?.mean).toBe(200);
     expect(report.overall.precision?.mean).toBe(1);
   });
 
@@ -257,7 +257,7 @@ describe("ReviewEvalScorer", () => {
     expect(onlyEmpty.overall.recall).toBeUndefined();
     expect(onlyEmpty.overall.union_recall).toBeUndefined();
     expect(onlyEmpty.overall.precision).toBeUndefined();
-    expect(onlyEmpty.overall.cost_usd.mean).toBe(0.5);
+    expect(onlyEmpty.overall.cost_usd?.mean).toBe(0.5);
     expect(mixed.overall.recall?.mean).toBe(0.25);
     expect(mixed.overall.precision?.mean).toBe(1);
     expect(mixed.overall.union_recall).toBe(0.5);
@@ -274,5 +274,90 @@ describe("ReviewEvalScorer", () => {
 
     expect(report.overall.cost_usd).toEqual({ mean: 0.5, stddev: 0 });
     expect(report.overall.precision).toBeUndefined();
+  });
+
+  it("omits every metric when aggregating no runs", () => {
+    const scorer = new ReviewEvalScorer({ judge: new SubjectJudge() });
+
+    const report = scorer.aggregate([]);
+
+    expect(report.cases).toEqual([]);
+    expect(report.overall).toEqual({ runs: 0 });
+  });
+
+  it("keeps equal case ids from different datasets separate", async () => {
+    const scorer = new ReviewEvalScorer({ judge: new SubjectJudge() });
+    const first = makeCase({ dataset: "alpha" });
+    const second = makeCase({ dataset: "beta" });
+    const runs = [
+      await scorer.score(first, makeReview([action("i1", 10)]), meta),
+      await scorer.score(second, makeReview([action("i2", 40)]), meta),
+    ];
+
+    const report = scorer.aggregate(runs);
+
+    expect(report.cases.map((entry) => entry.dataset)).toEqual([
+      "alpha",
+      "beta",
+    ]);
+    expect(report.cases.map((entry) => entry.union_recall)).toEqual([
+      0.5, 0.5,
+    ]);
+    expect(report.overall.union_recall).toBe(0.5);
+  });
+
+  it("matches a multi-line issue by an overlapping range and excludes one just outside the window", async () => {
+    const judge = new SubjectJudge();
+    const scorer = new ReviewEvalScorer({ judge, lineWindow: 5 });
+    const evalCase = makeCase({
+      issues: [
+        {
+          id: "span",
+          path: "src/a.ts",
+          start_line: 20,
+          line: 30,
+          description: "Spans lines.",
+        },
+      ],
+    });
+    const overlapping: NewFinding = {
+      ...action("span", 28),
+      start_line: 25,
+    };
+    const justOutside: NewFinding = { ...action("span", 41), start_line: 36 };
+    const justInside: NewFinding = { ...action("span", 40), start_line: 35 };
+
+    await scorer.score(evalCase, makeReview([justOutside]), meta);
+    const outside = judge.calls.length;
+    const hit = await scorer.score(evalCase, makeReview([overlapping]), meta);
+    await scorer.score(evalCase, makeReview([justInside]), meta);
+
+    expect(outside).toBe(0);
+    expect(hit.matches.map((match) => match.issue_id)).toEqual(["span"]);
+    expect(judge.calls).toEqual(["span:28", "span:40"]);
+  });
+
+  it("offers every same-path finding for a file-level issue", async () => {
+    const judge = new SubjectJudge();
+    const scorer = new ReviewEvalScorer({ judge });
+    const evalCase = makeCase({
+      issues: [
+        {
+          id: "file",
+          path: "src/a.ts",
+          line: 0,
+          description: "Whole file.",
+        },
+      ],
+    });
+
+    const score = await scorer.score(
+      evalCase,
+      makeReview([action("x", 200), action("file", 90)]),
+      meta,
+    );
+
+    expect(judge.calls).toEqual(["file:200", "file:90"]);
+    expect(score.matches.map((match) => match.finding_index)).toEqual([1]);
   });
 });

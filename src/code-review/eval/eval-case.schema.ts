@@ -23,7 +23,16 @@ export const EvalIssueSchema = z.strictObject({
     .string()
     .min(1)
     .describe("What is wrong, in the words a judge compares against."),
-});
+}).refine(
+  (issue) =>
+    issue.start_line === undefined ||
+    (issue.line > 0 && issue.start_line <= issue.line),
+  {
+    message:
+      "start_line must not exceed a positive line anchor; a file-level issue (line 0) has no start_line",
+    path: ["start_line"],
+  },
+);
 export const EvalCaseSchema = z.strictObject({
   id: z.string().min(1),
   repo: z.string().min(1),
