@@ -1376,19 +1376,16 @@ var FlightRulesExtensions = class {
     };
   }
   extensionSchema(allowed) {
+    const { charterCoverage, lint } = FlightRulesExtensionSchema.shape;
     return FlightRulesExtensionSchema.extend({
-      charterCoverage: z10.strictObject({
-        charters: z10.array(z10.string().min(1)).min(1),
+      charterCoverage: charterCoverage.extend({
         mandates: z10.array(
           MandateCoverageSchema.extend({
             state: z10.enum(allowed.mandateStates)
           })
         )
       }),
-      lint: z10.strictObject({
-        status: z10.enum(allowed.lintStatuses),
-        detail: z10.string().min(1).max(2e3)
-      })
+      lint: lint.extend({ status: z10.enum(allowed.lintStatuses) })
     });
   }
   resolve(options) {
@@ -1688,25 +1685,7 @@ var ReviewEnsemble = class _ReviewEnsemble {
   }
 };
 
-// src/code-review/follow-up.ts
-import { createHash as createHash3 } from "node:crypto";
-import { z as z12 } from "zod";
-var FollowUpEntrySchema = z12.strictObject({
-  fingerprint: z12.string().regex(/^[a-f0-9]{16}$/).describe("Stable across passes for the same path, category and subject."),
-  path: ReviewPathSchema,
-  start_line: z12.number().int().positive().optional(),
-  line: z12.number().int().nonnegative(),
-  severity: SeveritySchema.optional().describe(
-    "Absent for informational findings."
-  ),
-  category: CategorySchema.optional(),
-  subject: z12.string(),
-  details: z12.string().optional().describe("The finding's details, or its discussion when it has none.")
-});
-var FollowUpBundleSchema = z12.strictObject({
-  version: z12.literal(1),
-  entries: z12.array(FollowUpEntrySchema)
-});
+// src/code-review/late-finding-gate.ts
 var LateFindingGate = class _LateFindingGate {
   classify(finding, options) {
     const parsed = NewFindingSchema.parse(finding);
@@ -1729,6 +1708,26 @@ var LateFindingGate = class _LateFindingGate {
     trivial: 0
   };
 };
+
+// src/code-review/follow-up-bundles.ts
+import { createHash as createHash3 } from "node:crypto";
+import { z as z12 } from "zod";
+var FollowUpEntrySchema = z12.strictObject({
+  fingerprint: z12.string().regex(/^[a-f0-9]{16}$/).describe("Stable across passes for the same path, category and subject."),
+  path: ReviewPathSchema,
+  start_line: z12.number().int().positive().optional(),
+  line: z12.number().int().nonnegative(),
+  severity: SeveritySchema.optional().describe(
+    "Absent for informational findings."
+  ),
+  category: CategorySchema.optional(),
+  subject: z12.string(),
+  details: z12.string().optional().describe("The finding's details, or its discussion when it has none.")
+});
+var FollowUpBundleSchema = z12.strictObject({
+  version: z12.literal(1),
+  entries: z12.array(FollowUpEntrySchema)
+});
 var FollowUpBundles = class {
   fingerprint(finding) {
     const parsed = NewFindingSchema.parse(finding);

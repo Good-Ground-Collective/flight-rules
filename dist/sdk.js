@@ -4680,8 +4680,7 @@ var GitCommitInputSchema = CommitMessageInputSchema.extend({
   description: CommitMessageInputSchema.shape.description.optional(),
   files: z37.array(z37.string()).default([]),
   all: z37.boolean().default(false),
-  amend: z37.boolean().default(false),
-  force: z37.boolean().default(false)
+  amend: z37.boolean().default(false)
 }).strict().superRefine((input, ctx) => {
   const hasMessageFlag = commitMessageFields.some((field) => {
     const value = input[field];
@@ -4921,7 +4920,7 @@ var DefaultGitConfigOperations = class {
   }
   async commit(input) {
     const { all, amend, files } = input;
-    if (amend && !input.force) {
+    if (amend) {
       const refusal = await this.props.git.amendSafety();
       if (refusal !== void 0) throw new AmendRefusedError(refusal);
     }

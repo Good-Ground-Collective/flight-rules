@@ -4,22 +4,69 @@ The plugin ships a `PreToolUse` hook (`hooks/hooks.json`) that stops an agent fr
 
 ## When it fires
 
-The hook runs on Bash tool calls that start with `git`. It blocks the call when all of these hold:
+`hooks/hooks.json` sends a Bash call to the hook when the command matches `git *`, `gh pr *` or `*flight-rules*`. The commit guard then blocks the call when all of these hold:
 
 - Some part of the command is `git … commit`, including after `&&`, `;`, a pipe, or inside a subshell, and with global options such as `-C dir` before `commit`.
 - The commit writes a message: it does not pass `--no-edit`. Finishing a merge or `git commit --amend --no-edit` is allowed.
 - The project has its own flight-rules config: a `project` or `local` settings layer, or a config file. The hook asks the same store as `flight-rules config show`, looking in `$CLAUDE_PROJECT_DIR` (else the payload's `cwd`). Config at `user` scope alone does not count, because it applies to every repo on the machine.
-- The command does not set `FLIGHT_RULES_RAW_GIT=1`.
+- The command does not set `FLIGHT_RULES_RAW_GIT=1` (see [the human fallback](#human-fallback-flight_rules_raw_git)).
 
-A blocked call does not run. Claude receives the reason, which names the `flight-rules git commit` invocation and the bypass, and normally retries through the CLI.
+Only message-writing `git commit` calls are guarded. `git push`, `git merge`, `git reset` and `--no-edit` commits are never blocked, so none of them needs a bypass.
 
-## Bypass
+A blocked call does not run. Claude receives the reason, which lists the CLI commands to use instead and normally retries through them:
 
-Prefix the command with `FLIGHT_RULES_RAW_GIT=1` (or `export` it earlier in the same command) when raw git is genuinely right, for example a commit the CLI cannot express. The reason text asks the agent to say why it bypassed.
+```bash
+flight-rules git commit --type <type> --scope <scope> --description "<subject>" --body-file <path-to-body.md> --all
+flight-rules git commit --amend --type <type> --scope <scope> --description "<subject>"
+flight-rules git merge <ref>
+flight-rules git raw --reason "<why>" -- <git args>
+```
+
+### Committing a message written by the CLI
+
+Where a harness only allows plain git, the agent can build the message with `flight-rules commit-message` and commit that file with `git commit -F <path>`. The guard lets the commit through when the `-F` (or `--file`) file exists and carries the CLI's `Flight-Rules-Version` trailer. It finds the file with these rules:
+
+- An absolute path is used as written. A relative path is resolved against the directory the command starts in, moved by each `-C` option in order.
+- `$NAME` and `${NAME}` expand from assignments earlier in the same command, then from the hook's own environment. A variable set by an earlier Bash call is not visible to the hook, so the agent must inline the absolute path.
+- A path that depends on an unknown variable, a command substitution, or standard input (`-F -`) cannot be located. The commit is treated as hand-written and blocked.
+- Heredoc bodies are not scanned. Text inside one is never read as a command, and a message file written by a heredoc in the same command does not exist yet when the hook looks, so that commit is blocked.
+
+## Raw git
+
+`flight-rules git raw --reason "<why>" -- <git args>` runs git as given when the CLI cannot express the operation. The reason must be one non-empty line. For `git commit` and `git merge` calls with `-m` or `-F`, the CLI:
+
+- strips Claude's attribution lines from the message; a `-F` file is read and copied to a temporary file, never edited;
+- adds a `Flight-Rules-Raw: <reason>` trailer to the commit (for a merge message, as a trailing paragraph).
+
+Reused messages (`-c`, `-C`, `--fixup`, `--squash`, `--amend` with no message flag) are left as they are, and so is every subcommand that writes no message. A subcommand other than commit and merge runs unchanged, with a note on stderr that plain git is fine.
+
+To count how often raw git was used, run `git log --grep=Flight-Rules-Raw`.
+
+## Force
+
+Force is a human decision, enforced by a second check in the same pre-bash hook (`src/hooks/force-gate/force-gate.ts`). Force exists only in the CLI, as `flight-rules git push --force` and `flight-rules git commit --amend --force`; the gate covers those Bash calls. Neither the MCP `git-push` nor the MCP `git-commit` tool takes a `force` input.
+
+- `flight-rules git push --force` pushes with `--force-with-lease`. `flight-rules git commit --amend --force` skips the published and merge-commit safety check. In either case the hook answers `ask`, so Claude Code shows its permission prompt and the human approves or refuses that one call.
+- To stop the prompts for a while, the human runs `! flight-rules git force-grant --hours <n>` in the session. `--hours` takes 1 to 24 and defaults to 8. `! flight-rules git force-grant --revoke` ends the grant.
+- Any agent call that runs `force-grant` is denied. A grant only means something when the human made it.
+- A grant is stored in `<git-common-dir>/flight-rules/force-grant.json`, so the main checkout and every linked worktree share it. The hook looks it up in the repo the command runs in (the payload's `cwd`), falling back to `$CLAUDE_PROJECT_DIR`. A grant whose expiry is more than 24 hours ahead is ignored.
+- The hook sees through wrappers when it looks for these commands: `env`, `sudo`, `npx`, `bash -c`, `eval`, `node …/flight-rules.mjs`, and similar prefixes such as `nice`, `xargs`, `time`, `command`, `exec` and `nohup`.
+
+## Human fallback: FLIGHT_RULES_RAW_GIT
+
+In your own terminal, or in a script, prefixing a command with `FLIGHT_RULES_RAW_GIT=1` (or exporting it earlier in the same command) makes the guard stand aside. The variable is still honoured so existing scripts keep working, but it is not advertised to agents: `git raw` does the same job and records why. Agents should not use it.
 
 ## Limits
 
-Command parsing is best-effort. It does not see commits made inside a script the command runs, through a shell alias, or by a tool other than Bash. Any failure inside the hook (unreadable stdin, invalid settings JSON) allows the command, so the guard can never break the shell. The hook only changes how agents commit; your own terminal is unaffected.
+Both checks are guard rails against mistakes, not a security boundary. An agent with shell access could still write the force grant file directly, or run git in a way the hook cannot see. The 24-hour cap on a grant's expiry exists for that reason: a hand-written grant cannot last long.
+
+Command parsing is best-effort. The hook does not see commits made inside a script the command runs, through a shell alias, or by a tool other than Bash. Any failure inside the hook (unreadable stdin, invalid settings JSON) allows the command, so the guard can never break the shell. The hook only changes how agents commit; your own terminal is unaffected.
+
+The shell parser has known misreadings:
+
+- ANSI-C quoting such as `$'it\'s'` ends the quote early at the escaped quote, which can hide a later command.
+- Text inside a double-quoted `$(…)` is not scanned for commands.
+- `$((1<<2))` is read as a heredoc marker.
 
 ## Attribution stripping
 

@@ -49198,8 +49198,7 @@ var GitCommitInputSchema = CommitMessageInputSchema.extend({
   description: CommitMessageInputSchema.shape.description.optional(),
   files: external_exports.array(external_exports.string()).default([]),
   all: external_exports.boolean().default(false),
-  amend: external_exports.boolean().default(false),
-  force: external_exports.boolean().default(false)
+  amend: external_exports.boolean().default(false)
 }).strict().superRefine((input2, ctx) => {
   const hasMessageFlag = commitMessageFields.some((field) => {
     const value = input2[field];
@@ -49439,7 +49438,7 @@ var DefaultGitConfigOperations = class {
   }
   async commit(input2) {
     const { all: all2, amend, files } = input2;
-    if (amend && !input2.force) {
+    if (amend) {
       const refusal = await this.props.git.amendSafety();
       if (refusal !== void 0) throw new AmendRefusedError(refusal);
     }
@@ -54068,12 +54067,15 @@ var CommitGuard = class {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
         permissionDecisionReason: [
-          "This repo uses flight-rules, so commits go through its CLI, which writes the conventional subject, the body, and the version trailers:",
-          '  flight-rules git commit --type <type> --scope <scope> --description "<subject>" --body-file <path-to-body.md> --file <path>\u2026',
-          "Where the harness only allows plain git, build the message with the CLI and commit that file; the guard lets it through:",
+          "This repo uses flight-rules. Only `git commit` calls that write a message are guarded; push, merge, reset and `--no-edit` commits are not, so they need no bypass.",
+          'Commit: flight-rules git commit --type <type> --scope <scope> --description "<subject>" --body-file <path-to-body.md> [--file <path>\u2026 | --all]',
+          'Commit every tracked change: flight-rules git commit --all --type <type> --scope <scope> --description "<subject>" --body-file <path-to-body.md>',
+          'Reword HEAD: flight-rules git commit --amend --type <type> --scope <scope> --description "<subject>"',
+          "Bring a branch up to date: flight-rules git merge <ref>",
+          "Where the harness only allows plain git, build the message with the CLI, then commit that file; inline the absolute path, because variables from earlier Bash calls are not visible to this guard:",
           '  flight-rules commit-message --type <type> --scope <scope> --description "<subject>" --body-file <path-to-body.md>',
-          "  git commit --cleanup=whitespace -F <printed path> --only -- <path>\u2026",
-          `If raw git is genuinely the right tool here (for example the CLI cannot express this commit), re-run the same command prefixed with ${bypassVariable}=1 and say why in your reply.`
+          "  git commit --cleanup=whitespace -F <absolute printed path> --only -- <path>\u2026",
+          'If raw git is genuinely needed: flight-rules git raw --reason "<why>" -- <git args>'
         ].join("\n")
       }
     };
@@ -55486,7 +55488,7 @@ ${this.trailer()}
 function collect2(value, previous3) {
   return [...previous3, value];
 }
-function createGitCommand(registry2, getGitExecutor = () => new NodeGitExecutor()) {
+function createGitCommand(registry2, getGitExecutor) {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   const commit = git.command("commit").exitOverride().option("--type <type>", "conventional commit type").option("--scope <scope>", "conventional commit scope").option("--description <description>", "commit description").option(
@@ -55514,6 +55516,37 @@ function createGitCommand(registry2, getGitExecutor = () => new NodeGitExecutor(
         if (value === void 0) commit.error(`error: required option '${flag}' not specified`);
       }
     }
+    const commitOutput = external_exports.object({ sha: external_exports.string(), message: external_exports.string(), amended: external_exports.boolean() });
+    if (opts.amend === true && opts.force === true) {
+      const executor = getGitExecutor();
+      const files = opts.file;
+      const all2 = opts.all ?? false;
+      await executor.stage(files);
+      let message;
+      if (hasMessageFlag) {
+        const built = await operations.invoke(
+          "commit-message",
+          {
+            type: opts.type,
+            scope: opts.scope,
+            description: opts.description,
+            body: opts.bodyFile !== void 0 ? readFileSync19(opts.bodyFile, "utf8") : opts.body,
+            footers: opts.footer,
+            model: opts.model
+          },
+          external_exports.object({ message: external_exports.string() })
+        );
+        await executor.commit({ message: built.message, all: all2, amend: true, files });
+        message = built.message;
+      } else {
+        await executor.commit({ amend: true, all: all2, files });
+        message = await executor.getHeadMessage();
+      }
+      process.stdout.write(
+        JSON.stringify({ sha: await executor.getCommitSha(), message, amended: true }) + "\n"
+      );
+      return;
+    }
     const result = await operations.invoke(
       "git-commit",
       {
@@ -55525,10 +55558,9 @@ function createGitCommand(registry2, getGitExecutor = () => new NodeGitExecutor(
         model: opts.model,
         files: opts.file,
         ...opts.all === void 0 ? {} : { all: opts.all },
-        ...opts.amend === void 0 ? {} : { amend: opts.amend },
-        ...opts.force === void 0 ? {} : { force: opts.force }
+        ...opts.amend === void 0 ? {} : { amend: opts.amend }
       },
-      external_exports.object({ sha: external_exports.string(), message: external_exports.string(), amended: external_exports.boolean() })
+      commitOutput
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
@@ -55777,7 +55809,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.10.0";
+var appVersion = false ? "0.0.0-dev" : "3.11.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {

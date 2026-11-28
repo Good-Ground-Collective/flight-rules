@@ -16,5 +16,7 @@ export { FlightRulesExtensions, FlightRulesExtensionSchema, MandateCoverageSchem
 export type { ReviewExtensionPolicy, FlightRulesExtension, FlightRulesExtensionOptions, MandateCoverage, FileCoverage, MandateState, LintStatus, } from "./flight-rules-extensions.js";
 export { ReviewEnsemble, VerdictSchema } from "./review-ensemble.js";
 export type { MergeTrace, Verdict, EnsembleMerge, VerdictApplication } from "./review-ensemble.js";
-export { LateFindingGate, FollowUpBundles, FollowUpBundleSchema, FollowUpEntrySchema, } from "./follow-up.js";
-export type { FollowUpBundle, FollowUpEntry, LateFindingDisposition, LateFindingOptions, } from "./follow-up.js";
+export { LateFindingGate } from "./late-finding-gate.js";
+export type { LateFindingDisposition, LateFindingOptions, } from "./late-finding-gate.js";
+export { FollowUpBundles, FollowUpBundleSchema, FollowUpEntrySchema, } from "./follow-up-bundles.js";
+export type { FollowUpBundle, FollowUpEntry } from "./follow-up-bundles.js";

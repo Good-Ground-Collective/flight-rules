@@ -5899,8 +5899,7 @@ var GitCommitInputSchema = CommitMessageInputSchema.extend({
   description: CommitMessageInputSchema.shape.description.optional(),
   files: z32.array(z32.string()).default([]),
   all: z32.boolean().default(false),
-  amend: z32.boolean().default(false),
-  force: z32.boolean().default(false)
+  amend: z32.boolean().default(false)
 }).strict().superRefine((input, ctx) => {
   const hasMessageFlag = commitMessageFields.some((field) => {
     const value = input[field];
@@ -6140,7 +6139,7 @@ var DefaultGitConfigOperations = class {
   }
   async commit(input) {
     const { all, amend, files } = input;
-    if (amend && !input.force) {
+    if (amend) {
       const refusal = await this.props.git.amendSafety();
       if (refusal !== void 0) throw new AmendRefusedError(refusal);
     }
@@ -9403,7 +9402,7 @@ function createFlightRules(props = {}) {
 var settingsScopes = ["user", "project", "local"];
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.10.0";
+var appVersion = false ? "0.0.0-dev" : "3.11.0";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 import { parse as parseYaml4 } from "yaml";
