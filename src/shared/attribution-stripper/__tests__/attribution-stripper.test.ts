@@ -47,6 +47,11 @@ describe("AttributionStripper.stripCommand", () => {
     'gh pr create --body "x\nClaude-Session: https://claude.ai/code/session_a"',
     'gh pr edit 3 --body "x\nhttps://claude.ai/code/session_a"',
     'git add a && git commit -m "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+    'git merge -m "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>" topic',
+    'git -C sub merge --no-ff -m "x\n\nClaude-Session: https://claude.ai/code/session_a" topic',
+    'flight-rules git raw --reason r -- commit -m "x\n\nClaude-Session: https://claude.ai/code/session_a"',
+    'flight-rules git raw --reason "a; b | c & d" -- commit -m "x\n\nClaude-Session: https://claude.ai/code/session_a"',
+    'flight-rules git raw --reason "a\nb" -- commit -m "x\n\nClaude-Session: https://claude.ai/code/session_a"',
   ])("rewrites %s", (command) => {
     expect(stripper.stripCommand(command)).toBeDefined();
   });

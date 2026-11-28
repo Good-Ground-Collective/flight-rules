@@ -31,6 +31,7 @@ describe("CommitGuard.commitsWithMessage", () => {
 
   it.each([
     "flight-rules git commit --type feat --scope x --description y",
+    "flight-rules git raw --reason r -- commit -m x",
     "git status",
     "git log --grep commit",
     'echo "git commit -m x is blocked"',
