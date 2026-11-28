@@ -1,5 +1,5 @@
-export { ReviewSchema, TransportReviewSchema, NewFindingSchema, StoredFindingSchema, ActionableFindingSchema, PriorFindingSchema, FindingRecordSchema, ReviewStateSchema, ReviewEvidenceSchema, DecisionAnswerSchema, reviewContractVersion, reviewSchemaRevision, } from "./review.schema.js";
-export type { Review, ReviewOutcome, NewFinding, StoredFinding, ActionableFinding, PriorFinding, FindingRecord, ReviewState, ReviewEvidence, DecisionAnswer, } from "./review.schema.js";
+export { ReviewSchema, TransportReviewSchema, NewFindingSchema, StoredFindingSchema, ActionableFindingSchema, PriorFindingSchema, FindingRecordSchema, ReviewStateSchema, ReviewEvidenceSchema, DecisionAnswerSchema, SeveritySchema, CategorySchema, reviewContractVersion, reviewSchemaRevision, } from "./review.schema.js";
+export type { Review, ReviewOutcome, NewFinding, StoredFinding, ActionableFinding, PriorFinding, FindingRecord, ReviewState, ReviewEvidence, DecisionAnswer, Severity, } from "./review.schema.js";
 export { ZodReviewContract, reviewContract, InvalidReviewError } from "./review-contract.js";
 export type { ReviewContract } from "./review-contract.js";
 export { EvidenceReviewPlanner, ValidatedReviewVerifier } from "./review-planner.js";
@@ -16,3 +16,5 @@ export { FlightRulesExtensions, FlightRulesExtensionSchema, MandateCoverageSchem
 export type { ReviewExtensionPolicy, FlightRulesExtension, FlightRulesExtensionOptions, MandateCoverage, FileCoverage, MandateState, LintStatus, } from "./flight-rules-extensions.js";
 export { ReviewEnsemble, VerdictSchema } from "./review-ensemble.js";
 export type { MergeTrace, Verdict, EnsembleMerge, VerdictApplication } from "./review-ensemble.js";
+export { LateFindingGate, FollowUpBundles, FollowUpBundleSchema, FollowUpEntrySchema, } from "./follow-up.js";
+export type { FollowUpBundle, FollowUpEntry, LateFindingDisposition, LateFindingOptions, } from "./follow-up.js";

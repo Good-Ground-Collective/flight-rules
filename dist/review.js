@@ -1288,9 +1288,10 @@ var FlightRulesExtensions = class {
       problems.push(
         `the reviewer reported an incomplete review: ${review.incomplete_reason || "no reason given"}`
       );
-    const parsed = FlightRulesExtensionSchema.safeParse(
-      review.extensions?.flight_rules
-    );
+    const parsed = this.extensionSchema({
+      lintStatuses: [...lintStatuses],
+      mandateStates: [...mandateStates]
+    }).safeParse(review.extensions?.flight_rules);
     if (!parsed.success) {
       problems.push(
         `extensions.flight_rules is missing or invalid: ${parsed.error.issues[0]?.message ?? "unknown"}`
@@ -1352,17 +1353,9 @@ var FlightRulesExtensions = class {
     const { lintStatuses: lint, mandateStates: states } = this.resolve(
       OptionsSchema.parse(options ?? {})
     );
-    const restricted = FlightRulesExtensionSchema.extend({
-      charterCoverage: z10.strictObject({
-        charters: z10.array(z10.string().min(1)).min(1),
-        mandates: z10.array(
-          MandateCoverageSchema.extend({ state: z10.enum(states) })
-        )
-      }),
-      lint: z10.strictObject({
-        status: z10.enum(lint),
-        detail: z10.string().min(1).max(2e3)
-      })
+    const restricted = this.extensionSchema({
+      lintStatuses: lint,
+      mandateStates: states
     });
     const extension = {
       ...z10.toJSONSchema(restricted, { target: "draft-07" })
@@ -1381,6 +1374,22 @@ var FlightRulesExtensions = class {
       },
       required: [.../* @__PURE__ */ new Set([...transport.required, "extensions"])]
     };
+  }
+  extensionSchema(allowed) {
+    return FlightRulesExtensionSchema.extend({
+      charterCoverage: z10.strictObject({
+        charters: z10.array(z10.string().min(1)).min(1),
+        mandates: z10.array(
+          MandateCoverageSchema.extend({
+            state: z10.enum(allowed.mandateStates)
+          })
+        )
+      }),
+      lint: z10.strictObject({
+        status: z10.enum(allowed.lintStatuses),
+        detail: z10.string().min(1).max(2e3)
+      })
+    });
   }
   resolve(options) {
     return {
@@ -1589,6 +1598,8 @@ var ReviewEnsemble = class _ReviewEnsemble {
     );
     return NewFindingSchema.parse({
       ...merged,
+      details: decision?.details,
+      resolved_when: decision?.resolved_when,
       decision_owner: decision?.decision_owner,
       decision_options: decision?.decision_options
     });
@@ -1676,8 +1687,95 @@ var ReviewEnsemble = class _ReviewEnsemble {
     return claimed === "CHANGES_NEEDED" || claimed === "ESCALATE" ? "APPROVED" : claimed;
   }
 };
+
+// src/code-review/follow-up.ts
+import { createHash as createHash3 } from "node:crypto";
+import { z as z12 } from "zod";
+var FollowUpEntrySchema = z12.strictObject({
+  fingerprint: z12.string().regex(/^[a-f0-9]{16}$/).describe("Stable across passes for the same path, category and subject."),
+  path: ReviewPathSchema,
+  start_line: z12.number().int().positive().optional(),
+  line: z12.number().int().nonnegative(),
+  severity: SeveritySchema.optional().describe(
+    "Absent for informational findings."
+  ),
+  category: CategorySchema.optional(),
+  subject: z12.string(),
+  details: z12.string().optional().describe("The finding's details, or its discussion when it has none.")
+});
+var FollowUpBundleSchema = z12.strictObject({
+  version: z12.literal(1),
+  entries: z12.array(FollowUpEntrySchema)
+});
+var LateFindingGate = class _LateFindingGate {
+  classify(finding, options) {
+    const parsed = NewFindingSchema.parse(finding);
+    const threshold = SeveritySchema.parse(options.threshold ?? "critical");
+    if (options.changes === void 0 || parsed.line <= 0) {
+      return "post";
+    }
+    if (options.changes.touches(parsed.path, parsed.line, parsed.start_line)) {
+      return "post";
+    }
+    if ("severity" in parsed && _LateFindingGate.RANK[parsed.severity] >= _LateFindingGate.RANK[threshold]) {
+      return "post";
+    }
+    return "defer";
+  }
+  static RANK = {
+    critical: 3,
+    major: 2,
+    minor: 1,
+    trivial: 0
+  };
+};
+var FollowUpBundles = class {
+  fingerprint(finding) {
+    const parsed = NewFindingSchema.parse(finding);
+    const subject = parsed.subject.trim().toLowerCase().replace(/\s+/g, " ");
+    return createHash3("sha256").update(`${parsed.path}|${parsed.category ?? ""}|${subject}`).digest("hex").slice(0, 16);
+  }
+  entry(finding) {
+    const parsed = NewFindingSchema.parse(finding);
+    return FollowUpEntrySchema.parse({
+      fingerprint: this.fingerprint(parsed),
+      path: parsed.path,
+      ...parsed.start_line === void 0 ? {} : { start_line: parsed.start_line },
+      line: parsed.line,
+      ..."severity" in parsed ? { severity: parsed.severity } : {},
+      ...parsed.category === void 0 ? {} : { category: parsed.category },
+      subject: parsed.subject,
+      details: parsed.details ?? parsed.discussion
+    });
+  }
+  merge(existing, incoming) {
+    const bundle = FollowUpBundleSchema.parse(existing);
+    const entries = new Map(
+      bundle.entries.map((entry) => [entry.fingerprint, entry])
+    );
+    for (const fresh of z12.array(FollowUpEntrySchema).parse(incoming)) {
+      const seen = entries.get(fresh.fingerprint);
+      if (seen === void 0) {
+        entries.set(fresh.fingerprint, fresh);
+        continue;
+      }
+      entries.set(fresh.fingerprint, {
+        fingerprint: seen.fingerprint,
+        path: seen.path,
+        line: fresh.line,
+        ...fresh.start_line === void 0 ? {} : { start_line: fresh.start_line },
+        ...fresh.severity === void 0 ? {} : { severity: fresh.severity },
+        ...seen.category === void 0 ? {} : { category: seen.category },
+        subject: seen.subject,
+        ...seen.details === void 0 ? {} : { details: seen.details }
+      });
+    }
+    return { version: 1, entries: [...entries.values()] };
+  }
+};
 export {
   ActionableFindingSchema,
+  CategorySchema,
   DecisionAnswerSchema,
   EvidenceReviewPlanner,
   FileCoverageSchema,
@@ -1685,10 +1783,14 @@ export {
   FindingRecordSchema,
   FlightRulesExtensionSchema,
   FlightRulesExtensions,
+  FollowUpBundleSchema,
+  FollowUpBundles,
+  FollowUpEntrySchema,
   GhReviewGitHubApi,
   GitHubReviewVerifier,
   InvalidReviewError,
   JsonReviewCodec,
+  LateFindingGate,
   LintStatusSchema,
   MandateCoverageSchema,
   MandateStateSchema,
@@ -1699,6 +1801,7 @@ export {
   ReviewPolicyError,
   ReviewSchema,
   ReviewStateSchema,
+  SeveritySchema,
   StoredFindingSchema,
   TransportReviewSchema,
   UnifiedDiffChanges,

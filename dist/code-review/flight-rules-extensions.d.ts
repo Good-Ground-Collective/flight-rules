@@ -112,7 +112,11 @@ export interface ReviewExtensionPolicy {
         charters: string[];
         options?: FlightRulesExtensionOptions;
     }): string[];
-    /** Changed paths the reviewer did not account for in `coverage.files`, and duplicate entries. */
+    /**
+     * Changed paths the reviewer did not account for in `coverage.files`, and duplicate entries.
+     * Callers pass the changed paths as they are at the head: renamed files under their new path,
+     * deleted files left out.
+     */
     fileCoverageProblems(input: {
         review: z.input<typeof ReviewLikeSchema>;
         changedPaths: string[];
@@ -127,6 +131,7 @@ export declare class FlightRulesExtensions implements ReviewExtensionPolicy {
     problems(input: Parameters<ReviewExtensionPolicy["problems"]>[0]): string[];
     fileCoverageProblems(input: Parameters<ReviewExtensionPolicy["fileCoverageProblems"]>[0]): string[];
     withExtension(transportSchema: unknown, options?: FlightRulesExtensionOptions): Record<string, unknown>;
+    private extensionSchema;
     private resolve;
 }
 export {};
