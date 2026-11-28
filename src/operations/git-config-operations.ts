@@ -37,7 +37,7 @@ const GitPushInputSchema = z
   .object({ remote: z.string().min(1).default("origin"), setUpstream: z.boolean().default(true) })
   .strict();
 const GitMergeInputSchema = z
-  .object({ ref: z.string().min(1).optional(), continue: z.boolean().default(false) })
+  .object({ ref: z.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z.boolean().default(false) })
   .strict()
   .superRefine((input, ctx) => {
     if ((input.ref === undefined) === !input.continue) {

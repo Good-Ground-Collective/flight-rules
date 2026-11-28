@@ -255,7 +255,7 @@ describe("NodeGitExecutor merge argv", () => {
     await new NodeGitExecutor({ execFile: exec }).merge("origin/main");
     expect(exec).toHaveBeenCalledWith(
       "git",
-      ["merge", "--no-edit", "origin/main"],
+      ["merge", "--no-edit", "--", "origin/main"],
       expect.any(Object),
     );
   });

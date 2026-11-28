@@ -62,7 +62,7 @@ export interface GitExecutor {
   push(spec: PushSpec): Promise<void>;
   /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
   merge(ref: string): Promise<MergeResult>;
-  /** Commits a conflicted merge once every path is resolved and staged. */
+  /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
   continueMerge(): Promise<void>;
 }
 
@@ -137,7 +137,7 @@ export class NodeGitExecutor implements GitExecutor {
   async merge(ref: string): Promise<MergeResult> {
     const before = await this.getCommitSha();
     try {
-      await this.run(["merge", "--no-edit", ref]);
+      await this.run(["merge", "--no-edit", "--", ref]);
     } catch (error) {
       if (await this.mergeInProgress()) {
         throw new MergeConflictError(await this.conflictMessage(ref), { cause: error });
@@ -160,7 +160,6 @@ export class NodeGitExecutor implements GitExecutor {
         `unresolved conflicts remain in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``,
       );
     }
-    // `--no-edit` stops the editor and keeps the MERGE_MSG git prepared; `commit()` would override it with `-m`.
     await this.run(["commit", "--no-edit"]);
   }
 
