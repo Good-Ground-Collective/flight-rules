@@ -55809,7 +55809,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.11.1";
+var appVersion = false ? "0.0.0-dev" : "3.11.2";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {

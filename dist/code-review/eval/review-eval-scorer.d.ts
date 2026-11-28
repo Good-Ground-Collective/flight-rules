@@ -41,8 +41,8 @@ export interface CaseAggregate {
     recall?: MetricSummary;
     union_recall?: number;
     precision?: MetricSummary;
-    cost_usd?: MetricSummary;
-    duration_ms?: MetricSummary;
+    cost_usd: MetricSummary;
+    duration_ms: MetricSummary;
 }
 export interface AggregateReport {
     cases: CaseAggregate[];
@@ -71,6 +71,7 @@ export declare class ReviewEvalScorer {
     score(evalCase: EvalCaseInput, review: Review, run: RunMeta): Promise<CaseScore>;
     aggregate(runs: CaseScore[]): AggregateReport;
     private summarize;
+    private runCost;
     private costSummary;
     private recallSummary;
     private unionRecall;

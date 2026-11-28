@@ -258,7 +258,7 @@ var RunMetaSchema = z3.strictObject({
   cost_usd: z3.number().nonnegative(),
   duration_ms: z3.number().nonnegative()
 });
-var ScoreListSchema = z3.array(z3.number());
+var ScoreListSchema = z3.array(z3.number()).min(1);
 var ReviewEvalScorer = class {
   judge;
   lineWindow;
@@ -354,18 +354,21 @@ var ReviewEvalScorer = class {
         ...this.recallSummary(runs),
         ...this.unionRecall(matchedIssues.size, issueCount),
         ...this.precisionSummary(runs),
-        ...this.costSummary(runs)
+        ...this.runCost(runs)
       }
+    };
+  }
+  runCost(runs) {
+    return {
+      cost_usd: this.summary(runs.map((run) => run.cost_usd)),
+      duration_ms: this.summary(runs.map((run) => run.duration_ms))
     };
   }
   costSummary(runs) {
     if (runs.length === 0) {
       return {};
     }
-    return {
-      cost_usd: this.summary(runs.map((run) => run.cost_usd)),
-      duration_ms: this.summary(runs.map((run) => run.duration_ms))
-    };
+    return this.runCost(runs);
   }
   recallSummary(runs) {
     const values = runs.flatMap(

@@ -225,7 +225,8 @@ repeat. Runs and cases where a metric is undefined are excluded from its
 mean, standard deviation and union recall; when every run lacks it, the
 aggregate metric is omitted too, as is overall union recall for a dataset with
 no issues. Aggregating an empty list omits every metric, cost and duration
-included. An issue's `start_line`, when present, must not exceed a positive
+included. Every per-case aggregate always carries cost and duration, as it
+is built from at least one run. An issue's `start_line`, when present, must not exceed a positive
 `line`; a file-level issue (`line: 0`) has no `start_line`.
 
 ```ts
