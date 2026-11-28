@@ -435,11 +435,12 @@ try {
       try {
         await client.connect(transport);
         const { tools } = await client.listTools();
-        assert.equal(tools.length, 54, binary + ' (' + mode + ')');
+        assert.equal(tools.length, 55, binary + ' (' + mode + ')');
         assert.ok(tools.some(({ name }) => name === 'ticket-create'));
         for (const tool of tools) {
           const validInput = sampleValue(tool.inputSchema);
           if (tool.name === 'ticket-label') validInput.add = ['fixture'];
+          if (tool.name === 'git-merge') validInput.ref = 'HEAD';
           if (tool.name === 'git-commit') Object.assign(validInput, { type: 'chore', scope: 'fixture', description: 'fixture commit' });
           const valid = await client.callTool({ name: tool.name, arguments: validInput });
           const validText = JSON.stringify(valid);
@@ -544,7 +545,7 @@ console.log(JSON.stringify({ routeContractCalls, eofResults }));
     },
     claudeAgentWorker: JSON.parse(claudeAgentProof),
     mcpClients: {
-      toolsPerBinary: 54,
+      toolsPerBinary: 55,
       packedAndRelocatedClis: relocatedArgs.length,
       validAndInvalidInputsPerRoute: true,
       ...mcpMetrics,

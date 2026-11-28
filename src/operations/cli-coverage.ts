@@ -263,6 +263,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["git commit", "git-commit"],
       ["git checkout", "git-checkout"],
       ["git push", "git-push"],
+      ["git merge", "git-merge"],
       ["commit-message", "commit-message"],
       ["branch-name", "branch-name"],
       ["check", "check"],

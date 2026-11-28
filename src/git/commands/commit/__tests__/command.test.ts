@@ -19,6 +19,8 @@ const makeMockExecutor = (): GitExecutor => ({
   startBranch: vi.fn().mockResolvedValue({ branch: "feat/25-sample", renamedFrom: null }),
   getCurrentBranch: vi.fn().mockResolvedValue("feat/25-sample"),
   push: vi.fn().mockResolvedValue(undefined),
+  merge: vi.fn().mockResolvedValue({ fastForward: false, upToDate: false }),
+  continueMerge: vi.fn().mockResolvedValue(undefined),
 });
 
 const run = (executor: GitExecutor, args: string[]) =>
@@ -274,5 +276,54 @@ describe("git push command", () => {
     );
     expect(push).toBeDefined();
     expect(push?.options.some((o) => o.long === "--force")).toBe(false);
+  });
+});
+
+describe("git merge command", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("merges a ref and prints one JSON line", async () => {
+    const executor = makeMockExecutor();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(executor, ["merge", "origin/main"]);
+    expect(vi.mocked(executor.merge)).toHaveBeenCalledWith("origin/main");
+    expect(output).toHaveBeenCalledWith(
+      JSON.stringify({
+        ref: "origin/main",
+        sha: "abc123",
+        fastForward: false,
+        upToDate: false,
+        continued: false,
+      }) + "\n",
+    );
+    output.mockRestore();
+  });
+
+  it("continues a merge with --continue", async () => {
+    const executor = makeMockExecutor();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(executor, ["merge", "--continue"]);
+    expect(vi.mocked(executor.continueMerge)).toHaveBeenCalledOnce();
+    output.mockRestore();
+  });
+
+  it.each([[["merge", "origin/main", "--continue"]], [["merge"]]])(
+    "rejects %j before any git call",
+    async (args) => {
+      const executor = makeMockExecutor();
+      await expect(run(executor, args)).rejects.toThrow(/exactly one/);
+      expect(vi.mocked(executor.merge)).not.toHaveBeenCalled();
+      expect(vi.mocked(executor.continueMerge)).not.toHaveBeenCalled();
+      expect(vi.mocked(executor.getCurrentBranch)).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a detached HEAD", async () => {
+    const executor = makeMockExecutor();
+    vi.mocked(executor.getCurrentBranch).mockResolvedValue("HEAD");
+    await expect(run(executor, ["merge", "main"])).rejects.toThrow(/detached HEAD/);
+    expect(vi.mocked(executor.merge)).not.toHaveBeenCalled();
   });
 });

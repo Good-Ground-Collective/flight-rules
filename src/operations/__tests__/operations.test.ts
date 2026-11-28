@@ -237,8 +237,8 @@ describe("shared operations", () => {
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "process", "network"] }),
     });
     const routes = cliRouteCoverage.check(program, registry);
-    expect(routes).toHaveLength(61);
-    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(54);
+    expect(routes).toHaveLength(62);
+    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(55);
     expect(
       cliRouteCoverage.list().filter((item) => item.status === "pending-migration"),
     ).toHaveLength(0);
@@ -278,6 +278,7 @@ describe("shared operations", () => {
       "git-commit",
       "git-checkout",
       "git-push",
+      "git-merge",
       "commit-message",
       "branch-name",
       "review-schema",

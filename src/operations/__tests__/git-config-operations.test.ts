@@ -161,6 +161,45 @@ describe("git and configuration operations", () => {
     });
   });
 
+  it("merges a ref and reports a conflict as MergeConflictError", async () => {
+    const core = createFlightRules({ cwd: repo, env });
+    const registry = new MapOperationRegistry({
+      operations: core.gitConfigOperations().operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["write", "process"] }),
+    });
+    git(repo, "checkout", "-q", "-b", "topic");
+    writeFileSync(join(repo, "tracked.txt"), "topic\n");
+    git(repo, "commit", "-q", "-am", "topic edit");
+    git(repo, "checkout", "-q", "main");
+
+    await expect(registry.invoke("git-merge", { ref: "topic" })).resolves.toMatchObject({
+      status: "success",
+      data: { ref: "topic", fastForward: true, upToDate: false, continued: false },
+    });
+
+    git(repo, "checkout", "-q", "-b", "other", "HEAD~1");
+    writeFileSync(join(repo, "tracked.txt"), "other\n");
+    git(repo, "commit", "-q", "-am", "other edit");
+    await expect(registry.invoke("git-merge", { ref: "topic" })).resolves.toMatchObject({
+      status: "error",
+      error: { name: "MergeConflictError", message: expect.stringContaining("tracked.txt") },
+    });
+  });
+
+  it("rejects a merge ref that looks like an option before running git", async () => {
+    const core = createFlightRules({ cwd: repo, env });
+    const registry = new MapOperationRegistry({
+      operations: core.gitConfigOperations().operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["write", "process"] }),
+    });
+    const head = git(repo, "rev-parse", "HEAD");
+
+    await expect(registry.invoke("git-merge", { ref: "--squash" })).rejects.toThrow(
+      "ref must not start with '-'",
+    );
+    expect(git(repo, "rev-parse", "HEAD")).toBe(head);
+  });
+
   it("keeps config writes within launch-authorized scopes and roots", async () => {
     const outside = join(root, "outside");
     mkdirSync(outside);

@@ -3,6 +3,8 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { branchNamer, type BranchSpec } from "../branch-namer/branch-namer.js";
 export type { BranchSpec } from "../branch-namer/branch-namer.js";
+export { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
+import { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
 
 type ExecFileFn = (
   file: string,
@@ -36,6 +38,12 @@ export const PushSpecSchema = z.object({
 });
 
 export type PushSpec = z.input<typeof PushSpecSchema>;
+
+/** What a merge did to the current branch. */
+export interface MergeResult {
+  fastForward: boolean;
+  upToDate: boolean;
+}
 
 export const CommitSpecSchema = z
   .object({
@@ -79,6 +87,10 @@ export interface GitExecutor {
   startBranch(spec: BranchSpec, from?: string): Promise<BranchStart>;
   getCurrentBranch(): Promise<string>;
   push(spec: PushSpec): Promise<void>;
+  /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
+  merge(ref: string): Promise<MergeResult>;
+  /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
+  continueMerge(): Promise<void>;
 }
 
 export class NodeGitExecutor implements GitExecutor {
@@ -167,6 +179,49 @@ export class NodeGitExecutor implements GitExecutor {
     if (parsed.setUpstream) args.push("--set-upstream");
     args.push(parsed.remote, parsed.branch);
     await this.run(args);
+  }
+
+  async merge(ref: string): Promise<MergeResult> {
+    const before = await this.getCommitSha();
+    try {
+      await this.run(["merge", "--no-edit", "--", ref]);
+    } catch (error) {
+      if (await this.mergeInProgress()) {
+        throw new MergeConflictError(await this.conflictMessage(ref), { cause: error });
+      }
+      throw error;
+    }
+
+    const after = await this.getCommitSha();
+    if (after === before) return { fastForward: false, upToDate: true };
+    const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
+    const isMergeCommit = stdout.trim().split(/\s+/).length > 2;
+    return { fastForward: !isMergeCommit, upToDate: false };
+  }
+
+  async continueMerge(): Promise<void> {
+    if (!(await this.mergeInProgress())) throw new NoMergeInProgressError();
+    const unmerged = await this.unmergedPaths();
+    if (unmerged.length > 0) {
+      throw new MergeConflictError(
+        `unresolved conflicts remain in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``,
+      );
+    }
+    await this.run(["commit", "--no-edit"]);
+  }
+
+  private mergeInProgress(): Promise<boolean> {
+    return this.succeeds(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  }
+
+  private async unmergedPaths(): Promise<string[]> {
+    const { stdout } = await this.run(["diff", "--name-only", "--diff-filter=U"]);
+    return stdout.split("\n").filter((path) => path !== "");
+  }
+
+  private async conflictMessage(ref: string): Promise<string> {
+    const unmerged = await this.unmergedPaths();
+    return `merge of ${ref} stopped on conflicts in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``;
   }
 
   private async isDisposableWorktreeBranch(
