@@ -198,12 +198,12 @@ export class ReviewEvalScorer {
         ...this.recallSummary(runs),
         ...this.unionRecall(matchedIssues.size, issueCount),
         ...this.precisionSummary(runs),
-        ...this.runCost(runs),
+        ...this.caseCostSummary(runs),
       },
     };
   }
 
-  private runCost(runs: CaseScore[]): {
+  private caseCostSummary(runs: CaseScore[]): {
     cost_usd: MetricSummary;
     duration_ms: MetricSummary;
   } {
@@ -221,7 +221,7 @@ export class ReviewEvalScorer {
       return {};
     }
 
-    return this.runCost(runs);
+    return this.caseCostSummary(runs);
   }
 
   private recallSummary(runs: CaseScore[]): { recall?: MetricSummary } {
