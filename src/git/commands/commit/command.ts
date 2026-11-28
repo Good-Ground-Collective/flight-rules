@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { semanticTypes } from "../../semantic-types.js";
 import { z } from "zod";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
@@ -11,10 +11,13 @@ function collect(value: string, previous: string[]): string[] {
 }
 
 type GitCommitOptions = {
-  type: string;
-  scope: string;
-  description: string;
+  type?: string;
+  scope?: string;
+  description?: string;
   file: string[];
+  all?: boolean;
+  amend?: boolean;
+  force?: boolean;
   body?: string;
   bodyFile?: string;
   footer: string[];
@@ -41,35 +44,61 @@ export function createGitCommand(registry: OperationRegistry): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
 
-  git
+  const commit = git
     .command("commit")
     .exitOverride()
-    .requiredOption("--type <type>", "conventional commit type")
-    .requiredOption("--scope <scope>", "conventional commit scope")
-    .requiredOption("--description <description>", "commit description")
+    .option("--type <type>", "conventional commit type")
+    .option("--scope <scope>", "conventional commit scope")
+    .option("--description <description>", "commit description")
     .option(
       "--file <file>",
-      "file to stage (repeatable); scopes the commit to exactly these paths. Omitting it commits the whole index",
+      "file to stage (repeatable); scopes the commit to exactly these paths. Omitting it commits the whole index; use --all to commit every tracked change instead",
       collect,
       [],
     )
+    .addOption(
+      new Option("-a, --all", "commit all tracked modifications and deletions, like git commit -a").conflicts(
+        "file",
+      ),
+    )
+    .option(
+      "--amend",
+      "rewrite HEAD. Without message flags HEAD's message is kept verbatim, stale version trailers included; with any message flag --type, --scope and --description are all required and the message is rebuilt",
+    )
+    .option("--force", "skip the published/merge-commit safety check on --amend")
     .option("--body <body>", "commit body (or use --body-file)")
     .option("--body-file <path>", "read the commit body from a file; wins over --body")
     .option("--footer <footer>", "commit footer (repeatable)", collect, [])
     .option("--model <model>", "model identifier")
     .action(async (opts: GitCommitOptions) => {
+      const hasMessageFlag =
+        [opts.type, opts.scope, opts.description, opts.body, opts.bodyFile, opts.model].some(
+          (value) => value !== undefined,
+        ) || opts.footer.length > 0;
+      if (!opts.amend || hasMessageFlag) {
+        for (const [flag, value] of [
+          ["--type", opts.type],
+          ["--scope", opts.scope],
+          ["--description", opts.description],
+        ] as const) {
+          if (value === undefined) commit.error(`error: required option '${flag}' not specified`);
+        }
+      }
       const result = await operations.invoke(
         "git-commit",
         {
-          type: opts.type,
-          scope: opts.scope,
-          description: opts.description,
+          ...(opts.type === undefined ? {} : { type: opts.type }),
+          ...(opts.scope === undefined ? {} : { scope: opts.scope }),
+          ...(opts.description === undefined ? {} : { description: opts.description }),
           body: opts.bodyFile !== undefined ? readFileSync(opts.bodyFile, "utf8") : opts.body,
           footers: opts.footer,
           model: opts.model,
           files: opts.file,
+          ...(opts.all === undefined ? {} : { all: opts.all }),
+          ...(opts.amend === undefined ? {} : { amend: opts.amend }),
+          ...(opts.force === undefined ? {} : { force: opts.force }),
         },
-        z.object({ sha: z.string(), message: z.string() }),
+        z.object({ sha: z.string(), message: z.string(), amended: z.boolean() }),
       );
       process.stdout.write(JSON.stringify(result) + "\n");
     });

@@ -22,9 +22,31 @@ const ConfigSetInputSchema = z
 const ConfigUnsetInputSchema = z
   .object({ key: z.string().min(1), scope: ConfigScopeSchema.optional() })
   .strict();
+const commitMessageFields = ["type", "scope", "description", "body", "footers", "model"] as const;
 const GitCommitInputSchema = CommitMessageInputSchema.extend({
+  type: CommitMessageInputSchema.shape.type.optional(),
+  scope: CommitMessageInputSchema.shape.scope.optional(),
+  description: CommitMessageInputSchema.shape.description.optional(),
   files: z.array(z.string()).default([]),
-}).strict();
+  all: z.boolean().default(false),
+  amend: z.boolean().default(false),
+  force: z.boolean().default(false),
+})
+  .strict()
+  .superRefine((input, ctx) => {
+    const hasMessageFlag = commitMessageFields.some((field) => {
+      const value = input[field];
+      return Array.isArray(value) ? value.length > 0 : value !== undefined;
+    });
+    if (!input.amend || hasMessageFlag) {
+      for (const field of ["type", "scope", "description"] as const) {
+        if (input[field] === undefined)
+          ctx.addIssue({ code: "custom", path: [field], message: `${field} is required` });
+      }
+    }
+    if (input.all && input.files.length > 0)
+      ctx.addIssue({ code: "custom", path: ["all"], message: "all cannot be combined with files" });
+  });
 const GitCheckoutInputSchema = z
   .object({
     type: z.string().min(1),
@@ -79,6 +101,10 @@ export class LaunchConfigOperationDeniedError extends Error {
   override name = "LaunchConfigOperationDeniedError";
 }
 
+export class AmendRefusedError extends Error {
+  override name = "AmendRefusedError";
+}
+
 /** Shared config and git behavior bound to one checkout and its launch-time write policy. */
 export class DefaultGitConfigOperations implements GitConfigOperations {
   private readonly props: z.infer<typeof GitConfigOperationsPropsSchema>;
@@ -124,7 +150,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
         ["write", "process"],
         ["git", "commit"],
         GitCommitInputSchema,
-        z.object({ sha: z.string(), message: z.string() }),
+        z.object({ sha: z.string(), message: z.string(), amended: z.boolean() }),
         (input) => this.commit(input),
       ),
       this.descriptor(
@@ -289,10 +315,30 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
   }
 
   private async commit(input: z.infer<typeof GitCommitInputSchema>) {
-    const message = this.message(input);
-    await this.props.git.stage(input.files);
-    await this.props.git.commit(message, input.files);
-    return { sha: await this.props.git.getCommitSha(), message };
+    const { all, amend, files } = input;
+    if (amend && !input.force) {
+      const refusal = await this.props.git.amendSafety();
+      if (refusal !== undefined) throw new AmendRefusedError(refusal);
+    }
+
+    if (input.type === undefined || input.scope === undefined || input.description === undefined) {
+      await this.props.git.stage(files);
+      await this.props.git.commit({ amend: true, all, files });
+      const message = await this.props.git.getHeadMessage();
+      return { sha: await this.props.git.getCommitSha(), message, amended: true };
+    }
+
+    const message = this.message({
+      type: input.type,
+      scope: input.scope,
+      description: input.description,
+      body: input.body,
+      model: input.model,
+      footers: input.footers,
+    });
+    await this.props.git.stage(files);
+    await this.props.git.commit({ message, all, amend, files });
+    return { sha: await this.props.git.getCommitSha(), message, amended: amend };
   }
 
   private async checkout(input: z.infer<typeof GitCheckoutInputSchema>) {

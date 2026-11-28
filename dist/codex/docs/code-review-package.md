@@ -171,3 +171,23 @@ and entries without a `patch` are wholly changed; a deleted file has no new
 side; a pure rename is unchanged and indexed by its new path. A deletion-only
 hunk `@@ -a,b +c,0 @@` marks lines `c` and `c+1` as touched. Line 0 (PR-wide)
 and an inverted range count as changed, so a caller that is unsure posts.
+
+## Late findings
+
+`LateFindingGate.classify(finding, { changes, threshold })` returns `defer` or
+`post` for a finding raised on a later pass. It defers only when `changes` is
+given (the last reviewed head is known), `line` is above 0, `changes.touches`
+is false for the finding's range, and its severity ranks below `threshold`
+(critical 3, major 2, minor 1, trivial 0; default `critical`). Informational
+findings have no severity and defer whenever the location test passes. When
+the last head is unreachable, pass no `changes` and everything posts.
+
+`FollowUpBundles` holds deferred findings. `fingerprint(finding)` is the first
+16 hex characters of sha256 over `path|category|subject`, with the subject
+trimmed, lowercased and whitespace-collapsed and a missing category as an empty
+string; it is stable across passes and separate from `JsonReviewCodec.fingerprint`.
+`entry(finding)` converts a finding to a `FollowUpEntry`, and
+`merge(existing, incoming)` keeps existing entries in order, appends unseen
+fingerprints and refreshes `line`, `start_line` and `severity` of re-seen ones.
+`FollowUpBundleSchema` is `{ version: 1, entries }`. The consumer persists the
+bundle in its own marker; it is not part of the review state.

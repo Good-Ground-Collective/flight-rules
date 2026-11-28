@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import { createFlightRules } from "../../flight-rules/flight-rules.js";
+import { GitArgv, type GitMessageFile } from "../../shared/shell-git-argv/git-argv.js";
+import { ShellCommandParser } from "../../shared/shell-git-argv/shell-command-parser.js";
+import type { ShellSegment } from "../../shared/shell-git-argv/shell-segment.js";
 
 /** The fields of a Claude Code PreToolUse hook payload this guard reads. */
 export const PreToolUseInputSchema = z.looseObject({
@@ -25,11 +27,6 @@ export interface CommitGuardProps {
 }
 
 export const bypassVariable = "FLIGHT_RULES_RAW_GIT";
-
-// Global git options that take a separate value, so the value is not
-// mistaken for the subcommand (`git -C dir commit`).
-const optionsWithValue = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
-const assignment = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 /**
  * Decides whether a Bash command an agent is about to run commits with a
@@ -91,7 +88,11 @@ export class CommitGuard {
    */
   commitsWithMessage(command: string, cwd?: string): boolean {
     if (new RegExp(`(^|[\\s;&|(])(export\\s+)?${bypassVariable}=1\\b`).test(command)) return false;
-    return this.segments(command).some((tokens) => this.isAuthoringCommit(tokens, cwd));
+    try {
+      return ShellCommandParser.parse(command, this.env).some((segment) => this.isAuthoringCommit(segment, cwd));
+    } catch {
+      return false;
+    }
   }
 
   private configured(dir: string): boolean {
@@ -103,44 +104,18 @@ export class CommitGuard {
     }
   }
 
-  private segments(command: string): string[][] {
-    return command
-      .split(/&&|\|\||[;|\n`]|\$\(|\(|\)/)
-      .map((segment) => segment.trim().split(/\s+/).filter((token) => token !== ""));
+  private isAuthoringCommit(segment: ShellSegment, cwd: string | undefined): boolean {
+    const argv = GitArgv.from(segment, cwd);
+    if (argv?.subcommand !== "commit") return false;
+    if (argv.args.includes("--no-edit")) return false;
+    const messageFile = argv.messageFile();
+    return messageFile === undefined || !this.isCliMessage(messageFile);
   }
 
-  private isAuthoringCommit(tokens: string[], cwd: string | undefined): boolean {
-    let i = 0;
-    while (i < tokens.length && assignment.test(tokens[i] ?? "")) i++;
-    const program = tokens[i];
-    if (program === undefined || !/(^|\/)git$/.test(program)) return false;
-    i++;
-    while (i < tokens.length && (tokens[i] ?? "").startsWith("-")) {
-      i += optionsWithValue.has(tokens[i] ?? "") ? 2 : 1;
-    }
-    if (tokens[i] !== "commit") return false;
-    const args = tokens.slice(i + 1);
-    if (args.includes("--no-edit")) return false;
-    const messageFile = this.messageFile(args);
-    return messageFile === undefined || !this.isCliMessage(messageFile, cwd);
-  }
-
-  private messageFile(args: string[]): string | undefined {
-    for (let i = 0; i < args.length; i++) {
-      const arg = args[i] ?? "";
-      if (arg === "-F" || arg === "--file") return args[i + 1];
-      if (arg.startsWith("--file=")) return arg.slice("--file=".length);
-      if (/^-F./.test(arg)) return arg.slice(2);
-    }
-    return undefined;
-  }
-
-  private isCliMessage(file: string, cwd: string | undefined): boolean {
-    const unquoted = file.replace(/^["']|["']$/g, "");
-    if (unquoted === "-" || (!isAbsolute(unquoted) && cwd === undefined)) return false;
+  private isCliMessage(file: GitMessageFile): boolean {
+    if (!file.resolved) return false;
     try {
-      const contents = readFileSync(isAbsolute(unquoted) ? unquoted : resolve(cwd ?? "", unquoted), "utf8");
-      return /^Flight-Rules-Version: /m.test(contents);
+      return /^Flight-Rules-Version: /m.test(readFileSync(file.path, "utf8"));
     } catch {
       return false;
     }

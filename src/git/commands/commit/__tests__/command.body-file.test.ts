@@ -9,6 +9,8 @@ import { createGitCommandRegistry } from "../../../../operations/__tests__/git-c
 const makeMockExecutor = (): GitExecutor => ({
   stage: vi.fn().mockResolvedValue(undefined),
   commit: vi.fn().mockResolvedValue(undefined),
+  getHeadMessage: vi.fn().mockResolvedValue("feat(cli): previous\n\nFlight-Rules-Version: 1.0.0"),
+  amendSafety: vi.fn().mockResolvedValue(undefined),
   getCommitSha: vi.fn().mockResolvedValue("abc123"),
   checkout: vi.fn().mockResolvedValue("feat/25-sample"),
   startBranch: vi.fn().mockResolvedValue({ branch: "feat/25-sample", renamedFrom: null }),
@@ -22,8 +24,8 @@ const run = async (executor: GitExecutor, args: string[]): Promise<string> => {
   const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   await createGitCommand(createGitCommandRegistry(executor)).parseAsync(args, { from: "user" });
   output.mockRestore();
-  const [message] = vi.mocked(executor.commit).mock.calls[0] ?? [];
-  return message ?? "";
+  const [spec] = vi.mocked(executor.commit).mock.calls[0] ?? [];
+  return spec?.message ?? "";
 };
 
 const base = [

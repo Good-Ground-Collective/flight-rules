@@ -45,10 +45,37 @@ export interface MergeResult {
   upToDate: boolean;
 }
 
+export const CommitSpecSchema = z
+  .object({
+    message: z.string().min(1).optional(),
+    files: z.array(z.string()).default([]),
+    all: z.boolean().default(false),
+    amend: z.boolean().default(false),
+  })
+  .refine((spec) => spec.amend || spec.message !== undefined, {
+    message: "a commit message is required unless amending",
+  })
+  .refine((spec) => !(spec.all && spec.files.length > 0), {
+    message: "--all cannot be combined with explicit files",
+  });
+
+export type CommitSpec = z.input<typeof CommitSpecSchema>;
+
 export interface GitExecutor {
   stage(files: string[]): Promise<void>;
-  // Restricted to `files` when given: anything else in the index is left behind.
-  commit(message: string, files?: readonly string[]): Promise<void>;
+  /**
+   * Restricted to `files` when given: anything else in the index is left behind.
+   * `all` also commits tracked modifications and deletions; `amend` rewrites
+   * HEAD, reusing its message when `message` is omitted. Files are passed with
+   * `--only` so the commit takes exactly those paths. The commit uses
+   * `--cleanup=whitespace` so a configured `commit.cleanup=strip` cannot eat
+   * markdown `#` lines, which git would otherwise also strip from a reused
+   * `--no-edit` message.
+   */
+  commit(spec: CommitSpec): Promise<void>;
+  getHeadMessage(): Promise<string>;
+  /** Why HEAD must not be amended (missing, a merge, or already on a remote), or `undefined` when it is safe. */
+  amendSafety(): Promise<string | undefined>;
   getCommitSha(): Promise<string>;
   checkout(spec: BranchSpec, from?: string): Promise<string>;
   /**
@@ -89,13 +116,33 @@ export class NodeGitExecutor implements GitExecutor {
     await this.run(["add", "--", ...files]);
   }
 
-  async commit(message: string, files?: readonly string[]): Promise<void> {
-    // `--only` needs a pathspec (hence the fallback); `--cleanup=whitespace` stops `commit.cleanup=strip` eating markdown `#` lines.
-    if (files !== undefined && files.length > 0) {
-      await this.run(["commit", "--cleanup=whitespace", "--only", "-m", message, "--", ...files]);
-      return;
-    }
-    await this.run(["commit", "--cleanup=whitespace", "-m", message]);
+  async commit(spec: CommitSpec): Promise<void> {
+    const { message, files, all, amend } = CommitSpecSchema.parse(spec);
+    await this.run([
+      "commit",
+      "--cleanup=whitespace",
+      ...(all ? ["-a"] : []),
+      ...(amend ? ["--amend"] : []),
+      ...(message === undefined ? ["--no-edit"] : ["-m", message]),
+      ...(files.length > 0 ? ["--only", "--", ...files] : []),
+    ]);
+  }
+
+  async getHeadMessage(): Promise<string> {
+    const { stdout } = await this.run(["log", "-1", "--format=%B"]);
+    return stdout.trimEnd();
+  }
+
+  async amendSafety(): Promise<string | undefined> {
+    if (!(await this.succeeds(["rev-parse", "-q", "--verify", "HEAD"])))
+      return "cannot amend: there is no commit to amend yet";
+    const { stdout: parents } = await this.run(["rev-list", "--parents", "-n1", "HEAD"]);
+    if (parents.trim().split(/\s+/).length > 2)
+      return "cannot amend a merge commit; pass --force to rewrite it anyway";
+    const { stdout: remotes } = await this.run(["branch", "-r", "--contains", "HEAD"]);
+    if (remotes.trim() !== "")
+      return "cannot amend: HEAD is already on a remote branch; pass --force to rewrite it anyway";
+    return undefined;
   }
 
   async getCommitSha(): Promise<string> {

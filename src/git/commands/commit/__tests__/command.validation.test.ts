@@ -12,6 +12,8 @@ vi.mock("node:fs", () => ({
 const makeMockExecutor = (): GitExecutor => ({
   stage: vi.fn().mockResolvedValue(undefined),
   commit: vi.fn().mockResolvedValue(undefined),
+  getHeadMessage: vi.fn().mockResolvedValue("feat(cli): previous\n\nFlight-Rules-Version: 1.0.0"),
+  amendSafety: vi.fn().mockResolvedValue(undefined),
   getCommitSha: vi.fn().mockResolvedValue("abc123"),
   checkout: vi.fn().mockResolvedValue("feat/25-sample"),
   startBranch: vi.fn().mockResolvedValue({ branch: "feat/25-sample", renamedFrom: null }),
@@ -150,10 +152,13 @@ describe("git commit message assembly from the command layer (KAN-29)", () => {
       "--model",
       "claude-sonnet-5",
     ]);
-    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith(
-      "feat(cli): add thing\n\nbecause reasons\n\nReviewed-By: alice\nCo-Authored-By: bob <bob@example.com>\nFlight-Rules-Version: 1.2.3\nModel-Used: claude-sonnet-5",
-      ["src/foo.ts"],
-    );
+    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith({
+      message:
+        "feat(cli): add thing\n\nbecause reasons\n\nReviewed-By: alice\nCo-Authored-By: bob <bob@example.com>\nFlight-Rules-Version: 1.2.3\nModel-Used: claude-sonnet-5",
+      all: false,
+      amend: false,
+      files: ["src/foo.ts"],
+    });
     output.mockRestore();
   });
 
@@ -171,10 +176,12 @@ describe("git commit message assembly from the command layer (KAN-29)", () => {
       "--description",
       "fix bug",
     ]);
-    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith(
-      "fix(core): fix bug\n\nFlight-Rules-Version: 1.2.3",
-      ["src/foo.ts"],
-    );
+    expect(vi.mocked(executor.commit)).toHaveBeenCalledWith({
+      message: "fix(core): fix bug\n\nFlight-Rules-Version: 1.2.3",
+      all: false,
+      amend: false,
+      files: ["src/foo.ts"],
+    });
     output.mockRestore();
   });
 
@@ -199,9 +206,10 @@ describe("git commit message assembly from the command layer (KAN-29)", () => {
     expect(writes).toHaveLength(1);
     const line = writes[0] ?? "";
     expect(line.endsWith("\n")).toBe(true);
-    const parsed = JSON.parse(line) as { sha: string; message: string };
+    const parsed = JSON.parse(line) as { sha: string; message: string; amended: boolean };
     expect(parsed.sha).toBe("abc123");
     expect(parsed.message).toBe("feat(cli): add thing\n\nFlight-Rules-Version: 1.2.3");
+    expect(parsed.amended).toBe(false);
     output.mockRestore();
   });
 });

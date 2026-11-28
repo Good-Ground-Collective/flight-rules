@@ -11,6 +11,23 @@ export declare const ReviewOutcomeSchema: z.ZodEnum<{
 export declare const FindingIdSchema: z.ZodString;
 export declare const HeadShaSchema: z.ZodString;
 export declare const ReviewPathSchema: z.ZodString;
+export declare const CategorySchema: z.ZodEnum<{
+    docs: "docs";
+    security: "security";
+    correctness: "correctness";
+    data: "data";
+    deployment: "deployment";
+    design: "design";
+    testing: "testing";
+    performance: "performance";
+    readability: "readability";
+}>;
+export declare const SeveritySchema: z.ZodEnum<{
+    critical: "critical";
+    major: "major";
+    minor: "minor";
+    trivial: "trivial";
+}>;
 export declare const NewFindingSchema: z.ZodUnion<readonly [z.ZodObject<{
     label: z.ZodEnum<{
         chore: "chore";
@@ -1330,6 +1347,7 @@ export declare const TransportReviewSchema: z.ZodObject<{
     extensions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodJSONSchema>>;
 }, z.core.$strict>;
 export type Review = z.infer<typeof ReviewSchema>;
+export type Severity = z.infer<typeof SeveritySchema>;
 export type NewFinding = z.infer<typeof NewFindingSchema>;
 export type ActionableFinding = z.infer<typeof ActionableFindingSchema>;
 export type StoredFinding = z.infer<typeof StoredFindingSchema>;
