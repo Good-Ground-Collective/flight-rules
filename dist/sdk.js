@@ -2046,6 +2046,11 @@ var excludedRoutes = [
     reason: "Runs host git with inherited stdio; deliberately not an operation so it is never served over MCP."
   },
   {
+    path: ["git", "force-grant"],
+    aliases: [],
+    reason: "Records the human's force grant in the repository's git dir; deliberately not an operation so an agent can never create one over MCP."
+  },
+  {
     path: ["hook", "pre-bash"],
     aliases: ["guard-commit"],
     reason: "Consumes Claude hook payloads and governs host shell commands."
@@ -4697,7 +4702,10 @@ var GitCheckoutInputSchema = z37.object({
   description: z37.string().optional(),
   from: z37.string().optional()
 }).strict();
-var GitPushInputSchema = z37.object({ remote: z37.string().min(1).default("origin"), setUpstream: z37.boolean().default(true) }).strict();
+var GitPushInputSchema = z37.object({
+  remote: z37.string().min(1).default("origin"),
+  setUpstream: z37.boolean().default(true)
+}).strict();
 var GitMergeInputSchema = z37.object({ ref: z37.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z37.boolean().default(false) }).strict().superRefine((input, ctx) => {
   if (input.ref === void 0 === !input.continue) {
     ctx.addIssue({
@@ -4950,10 +4958,11 @@ var DefaultGitConfigOperations = class {
     const spec = {
       branch: await this.props.git.getCurrentBranch(),
       remote: input.remote,
-      setUpstream: input.setUpstream
+      setUpstream: input.setUpstream,
+      force: false
     };
     await this.props.git.push(spec);
-    return spec;
+    return { branch: spec.branch, remote: spec.remote, setUpstream: spec.setUpstream };
   }
   async merge(input) {
     if (await this.props.git.getCurrentBranch() === "HEAD") throw new DetachedHeadMergeError();

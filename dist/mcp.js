@@ -4294,7 +4294,8 @@ var PushSpecSchema = z28.object({
   }),
   remote: z28.string().min(1).default("origin"),
   // Defaults true to match the CLI's `--no-set-upstream`, so a programmatic push tracks the branch too.
-  setUpstream: z28.boolean().default(true)
+  setUpstream: z28.boolean().default(true),
+  force: z28.boolean().default(false).describe("Overwrite the remote branch with --force-with-lease, which refuses when the remote holds commits the local clone has not fetched")
 });
 var CommitSpecSchema = z28.object({
   message: z28.string().min(1).optional(),
@@ -4377,6 +4378,7 @@ var NodeGitExecutor = class {
   async push(spec) {
     const parsed = PushSpecSchema.parse(spec);
     const args = ["push"];
+    if (parsed.force) args.push("--force-with-lease");
     if (parsed.setUpstream) args.push("--set-upstream");
     args.push(parsed.remote, parsed.branch);
     await this.run(args);
@@ -9153,7 +9155,10 @@ var GitCheckoutInputSchema = z47.object({
   description: z47.string().optional(),
   from: z47.string().optional()
 }).strict();
-var GitPushInputSchema = z47.object({ remote: z47.string().min(1).default("origin"), setUpstream: z47.boolean().default(true) }).strict();
+var GitPushInputSchema = z47.object({
+  remote: z47.string().min(1).default("origin"),
+  setUpstream: z47.boolean().default(true)
+}).strict();
 var GitMergeInputSchema = z47.object({ ref: z47.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z47.boolean().default(false) }).strict().superRefine((input, ctx) => {
   if (input.ref === void 0 === !input.continue) {
     ctx.addIssue({
@@ -9406,10 +9411,11 @@ var DefaultGitConfigOperations = class {
     const spec = {
       branch: await this.props.git.getCurrentBranch(),
       remote: input.remote,
-      setUpstream: input.setUpstream
+      setUpstream: input.setUpstream,
+      force: false
     };
     await this.props.git.push(spec);
-    return spec;
+    return { branch: spec.branch, remote: spec.remote, setUpstream: spec.setUpstream };
   }
   async merge(input) {
     if (await this.props.git.getCurrentBranch() === "HEAD") throw new DetachedHeadMergeError();

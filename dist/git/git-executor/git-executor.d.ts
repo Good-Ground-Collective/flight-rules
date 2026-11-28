@@ -23,6 +23,7 @@ export declare const PushSpecSchema: z.ZodObject<{
     branch: z.ZodString;
     remote: z.ZodDefault<z.ZodString>;
     setUpstream: z.ZodDefault<z.ZodBoolean>;
+    force: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strip>;
 export type PushSpec = z.input<typeof PushSpecSchema>;
 /** What a merge did to the current branch. */
