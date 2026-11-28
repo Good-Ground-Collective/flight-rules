@@ -9,6 +9,8 @@ export {
   ReviewStateSchema,
   ReviewEvidenceSchema,
   DecisionAnswerSchema,
+  SeveritySchema,
+  CategorySchema,
   reviewContractVersion,
   reviewSchemaRevision,
 } from "./review.schema.js";
@@ -23,6 +25,7 @@ export type {
   ReviewState,
   ReviewEvidence,
   DecisionAnswer,
+  Severity,
 } from "./review.schema.js";
 export { ZodReviewContract, reviewContract, InvalidReviewError } from "./review-contract.js";
 export type { ReviewContract } from "./review-contract.js";
@@ -60,3 +63,15 @@ export type {
 } from "./flight-rules-extensions.js";
 export { ReviewEnsemble, VerdictSchema } from "./review-ensemble.js";
 export type { MergeTrace, Verdict, EnsembleMerge, VerdictApplication } from "./review-ensemble.js";
+export {
+  LateFindingGate,
+  FollowUpBundles,
+  FollowUpBundleSchema,
+  FollowUpEntrySchema,
+} from "./follow-up.js";
+export type {
+  FollowUpBundle,
+  FollowUpEntry,
+  LateFindingDisposition,
+  LateFindingOptions,
+} from "./follow-up.js";
