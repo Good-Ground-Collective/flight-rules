@@ -275,7 +275,9 @@ describe("git push command", () => {
   it("passes --force through to the executor", async () => {
     const executor = makeMockExecutor();
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    await run(executor, ["push", "--force"]);
+    await createGitCommand(createGitCommandRegistry(executor), () => executor).parseAsync(["push", "--force"], {
+      from: "user",
+    });
     expect(executor.push).toHaveBeenCalledWith({
       branch: "feat/25-sample",
       remote: "origin",

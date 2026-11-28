@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommanderError } from "commander";
 import type { GitExecutor } from "../../../git-executor/git-executor.js";
 import { GitDirForceGrantStore } from "../../../force-grant/git-dir-force-grant-store.js";
-import { createGitCommand } from "../command.js";
 import { createGitCommandRegistry } from "../../../../operations/__tests__/git-command-registry.js";
+import { createGitCommand } from "../command.js";
 
 const run = (args: string[]) =>
   createGitCommand(createGitCommandRegistry({} as GitExecutor)).parseAsync(["force-grant", ...args], { from: "user" });

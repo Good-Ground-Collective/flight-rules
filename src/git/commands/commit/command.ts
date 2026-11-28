@@ -3,6 +3,7 @@ import { Command, CommanderError, Option } from "commander";
 import { semanticTypes } from "../../semantic-types.js";
 import { z } from "zod";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
+import { NodeGitExecutor, type GitExecutor } from "../../git-executor/git-executor.js";
 import { NodeGitPassthrough } from "../../git-passthrough/git-passthrough.js";
 import { RawGitInvocation } from "../../raw-git-invocation/raw-git-invocation.js";
 import { GitDirForceGrantStore } from "../../force-grant/git-dir-force-grant-store.js";
@@ -55,7 +56,15 @@ type GitRawOptions = {
   reason: string;
 };
 
-export function createGitCommand(registry: OperationRegistry): Command {
+/**
+ * `getGitExecutor` supplies the executor a forced push runs through directly:
+ * force is a CLI-only capability, so the shared push operation that MCP serves
+ * has no force input.
+ */
+export function createGitCommand(
+  registry: OperationRegistry,
+  getGitExecutor: () => GitExecutor = () => new NodeGitExecutor(),
+): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
 
@@ -153,12 +162,20 @@ export function createGitCommand(registry: OperationRegistry): Command {
       "overwrite the remote branch using --force-with-lease. An agent's call asks the human to approve it unless a force grant is live",
     )
     .action(async (opts: GitPushOptions) => {
+      if (opts.force === true) {
+        const executor = getGitExecutor();
+        const branch = await executor.getCurrentBranch();
+        await executor.push({ branch, remote: opts.remote, setUpstream: opts.setUpstream, force: true });
+        process.stdout.write(
+          JSON.stringify({ branch, remote: opts.remote, setUpstream: opts.setUpstream }) + "\n",
+        );
+        return;
+      }
       const result = await operations.invoke(
         "git-push",
         {
           remote: opts.remote,
           setUpstream: opts.setUpstream,
-          ...(opts.force === undefined ? {} : { force: opts.force }),
         },
         z.object({ branch: z.string(), remote: z.string(), setUpstream: z.boolean() }),
       );

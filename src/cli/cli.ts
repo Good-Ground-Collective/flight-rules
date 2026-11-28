@@ -120,7 +120,7 @@ export function buildProgram(
   program.addCommand(createTicketCommand(tracker, operationRegistry));
   program.addCommand(createTddCommand(tracker, operationRegistry));
   program.addCommand(createUsersCommand(tracker, operationRegistry));
-  program.addCommand(createGitCommand(operationRegistry));
+  program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
   program.addCommand(createCommitMessageCommand(operationRegistry));
   program.addCommand(createBranchNameCommand(operationRegistry));
   new CommanderLocalDiscoveryCli({

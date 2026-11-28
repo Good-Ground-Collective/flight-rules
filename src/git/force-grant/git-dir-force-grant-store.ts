@@ -14,10 +14,14 @@ const StoredGrantSchema = z.object({
   expiresAt: z.iso.datetime().transform((value) => Date.parse(value)),
 });
 
+const maxGrantLifetimeMs = 24 * 3_600_000;
+
 /**
  * Keeps the grant as `flight-rules/force-grant.json` in the repository's
  * common git dir, which the main checkout and every linked worktree share
- * and which the working tree never tracks.
+ * and which the working tree never tracks. A grant file whose expiry lies
+ * more than 24 hours ahead is not live, so a hand-written file cannot grant
+ * force indefinitely.
  */
 export class GitDirForceGrantStore implements ForceGrantStore {
   private readonly cwd: string;
@@ -60,7 +64,8 @@ export class GitDirForceGrantStore implements ForceGrantStore {
   isLive(): boolean {
     try {
       const stored = StoredGrantSchema.parse(JSON.parse(readFileSync(this.path(), "utf8")));
-      return stored.expiresAt > Date.now();
+      const now = Date.now();
+      return stored.expiresAt > now && stored.expiresAt - now <= maxGrantLifetimeMs;
     } catch {
       return false;
     }

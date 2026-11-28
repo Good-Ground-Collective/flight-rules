@@ -21,7 +21,7 @@
           },
           {
             "type": "command",
-            "if": "Bash(flight-rules *)",
+            "if": "Bash(*flight-rules*)",
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/bin/flight-rules.mjs", "hook", "pre-bash"],
             "timeout": 15

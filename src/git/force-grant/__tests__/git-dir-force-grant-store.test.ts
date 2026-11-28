@@ -73,6 +73,15 @@ describe("GitDirForceGrantStore", () => {
     expect(store.isLive()).toBe(false);
   });
 
+  it("treats a hand-written grant expiring more than 24 hours ahead as no grant", () => {
+    const store = new GitDirForceGrantStore({ cwd: repo });
+    store.grant(2);
+    const inTwentyFiveHours = new Date(Date.now() + 25 * 3_600_000).toISOString();
+    writeFileSync(store.path(), JSON.stringify({ expiresAt: inTwentyFiveHours }));
+
+    expect(store.isLive()).toBe(false);
+  });
+
   it("rejects hours outside 1 to 24", () => {
     const store = new GitDirForceGrantStore({ cwd: repo });
 

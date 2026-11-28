@@ -17,7 +17,30 @@ const ForceGatePropsSchema = z.object({
 });
 
 const assignmentToken = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const flightRulesPackage = "@good-ground-collective/flight-rules";
 const flightRulesProgram = /(^|\/)flight-rules$/;
+const flightRulesScript = /(^|\/)flight-rules(\.mjs|\.js)?$/;
+const shellProgram = /(^|\/)(bash|sh|zsh|dash|ksh)$/;
+const maxUnwrapDepth = 3;
+const globalOptionsWithValue = new Set(["--tracker"]);
+const prefixValueOptions: Record<string, ReadonlySet<string>> = {
+  env: new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]),
+  sudo: new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group", "--host", "--prompt"]),
+  nice: new Set(["-n", "--adjustment"]),
+  xargs: new Set(["-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "--max-args", "--max-procs", "--delimiter"]),
+  time: new Set(["-f", "-o", "--format", "--output"]),
+  command: new Set(),
+  exec: new Set(["-a"]),
+  nohup: new Set(),
+  builtin: new Set(),
+};
+const npxValueOptions = new Set(["-p", "--package", "-c", "--call", "--prefix", "--userconfig", "--cache", "--registry"]);
+const nodeValueOptions = new Set(["-r", "--require", "--import", "--loader", "--experimental-loader", "--conditions", "-C"]);
+
+interface GitVerb {
+  name: string;
+  args: string[];
+}
 
 /**
  * Keeps history rewrites a human decision. An agent's `flight-rules git push
@@ -46,25 +69,101 @@ export class ForceGate {
     } catch {
       return undefined;
     }
-    const verbs = segments.map((segment) => this.flightRulesGitVerb(segment));
+    const verbs = this.gitVerbs(segments, 0);
 
-    if (verbs.some((verb) => verb?.name === "force-grant")) return this.denyGrant();
-    if (!verbs.some((verb) => verb !== undefined && this.forces(verb))) return undefined;
+    if (verbs.some((verb) => verb.name === "force-grant")) return this.denyGrant();
+    if (!verbs.some((verb) => this.forces(verb))) return undefined;
 
-    const dir = this.env["CLAUDE_PROJECT_DIR"] ?? parsed.data.cwd;
+    const dir = parsed.data.cwd ?? this.env["CLAUDE_PROJECT_DIR"];
     if (dir !== undefined && this.hasLiveGrant(dir)) return undefined;
     return this.askForForce();
   }
 
-  private flightRulesGitVerb(segment: ShellSegment): { name: string; args: string[] } | undefined {
-    const tokens = [...segment.tokens];
-    while (tokens[0] !== undefined && assignmentToken.test(tokens[0])) tokens.shift();
-    const [program, git, name, ...args] = tokens;
-    if (program === undefined || !flightRulesProgram.test(program) || git !== "git" || name === undefined) return undefined;
-    return { name, args };
+  private gitVerbs(segments: ShellSegment[], depth: number): GitVerb[] {
+    return segments.flatMap((segment) => this.segmentVerbs(segment.tokens, depth));
   }
 
-  private forces(verb: { name: string; args: string[] }): boolean {
+  /**
+   * The flight-rules git verbs a simple command runs, looking through the
+   * wrappers an agent could put in front of it: command prefixes, `npx`,
+   * `node <script>`, and shells or `eval` running a string, which is parsed
+   * again up to a small depth.
+   */
+  private segmentVerbs(tokens: string[], depth: number): GitVerb[] {
+    if (depth > maxUnwrapDepth) return [];
+    const rest = [...tokens];
+    while (rest[0] !== undefined && assignmentToken.test(rest[0])) rest.shift();
+    const program = rest.shift();
+    if (program === undefined) return [];
+    const base = program.slice(program.lastIndexOf("/") + 1);
+
+    if (flightRulesProgram.test(program)) return this.verbAfterGlobalOptions(rest);
+    if (Object.hasOwn(prefixValueOptions, base)) return this.segmentVerbs(this.skipPrefixOptions(base, rest), depth);
+    if (base === "eval") return this.reparse(rest.join(" "), depth);
+    if (shellProgram.test(program)) return this.reparse(this.shellScript(rest), depth);
+    if (base === "node") return this.nodeScriptVerbs(rest);
+    if (base === "npx") return this.npxVerbs(rest);
+    return [];
+  }
+
+  private reparse(script: string | undefined, depth: number): GitVerb[] {
+    if (script === undefined) return [];
+    try {
+      return this.gitVerbs(ShellCommandParser.parse(script, this.env), depth + 1);
+    } catch {
+      return [];
+    }
+  }
+
+  private shellScript(args: string[]): string | undefined {
+    const flag = args.findIndex((arg) => /^-[A-Za-z]*c[A-Za-z]*$/.test(arg));
+    return flag === -1 ? undefined : args[flag + 1];
+  }
+
+  private skipPrefixOptions(wrapper: string, args: string[]): string[] {
+    const valued = prefixValueOptions[wrapper] ?? new Set<string>();
+    let index = 0;
+    for (let arg = args[index]; arg !== undefined; arg = args[index]) {
+      if (arg === "--") {
+        index++;
+        break;
+      }
+      if (valued.has(arg)) index += 2;
+      else if (arg.startsWith("-") || (wrapper === "env" && assignmentToken.test(arg))) index++;
+      else break;
+    }
+    return args.slice(index);
+  }
+
+  private skipOptions(args: string[], valued: ReadonlySet<string>): string[] {
+    let index = 0;
+    for (let arg = args[index]; arg !== undefined && arg.startsWith("-"); arg = args[index]) {
+      index += valued.has(arg) ? 2 : 1;
+    }
+    return args.slice(index);
+  }
+
+  private verbAfterGlobalOptions(args: string[]): GitVerb[] {
+    const [git, name, ...rest] = this.skipOptions(args, globalOptionsWithValue);
+    if (git !== "git" || name === undefined) return [];
+    return [{ name, args: rest }];
+  }
+
+  private nodeScriptVerbs(args: string[]): GitVerb[] {
+    const [script, ...rest] = this.skipOptions(args, nodeValueOptions);
+    if (script === undefined || !flightRulesScript.test(script)) return [];
+    return this.verbAfterGlobalOptions(rest);
+  }
+
+  private npxVerbs(args: string[]): GitVerb[] {
+    const [spec, ...rest] = this.skipOptions(args, npxValueOptions);
+    if (spec === undefined) return [];
+    const name = spec.replace(/(?<=.)@[^/]*$/, "");
+    if (name !== flightRulesPackage && name !== "flight-rules") return [];
+    return this.verbAfterGlobalOptions(rest);
+  }
+
+  private forces(verb: GitVerb): boolean {
     if (!verb.args.includes("--force")) return false;
     return verb.name === "push" || (verb.name === "commit" && verb.args.includes("--amend"));
   }
