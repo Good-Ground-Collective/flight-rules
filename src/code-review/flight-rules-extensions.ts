@@ -224,19 +224,16 @@ export class FlightRulesExtensions implements ReviewExtensionPolicy {
     lintStatuses: LintStatus[];
     mandateStates: MandateState[];
   }) {
+    const { charterCoverage, lint } = FlightRulesExtensionSchema.shape;
     return FlightRulesExtensionSchema.extend({
-      charterCoverage: z.strictObject({
-        charters: z.array(z.string().min(1)).min(1),
+      charterCoverage: charterCoverage.extend({
         mandates: z.array(
           MandateCoverageSchema.extend({
             state: z.enum(allowed.mandateStates),
           }),
         ),
       }),
-      lint: z.strictObject({
-        status: z.enum(allowed.lintStatuses),
-        detail: z.string().min(1).max(2000),
-      }),
+      lint: lint.extend({ status: z.enum(allowed.lintStatuses) }),
     });
   }
 
