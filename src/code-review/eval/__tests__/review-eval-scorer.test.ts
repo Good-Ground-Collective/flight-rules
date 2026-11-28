@@ -203,8 +203,8 @@ describe("ReviewEvalScorer", () => {
     expect(only?.recall?.mean).toBe(0.5);
     expect(only?.recall?.stddev).toBe(0);
     expect(only?.union_recall).toBe(1);
-    expect(only?.cost_usd?.mean).toBe(2);
-    expect(only?.cost_usd?.stddev).toBeCloseTo(Math.SQRT2, 10);
+    expect(only?.cost_usd.mean).toBe(2);
+    expect(only?.cost_usd.stddev).toBeCloseTo(Math.SQRT2, 10);
     expect(report.overall.union_recall).toBe(1);
     expect(report.overall.duration_ms?.mean).toBe(200);
     expect(report.overall.precision?.mean).toBe(1);
@@ -359,5 +359,22 @@ describe("ReviewEvalScorer", () => {
 
     expect(judge.calls).toEqual(["file:200", "file:90"]);
     expect(score.matches.map((match) => match.finding_index)).toEqual([1]);
+  });
+
+  it("rejects an empty list instead of returning a NaN mean", () => {
+    const scorer = new ReviewEvalScorer({ judge: new SubjectJudge() });
+    const summary: unknown = Reflect.get(scorer, "summary");
+
+    expect(typeof summary).toBe("function");
+
+    if (typeof summary !== "function") {
+      return;
+    }
+
+    expect(() => Reflect.apply(summary, scorer, [[]])).toThrow();
+    expect(Reflect.apply(summary, scorer, [[2]])).toEqual({
+      mean: 2,
+      stddev: 0,
+    });
   });
 });
