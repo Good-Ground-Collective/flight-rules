@@ -36,6 +36,8 @@ describe("NodeGitExecutor merge against real repos", () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "fr-merge-")));
     repo = join(root, "repo");
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    git(repo, "config", "user.name", "t");
+    git(repo, "config", "user.email", "t@t");
     commitFile(repo, "a.txt", "base\n");
     commitFile(repo, "b.txt", "base\n");
   });
