@@ -6,7 +6,6 @@ import {
 } from "../review-planner.js";
 import { InvalidReviewError, reviewContract } from "../review-contract.js";
 import {
-  FindingRecordSchema,
   NewFindingSchema,
   ReviewSchema,
 } from "../review.schema.js";
@@ -165,6 +164,25 @@ describe("merging lens findings", () => {
       path: "src/incidents.ts",
     });
     expect(review.outcome).toBe("ESCALATE");
+  });
+
+  it("takes details, resolved_when, owner and options from a decide that beats a fix", () => {
+    const winningDecide = {
+      ...decide,
+      details: "Choose between scoping the query and accepting the risk.",
+      resolved_when: "The platform owner picks an option.",
+    };
+    const { review } = ReviewEnsemble.merge({
+      lenses: [lens([fix]), lens([winningDecide], { outcome: "ESCALATE" })],
+      primary: 0,
+    });
+    expect(review.findings[0]).toMatchObject({
+      type: "decide",
+      details: winningDecide.details,
+      resolved_when: winningDecide.resolved_when,
+      decision_owner: winningDecide.decision_owner,
+      decision_options: winningDecide.decision_options,
+    });
   });
 
   it("lets fix beat clarify", () => {
@@ -349,18 +367,38 @@ describe("merging review state", () => {
     ).toThrow(InvalidReviewError);
   });
 
-  it("produces a review the planner accepts", async () => {
+  it("keeps the primary's extensions unchanged when only another lens carries flight_rules", () => {
+    const other = {
+      flight_rules: {
+        charterCoverage: {
+          charters: ["core"],
+          mandates: [
+            { id: "M-1", charter: "core", state: "enforced", files: ["a.ts"] },
+          ],
+        },
+        lint: { status: "ran", detail: "eslint" },
+        counts: { tierA: 0, tierB: 0, holistic: 0 },
+        coverage: { files: [{ path: "a.ts", state: "reviewed" }] },
+      },
+    };
+    const primaryOnly = { github_action: { grade: "low" } };
     const { review } = ReviewEnsemble.merge({
+      lenses: [
+        lens([], { extensions: primaryOnly }),
+        lens([], { extensions: other }),
+      ],
+      primary: 0,
+    });
+    expect(review.extensions).toEqual(primaryOnly);
+  });
+
+  it("produces a merged review the planner accepts", async () => {
+    const { review, trace } = ReviewEnsemble.merge({
       lenses: [lens([fix, note]), lens([{ ...fix, severity: "critical" }])],
       primary: 0,
     });
-    const record = FindingRecordSchema.parse({
-      v: 1,
-      schema_revision: 1,
-      finding: { ...fix, id: priorId },
-      status: "open",
-      evidence: [],
-    });
+    expect(trace.some((entry) => entry.lens_indexes.length === 2)).toBe(true);
+    expect(reviewContract.parse(review)).toEqual(review);
     const planner = new EvidenceReviewPlanner({
       verifier: new ValidatedReviewVerifier({
         verified: [],
@@ -368,18 +406,7 @@ describe("merging review state", () => {
         dismissals: [],
       }),
     });
-    const withPrior = ReviewEnsemble.merge({
-      lenses: [
-        lens([fix], { prior_findings: [{ ...prior("still_open", "Open.") }] }),
-      ],
-      primary: 0,
-    }).review;
-    expect(reviewContract.parse(review)).toEqual(review);
-    const plan = await planner.plan({
-      review: withPrior,
-      records: [record],
-      headSha: head,
-    });
+    const plan = await planner.plan({ review, records: [], headSha: head });
     expect(plan.problems).toEqual([]);
     expect(plan.outcome).toBe("CHANGES_NEEDED");
   });

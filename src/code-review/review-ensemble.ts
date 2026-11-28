@@ -284,6 +284,8 @@ export class ReviewEnsemble {
     );
     return NewFindingSchema.parse({
       ...merged,
+      details: decision?.details,
+      resolved_when: decision?.resolved_when,
       decision_owner: decision?.decision_owner,
       decision_options: decision?.decision_options,
     });
