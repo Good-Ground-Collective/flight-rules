@@ -4654,9 +4654,29 @@ var ConfigSetInputSchema = z37.object({
   scope: ConfigScopeSchema.optional()
 }).strict();
 var ConfigUnsetInputSchema = z37.object({ key: z37.string().min(1), scope: ConfigScopeSchema.optional() }).strict();
+var commitMessageFields = ["type", "scope", "description", "body", "footers", "model"];
 var GitCommitInputSchema = CommitMessageInputSchema.extend({
-  files: z37.array(z37.string()).default([])
-}).strict();
+  type: CommitMessageInputSchema.shape.type.optional(),
+  scope: CommitMessageInputSchema.shape.scope.optional(),
+  description: CommitMessageInputSchema.shape.description.optional(),
+  files: z37.array(z37.string()).default([]),
+  all: z37.boolean().default(false),
+  amend: z37.boolean().default(false),
+  force: z37.boolean().default(false)
+}).strict().superRefine((input, ctx) => {
+  const hasMessageFlag = commitMessageFields.some((field) => {
+    const value = input[field];
+    return Array.isArray(value) ? value.length > 0 : value !== void 0;
+  });
+  if (!input.amend || hasMessageFlag) {
+    for (const field of ["type", "scope", "description"]) {
+      if (input[field] === void 0)
+        ctx.addIssue({ code: "custom", path: [field], message: `${field} is required` });
+    }
+  }
+  if (input.all && input.files.length > 0)
+    ctx.addIssue({ code: "custom", path: ["all"], message: "all cannot be combined with files" });
+});
 var GitCheckoutInputSchema = z37.object({
   type: z37.string().min(1),
   scope: z37.string().min(1),
@@ -4680,6 +4700,9 @@ var GitConfigOperationsPropsSchema = z37.object({
 });
 var LaunchConfigOperationDeniedError = class extends Error {
   name = "LaunchConfigOperationDeniedError";
+};
+var AmendRefusedError = class extends Error {
+  name = "AmendRefusedError";
 };
 var DefaultGitConfigOperations = class {
   props;
@@ -4722,7 +4745,7 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "commit"],
         GitCommitInputSchema,
-        z37.object({ sha: z37.string(), message: z37.string() }),
+        z37.object({ sha: z37.string(), message: z37.string(), amended: z37.boolean() }),
         (input) => this.commit(input)
       ),
       this.descriptor(
@@ -4852,10 +4875,28 @@ var DefaultGitConfigOperations = class {
     }
   }
   async commit(input) {
-    const message = this.message(input);
-    await this.props.git.stage(input.files);
-    await this.props.git.commit(message, input.files);
-    return { sha: await this.props.git.getCommitSha(), message };
+    const { all, amend, files } = input;
+    if (amend && !input.force) {
+      const refusal = await this.props.git.amendSafety();
+      if (refusal !== void 0) throw new AmendRefusedError(refusal);
+    }
+    if (input.type === void 0 || input.scope === void 0 || input.description === void 0) {
+      await this.props.git.stage(files);
+      await this.props.git.commit({ amend: true, all, files });
+      const message2 = await this.props.git.getHeadMessage();
+      return { sha: await this.props.git.getCommitSha(), message: message2, amended: true };
+    }
+    const message = this.message({
+      type: input.type,
+      scope: input.scope,
+      description: input.description,
+      body: input.body,
+      model: input.model,
+      footers: input.footers
+    });
+    await this.props.git.stage(files);
+    await this.props.git.commit({ message, all, amend, files });
+    return { sha: await this.props.git.getCommitSha(), message, amended: amend };
   }
   async checkout(input) {
     const result = await this.props.git.startBranch(

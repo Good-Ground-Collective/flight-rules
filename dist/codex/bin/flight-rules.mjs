@@ -30529,6 +30529,16 @@ var PushSpecSchema = external_exports.object({
   // Defaults true to match the CLI's `--no-set-upstream`, so a programmatic push tracks the branch too.
   setUpstream: external_exports.boolean().default(true)
 });
+var CommitSpecSchema = external_exports.object({
+  message: external_exports.string().min(1).optional(),
+  files: external_exports.array(external_exports.string()).default([]),
+  all: external_exports.boolean().default(false),
+  amend: external_exports.boolean().default(false)
+}).refine((spec) => spec.amend || spec.message !== void 0, {
+  message: "a commit message is required unless amending"
+}).refine((spec) => !(spec.all && spec.files.length > 0), {
+  message: "--all cannot be combined with explicit files"
+});
 var NodeGitExecutor = class {
   execFile;
   cwd;
@@ -30547,12 +30557,31 @@ var NodeGitExecutor = class {
     if (files.length === 0) return;
     await this.run(["add", "--", ...files]);
   }
-  async commit(message, files) {
-    if (files !== void 0 && files.length > 0) {
-      await this.run(["commit", "--cleanup=whitespace", "--only", "-m", message, "--", ...files]);
-      return;
-    }
-    await this.run(["commit", "--cleanup=whitespace", "-m", message]);
+  async commit(spec) {
+    const { message, files, all: all2, amend } = CommitSpecSchema.parse(spec);
+    await this.run([
+      "commit",
+      "--cleanup=whitespace",
+      ...all2 ? ["-a"] : [],
+      ...amend ? ["--amend"] : [],
+      ...message === void 0 ? ["--no-edit"] : ["-m", message],
+      ...files.length > 0 ? ["--only", "--", ...files] : []
+    ]);
+  }
+  async getHeadMessage() {
+    const { stdout } = await this.run(["log", "-1", "--format=%B"]);
+    return stdout.trimEnd();
+  }
+  async amendSafety() {
+    if (!await this.succeeds(["rev-parse", "-q", "--verify", "HEAD"]))
+      return "cannot amend: there is no commit to amend yet";
+    const { stdout: parents } = await this.run(["rev-list", "--parents", "-n1", "HEAD"]);
+    if (parents.trim().split(/\s+/).length > 2)
+      return "cannot amend a merge commit; pass --force to rewrite it anyway";
+    const { stdout: remotes } = await this.run(["branch", "-r", "--contains", "HEAD"]);
+    if (remotes.trim() !== "")
+      return "cannot amend: HEAD is already on a remote branch; pass --force to rewrite it anyway";
+    return void 0;
   }
   async getCommitSha() {
     const { stdout } = await this.run(["rev-parse", "HEAD"]);
@@ -32300,8 +32329,8 @@ function addQueryParameters(url2, parameters) {
   }).join("&");
 }
 var urlVariableRegex = /\{[^{}}]+\}/g;
-function removeNonChars(variableName) {
-  return variableName.replace(/(?:^\W+)|(?:(?<!\W)\W+$)/g, "").split(/,/);
+function removeNonChars(variableName2) {
+  return variableName2.replace(/(?:^\W+)|(?:(?<!\W)\W+$)/g, "").split(/,/);
 }
 function extractUrlVariableNames(url2) {
   const matches = url2.match(urlVariableRegex);
@@ -49106,9 +49135,29 @@ var ConfigSetInputSchema = external_exports.object({
   scope: ConfigScopeSchema.optional()
 }).strict();
 var ConfigUnsetInputSchema = external_exports.object({ key: external_exports.string().min(1), scope: ConfigScopeSchema.optional() }).strict();
+var commitMessageFields = ["type", "scope", "description", "body", "footers", "model"];
 var GitCommitInputSchema = CommitMessageInputSchema.extend({
-  files: external_exports.array(external_exports.string()).default([])
-}).strict();
+  type: CommitMessageInputSchema.shape.type.optional(),
+  scope: CommitMessageInputSchema.shape.scope.optional(),
+  description: CommitMessageInputSchema.shape.description.optional(),
+  files: external_exports.array(external_exports.string()).default([]),
+  all: external_exports.boolean().default(false),
+  amend: external_exports.boolean().default(false),
+  force: external_exports.boolean().default(false)
+}).strict().superRefine((input2, ctx) => {
+  const hasMessageFlag = commitMessageFields.some((field) => {
+    const value = input2[field];
+    return Array.isArray(value) ? value.length > 0 : value !== void 0;
+  });
+  if (!input2.amend || hasMessageFlag) {
+    for (const field of ["type", "scope", "description"]) {
+      if (input2[field] === void 0)
+        ctx.addIssue({ code: "custom", path: [field], message: `${field} is required` });
+    }
+  }
+  if (input2.all && input2.files.length > 0)
+    ctx.addIssue({ code: "custom", path: ["all"], message: "all cannot be combined with files" });
+});
 var GitCheckoutInputSchema = external_exports.object({
   type: external_exports.string().min(1),
   scope: external_exports.string().min(1),
@@ -49132,6 +49181,9 @@ var GitConfigOperationsPropsSchema = external_exports.object({
 });
 var LaunchConfigOperationDeniedError = class extends Error {
   name = "LaunchConfigOperationDeniedError";
+};
+var AmendRefusedError = class extends Error {
+  name = "AmendRefusedError";
 };
 var DefaultGitConfigOperations = class {
   props;
@@ -49174,7 +49226,7 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "commit"],
         GitCommitInputSchema,
-        external_exports.object({ sha: external_exports.string(), message: external_exports.string() }),
+        external_exports.object({ sha: external_exports.string(), message: external_exports.string(), amended: external_exports.boolean() }),
         (input2) => this.commit(input2)
       ),
       this.descriptor(
@@ -49304,10 +49356,28 @@ var DefaultGitConfigOperations = class {
     }
   }
   async commit(input2) {
-    const message = this.message(input2);
-    await this.props.git.stage(input2.files);
-    await this.props.git.commit(message, input2.files);
-    return { sha: await this.props.git.getCommitSha(), message };
+    const { all: all2, amend, files } = input2;
+    if (amend && !input2.force) {
+      const refusal = await this.props.git.amendSafety();
+      if (refusal !== void 0) throw new AmendRefusedError(refusal);
+    }
+    if (input2.type === void 0 || input2.scope === void 0 || input2.description === void 0) {
+      await this.props.git.stage(files);
+      await this.props.git.commit({ amend: true, all: all2, files });
+      const message2 = await this.props.git.getHeadMessage();
+      return { sha: await this.props.git.getCommitSha(), message: message2, amended: true };
+    }
+    const message = this.message({
+      type: input2.type,
+      scope: input2.scope,
+      description: input2.description,
+      body: input2.body,
+      model: input2.model,
+      footers: input2.footers
+    });
+    await this.props.git.stage(files);
+    await this.props.git.commit({ message, all: all2, amend, files });
+    return { sha: await this.props.git.getCommitSha(), message, amended: amend };
   }
   async checkout(input2) {
     const result = await this.props.git.startBranch(
@@ -53515,15 +53585,326 @@ import { text as text5 } from "node:stream/consumers";
 
 // src/hooks/commit-guard/commit-guard.ts
 import { readFileSync as readFileSync13 } from "node:fs";
+
+// src/shared/shell-git-argv/git-argv.ts
 import { isAbsolute as isAbsolute6, resolve as resolve11 } from "node:path";
+var optionsWithValue = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
+var assignmentToken = /^[A-Za-z_][A-Za-z0-9_]*=/;
+var gitProgram = /(^|\/)git$/;
+var GitArgv = class _GitArgv {
+  /** The git subcommand, or undefined when the invocation names none. */
+  subcommand;
+  /** The tokens after the subcommand. */
+  args;
+  /** The working directory after cumulative `-C` options, or undefined when it is not known statically. */
+  dir;
+  argsUnresolved;
+  constructor(props) {
+    this.subcommand = props.subcommand;
+    this.args = props.args;
+    this.argsUnresolved = props.argsUnresolved;
+    this.dir = props.dir;
+  }
+  /** The `-F x`, `-Fx`, `--file x` or `--file=x` message file, or undefined when none is named. */
+  messageFile() {
+    for (let i = 0; i < this.args.length; i++) {
+      const arg = this.args[i] ?? "";
+      if (arg === "-F" || arg === "--file") return this.locate(this.args[i + 1], this.argsUnresolved[i + 1] ?? false);
+      if (arg.startsWith("--file=")) return this.locate(arg.slice("--file=".length), this.argsUnresolved[i] ?? false);
+      if (/^-F./.test(arg)) return this.locate(arg.slice(2), this.argsUnresolved[i] ?? false);
+    }
+    return void 0;
+  }
+  locate(value, unresolved) {
+    if (value === void 0) return void 0;
+    if (unresolved || value === "-") return { path: value, resolved: false };
+    if (isAbsolute6(value)) return { path: value, resolved: true };
+    if (this.dir === void 0) return { path: value, resolved: false };
+    return { path: resolve11(this.dir, value), resolved: true };
+  }
+  /** The git invocation in `segment`, or undefined when the segment runs another program. `cwd` is where the command starts. */
+  static from(segment, cwd) {
+    const { tokens, unresolved } = segment;
+    let i = 0;
+    while (i < tokens.length && assignmentToken.test(tokens[i] ?? "")) i++;
+    const program2 = tokens[i];
+    if (program2 === void 0 || !gitProgram.test(program2)) return void 0;
+    i++;
+    let dir = cwd;
+    while (i < tokens.length && (tokens[i] ?? "").startsWith("-")) {
+      if (tokens[i] === "-C") {
+        dir = _GitArgv.applyDirectory(dir, tokens[i + 1], unresolved[i + 1] ?? false);
+      }
+      i += optionsWithValue.has(tokens[i] ?? "") ? 2 : 1;
+    }
+    return new _GitArgv({
+      subcommand: tokens[i],
+      args: tokens.slice(i + 1),
+      argsUnresolved: unresolved.slice(i + 1),
+      dir
+    });
+  }
+  static applyDirectory(base, value, unresolved) {
+    if (value === void 0 || unresolved) return void 0;
+    if (isAbsolute6(value)) return value;
+    return base === void 0 ? void 0 : resolve11(base, value);
+  }
+};
+
+// src/shared/shell-git-argv/shell-command-parser.ts
+var assignmentToken2 = /^[A-Za-z_][A-Za-z0-9_]*=/;
+var exportOperand = /^[A-Za-z_][A-Za-z0-9_]*(=|$)/;
+var variableName = /^[A-Za-z_][A-Za-z0-9_]*/;
+var heredocStop = /[\s;&|()<>]/;
+var ShellCommandParser = class _ShellCommandParser {
+  command;
+  env;
+  segments = [];
+  variables = /* @__PURE__ */ new Map();
+  pendingHeredocs = [];
+  tokens = [];
+  unresolved = [];
+  word = "";
+  wordOpen = false;
+  wordUnresolved = false;
+  index = 0;
+  constructor(props) {
+    this.command = props.command;
+    this.env = props.env;
+  }
+  run() {
+    while (this.index < this.command.length) this.step();
+    this.endSegment();
+    return this.segments;
+  }
+  step() {
+    const c = this.command.charAt(this.index);
+    if (c === " " || c === "	" || c === "\r") {
+      this.endWord();
+      this.index++;
+    } else if (c === "\n") {
+      this.endSegment();
+      this.index++;
+      this.skipHeredocBodies();
+    } else if (c === "\\") {
+      this.readEscape();
+    } else if (c === "'") {
+      this.readSingleQuoted();
+    } else if (c === '"') {
+      this.readDoubleQuoted();
+    } else if (c === "#" && !this.wordOpen) {
+      this.skipComment();
+    } else if (this.command.startsWith("<<<", this.index)) {
+      this.append("<<<");
+      this.index += 3;
+    } else if (this.command.startsWith("<<", this.index)) {
+      this.readHeredocMarker();
+    } else if (this.command.startsWith("$(", this.index)) {
+      this.beginSubstitution(2);
+    } else if (c === "`") {
+      this.beginSubstitution(1);
+    } else if (c === "$") {
+      this.readExpansion();
+    } else if (c === "&" || c === "|" || c === ";" || c === "(" || c === ")") {
+      this.endSegment();
+      this.index++;
+    } else {
+      this.append(c);
+      this.index++;
+    }
+  }
+  append(text6) {
+    this.word += text6;
+    this.wordOpen = true;
+  }
+  endWord() {
+    if (!this.wordOpen) return;
+    this.tokens.push(this.word);
+    this.unresolved.push(this.wordUnresolved);
+    this.word = "";
+    this.wordOpen = false;
+    this.wordUnresolved = false;
+  }
+  endSegment() {
+    this.endWord();
+    if (this.tokens.length === 0) return;
+    this.segments.push({ tokens: this.tokens, unresolved: this.unresolved });
+    this.recordAssignments(this.tokens, this.unresolved);
+    this.tokens = [];
+    this.unresolved = [];
+  }
+  recordAssignments(tokens, unresolved) {
+    const exported = tokens[0] === "export";
+    const operands = exported ? tokens.slice(1) : tokens;
+    const accepted = exported ? exportOperand : assignmentToken2;
+    if (operands.length === 0 || !operands.every((token) => accepted.test(token))) return;
+    const offset = tokens.length - operands.length;
+    operands.forEach((token, i) => {
+      const equals = token.indexOf("=");
+      if (equals === -1) return;
+      this.variables.set(token.slice(0, equals), unresolved[i + offset] ? void 0 : token.slice(equals + 1));
+    });
+  }
+  readEscape() {
+    const next = this.command.charAt(this.index + 1);
+    if (next === "\n") {
+      this.index += 2;
+    } else if (next === "") {
+      this.index++;
+    } else {
+      this.append(next);
+      this.index += 2;
+    }
+  }
+  readSingleQuoted() {
+    const close = this.command.indexOf("'", this.index + 1);
+    const end = close === -1 ? this.command.length : close;
+    this.append(this.command.slice(this.index + 1, end));
+    this.index = end + 1;
+  }
+  readDoubleQuoted() {
+    this.wordOpen = true;
+    this.index++;
+    while (this.index < this.command.length) {
+      const c = this.command.charAt(this.index);
+      if (c === '"') {
+        this.index++;
+        return;
+      }
+      if (c === "\\") {
+        this.readDoubleQuotedEscape();
+      } else if (this.command.startsWith("$(", this.index)) {
+        this.skipSubstitution();
+      } else if (c === "`") {
+        this.skipBackticks();
+      } else if (c === "$") {
+        this.readExpansion();
+      } else {
+        this.append(c);
+        this.index++;
+      }
+    }
+  }
+  readDoubleQuotedEscape() {
+    const next = this.command.charAt(this.index + 1);
+    if (next === "\n") {
+      this.index += 2;
+    } else if (next === '"' || next === "\\" || next === "$" || next === "`") {
+      this.append(next);
+      this.index += 2;
+    } else {
+      this.append("\\");
+      this.index++;
+    }
+  }
+  skipSubstitution() {
+    this.wordUnresolved = true;
+    let depth = 1;
+    this.index += 2;
+    while (this.index < this.command.length && depth > 0) {
+      const c = this.command.charAt(this.index);
+      if (c === "(") depth++;
+      if (c === ")") depth--;
+      this.index++;
+    }
+  }
+  skipBackticks() {
+    this.wordUnresolved = true;
+    const close = this.command.indexOf("`", this.index + 1);
+    this.index = close === -1 ? this.command.length : close + 1;
+  }
+  beginSubstitution(width) {
+    this.wordUnresolved = true;
+    this.wordOpen = true;
+    this.endSegment();
+    this.index += width;
+  }
+  readExpansion() {
+    const rest = this.command.slice(this.index + 1);
+    if (rest.startsWith("{")) {
+      const close = rest.indexOf("}");
+      const inner = close === -1 ? rest.slice(1) : rest.slice(1, close);
+      this.expand(variableName.exec(inner)?.[0] === inner ? inner : void 0, `\${${inner}}`);
+      this.index += 1 + (close === -1 ? rest.length : close + 1);
+      return;
+    }
+    const name = variableName.exec(rest)?.[0];
+    if (name === void 0) {
+      this.append("$");
+      this.index++;
+      return;
+    }
+    this.expand(name, `$${name}`);
+    this.index += 1 + name.length;
+  }
+  expand(name, source) {
+    const value = name === void 0 ? void 0 : this.variables.has(name) ? this.variables.get(name) : this.env[name];
+    if (value === void 0) {
+      this.append(source);
+      this.wordUnresolved = true;
+      return;
+    }
+    this.append(value);
+  }
+  skipComment() {
+    const newline = this.command.indexOf("\n", this.index);
+    this.index = newline === -1 ? this.command.length : newline;
+  }
+  readHeredocMarker() {
+    this.index += 2;
+    const stripsTabs = this.command.charAt(this.index) === "-";
+    if (stripsTabs) this.index++;
+    while (this.command.charAt(this.index) === " " || this.command.charAt(this.index) === "	") this.index++;
+    const delimiter = this.readHeredocDelimiter();
+    if (delimiter !== "") this.pendingHeredocs.push({ delimiter, stripsTabs });
+  }
+  readHeredocDelimiter() {
+    let delimiter = "";
+    while (this.index < this.command.length) {
+      const c = this.command.charAt(this.index);
+      if (c === "'" || c === '"') {
+        const close = this.command.indexOf(c, this.index + 1);
+        const end = close === -1 ? this.command.length : close;
+        delimiter += this.command.slice(this.index + 1, end);
+        this.index = end + 1;
+      } else if (c === "\\") {
+        delimiter += this.command.charAt(this.index + 1);
+        this.index += 2;
+      } else if (heredocStop.test(c)) {
+        break;
+      } else {
+        delimiter += c;
+        this.index++;
+      }
+    }
+    return delimiter;
+  }
+  skipHeredocBodies() {
+    for (const heredoc of this.pendingHeredocs) this.skipHeredocBody(heredoc);
+    this.pendingHeredocs = [];
+  }
+  skipHeredocBody(heredoc) {
+    while (this.index < this.command.length) {
+      const newline = this.command.indexOf("\n", this.index);
+      const end = newline === -1 ? this.command.length : newline;
+      const line = this.command.slice(this.index, end).replace(/\r$/, "");
+      this.index = newline === -1 ? end : end + 1;
+      if ((heredoc.stripsTabs ? line.replace(/^\t+/, "") : line) === heredoc.delimiter) return;
+    }
+  }
+  /** The simple commands of `command`, in order, with variables expanded where they can be. */
+  static parse(command, env) {
+    return new _ShellCommandParser({ command, env }).run();
+  }
+};
+
+// src/hooks/commit-guard/commit-guard.ts
 var PreToolUseInputSchema = external_exports.looseObject({
   tool_name: external_exports.string().optional(),
   tool_input: external_exports.looseObject({ command: external_exports.string().optional() }).optional(),
   cwd: external_exports.string().optional()
 });
 var bypassVariable = "FLIGHT_RULES_RAW_GIT";
-var optionsWithValue = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
-var assignment = /^[A-Za-z_][A-Za-z0-9_]*=/;
 var CommitGuard = class {
   isConfigured;
   env;
@@ -53567,7 +53948,11 @@ var CommitGuard = class {
    */
   commitsWithMessage(command, cwd) {
     if (new RegExp(`(^|[\\s;&|(])(export\\s+)?${bypassVariable}=1\\b`).test(command)) return false;
-    return this.segments(command).some((tokens) => this.isAuthoringCommit(tokens, cwd));
+    try {
+      return ShellCommandParser.parse(command, this.env).some((segment) => this.isAuthoringCommit(segment, cwd));
+    } catch {
+      return false;
+    }
   }
   configured(dir) {
     try {
@@ -53576,39 +53961,17 @@ var CommitGuard = class {
       return false;
     }
   }
-  segments(command) {
-    return command.split(/&&|\|\||[;|\n`]|\$\(|\(|\)/).map((segment) => segment.trim().split(/\s+/).filter((token) => token !== ""));
+  isAuthoringCommit(segment, cwd) {
+    const argv = GitArgv.from(segment, cwd);
+    if (argv?.subcommand !== "commit") return false;
+    if (argv.args.includes("--no-edit")) return false;
+    const messageFile = argv.messageFile();
+    return messageFile === void 0 || !this.isCliMessage(messageFile);
   }
-  isAuthoringCommit(tokens, cwd) {
-    let i = 0;
-    while (i < tokens.length && assignment.test(tokens[i] ?? "")) i++;
-    const program2 = tokens[i];
-    if (program2 === void 0 || !/(^|\/)git$/.test(program2)) return false;
-    i++;
-    while (i < tokens.length && (tokens[i] ?? "").startsWith("-")) {
-      i += optionsWithValue.has(tokens[i] ?? "") ? 2 : 1;
-    }
-    if (tokens[i] !== "commit") return false;
-    const args = tokens.slice(i + 1);
-    if (args.includes("--no-edit")) return false;
-    const messageFile = this.messageFile(args);
-    return messageFile === void 0 || !this.isCliMessage(messageFile, cwd);
-  }
-  messageFile(args) {
-    for (let i = 0; i < args.length; i++) {
-      const arg = args[i] ?? "";
-      if (arg === "-F" || arg === "--file") return args[i + 1];
-      if (arg.startsWith("--file=")) return arg.slice("--file=".length);
-      if (/^-F./.test(arg)) return arg.slice(2);
-    }
-    return void 0;
-  }
-  isCliMessage(file2, cwd) {
-    const unquoted = file2.replace(/^["']|["']$/g, "");
-    if (unquoted === "-" || !isAbsolute6(unquoted) && cwd === void 0) return false;
+  isCliMessage(file2) {
+    if (!file2.resolved) return false;
     try {
-      const contents = readFileSync13(isAbsolute6(unquoted) ? unquoted : resolve11(cwd ?? "", unquoted), "utf8");
-      return /^Flight-Rules-Version: /m.test(contents);
+      return /^Flight-Rules-Version: /m.test(readFileSync13(file2.path, "utf8"));
     } catch {
       return false;
     }
@@ -54580,24 +54943,46 @@ function collect2(value, previous3) {
 function createGitCommand(registry2) {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
-  git.command("commit").exitOverride().requiredOption("--type <type>", "conventional commit type").requiredOption("--scope <scope>", "conventional commit scope").requiredOption("--description <description>", "commit description").option(
+  const commit = git.command("commit").exitOverride().option("--type <type>", "conventional commit type").option("--scope <scope>", "conventional commit scope").option("--description <description>", "commit description").option(
     "--file <file>",
-    "file to stage (repeatable); scopes the commit to exactly these paths. Omitting it commits the whole index",
+    "file to stage (repeatable); scopes the commit to exactly these paths. Omitting it commits the whole index; use --all to commit every tracked change instead",
     collect2,
     []
-  ).option("--body <body>", "commit body (or use --body-file)").option("--body-file <path>", "read the commit body from a file; wins over --body").option("--footer <footer>", "commit footer (repeatable)", collect2, []).option("--model <model>", "model identifier").action(async (opts) => {
+  ).addOption(
+    new Option("-a, --all", "commit all tracked modifications and deletions, like git commit -a").conflicts(
+      "file"
+    )
+  ).option(
+    "--amend",
+    "rewrite HEAD. Without message flags HEAD's message is kept verbatim, stale version trailers included; with any message flag --type, --scope and --description are all required and the message is rebuilt"
+  ).option("--force", "skip the published/merge-commit safety check on --amend").option("--body <body>", "commit body (or use --body-file)").option("--body-file <path>", "read the commit body from a file; wins over --body").option("--footer <footer>", "commit footer (repeatable)", collect2, []).option("--model <model>", "model identifier").action(async (opts) => {
+    const hasMessageFlag = [opts.type, opts.scope, opts.description, opts.body, opts.bodyFile, opts.model].some(
+      (value) => value !== void 0
+    ) || opts.footer.length > 0;
+    if (!opts.amend || hasMessageFlag) {
+      for (const [flag, value] of [
+        ["--type", opts.type],
+        ["--scope", opts.scope],
+        ["--description", opts.description]
+      ]) {
+        if (value === void 0) commit.error(`error: required option '${flag}' not specified`);
+      }
+    }
     const result = await operations.invoke(
       "git-commit",
       {
-        type: opts.type,
-        scope: opts.scope,
-        description: opts.description,
+        ...opts.type === void 0 ? {} : { type: opts.type },
+        ...opts.scope === void 0 ? {} : { scope: opts.scope },
+        ...opts.description === void 0 ? {} : { description: opts.description },
         body: opts.bodyFile !== void 0 ? readFileSync17(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model,
-        files: opts.file
+        files: opts.file,
+        ...opts.all === void 0 ? {} : { all: opts.all },
+        ...opts.amend === void 0 ? {} : { amend: opts.amend },
+        ...opts.force === void 0 ? {} : { force: opts.force }
       },
-      external_exports.object({ sha: external_exports.string(), message: external_exports.string() })
+      external_exports.object({ sha: external_exports.string(), message: external_exports.string(), amended: external_exports.boolean() })
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
@@ -54781,7 +55166,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.6.0";
+var appVersion = false ? "0.0.0-dev" : "3.7.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {

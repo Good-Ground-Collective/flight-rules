@@ -41,8 +41,6 @@ export declare class CommitGuard {
      */
     commitsWithMessage(command: string, cwd?: string): boolean;
     private configured;
-    private segments;
     private isAuthoringCommit;
-    private messageFile;
     private isCliMessage;
 }

@@ -34,6 +34,9 @@ export interface GitConfigOperations {
 export declare class LaunchConfigOperationDeniedError extends Error {
     name: string;
 }
+export declare class AmendRefusedError extends Error {
+    name: string;
+}
 /** Shared config and git behavior bound to one checkout and its launch-time write policy. */
 export declare class DefaultGitConfigOperations implements GitConfigOperations {
     private readonly props;

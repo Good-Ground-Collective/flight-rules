@@ -24,9 +24,28 @@ export declare const PushSpecSchema: z.ZodObject<{
     setUpstream: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strip>;
 export type PushSpec = z.input<typeof PushSpecSchema>;
+export declare const CommitSpecSchema: z.ZodObject<{
+    message: z.ZodOptional<z.ZodString>;
+    files: z.ZodDefault<z.ZodArray<z.ZodString>>;
+    all: z.ZodDefault<z.ZodBoolean>;
+    amend: z.ZodDefault<z.ZodBoolean>;
+}, z.core.$strip>;
+export type CommitSpec = z.input<typeof CommitSpecSchema>;
 export interface GitExecutor {
     stage(files: string[]): Promise<void>;
-    commit(message: string, files?: readonly string[]): Promise<void>;
+    /**
+     * Restricted to `files` when given: anything else in the index is left behind.
+     * `all` also commits tracked modifications and deletions; `amend` rewrites
+     * HEAD, reusing its message when `message` is omitted. Files are passed with
+     * `--only` so the commit takes exactly those paths. The commit uses
+     * `--cleanup=whitespace` so a configured `commit.cleanup=strip` cannot eat
+     * markdown `#` lines, which git would otherwise also strip from a reused
+     * `--no-edit` message.
+     */
+    commit(spec: CommitSpec): Promise<void>;
+    getHeadMessage(): Promise<string>;
+    /** Why HEAD must not be amended (missing, a merge, or already on a remote), or `undefined` when it is safe. */
+    amendSafety(): Promise<string | undefined>;
     getCommitSha(): Promise<string>;
     checkout(spec: BranchSpec, from?: string): Promise<string>;
     /**
@@ -45,7 +64,9 @@ export declare class NodeGitExecutor implements GitExecutor {
     private readonly env;
     constructor(props?: z.input<typeof NodeGitExecutorPropsSchema>);
     stage(files: string[]): Promise<void>;
-    commit(message: string, files?: readonly string[]): Promise<void>;
+    commit(spec: CommitSpec): Promise<void>;
+    getHeadMessage(): Promise<string>;
+    amendSafety(): Promise<string | undefined>;
     getCommitSha(): Promise<string>;
     checkout(spec: BranchSpec, from?: string): Promise<string>;
     startBranch(spec: BranchSpec, from?: string): Promise<BranchStart>;

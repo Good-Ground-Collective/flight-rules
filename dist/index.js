@@ -118,6 +118,16 @@ var PushSpecSchema = z3.object({
   // Defaults true to match the CLI's `--no-set-upstream`, so a programmatic push tracks the branch too.
   setUpstream: z3.boolean().default(true)
 });
+var CommitSpecSchema = z3.object({
+  message: z3.string().min(1).optional(),
+  files: z3.array(z3.string()).default([]),
+  all: z3.boolean().default(false),
+  amend: z3.boolean().default(false)
+}).refine((spec) => spec.amend || spec.message !== void 0, {
+  message: "a commit message is required unless amending"
+}).refine((spec) => !(spec.all && spec.files.length > 0), {
+  message: "--all cannot be combined with explicit files"
+});
 var NodeGitExecutor = class {
   execFile;
   cwd;
@@ -136,12 +146,31 @@ var NodeGitExecutor = class {
     if (files.length === 0) return;
     await this.run(["add", "--", ...files]);
   }
-  async commit(message, files) {
-    if (files !== void 0 && files.length > 0) {
-      await this.run(["commit", "--cleanup=whitespace", "--only", "-m", message, "--", ...files]);
-      return;
-    }
-    await this.run(["commit", "--cleanup=whitespace", "-m", message]);
+  async commit(spec) {
+    const { message, files, all, amend } = CommitSpecSchema.parse(spec);
+    await this.run([
+      "commit",
+      "--cleanup=whitespace",
+      ...all ? ["-a"] : [],
+      ...amend ? ["--amend"] : [],
+      ...message === void 0 ? ["--no-edit"] : ["-m", message],
+      ...files.length > 0 ? ["--only", "--", ...files] : []
+    ]);
+  }
+  async getHeadMessage() {
+    const { stdout } = await this.run(["log", "-1", "--format=%B"]);
+    return stdout.trimEnd();
+  }
+  async amendSafety() {
+    if (!await this.succeeds(["rev-parse", "-q", "--verify", "HEAD"]))
+      return "cannot amend: there is no commit to amend yet";
+    const { stdout: parents } = await this.run(["rev-list", "--parents", "-n1", "HEAD"]);
+    if (parents.trim().split(/\s+/).length > 2)
+      return "cannot amend a merge commit; pass --force to rewrite it anyway";
+    const { stdout: remotes } = await this.run(["branch", "-r", "--contains", "HEAD"]);
+    if (remotes.trim() !== "")
+      return "cannot amend: HEAD is already on a remote branch; pass --force to rewrite it anyway";
+    return void 0;
   }
   async getCommitSha() {
     const { stdout } = await this.run(["rev-parse", "HEAD"]);
@@ -5807,9 +5836,29 @@ var ConfigSetInputSchema = z32.object({
   scope: ConfigScopeSchema.optional()
 }).strict();
 var ConfigUnsetInputSchema = z32.object({ key: z32.string().min(1), scope: ConfigScopeSchema.optional() }).strict();
+var commitMessageFields = ["type", "scope", "description", "body", "footers", "model"];
 var GitCommitInputSchema = CommitMessageInputSchema.extend({
-  files: z32.array(z32.string()).default([])
-}).strict();
+  type: CommitMessageInputSchema.shape.type.optional(),
+  scope: CommitMessageInputSchema.shape.scope.optional(),
+  description: CommitMessageInputSchema.shape.description.optional(),
+  files: z32.array(z32.string()).default([]),
+  all: z32.boolean().default(false),
+  amend: z32.boolean().default(false),
+  force: z32.boolean().default(false)
+}).strict().superRefine((input, ctx) => {
+  const hasMessageFlag = commitMessageFields.some((field) => {
+    const value = input[field];
+    return Array.isArray(value) ? value.length > 0 : value !== void 0;
+  });
+  if (!input.amend || hasMessageFlag) {
+    for (const field of ["type", "scope", "description"]) {
+      if (input[field] === void 0)
+        ctx.addIssue({ code: "custom", path: [field], message: `${field} is required` });
+    }
+  }
+  if (input.all && input.files.length > 0)
+    ctx.addIssue({ code: "custom", path: ["all"], message: "all cannot be combined with files" });
+});
 var GitCheckoutInputSchema = z32.object({
   type: z32.string().min(1),
   scope: z32.string().min(1),
@@ -5833,6 +5882,9 @@ var GitConfigOperationsPropsSchema = z32.object({
 });
 var LaunchConfigOperationDeniedError = class extends Error {
   name = "LaunchConfigOperationDeniedError";
+};
+var AmendRefusedError = class extends Error {
+  name = "AmendRefusedError";
 };
 var DefaultGitConfigOperations = class {
   props;
@@ -5875,7 +5927,7 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "commit"],
         GitCommitInputSchema,
-        z32.object({ sha: z32.string(), message: z32.string() }),
+        z32.object({ sha: z32.string(), message: z32.string(), amended: z32.boolean() }),
         (input) => this.commit(input)
       ),
       this.descriptor(
@@ -6005,10 +6057,28 @@ var DefaultGitConfigOperations = class {
     }
   }
   async commit(input) {
-    const message = this.message(input);
-    await this.props.git.stage(input.files);
-    await this.props.git.commit(message, input.files);
-    return { sha: await this.props.git.getCommitSha(), message };
+    const { all, amend, files } = input;
+    if (amend && !input.force) {
+      const refusal = await this.props.git.amendSafety();
+      if (refusal !== void 0) throw new AmendRefusedError(refusal);
+    }
+    if (input.type === void 0 || input.scope === void 0 || input.description === void 0) {
+      await this.props.git.stage(files);
+      await this.props.git.commit({ amend: true, all, files });
+      const message2 = await this.props.git.getHeadMessage();
+      return { sha: await this.props.git.getCommitSha(), message: message2, amended: true };
+    }
+    const message = this.message({
+      type: input.type,
+      scope: input.scope,
+      description: input.description,
+      body: input.body,
+      model: input.model,
+      footers: input.footers
+    });
+    await this.props.git.stage(files);
+    await this.props.git.commit({ message, all, amend, files });
+    return { sha: await this.props.git.getCommitSha(), message, amended: amend };
   }
   async checkout(input) {
     const result = await this.props.git.startBranch(
@@ -9235,7 +9305,7 @@ function createFlightRules(props = {}) {
 var settingsScopes = ["user", "project", "local"];
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.6.0";
+var appVersion = false ? "0.0.0-dev" : "3.7.0";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 import { parse as parseYaml4 } from "yaml";
