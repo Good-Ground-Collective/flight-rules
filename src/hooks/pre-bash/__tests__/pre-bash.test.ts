@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommitGuard } from "../../commit-guard/commit-guard.js";
+import { ForceGate } from "../../force-gate/force-gate.js";
 import { PreBashHook } from "../pre-bash.js";
 
 const bash = (command: string): unknown => ({ tool_name: "Bash", tool_input: { command, timeout: 1000 }, cwd: "/repo" });
@@ -40,6 +41,38 @@ describe("PreBashHook", () => {
     const hook = new PreBashHook({ guard: new CommitGuard({ isConfigured: () => true, env: {} }) });
     const out = hook.handle(bash(`git merge -m "merge: x\n\n${trailer}" topic`));
     expect(out).toMatchObject({ hookSpecificOutput: { updatedInput: { command: 'git merge -m "merge: x" topic' } } });
+  });
+
+  it("denies a raw commit before the force gate is consulted", () => {
+    const hook = new PreBashHook({ guard: new CommitGuard({ isConfigured: () => true, env: {} }), forceGate: new ForceGate({ env: {} }) });
+    const out = hook.handle(bash(`git commit -m "x" && flight-rules git push --force`));
+    expect(out).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(JSON.stringify(out)).toContain("flight-rules git commit");
+  });
+
+  it("denies force-grant ahead of attribution stripping", () => {
+    const hook = new PreBashHook({ guard: new CommitGuard({ isConfigured: () => false, env: {} }), forceGate: new ForceGate({ env: {} }) });
+    const out = hook.handle(bash(`git commit -m "fix: x\n\n${trailer}" && flight-rules git force-grant --hours 4`));
+    expect(out).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(JSON.stringify(out)).not.toContain("updatedInput");
+  });
+
+  it("asks for a forced push without rewriting anything", () => {
+    const hook = new PreBashHook({ guard: new CommitGuard({ isConfigured: () => false, env: {} }), forceGate: new ForceGate({ env: {} }) });
+    const out = hook.handle(bash("flight-rules git push --force"));
+    expect(out).toMatchObject({ hookSpecificOutput: { permissionDecision: "ask" } });
+    expect(JSON.stringify(out)).not.toContain("updatedInput");
+  });
+
+  it("returns both the ask and the rewrite when a forced command also needs stripping", () => {
+    const hook = new PreBashHook({ guard: new CommitGuard({ isConfigured: () => false, env: {} }), forceGate: new ForceGate({ env: {} }) });
+    const out = hook.handle(bash(`git commit -m "fix: x\n\n${trailer}" && flight-rules git push --force`));
+    expect(out).toMatchObject({
+      hookSpecificOutput: {
+        permissionDecision: "ask",
+        updatedInput: { command: 'git commit -m "fix: x" && flight-rules git push --force' },
+      },
+    });
   });
 
   it("returns nothing for commands with nothing to change", () => {

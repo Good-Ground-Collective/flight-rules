@@ -418,4 +418,15 @@ describe("git-commit --all and --amend", () => {
       data: { amended: true },
     });
   });
+
+  it("gives git-push no force input, so MCP callers cannot force a push", async () => {
+    const registry = new MapOperationRegistry({
+      operations: createFlightRules({ cwd: repo, env }).gitConfigOperations().operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["write", "network", "process"] }),
+    });
+    const push = registry.admitted().find((operation) => operation.id === "git-push");
+
+    expect(push?.input?.map((field) => field.name)).toEqual(["remote", "setUpstream"]);
+    await expect(registry.invoke("git-push", { force: true })).rejects.toThrow();
+  });
 });

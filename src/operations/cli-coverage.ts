@@ -194,6 +194,11 @@ const excludedRoutes = [
     reason: "Runs host git with inherited stdio; deliberately not an operation so it is never served over MCP.",
   },
   {
+    path: ["git", "force-grant"],
+    aliases: [],
+    reason: "Records the human's force grant in the repository's git dir; deliberately not an operation so an agent can never create one over MCP.",
+  },
+  {
     path: ["hook", "pre-bash"],
     aliases: ["guard-commit"],
     reason: "Consumes Claude hook payloads and governs host shell commands.",

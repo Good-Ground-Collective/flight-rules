@@ -35,6 +35,7 @@ export const PushSpecSchema = z.object({
   remote: z.string().min(1).default("origin"),
   // Defaults true to match the CLI's `--no-set-upstream`, so a programmatic push tracks the branch too.
   setUpstream: z.boolean().default(true),
+  force: z.boolean().default(false).describe("Overwrite the remote branch with --force-with-lease, which refuses when the remote holds commits the local clone has not fetched"),
 });
 
 export type PushSpec = z.input<typeof PushSpecSchema>;
@@ -176,6 +177,7 @@ export class NodeGitExecutor implements GitExecutor {
   async push(spec: PushSpec): Promise<void> {
     const parsed = PushSpecSchema.parse(spec);
     const args = ["push"];
+    if (parsed.force) args.push("--force-with-lease");
     if (parsed.setUpstream) args.push("--set-upstream");
     args.push(parsed.remote, parsed.branch);
     await this.run(args);

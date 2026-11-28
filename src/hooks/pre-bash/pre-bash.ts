@@ -1,50 +1,67 @@
 import { AttributionStripper } from "../../shared/attribution-stripper/attribution-stripper.js";
 import { CommitGuard, PreToolUseInputSchema } from "../commit-guard/commit-guard.js";
 import type { PreToolUseDecision } from "../commit-guard/commit-guard.js";
+import { ForceGate } from "../force-gate/force-gate.js";
+import type { ForceGateDecision } from "../force-gate/force-gate.js";
 
 export interface PreToolUseRewrite {
   hookSpecificOutput: {
     hookEventName: "PreToolUse";
     updatedInput: Record<string, unknown>;
+    permissionDecision?: "ask";
+    permissionDecisionReason?: string;
   };
 }
 
 export interface PreBashHookProps {
   guard?: CommitGuard;
+  forceGate?: ForceGate;
   stripper?: AttributionStripper;
 }
 
 /**
  * The plugin's PreToolUse(Bash) handler. The commit guard runs first and a
- * deny wins; otherwise a commit or PR command has Claude's attribution
- * trailers removed. The rewrite carries no permission decision, so the
- * command still goes through the normal permission flow.
+ * deny wins, then the force gate's deny or ask; otherwise a commit or PR
+ * command has Claude's attribution trailers removed. A rewrite carries no
+ * permission decision unless the force gate asked, in which case the ask is
+ * kept alongside the rewrite.
  */
 export class PreBashHook {
   private readonly guard: CommitGuard;
+  private readonly forceGate: ForceGate;
   private readonly stripper: AttributionStripper;
 
   constructor(props: PreBashHookProps = {}) {
     this.guard = props.guard ?? new CommitGuard();
+    this.forceGate = props.forceGate ?? new ForceGate();
     this.stripper = props.stripper ?? new AttributionStripper();
   }
 
-  handle(payload: unknown): PreToolUseDecision | PreToolUseRewrite | undefined {
+  handle(payload: unknown): PreToolUseDecision | ForceGateDecision | PreToolUseRewrite | undefined {
     const denied = this.guard.decide(payload);
     if (denied !== undefined) return denied;
 
+    const forced = this.forceGate.decide(payload);
+    if (forced?.hookSpecificOutput.permissionDecision === "deny") return forced;
+
     const parsed = PreToolUseInputSchema.safeParse(payload);
-    if (!parsed.success || parsed.data.tool_name !== "Bash") return undefined;
+    if (!parsed.success || parsed.data.tool_name !== "Bash") return forced;
     const toolInput = parsed.data.tool_input;
     const command = toolInput?.command;
-    if (toolInput === undefined || command === undefined) return undefined;
+    if (toolInput === undefined || command === undefined) return forced;
 
     const stripped = this.stripper.stripCommand(command);
-    if (stripped === undefined) return undefined;
+    if (stripped === undefined) return forced;
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         updatedInput: { ...toolInput, command: stripped },
+        ...(forced === undefined
+          ? {}
+          : {
+              permissionDecision: "ask" as const,
+              permissionDecisionReason: forced.hookSpecificOutput.permissionDecisionReason,
+            }),
       },
     };
   }

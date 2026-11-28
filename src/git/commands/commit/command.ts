@@ -3,8 +3,11 @@ import { Command, CommanderError, Option } from "commander";
 import { semanticTypes } from "../../semantic-types.js";
 import { z } from "zod";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
+import { NodeGitExecutor, type GitExecutor } from "../../git-executor/git-executor.js";
 import { NodeGitPassthrough } from "../../git-passthrough/git-passthrough.js";
 import { RawGitInvocation } from "../../raw-git-invocation/raw-git-invocation.js";
+import { GitDirForceGrantStore } from "../../force-grant/git-dir-force-grant-store.js";
+import { ForceGrantHoursSchema } from "../../force-grant/force-grant-hours.js";
 import { RawGitReasonSchema } from "../../raw-git-invocation/raw-git-reason.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
 
@@ -37,17 +40,31 @@ type GitCheckoutOptions = {
 type GitPushOptions = {
   remote: string;
   setUpstream: boolean;
+  force?: boolean;
 };
 
 type GitMergeOptions = {
   continue: boolean;
 };
 
+type GitForceGrantOptions = {
+  hours?: string;
+  revoke?: boolean;
+};
+
 type GitRawOptions = {
   reason: string;
 };
 
-export function createGitCommand(registry: OperationRegistry): Command {
+/**
+ * `getGitExecutor` supplies the executor a forced push runs through directly:
+ * force is a CLI-only capability, so the shared push operation that MCP serves
+ * has no force input.
+ */
+export function createGitCommand(
+  registry: OperationRegistry,
+  getGitExecutor: () => GitExecutor = () => new NodeGitExecutor(),
+): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
 
@@ -140,10 +157,26 @@ export function createGitCommand(registry: OperationRegistry): Command {
     .exitOverride()
     .option("--remote <remote>", "remote to push to", "origin")
     .option("--no-set-upstream", "do not set the upstream tracking ref")
+    .option(
+      "--force",
+      "overwrite the remote branch using --force-with-lease. An agent's call asks the human to approve it unless a force grant is live",
+    )
     .action(async (opts: GitPushOptions) => {
+      if (opts.force === true) {
+        const executor = getGitExecutor();
+        const branch = await executor.getCurrentBranch();
+        await executor.push({ branch, remote: opts.remote, setUpstream: opts.setUpstream, force: true });
+        process.stdout.write(
+          JSON.stringify({ branch, remote: opts.remote, setUpstream: opts.setUpstream }) + "\n",
+        );
+        return;
+      }
       const result = await operations.invoke(
         "git-push",
-        { remote: opts.remote, setUpstream: opts.setUpstream },
+        {
+          remote: opts.remote,
+          setUpstream: opts.setUpstream,
+        },
         z.object({ branch: z.string(), remote: z.string(), setUpstream: z.boolean() }),
       );
       process.stdout.write(JSON.stringify(result) + "\n");
@@ -167,6 +200,29 @@ export function createGitCommand(registry: OperationRegistry): Command {
         }),
       );
       process.stdout.write(JSON.stringify(result) + "\n");
+    });
+
+  git
+    .command("force-grant")
+    .exitOverride()
+    .description(
+      "let agents on this repo force-push and force-amend without a permission prompt for a while, in every worktree. Run it yourself with the ! prefix; an agent's attempt is denied. CLI only; never an MCP tool",
+    )
+    .option("--hours <n>", "hours until the grant lapses, 1 to 24 (default 8)")
+    .option("--revoke", "end the current grant now")
+    .action((opts: GitForceGrantOptions) => {
+      const store = new GitDirForceGrantStore({ cwd: process.cwd() });
+      if (opts.revoke) {
+        process.stdout.write(JSON.stringify({ revoked: store.revoke() }) + "\n");
+        return;
+      }
+      const hours = ForceGrantHoursSchema.safeParse(opts.hours);
+      if (!hours.success) {
+        process.stderr.write(`error: ${hours.error.issues[0]?.message ?? "invalid --hours"}\n`);
+        throw new CommanderError(1, "flight-rules.git-force-grant-hours", "");
+      }
+      const expiresAt = store.grant(hours.data);
+      process.stdout.write(JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
     });
 
   git
