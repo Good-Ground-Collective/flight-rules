@@ -7,7 +7,7 @@ import { FileAgentRegistry, TomlCodexAgentEmitter } from '@good-ground-collectiv
 
 const agents = new FileAgentRegistry().load('/path/to/flight-rules/agents');
 const emitter = new TomlCodexAgentEmitter({
-  models: { standard: 'gpt-6-luna', escalated: 'gpt-6.1-sol', expert: 'gpt-6-astra' },
+  models: { standard: 'gpt-6.1-terra', escalated: 'gpt-6.2-sol', expert: 'gpt-6.2-astra' },
   reasoning: { standard: 'high', escalated: 'high', expert: 'low' },
 });
 const agent = agents.find(agent => agent.frontmatter.name === 'code-verifier');

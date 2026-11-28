@@ -1,6 +1,6 @@
 name = "qa-engineer-verify"
 description = "Verifies a recorded bug fix or story contract in the running product in verify mode. Shares the qa-engineer capture protocol and structured report; use for verify-ticket rather than initial symptom investigation."
-model = "gpt-6-luna"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 web_search = "disabled"

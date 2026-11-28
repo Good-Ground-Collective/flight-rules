@@ -1,6 +1,6 @@
 name = "code-verifier"
 description = "Verifies acceptance criteria and accepted review fixes, or triages review findings before remediation. Dispatched by the execute-work skill after code-implementation runs. Read-only — it inspects code and runs tests but never edits anything. Use to independently confirm a ticket is actually done."
-model = "gpt-6-luna"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 web_search = "disabled"

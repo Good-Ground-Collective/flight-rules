@@ -1,6 +1,6 @@
 name = "qa-engineer"
 description = "Reproduces a bug or verifies a bug fix or a story in the running product, following the repo's QA instructions — usually driving the web client through playwright-cli and capturing screenshots and a one-take recording, otherwise the API, CLI, Salesforce org, or cloud account those instructions describe. Dispatched by reproduce-bug in reproduce mode; the qa-engineer-verify registration shares these instructions for verify-ticket in verify mode. Read-and-run only: it never writes to the tracker, git, or a PR, never fixes anything, and never prompts. Use when a ticket needs to be seen working, or failing, in a live environment."
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 web_search = "disabled"

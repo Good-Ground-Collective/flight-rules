@@ -71,7 +71,7 @@ export declare class ReviewEvalScorer {
     score(evalCase: EvalCaseInput, review: Review, run: RunMeta): Promise<CaseScore>;
     aggregate(runs: CaseScore[]): AggregateReport;
     private summarize;
-    private runCost;
+    private caseCostSummary;
     private costSummary;
     private recallSummary;
     private unionRecall;

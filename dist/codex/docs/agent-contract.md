@@ -60,9 +60,9 @@ Each host owns its reviewed tier table under `adapters/<host>/model-tiers.json`.
 
 | Tier | Claude default | Codex default |
 | --- | --- | --- |
-| standard | `sonnet` | `gpt-6-luna` |
-| escalated | `opus` | `gpt-6.1-sol` |
-| expert, unused | `fable` | `gpt-6-astra` |
+| standard | `sonnet` | `gpt-6.1-terra` |
+| escalated | `opus` | `gpt-6.2-sol` |
+| expert, unused | `fable` | `gpt-6.2-astra` |
 
 Bindings change without editing a canonical prompt. Account access and host policy may restrict them; confirm actual model selection during native-host execution. See the official [Claude subagent configuration](https://code.claude.com/docs/en/sub-agents) and [OpenAI subagent configuration](https://learn.chatgpt.com/docs/agent-configuration/subagents).
 

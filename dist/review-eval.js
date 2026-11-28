@@ -354,11 +354,11 @@ var ReviewEvalScorer = class {
         ...this.recallSummary(runs),
         ...this.unionRecall(matchedIssues.size, issueCount),
         ...this.precisionSummary(runs),
-        ...this.runCost(runs)
+        ...this.caseCostSummary(runs)
       }
     };
   }
-  runCost(runs) {
+  caseCostSummary(runs) {
     return {
       cost_usd: this.summary(runs.map((run) => run.cost_usd)),
       duration_ms: this.summary(runs.map((run) => run.duration_ms))
@@ -368,7 +368,7 @@ var ReviewEvalScorer = class {
     if (runs.length === 0) {
       return {};
     }
-    return this.runCost(runs);
+    return this.caseCostSummary(runs);
   }
   recallSummary(runs) {
     const values = runs.flatMap(
