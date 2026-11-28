@@ -440,6 +440,7 @@ try {
         for (const tool of tools) {
           const validInput = sampleValue(tool.inputSchema);
           if (tool.name === 'ticket-label') validInput.add = ['fixture'];
+          if (tool.name === 'git-commit') Object.assign(validInput, { type: 'chore', scope: 'fixture', description: 'fixture commit' });
           const valid = await client.callTool({ name: tool.name, arguments: validInput });
           const validText = JSON.stringify(valid);
           assert.doesNotMatch(validText, /OperationInputError|Invalid input for |Input validation error/, tool.name + ' rejected generated valid contract input');
