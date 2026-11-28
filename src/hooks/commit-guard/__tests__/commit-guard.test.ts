@@ -129,3 +129,90 @@ describe("CommitGuard with the real config store", () => {
     expect(guard.decide(bash("git commit -m x"))).toBeUndefined();
   });
 });
+
+describe("CommitGuard message file resolution", () => {
+  let dir: string | undefined;
+
+  afterEach(() => {
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const setup = (): { dir: string; guard: CommitGuard } => {
+    dir = mkdtempSync(join(tmpdir(), "fr-commit-guard-files-"));
+    mkdirSync(join(dir, "sub", "deeper"), { recursive: true });
+    mkdirSync(join(dir, "a b"));
+    for (const file of ["m.txt", "sub/m.txt", "sub/deeper/m.txt", "a b/m.txt"]) {
+      writeFileSync(join(dir, file), "feat: x\n\nFlight-Rules-Version: x\n");
+    }
+    writeFileSync(join(dir, "hand.txt"), "feat: written by hand\n");
+    return { dir, guard: new CommitGuard({ isConfigured: () => true, env: { TMP: dir } }) };
+  };
+
+  it("expands a same-command assignment joined with ; or &&", () => {
+    const { dir, guard } = setup();
+    expect(guard.commitsWithMessage(`S=${dir}; git commit -F $S/m.txt`)).toBe(false);
+    expect(guard.commitsWithMessage(`S=${dir} && git commit -F "\${S}/m.txt"`)).toBe(false);
+    expect(guard.commitsWithMessage(`export S=${dir}; git commit -F "$S/m.txt"`)).toBe(false);
+  });
+
+  it("expands a variable from the injected environment", () => {
+    const { guard } = setup();
+    expect(guard.commitsWithMessage('git commit -F "$TMP/m.txt"', "/elsewhere")).toBe(false);
+  });
+
+  it("resolves relative paths against cumulative -C directories", () => {
+    const { dir, guard } = setup();
+    expect(guard.commitsWithMessage("git -C sub commit -F m.txt", dir)).toBe(false);
+    expect(guard.commitsWithMessage("git -C sub -C deeper commit -F m.txt", dir)).toBe(false);
+    expect(guard.commitsWithMessage(`git -C /nowhere -C ${dir} commit -F m.txt`, "/elsewhere")).toBe(false);
+    expect(guard.commitsWithMessage("git -C sub commit -F hand.txt", dir)).toBe(true);
+    expect(guard.commitsWithMessage("git -C missing commit -F m.txt", dir)).toBe(true);
+  });
+
+  it("reads a quoted path containing spaces as one path", () => {
+    const { dir, guard } = setup();
+    expect(guard.commitsWithMessage(`git commit -F "${dir}/a b/m.txt"`)).toBe(false);
+    expect(guard.commitsWithMessage(`git commit -F '${dir}/a b/m.txt'`)).toBe(false);
+  });
+
+  it("blocks a path it cannot resolve statically", () => {
+    const { dir, guard } = setup();
+    expect(guard.commitsWithMessage("git commit -F $NOPE/m.txt", dir)).toBe(true);
+    expect(guard.commitsWithMessage('git commit -F "$(mktemp)"', dir)).toBe(true);
+    expect(guard.commitsWithMessage("git commit -F $(mktemp)", dir)).toBe(true);
+    expect(guard.commitsWithMessage("git commit -F `mktemp`", dir)).toBe(true);
+    expect(guard.commitsWithMessage("git commit -F -", dir)).toBe(true);
+    expect(guard.commitsWithMessage("git commit -F m.txt")).toBe(true);
+  });
+
+  it("does not apply a prefix assignment on the git command itself", () => {
+    const { dir, guard } = setup();
+    expect(guard.commitsWithMessage(`S=${dir} git commit -F $S/m.txt`)).toBe(true);
+  });
+
+  it("still blocks a hand-written message file", () => {
+    const { dir, guard } = setup();
+    expect(guard.commitsWithMessage(`git commit -F ${dir}/hand.txt`)).toBe(true);
+  });
+
+  it("ignores heredoc bodies that mention commits", () => {
+    const { guard } = setup();
+    const writeDoc = "cat > f.md <<'EOF'\n# Notes\ngit commit -F msg.txt\ngit commit -qam fix\nEOF\n";
+    expect(guard.commitsWithMessage(writeDoc)).toBe(false);
+    expect(guard.commitsWithMessage("python3 - <<'PY'\nprint('git commit -m x')\ngit commit -qam y\nPY")).toBe(false);
+    expect(guard.commitsWithMessage("cat <<EOF\ngit commit -m x\nEOF")).toBe(false);
+    expect(guard.commitsWithMessage('cat <<"EOF"\ngit commit -m x\nEOF')).toBe(false);
+    expect(guard.commitsWithMessage("cat <<-EOF\n\tgit commit -m x\n\tEOF")).toBe(false);
+  });
+
+  it("flags a commit after the heredoc terminator", () => {
+    const { guard } = setup();
+    expect(guard.commitsWithMessage("cat > f.md <<'EOF'\nnotes\nEOF\ngit commit -m x")).toBe(true);
+    expect(guard.commitsWithMessage("cat > f.md <<'EOF' && git commit -m x\nnotes\nEOF")).toBe(true);
+  });
+
+  it("does not treat text inside quotes as a command", () => {
+    const { guard } = setup();
+    expect(guard.commitsWithMessage("echo 'git commit -m x'; echo \"a && git commit -m y\"")).toBe(false);
+  });
+});
