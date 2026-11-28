@@ -24,7 +24,7 @@ const makeMockExecutor = (): GitExecutor => ({
 });
 
 const run = (executor: GitExecutor, args: string[]) =>
-  createGitCommand(createGitCommandRegistry(executor)).parseAsync(args, { from: "user" });
+  createGitCommand(createGitCommandRegistry(executor), () => executor).parseAsync(args, { from: "user" });
 
 /**
  * KAN-29 contract: the commit command validates its input at the boundary —

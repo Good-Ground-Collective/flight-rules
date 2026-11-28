@@ -3,7 +3,7 @@ import { Command, CommanderError, Option } from "commander";
 import { semanticTypes } from "../../semantic-types.js";
 import { z } from "zod";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
-import { NodeGitExecutor, type GitExecutor } from "../../git-executor/git-executor.js";
+import { type GitExecutor } from "../../git-executor/git-executor.js";
 import { NodeGitPassthrough } from "../../git-passthrough/git-passthrough.js";
 import { RawGitInvocation } from "../../raw-git-invocation/raw-git-invocation.js";
 import { GitDirForceGrantStore } from "../../force-grant/git-dir-force-grant-store.js";
@@ -57,13 +57,13 @@ type GitRawOptions = {
 };
 
 /**
- * `getGitExecutor` supplies the executor a forced push runs through directly:
- * force is a CLI-only capability, so the shared push operation that MCP serves
- * has no force input.
+ * `getGitExecutor` supplies the executor a forced push or forced amend runs
+ * through directly: force is a CLI-only capability, so the shared git-push and
+ * git-commit operations that MCP serves have no force input.
  */
 export function createGitCommand(
   registry: OperationRegistry,
-  getGitExecutor: () => GitExecutor = () => new NodeGitExecutor(),
+  getGitExecutor: () => GitExecutor,
 ): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
@@ -108,6 +108,37 @@ export function createGitCommand(
           if (value === undefined) commit.error(`error: required option '${flag}' not specified`);
         }
       }
+      const commitOutput = z.object({ sha: z.string(), message: z.string(), amended: z.boolean() });
+      if (opts.amend === true && opts.force === true) {
+        const executor = getGitExecutor();
+        const files = opts.file;
+        const all = opts.all ?? false;
+        await executor.stage(files);
+        let message: string;
+        if (hasMessageFlag) {
+          const built = await operations.invoke(
+            "commit-message",
+            {
+              type: opts.type,
+              scope: opts.scope,
+              description: opts.description,
+              body: opts.bodyFile !== undefined ? readFileSync(opts.bodyFile, "utf8") : opts.body,
+              footers: opts.footer,
+              model: opts.model,
+            },
+            z.object({ message: z.string() }),
+          );
+          await executor.commit({ message: built.message, all, amend: true, files });
+          message = built.message;
+        } else {
+          await executor.commit({ amend: true, all, files });
+          message = await executor.getHeadMessage();
+        }
+        process.stdout.write(
+          JSON.stringify({ sha: await executor.getCommitSha(), message, amended: true }) + "\n",
+        );
+        return;
+      }
       const result = await operations.invoke(
         "git-commit",
         {
@@ -120,9 +151,8 @@ export function createGitCommand(
           files: opts.file,
           ...(opts.all === undefined ? {} : { all: opts.all }),
           ...(opts.amend === undefined ? {} : { amend: opts.amend }),
-          ...(opts.force === undefined ? {} : { force: opts.force }),
         },
-        z.object({ sha: z.string(), message: z.string(), amended: z.boolean() }),
+        commitOutput,
       );
       process.stdout.write(JSON.stringify(result) + "\n");
     });

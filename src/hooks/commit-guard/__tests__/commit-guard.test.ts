@@ -53,6 +53,7 @@ describe("CommitGuard.decide", () => {
     expect(decision?.hookSpecificOutput.hookEventName).toBe("PreToolUse");
     expect(decision?.hookSpecificOutput.permissionDecisionReason).toContain("flight-rules git commit");
     const reason = decision?.hookSpecificOutput.permissionDecisionReason ?? "";
+    expect(reason).toContain("flight-rules git commit --all");
     expect(reason).toContain("flight-rules git commit --amend");
     expect(reason).toContain("flight-rules git merge <ref>");
     expect(reason).toContain("flight-rules git raw --reason");

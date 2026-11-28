@@ -22,7 +22,7 @@ const makeMockExecutor = (): GitExecutor => ({
 
 const run = async (executor: GitExecutor, args: string[]): Promise<string> => {
   const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-  await createGitCommand(createGitCommandRegistry(executor)).parseAsync(args, { from: "user" });
+  await createGitCommand(createGitCommandRegistry(executor), () => executor).parseAsync(args, { from: "user" });
   output.mockRestore();
   const [spec] = vi.mocked(executor.commit).mock.calls[0] ?? [];
   return spec?.message ?? "";
@@ -91,7 +91,7 @@ describe("git commit --body-file", () => {
   it("fails before staging when the body file does not exist", async () => {
     const executor = makeMockExecutor();
     await expect(
-      createGitCommand(createGitCommandRegistry(executor)).parseAsync(
+      createGitCommand(createGitCommandRegistry(executor), () => executor).parseAsync(
         [...base, "--body-file", join(dir, "missing.md")],
         { from: "user" },
       ),

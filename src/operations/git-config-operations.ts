@@ -30,7 +30,6 @@ const GitCommitInputSchema = CommitMessageInputSchema.extend({
   files: z.array(z.string()).default([]),
   all: z.boolean().default(false),
   amend: z.boolean().default(false),
-  force: z.boolean().default(false),
 })
   .strict()
   .superRefine((input, ctx) => {
@@ -319,7 +318,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
 
   private async commit(input: z.infer<typeof GitCommitInputSchema>) {
     const { all, amend, files } = input;
-    if (amend && !input.force) {
+    if (amend) {
       const refusal = await this.props.git.amendSafety();
       if (refusal !== undefined) throw new AmendRefusedError(refusal);
     }

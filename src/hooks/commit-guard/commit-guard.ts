@@ -71,6 +71,7 @@ export class CommitGuard {
         permissionDecisionReason: [
           "This repo uses flight-rules. Only `git commit` calls that write a message are guarded; push, merge, reset and `--no-edit` commits are not, so they need no bypass.",
           "Commit: flight-rules git commit --type <type> --scope <scope> --description \"<subject>\" --body-file <path-to-body.md> [--file <path>… | --all]",
+          "Commit every tracked change: flight-rules git commit --all --type <type> --scope <scope> --description \"<subject>\" --body-file <path-to-body.md>",
           "Reword HEAD: flight-rules git commit --amend --type <type> --scope <scope> --description \"<subject>\"",
           "Bring a branch up to date: flight-rules git merge <ref>",
           "Where the harness only allows plain git, build the message with the CLI, then commit that file; inline the absolute path, because variables from earlier Bash calls are not visible to this guard:",

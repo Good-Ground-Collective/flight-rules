@@ -44,7 +44,7 @@ To count how often raw git was used, run `git log --grep=Flight-Rules-Raw`.
 
 ## Force
 
-Force is a human decision, enforced by a second check in the same pre-bash hook (`src/hooks/force-gate/force-gate.ts`). Force exists only in the CLI. The MCP `git-push` tool has no `force` input.
+Force is a human decision, enforced by a second check in the same pre-bash hook (`src/hooks/force-gate/force-gate.ts`). Force exists only in the CLI, as `flight-rules git push --force` and `flight-rules git commit --amend --force`; the gate covers those Bash calls. Neither the MCP `git-push` nor the MCP `git-commit` tool takes a `force` input.
 
 - `flight-rules git push --force` pushes with `--force-with-lease`. `flight-rules git commit --amend --force` skips the published and merge-commit safety check. In either case the hook answers `ask`, so Claude Code shows its permission prompt and the human approves or refuses that one call.
 - To stop the prompts for a while, the human runs `! flight-rules git force-grant --hours <n>` in the session. `--hours` takes 1 to 24 and defaults to 8. `! flight-rules git force-grant --revoke` ends the grant.

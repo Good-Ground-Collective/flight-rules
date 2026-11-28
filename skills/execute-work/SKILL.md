@@ -50,12 +50,11 @@ Some harnesses refuse any command that runs git on the agent's behalf; a worktre
   The commit guard lets this through because the file carries the CLI's `Flight-Rules-Version` trailer. Use the same `<path>` set the CLI form would take.
 
 - **Push (step 7).** `git push --set-upstream origin <branch>`. Force still needs the human; see the push step.
-- **Bring the branch up to date, or reword HEAD.** Use the CLI verbs even in plain-git mode; they are guarded the same way and write the message for you:
+- **Bring the branch up to date, or reword HEAD.** Plain-git mode exists because the harness refuses `flight-rules git …`, so use plain git. Update a branch with `git merge --no-edit <ref>`. To reword HEAD, build the message with the CLI, then amend with that file; the commit guard allows it because the file carries the `Flight-Rules-Version` trailer:
 
   ```bash
-  flight-rules git merge <ref>
-  flight-rules git merge --continue
-  flight-rules git commit --amend --type <type> --scope <id> --description "<description>"
+  flight-rules commit-message --type <type> --scope <id> --description "<description>" --body-file "$TMPDIR/<id>-commit.md"
+  git commit --amend --cleanup=whitespace -F <absolute printed path>
   ```
 
 ## Process
