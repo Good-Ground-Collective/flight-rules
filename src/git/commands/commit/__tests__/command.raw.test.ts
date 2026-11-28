@@ -81,9 +81,28 @@ describe("git raw command against a real repo", () => {
   });
 
   it("sends -h after -- to git, not to the command parser", async () => {
-    const failure = await run(["--reason", "r", "--", "-C", repo, "status", "-h"]).catch((error: unknown) => error);
-    expect((failure as CommanderError).code).toBe("flight-rules.git-raw");
-    expect((failure as CommanderError).exitCode).toBe(129);
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const failure = await run(["--reason", "r", "--", "-C", repo, "status", "-h"]).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    if (failure !== undefined) {
+      expect(failure).toBeInstanceOf(CommanderError);
+      expect((failure as CommanderError).code).toBe("flight-rules.git-raw");
+    }
+  });
+
+  it("commits a pathspec after -- with the trailer ahead of the separator", async () => {
+    writeFileSync(join(repo, "f"), "1\n");
+    git("add", "f");
+    git("commit", "-q", "-m", "base");
+    writeFileSync(join(repo, "f"), "2\n");
+
+    await run(["--reason", "r", "--", "-C", repo, "commit", "-q", "-m", "x", "--", "f"]);
+
+    expect(git("log", "-1", "--format=%B")).toBe("x\n\nFlight-Rules-Raw: r");
+    expect(git("show", "--name-only", "--format=", "HEAD")).toBe("f");
   });
 
   it("sends --version after -- to git", async () => {

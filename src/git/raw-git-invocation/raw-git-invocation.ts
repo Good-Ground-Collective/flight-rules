@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { AttributionStripper } from "../../shared/attribution-stripper/attribution-stripper.js";
 import { GitArgv, type GitMessageFlag } from "../../shared/shell-git-argv/git-argv.js";
-import { RawGitMessageFileError } from "./raw-git-errors.js";
+import { RawGitEmptyMessageError, RawGitMessageFileError, RawGitStdinReusedError } from "./raw-git-errors.js";
 import { RawGitReasonSchema } from "./raw-git-reason.js";
 
 const RawGitInvocationPropsSchema = z.object({
@@ -41,6 +41,7 @@ export class RawGitInvocation {
   private readonly stripper = new AttributionStripper();
   private tempDirectory: string | undefined;
   private copyCount = 0;
+  private stdinRead = false;
 
   constructor(props: RawGitInvocationProps) {
     const valid = RawGitInvocationPropsSchema.parse(props);
@@ -77,32 +78,53 @@ export class RawGitInvocation {
   private rewriteMessageFlags(argv: GitArgv, flags: GitMessageFlag[], subcommand: string): string[] {
     const out: string[] = [];
     let cursor = 0;
+    let keptMessages = 0;
     for (const flag of flags) {
       out.push(...argv.args.slice(cursor, flag.start));
       cursor = flag.start + flag.width;
       if (flag.leading !== "") out.push(`-${flag.leading}`);
       if (flag.kind === "message") {
         const text = this.stripper.strip(flag.value).trim();
-        if (text !== "") out.push("-m", text);
+        if (text !== "") {
+          out.push("-m", text);
+          keptMessages++;
+        }
       } else {
         out.push("-F", this.copyWithoutAttribution(argv, flag.value, subcommand));
       }
     }
-    out.push(...argv.args.slice(cursor));
+    if (flags.every((flag) => flag.kind === "message") && keptMessages === 0) throw new RawGitEmptyMessageError();
+
+    const tail = argv.args.slice(cursor);
+    const separator = tail.indexOf("--");
+    const beforeSeparator = separator === -1 ? tail : tail.slice(0, separator);
+    const fromSeparator = separator === -1 ? [] : tail.slice(separator);
+    out.push(...beforeSeparator);
 
     if (subcommand === "commit") out.push("--trailer", this.trailer());
     else if (flags.every((flag) => flag.kind === "message")) out.push("-m", this.trailer());
+    out.push(...fromSeparator);
     return out;
   }
 
   private copyWithoutAttribution(argv: GitArgv, value: string, subcommand: string): string {
-    const original = value === "-" ? this.readStdin() : this.readMessageFile(argv, value);
+    const original = value === "-" ? this.readStandardInput() : this.readMessageFile(argv, value);
     const stripped = this.stripper.strip(original).trimEnd();
     const text = subcommand === "merge" ? `${stripped}\n\n${this.trailer()}\n` : `${stripped}\n`;
     this.tempDirectory ??= mkdtempSync(join(tmpdir(), "flight-rules-raw-"));
     const target = join(this.tempDirectory, `message-${this.copyCount++}.txt`);
     writeFileSync(target, text);
     return target;
+  }
+
+  private readStandardInput(): string {
+    if (this.stdinRead) throw new RawGitStdinReusedError();
+    this.stdinRead = true;
+    try {
+      return this.readStdin();
+    } catch (cause) {
+      throw new RawGitMessageFileError({ messageFile: "-", cause });
+    }
   }
 
   private readMessageFile(argv: GitArgv, value: string): string {

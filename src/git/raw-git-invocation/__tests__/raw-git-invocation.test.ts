@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RawGitInvocation } from "../raw-git-invocation.js";
-import { RawGitMessageFileError } from "../raw-git-errors.js";
+import { RawGitEmptyMessageError, RawGitMessageFileError, RawGitStdinReusedError } from "../raw-git-errors.js";
 
 const attribution = "Co-Authored-By: Claude <noreply@anthropic.com>";
 const trailer = ["--trailer", "Flight-Rules-Raw: r"];
@@ -44,7 +44,31 @@ describe("RawGitInvocation", () => {
   });
 
   it("leaves text after a bare -- alone", () => {
-    expect(prepare(["commit", "-m", "x", "--", "-mfile"]).args).toEqual(["commit", "-m", "x", "--", "-mfile", ...trailer]);
+    expect(prepare(["commit", "-m", "x", "--", "-mfile"]).args).toEqual(["commit", "-m", "x", ...trailer, "--", "-mfile"]);
+  });
+
+  it("puts the merge trailer before a bare --", () => {
+    expect(prepare(["merge", "-m", "x", "topic", "--", "-mfile"]).args).toEqual([
+      "merge", "-m", "x", "topic", "-m", "Flight-Rules-Raw: r", "--", "-mfile",
+    ]);
+  });
+
+  it("rejects a message that is empty after attribution stripping", () => {
+    expect(() => prepare(["commit", "-m", attribution])).toThrow(RawGitEmptyMessageError);
+  });
+
+  it("wraps a failed standard input read", () => {
+    const readStdin = () => {
+      throw new Error("EAGAIN");
+    };
+    expect(() => prepare(["commit", "-F", "-"], { readStdin })).toThrow(RawGitMessageFileError);
+  });
+
+  it("rejects a second -F - before reading again", () => {
+    let reads = 0;
+    const readStdin = () => `x${reads++}`;
+    expect(() => prepare(["commit", "-F", "-", "-F", "-"], { readStdin })).toThrow(RawGitStdinReusedError);
+    expect(reads).toBe(1);
   });
 
   it.each([
