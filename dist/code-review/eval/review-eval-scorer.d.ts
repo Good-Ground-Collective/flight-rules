@@ -18,6 +18,7 @@ export interface IssueMatch {
     reason: string;
 }
 export interface CaseScore {
+    dataset: string;
     case_id: string;
     exhaustive: boolean;
     issue_count: number;
@@ -34,13 +35,14 @@ export interface MetricSummary {
     stddev: number;
 }
 export interface CaseAggregate {
+    dataset: string;
     case_id: string;
     runs: number;
     recall?: MetricSummary;
     union_recall?: number;
     precision?: MetricSummary;
-    cost_usd: MetricSummary;
-    duration_ms: MetricSummary;
+    cost_usd?: MetricSummary;
+    duration_ms?: MetricSummary;
 }
 export interface AggregateReport {
     cases: CaseAggregate[];
@@ -49,8 +51,8 @@ export interface AggregateReport {
         recall?: MetricSummary;
         union_recall?: number;
         precision?: MetricSummary;
-        cost_usd: MetricSummary;
-        duration_ms: MetricSummary;
+        cost_usd?: MetricSummary;
+        duration_ms?: MetricSummary;
     };
 }
 /**
@@ -69,6 +71,7 @@ export declare class ReviewEvalScorer {
     score(evalCase: EvalCaseInput, review: Review, run: RunMeta): Promise<CaseScore>;
     aggregate(runs: CaseScore[]): AggregateReport;
     private summarize;
+    private costSummary;
     private recallSummary;
     private unionRecall;
     private precisionSummary;

@@ -227,7 +227,13 @@ var EvalIssueSchema = z2.strictObject({
   category: CategorySchema.optional(),
   severity: SeveritySchema.optional(),
   description: z2.string().min(1).describe("What is wrong, in the words a judge compares against.")
-});
+}).refine(
+  (issue) => issue.start_line === void 0 || issue.line > 0 && issue.start_line <= issue.line,
+  {
+    message: "start_line must not exceed a positive line anchor; a file-level issue (line 0) has no start_line",
+    path: ["start_line"]
+  }
+);
 var EvalCaseSchema = z2.strictObject({
   id: z2.string().min(1),
   repo: z2.string().min(1),
@@ -284,6 +290,7 @@ var ReviewEvalScorer = class {
     const actionable = this.actionableIndexes(parsedReview.findings);
     const unmatched = actionable.filter((index) => !claimed.has(index));
     const score = {
+      dataset: parsedCase.dataset,
       case_id: parsedCase.id,
       exhaustive: parsedCase.exhaustive,
       issue_count: parsedCase.issues.length,
@@ -306,10 +313,11 @@ var ReviewEvalScorer = class {
   aggregate(runs) {
     const byCase = /* @__PURE__ */ new Map();
     for (const run of runs) {
-      byCase.set(run.case_id, [...byCase.get(run.case_id) ?? [], run]);
+      const key = JSON.stringify([run.dataset, run.case_id]);
+      byCase.set(key, [...byCase.get(key) ?? [], run]);
     }
-    const summaries = [...byCase.entries()].map(
-      ([caseId, caseRuns]) => this.summarize(caseId, caseRuns)
+    const summaries = [...byCase.values()].map(
+      (caseRuns) => this.summarize(caseRuns)
     );
     const matchedAcrossCases = summaries.reduce(
       (sum, entry) => sum + entry.unionMatched,
@@ -326,12 +334,12 @@ var ReviewEvalScorer = class {
         ...this.recallSummary(runs),
         ...this.unionRecall(matchedAcrossCases, issuesAcrossCases),
         ...this.precisionSummary(runs),
-        cost_usd: this.summary(runs.map((run) => run.cost_usd)),
-        duration_ms: this.summary(runs.map((run) => run.duration_ms))
+        ...this.costSummary(runs)
       }
     };
   }
-  summarize(caseId, runs) {
+  summarize(runs) {
+    const [first] = runs;
     const matchedIssues = new Set(
       runs.flatMap((run) => run.matches.map((match) => match.issue_id))
     );
@@ -340,14 +348,23 @@ var ReviewEvalScorer = class {
       unionMatched: matchedIssues.size,
       issueCount,
       aggregate: {
-        case_id: caseId,
+        dataset: first?.dataset ?? "",
+        case_id: first?.case_id ?? "",
         runs: runs.length,
         ...this.recallSummary(runs),
         ...this.unionRecall(matchedIssues.size, issueCount),
         ...this.precisionSummary(runs),
-        cost_usd: this.summary(runs.map((run) => run.cost_usd)),
-        duration_ms: this.summary(runs.map((run) => run.duration_ms))
+        ...this.costSummary(runs)
       }
+    };
+  }
+  costSummary(runs) {
+    if (runs.length === 0) {
+      return {};
+    }
+    return {
+      cost_usd: this.summary(runs.map((run) => run.cost_usd)),
+      duration_ms: this.summary(runs.map((run) => run.duration_ms))
     };
   }
   recallSummary(runs) {
@@ -368,7 +385,7 @@ var ReviewEvalScorer = class {
   }
   summary(values) {
     const parsed = ScoreListSchema.parse(values);
-    const mean = parsed.reduce((sum, value) => sum + value, 0) / (parsed.length || 1);
+    const mean = parsed.reduce((sum, value) => sum + value, 0) / parsed.length;
     if (parsed.length < 2) {
       return { mean, stddev: 0 };
     }
