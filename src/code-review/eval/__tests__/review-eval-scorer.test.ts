@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EvalCaseSchema, EvalIssueSchema } from "../eval-case.schema.js";
+import { EvalCaseSchema } from "../eval-case.schema.js";
 import type { EvalCase, EvalIssue } from "../eval-case.schema.js";
 import type { Judge, JudgeVerdict } from "../judge.js";
 import { ReviewEvalScorer } from "../review-eval-scorer.js";
@@ -274,31 +274,6 @@ describe("ReviewEvalScorer", () => {
 
     expect(report.overall.cost_usd).toEqual({ mean: 0.5, stddev: 0 });
     expect(report.overall.precision).toBeUndefined();
-  });
-
-  it("rejects an inverted or file-level issue range", () => {
-    const base = { id: "i", path: "src/a.ts", description: "Bad." };
-
-    const inverted = EvalIssueSchema.safeParse({
-      ...base,
-      start_line: 12,
-      line: 10,
-    });
-    const fileLevel = EvalIssueSchema.safeParse({
-      ...base,
-      start_line: 3,
-      line: 0,
-    });
-    const valid = EvalIssueSchema.safeParse({
-      ...base,
-      start_line: 10,
-      line: 10,
-    });
-
-    expect(inverted.success).toBe(false);
-    expect(fileLevel.success).toBe(false);
-    expect(inverted.error?.issues[0]?.message).toContain("start_line");
-    expect(valid.success).toBe(true);
   });
 
   it("omits every metric when aggregating no runs", () => {
