@@ -188,6 +188,10 @@ The rules:
 
 If the answer requires implementation (for example, "keep support read-only, remove the role"), replace the same open finding with a `fix` using `updated_finding`, preserving the ID and recorded decision. It remains blocking until that implementation is verified. If no implementation remains, the finding may be resolved directly. There is no intermediate pass in which the decision is closed but its required fix is missing.
 
+### 5.4 Late findings
+
+A later pass should not post a finding on lines that were already in the PR at the last reviewed head. The rule: defer a new finding only when the last reviewed head is known, every line of its range is unchanged since then, its line is not 0, and its severity is below the consumer's threshold (default `critical`); informational findings defer when the location test passes. Otherwise it posts. Deferred findings go into a follow-up bundle keyed by a fingerprint of path, category and subject. Bundles live outside the review state marker, so `schema_revision` is unchanged; the consumer persists them in its own marker.
+
 ## 6. Review outcome
 
 The poster computes the **core outcome** from all open actionable records after accepted transitions, including findings outside threads. Apply these rules in order. The reviewer returns its proposed outcome, but the poster does not accept an unsupported claim of escalation or approval: `ESCALATE` must name an open blocking decision, and `APPROVED` requires no open blockers. An irreconcilable or invalid result is `INCOMPLETE`, with the retained findings still shown.

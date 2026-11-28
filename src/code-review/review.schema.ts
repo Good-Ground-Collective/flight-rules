@@ -18,7 +18,7 @@ const LineTextSchema = z
   .regex(/^[^\r\n]+$/);
 const PositiveIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const HttpsUrlSchema = z.url().regex(/^https:\/\//);
-const CategorySchema = z.enum([
+export const CategorySchema = z.enum([
   "security",
   "correctness",
   "data",
@@ -40,7 +40,7 @@ const ActionLabelSchema = z.enum([
   "polish",
 ]);
 const InformationLabelSchema = z.enum(["praise", "note", "thought"]);
-const SeveritySchema = z.enum(["critical", "major", "minor", "trivial"]);
+export const SeveritySchema = z.enum(["critical", "major", "minor", "trivial"]);
 const DecisionOptionsSchema = z
   .array(
     z.strictObject({ id: z.string().regex(/^[a-z][a-z0-9-]{0,79}$/), description: TextSchema }),
@@ -227,6 +227,7 @@ export const TransportReviewSchema = z.strictObject({
   ),
 });
 export type Review = z.infer<typeof ReviewSchema>;
+export type Severity = z.infer<typeof SeveritySchema>;
 export type NewFinding = z.infer<typeof NewFindingSchema>;
 export type ActionableFinding = z.infer<typeof ActionableFindingSchema>;
 export type StoredFinding = z.infer<typeof StoredFindingSchema>;
