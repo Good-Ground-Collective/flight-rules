@@ -15,7 +15,7 @@ const RunMetaSchema = z.strictObject({
   cost_usd: z.number().nonnegative(),
   duration_ms: z.number().nonnegative(),
 });
-const ScoreListSchema = z.array(z.number());
+const ScoreListSchema = z.array(z.number()).min(1);
 
 export type ReviewEvalScorerProps = z.input<typeof ReviewEvalScorerPropsSchema>;
 export type RunMeta = z.infer<typeof RunMetaSchema>;
@@ -48,8 +48,8 @@ export interface CaseAggregate {
   recall?: MetricSummary;
   union_recall?: number;
   precision?: MetricSummary;
-  cost_usd?: MetricSummary;
-  duration_ms?: MetricSummary;
+  cost_usd: MetricSummary;
+  duration_ms: MetricSummary;
 }
 export interface AggregateReport {
   cases: CaseAggregate[];
@@ -198,8 +198,18 @@ export class ReviewEvalScorer {
         ...this.recallSummary(runs),
         ...this.unionRecall(matchedIssues.size, issueCount),
         ...this.precisionSummary(runs),
-        ...this.costSummary(runs),
+        ...this.runCost(runs),
       },
+    };
+  }
+
+  private runCost(runs: CaseScore[]): {
+    cost_usd: MetricSummary;
+    duration_ms: MetricSummary;
+  } {
+    return {
+      cost_usd: this.summary(runs.map((run) => run.cost_usd)),
+      duration_ms: this.summary(runs.map((run) => run.duration_ms)),
     };
   }
 
@@ -211,10 +221,7 @@ export class ReviewEvalScorer {
       return {};
     }
 
-    return {
-      cost_usd: this.summary(runs.map((run) => run.cost_usd)),
-      duration_ms: this.summary(runs.map((run) => run.duration_ms)),
-    };
+    return this.runCost(runs);
   }
 
   private recallSummary(runs: CaseScore[]): { recall?: MetricSummary } {
