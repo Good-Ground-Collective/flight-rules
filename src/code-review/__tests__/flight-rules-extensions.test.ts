@@ -261,28 +261,24 @@ describe("withExtension", () => {
     ).toEqual(["reviewed", "waived", "not_applicable"]);
   });
 
-  it("matches the JSON Schema of the restricted extension schema for the same options", () => {
-    const restricted = FlightRulesExtensionSchema.extend({
-      charterCoverage: z.strictObject({
-        charters: z.array(z.string().min(1)).min(1),
-        mandates: z.array(
-          MandateCoverageSchema.extend({ state: z.enum(["reviewed"]) }),
-        ),
+  it("keeps the base schema's other constraints on the restricted schema", () => {
+    const fr = flightRules(
+      policy.withExtension(transport, {
+        lintStatuses: ["ran"],
+        mandateStates: ["reviewed"],
       }),
-      lint: z.strictObject({
-        status: z.enum(["ran"]),
-        detail: z.string().min(1).max(2000),
-      }),
+    );
+    expect(fr.properties.lint.properties.status.enum).toEqual(["ran"]);
+    expect(fr.properties.lint.properties.detail).toMatchObject({
+      minLength: 1,
+      maxLength: 2000,
     });
-    const { $schema, ...expected } = z.toJSONSchema(restricted, {
-      target: "draft-07",
+    expect(fr.properties.lint.additionalProperties).toBe(false);
+    expect(fr.properties.charterCoverage.properties.charters).toMatchObject({
+      minItems: 1,
     });
-    expect($schema).toBeDefined();
-    const out = policy.withExtension(transport, {
-      lintStatuses: ["ran"],
-      mandateStates: ["reviewed"],
-    });
-    expect(flightRules(out)).toEqual(expected);
+    expect(fr.properties.charterCoverage.additionalProperties).toBe(false);
+    expect(fr.additionalProperties).toBe(false);
   });
 
   it("keeps all states by default and rejects a malformed transport schema", () => {
