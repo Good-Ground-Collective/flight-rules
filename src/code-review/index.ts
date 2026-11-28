@@ -41,3 +41,20 @@ export { GitHubReviewVerifier, GhReviewGitHubApi } from "./github-review-verifie
 export type { ReviewGitHubApi, GitHubReviewVerifierProps } from "./github-review-verifier.js";
 export { UnifiedDiffChanges } from "./diff-changes.js";
 export type { ComparedFile, UnifiedDiffChangesProps } from "./diff-changes.js";
+export {
+  FlightRulesExtensions,
+  FlightRulesExtensionSchema,
+  MandateCoverageSchema,
+  FileCoverageSchema,
+  MandateStateSchema,
+  LintStatusSchema,
+} from "./flight-rules-extensions.js";
+export type {
+  ReviewExtensionPolicy,
+  FlightRulesExtension,
+  FlightRulesExtensionOptions,
+  MandateCoverage,
+  FileCoverage,
+  MandateState,
+  LintStatus,
+} from "./flight-rules-extensions.js";
