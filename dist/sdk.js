@@ -2041,6 +2041,11 @@ var excludedRoutes = [
     reason: "Starts a local stdio transport whose operations are registered from the shared catalog."
   },
   {
+    path: ["git", "raw"],
+    aliases: [],
+    reason: "Runs host git with inherited stdio; deliberately not an operation so it is never served over MCP."
+  },
+  {
     path: ["hook", "pre-bash"],
     aliases: ["guard-commit"],
     reason: "Consumes Claude hook payloads and governs host shell commands."
@@ -4552,7 +4557,7 @@ var closingBlock = new RegExp(
   "gi"
 );
 var attributionLine = new RegExp(String.raw`(?:^|\r?\n)[ \t]*${trailerText}${lineEnd}`, "gi");
-var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\bcommit\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+commit|pr\s+create)\b)/;
+var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\b(?:commit|merge)\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+(?:commit|raw)|pr\s+create)\b)/;
 var AttributionStripper = class {
   strip(text2) {
     const stripped = text2.replace(closingBlock, "").replace(attributionLine, "");

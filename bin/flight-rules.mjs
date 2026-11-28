@@ -49087,7 +49087,7 @@ var closingBlock = new RegExp(
   "gi"
 );
 var attributionLine = new RegExp(String.raw`(?:^|\r?\n)[ \t]*${trailerText}${lineEnd}`, "gi");
-var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\bcommit\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+commit|pr\s+create)\b)/;
+var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\b(?:commit|merge)\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+(?:commit|raw)|pr\s+create)\b)/;
 var AttributionStripper = class {
   strip(text6) {
     const stripped = text6.replace(closingBlock, "").replace(attributionLine, "");
@@ -53684,6 +53684,8 @@ var optionsWithValue = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work
 var assignmentToken = /^[A-Za-z_][A-Za-z0-9_]*=/;
 var gitProgram = /(^|\/)git$/;
 var GitArgv = class _GitArgv {
+  /** The global options written between `git` and the subcommand. */
+  globals;
   /** The git subcommand, or undefined when the invocation names none. */
   subcommand;
   /** The tokens after the subcommand. */
@@ -53692,6 +53694,7 @@ var GitArgv = class _GitArgv {
   dir;
   argsUnresolved;
   constructor(props) {
+    this.globals = props.globals;
     this.subcommand = props.subcommand;
     this.args = props.args;
     this.argsUnresolved = props.argsUnresolved;
@@ -53707,12 +53710,47 @@ var GitArgv = class _GitArgv {
     }
     return void 0;
   }
+  /** Every `-m` and `-F` flag before a bare `--`, in the order written. */
+  messageFlags() {
+    const flags = [];
+    for (let i = 0; i < this.args.length; i++) {
+      const arg = this.args[i] ?? "";
+      if (arg === "--") break;
+      const flag = this.messageFlagAt(arg, this.args[i + 1], i);
+      if (flag === void 0) continue;
+      flags.push(flag);
+      i += flag.width - 1;
+    }
+    return flags;
+  }
+  /** The absolute location of a message file named relative to the effective directory, or undefined when it cannot be known. */
+  resolveMessagePath(value) {
+    if (isAbsolute6(value)) return value;
+    if (this.dir === void 0) return void 0;
+    return resolve11(this.dir, value);
+  }
+  messageFlagAt(arg, next, start) {
+    const long = /^--(message|file)(?:=([\s\S]*))?$/.exec(arg);
+    if (long !== null) {
+      const kind2 = long[1] === "message" ? "message" : "file";
+      if (long[2] !== void 0) return { kind: kind2, value: long[2], start, width: 1, leading: "" };
+      if (next === void 0) return void 0;
+      return { kind: kind2, value: next, start, width: 2, leading: "" };
+    }
+    const short = /^-([aenqvsiopz]*)([mF])([\s\S]*)$/.exec(arg);
+    if (short === null) return void 0;
+    const kind = short[2] === "m" ? "message" : "file";
+    const leading = short[1] ?? "";
+    const attached = short[3] ?? "";
+    if (attached !== "") return { kind, value: attached, start, width: 1, leading };
+    if (next === void 0) return void 0;
+    return { kind, value: next, start, width: 2, leading };
+  }
   locate(value, unresolved) {
     if (value === void 0) return void 0;
     if (unresolved || value === "-") return { path: value, resolved: false };
-    if (isAbsolute6(value)) return { path: value, resolved: true };
-    if (this.dir === void 0) return { path: value, resolved: false };
-    return { path: resolve11(this.dir, value), resolved: true };
+    const path3 = this.resolveMessagePath(value);
+    return path3 === void 0 ? { path: value, resolved: false } : { path: path3, resolved: true };
   }
   /** The git invocation in `segment`, or undefined when the segment runs another program. `cwd` is where the command starts. */
   static from(segment, cwd) {
@@ -53722,6 +53760,7 @@ var GitArgv = class _GitArgv {
     const program2 = tokens[i];
     if (program2 === void 0 || !gitProgram.test(program2)) return void 0;
     i++;
+    const globalsStart = i;
     let dir = cwd;
     while (i < tokens.length && (tokens[i] ?? "").startsWith("-")) {
       if (tokens[i] === "-C") {
@@ -53730,6 +53769,7 @@ var GitArgv = class _GitArgv {
       i += optionsWithValue.has(tokens[i] ?? "") ? 2 : 1;
     }
     return new _GitArgv({
+      globals: tokens.slice(globalsStart, i),
       subcommand: tokens[i],
       args: tokens.slice(i + 1),
       argsUnresolved: unresolved.slice(i + 1),
@@ -55028,7 +55068,184 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
 }
 
 // src/git/commands/commit/command.ts
-import { readFileSync as readFileSync17 } from "node:fs";
+import { readFileSync as readFileSync18 } from "node:fs";
+
+// src/git/git-passthrough/git-passthrough.ts
+import { spawn } from "node:child_process";
+var NodeGitPassthroughPropsSchema = external_exports.object({
+  cwd: external_exports.string().min(1).optional(),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => ({ ...process.env })),
+  spawn: external_exports.custom((value) => typeof value === "function").default(() => spawn)
+});
+var NodeGitPassthrough = class {
+  cwd;
+  env;
+  spawnProcess;
+  constructor(props = {}) {
+    const valid = NodeGitPassthroughPropsSchema.parse(props);
+    this.cwd = valid.cwd;
+    this.env = valid.env;
+    this.spawnProcess = valid.spawn;
+  }
+  run(args) {
+    return new Promise((resolvePromise, reject) => {
+      const child = this.spawnProcess("git", [...args], {
+        stdio: "inherit",
+        env: this.env,
+        ...this.cwd === void 0 ? {} : { cwd: this.cwd }
+      });
+      child.once("error", reject);
+      child.once("close", (code2, signal) => {
+        resolvePromise(code2 ?? (signal === null ? 1 : 128));
+      });
+    });
+  }
+};
+
+// src/git/raw-git-invocation/raw-git-invocation.ts
+import { mkdtempSync, readFileSync as readFileSync17, rmSync as rmSync4, writeFileSync as writeFileSync8 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { join as join15 } from "node:path";
+
+// src/git/raw-git-invocation/raw-git-errors.ts
+var RawGitMessageFileError = class extends Error {
+  name = "RawGitMessageFileError";
+  messageFile;
+  constructor(props) {
+    super(`cannot read commit message file ${props.messageFile}`, { cause: props.cause });
+    this.messageFile = props.messageFile;
+  }
+};
+var RawGitEmptyMessageError = class extends Error {
+  name = "RawGitEmptyMessageError";
+  constructor() {
+    super("commit message is empty after attribution stripping");
+  }
+};
+var RawGitStdinReusedError = class extends Error {
+  name = "RawGitStdinReusedError";
+  constructor() {
+    super("standard input can supply only one -F - message");
+  }
+};
+
+// src/git/raw-git-invocation/raw-git-reason.ts
+var RawGitReasonSchema = external_exports.string().trim().min(1, "--reason must not be empty").refine((reason) => !/[\r\n]/.test(reason), { message: "--reason must be a single line" });
+
+// src/git/raw-git-invocation/raw-git-invocation.ts
+var RawGitInvocationPropsSchema = external_exports.object({
+  args: external_exports.array(external_exports.string()).min(1, "git arguments are required"),
+  reason: RawGitReasonSchema,
+  cwd: external_exports.string().min(1).default(() => process.cwd()),
+  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync17(0, "utf8"))
+});
+var trailerKey = "Flight-Rules-Raw";
+var RawGitInvocation = class {
+  args;
+  reason;
+  cwd;
+  readStdin;
+  stripper = new AttributionStripper();
+  tempDirectory;
+  copyCount = 0;
+  stdinRead = false;
+  constructor(props) {
+    const valid = RawGitInvocationPropsSchema.parse(props);
+    this.args = valid.args;
+    this.reason = valid.reason;
+    this.cwd = valid.cwd;
+    this.readStdin = valid.readStdin;
+  }
+  prepare() {
+    const tokens = ["git", ...this.args];
+    const argv = GitArgv.from({ tokens, unresolved: tokens.map(() => false) }, this.cwd);
+    const subcommand = argv?.subcommand;
+    if (argv === void 0 || subcommand === void 0) return this.unchanged(void 0);
+    const flags = argv.messageFlags();
+    if (subcommand !== "commit" && subcommand !== "merge") return this.unchanged(subcommand);
+    if (flags.length === 0) return this.unchanged(void 0);
+    try {
+      const rewritten = this.rewriteMessageFlags(argv, flags, subcommand);
+      return { args: [...argv.globals, subcommand, ...rewritten], note: void 0, cleanup: () => this.cleanup() };
+    } catch (error62) {
+      this.cleanup();
+      throw error62;
+    }
+  }
+  unchanged(subcommand) {
+    const note = subcommand === void 0 ? void 0 : `flight-rules: \`git ${subcommand}\` writes no message; plain git is fine.`;
+    return { args: this.args, note, cleanup: () => void 0 };
+  }
+  rewriteMessageFlags(argv, flags, subcommand) {
+    const out = [];
+    let cursor = 0;
+    let keptMessages = 0;
+    for (const flag of flags) {
+      out.push(...argv.args.slice(cursor, flag.start));
+      cursor = flag.start + flag.width;
+      if (flag.leading !== "") out.push(`-${flag.leading}`);
+      if (flag.kind === "message") {
+        const text6 = this.stripper.strip(flag.value).trim();
+        if (text6 !== "") {
+          out.push("-m", text6);
+          keptMessages++;
+        }
+      } else {
+        out.push("-F", this.copyWithoutAttribution(argv, flag.value, subcommand));
+      }
+    }
+    if (flags.every((flag) => flag.kind === "message") && keptMessages === 0) throw new RawGitEmptyMessageError();
+    const tail = argv.args.slice(cursor);
+    const separator = tail.indexOf("--");
+    const beforeSeparator = separator === -1 ? tail : tail.slice(0, separator);
+    const fromSeparator = separator === -1 ? [] : tail.slice(separator);
+    out.push(...beforeSeparator);
+    if (subcommand === "commit") out.push("--trailer", this.trailer());
+    else if (flags.every((flag) => flag.kind === "message")) out.push("-m", this.trailer());
+    out.push(...fromSeparator);
+    return out;
+  }
+  copyWithoutAttribution(argv, value, subcommand) {
+    const original = value === "-" ? this.readStandardInput() : this.readMessageFile(argv, value);
+    const stripped = this.stripper.strip(original).trimEnd();
+    const text6 = subcommand === "merge" ? `${stripped}
+
+${this.trailer()}
+` : `${stripped}
+`;
+    this.tempDirectory ??= mkdtempSync(join15(tmpdir2(), "flight-rules-raw-"));
+    const target = join15(this.tempDirectory, `message-${this.copyCount++}.txt`);
+    writeFileSync8(target, text6);
+    return target;
+  }
+  readStandardInput() {
+    if (this.stdinRead) throw new RawGitStdinReusedError();
+    this.stdinRead = true;
+    try {
+      return this.readStdin();
+    } catch (cause) {
+      throw new RawGitMessageFileError({ messageFile: "-", cause });
+    }
+  }
+  readMessageFile(argv, value) {
+    const path3 = argv.resolveMessagePath(value) ?? value;
+    try {
+      return readFileSync17(path3, "utf8");
+    } catch (cause) {
+      throw new RawGitMessageFileError({ messageFile: path3, cause });
+    }
+  }
+  trailer() {
+    return `${trailerKey}: ${this.reason}`;
+  }
+  cleanup() {
+    if (this.tempDirectory === void 0) return;
+    rmSync4(this.tempDirectory, { recursive: true, force: true });
+    this.tempDirectory = void 0;
+  }
+};
+
+// src/git/commands/commit/command.ts
 function collect2(value, previous3) {
   return [...previous3, value];
 }
@@ -55066,7 +55283,7 @@ function createGitCommand(registry2) {
         ...opts.type === void 0 ? {} : { type: opts.type },
         ...opts.scope === void 0 ? {} : { scope: opts.scope },
         ...opts.description === void 0 ? {} : { description: opts.description },
-        body: opts.bodyFile !== void 0 ? readFileSync17(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync18(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model,
         files: opts.file,
@@ -55117,13 +55334,32 @@ function createGitCommand(registry2) {
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
+  git.command("raw").exitOverride().description(
+    "run git as given, recording why. Commit and merge messages from -m and -F lose Claude attribution (-F files are copied, never edited) and the commit gains a Flight-Rules-Raw trailer. Reused messages (-c, -C, --fixup, --squash, --amend without a message) are kept as they are. Other subcommands run unchanged. CLI only; never an MCP tool"
+  ).requiredOption("--reason <reason>", "why raw git is needed; one line, recorded on the commit").argument("<git-args...>", "arguments for git, after a literal --").action(async (gitArgs, opts) => {
+    const reason = RawGitReasonSchema.safeParse(opts.reason);
+    if (!reason.success) {
+      process.stderr.write(`error: ${reason.error.issues[0]?.message ?? "invalid --reason"}
+`);
+      throw new CommanderError(1, "flight-rules.git-raw-reason", "");
+    }
+    const prepared = new RawGitInvocation({ args: gitArgs, reason: reason.data }).prepare();
+    try {
+      if (prepared.note !== void 0) process.stderr.write(`${prepared.note}
+`);
+      const code2 = await new NodeGitPassthrough().run(prepared.args);
+      if (code2 !== 0) throw new CommanderError(code2, "flight-rules.git-raw", "");
+    } finally {
+      prepared.cleanup();
+    }
+  });
   return git;
 }
 
 // src/git/commands/message/command.ts
-import { mkdtempSync, readFileSync as readFileSync18, writeFileSync as writeFileSync8 } from "node:fs";
-import { tmpdir as tmpdir2 } from "node:os";
-import { join as join15 } from "node:path";
+import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync19, writeFileSync as writeFileSync9 } from "node:fs";
+import { tmpdir as tmpdir3 } from "node:os";
+import { join as join16 } from "node:path";
 function createCommitMessageCommand(registry2) {
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   return new Command("commit-message").description(
@@ -55143,14 +55379,14 @@ function createCommitMessageCommand(registry2) {
         type: opts.type,
         scope: opts.scope,
         description: opts.description,
-        body: opts.bodyFile !== void 0 ? readFileSync18(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync19(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model
       },
       external_exports.object({ message: external_exports.string() })
     );
-    const path3 = opts.out ?? join15(mkdtempSync(join15(tmpdir2(), "flight-rules-commit-")), "message.txt");
-    writeFileSync8(path3, `${message}
+    const path3 = opts.out ?? join16(mkdtempSync2(join16(tmpdir3(), "flight-rules-commit-")), "message.txt");
+    writeFileSync9(path3, `${message}
 `);
     process.stdout.write(JSON.stringify({ path: path3, message }) + "\n");
   });
@@ -55272,7 +55508,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.8.0";
+var appVersion = false ? "0.0.0-dev" : "3.9.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -55426,6 +55662,11 @@ var excludedRoutes = [
     reason: "Starts a local stdio transport whose operations are registered from the shared catalog."
   },
   {
+    path: ["git", "raw"],
+    aliases: [],
+    reason: "Runs host git with inherited stdio; deliberately not an operation so it is never served over MCP."
+  },
+  {
     path: ["hook", "pre-bash"],
     aliases: ["guard-commit"],
     reason: "Consumes Claude hook payloads and governs host shell commands."
@@ -55528,7 +55769,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
 });
 
 // src/mcp/command.ts
-import { readFileSync as readFileSync22 } from "node:fs";
+import { readFileSync as readFileSync23 } from "node:fs";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create2 = Object.create;
@@ -70297,7 +70538,7 @@ function toError(value) {
 }
 
 // src/mcp/mcp-server.ts
-import { existsSync as existsSync15, readFileSync as readFileSync21, realpathSync as realpathSync10, statSync as statSync10 } from "node:fs";
+import { existsSync as existsSync15, readFileSync as readFileSync22, realpathSync as realpathSync10, statSync as statSync10 } from "node:fs";
 import { dirname as dirname15, isAbsolute as isAbsolute10, relative as relative8, resolve as resolve15, sep as sep6 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
@@ -70494,13 +70735,13 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync14, readFileSync as readFileSync20, readdirSync as readdirSync6, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
-import { basename as basename7, dirname as dirname14, isAbsolute as isAbsolute9, join as join17, relative as relative7, resolve as resolve14, sep as sep5 } from "node:path";
+import { existsSync as existsSync14, readFileSync as readFileSync21, readdirSync as readdirSync6, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
+import { basename as basename7, dirname as dirname14, isAbsolute as isAbsolute9, join as join18, relative as relative7, resolve as resolve14, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync19, readdirSync as readdirSync5 } from "node:fs";
-import { basename as basename6, join as join16 } from "node:path";
+import { readFileSync as readFileSync20, readdirSync as readdirSync5 } from "node:fs";
+import { basename as basename6, join as join17 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 var import_yaml4 = __toESM(require_dist(), 1);
@@ -70538,7 +70779,7 @@ var InvalidAgentDefinitionError = class extends Error {
 var FileAgentRegistry = class {
   load(directory) {
     const agents = readdirSync5(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync19(join16(directory, entry.name), "utf8");
+      const markdown = readFileSync20(join17(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename6(entry.name, ".md") || body.trim() === "") {
@@ -70548,7 +70789,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync19(join16(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync20(join17(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -70612,22 +70853,22 @@ var FileInstructionCatalog = class {
       "agents",
       "resources/agents"
     ]);
-    this.safePath(join17(this.agentDir, "variants.json"), this.agentDir);
+    this.safePath(join18(this.agentDir, "variants.json"), this.agentDir);
     this.agents = new Map(
       new FileAgentRegistry().load(this.agentDir).map((agent) => [agent.frontmatter.name, agent])
     );
   }
   listSkills() {
-    return readdirSync6(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join17(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync6(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join18(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
     if (!parsed.success) throw new UnsafeInstructionPathError(`Invalid skill name: ${name}`);
-    const path3 = join17(this.skillDir, parsed.data, "SKILL.md");
+    const path3 = join18(this.skillDir, parsed.data, "SKILL.md");
     return {
       name: parsed.data,
       path: this.safePath(path3, this.skillDir),
-      contents: readFileSync20(this.safePath(path3, this.skillDir), "utf8")
+      contents: readFileSync21(this.safePath(path3, this.skillDir), "utf8")
     };
   }
   listAgents() {
@@ -70712,7 +70953,7 @@ var LaunchBoundQaFileSystem = class {
   }
   readFile(path3) {
     this.requireInsideLaunch(path3);
-    return readFileSync21(path3, "utf8");
+    return readFileSync22(path3, "utf8");
   }
   isInsideLaunch(path3) {
     const absolute = resolve15(path3);
@@ -70969,7 +71210,7 @@ function createMcpCommand() {
   ).action(async (options) => {
     const parsed = CommandOptionsSchema.parse(options);
     const owners = parsed.reviewOwnersFile === void 0 ? {} : ReviewOperationsLaunchPropsSchema.shape.owners.parse(
-      JSON.parse(readFileSync22(parsed.reviewOwnersFile, "utf8"))
+      JSON.parse(readFileSync23(parsed.reviewOwnersFile, "utf8"))
     );
     await new StdioFlightRulesMcpTransport({
       cwd: process.cwd(),
