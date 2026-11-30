@@ -63,6 +63,11 @@ export const CommitSpecSchema = z
 export type CommitSpec = z.input<typeof CommitSpecSchema>;
 
 export interface GitExecutor {
+  /**
+   * Stages `files`. A path that exists only in HEAD is a deletion `git rm`
+   * already staged, so it is skipped rather than handed to `git add`; a path
+   * that matches nothing in HEAD, the index or the working tree throws.
+   */
   stage(files: string[]): Promise<void>;
   /**
    * Restricted to `files` when given: anything else in the index is left behind.
@@ -113,8 +118,15 @@ export class NodeGitExecutor implements GitExecutor {
   }
 
   async stage(files: string[]): Promise<void> {
-    if (files.length === 0) return;
-    await this.run(["add", "--", ...files]);
+    const present: string[] = [];
+    for (const file of files) {
+      if (await this.lists(["ls-files", "--cached", "--others", "--", file])) present.push(file);
+      // Only in HEAD means `git rm` already staged the deletion; `git add` would reject the path.
+      else if (!(await this.lists(["ls-tree", "-r", "--name-only", "HEAD", "--", file])))
+        throw new Error(`cannot stage ${file}: it matches nothing in HEAD, the index or the working tree`);
+    }
+    if (present.length === 0) return;
+    await this.run(["add", "--", ...present]);
   }
 
   async commit(spec: CommitSpec): Promise<void> {
@@ -266,6 +278,16 @@ export class NodeGitExecutor implements GitExecutor {
       return stdout.trim().replace(/^origin\//, "");
     } catch {
       return undefined;
+    }
+  }
+
+  /** Whether a listing command prints anything; a failure (such as no HEAD yet) counts as empty. */
+  private async lists(args: readonly string[]): Promise<boolean> {
+    try {
+      const { stdout } = await this.run(args);
+      return stdout.trim() !== "";
+    } catch {
+      return false;
     }
   }
 
