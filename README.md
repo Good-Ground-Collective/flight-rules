@@ -157,4 +157,3 @@ flight-rules tdd comment <id> --body "Reviewed with the team; going with option 
 - [Native installation](docs/native-installation.md): install and config details for each host.
 - [QA instructions](docs/qa-instructions.md): what goes in a repository's `QA.md`.
 - [Coding charter](docs/coding-charter.md) and [prose charter](docs/prose-charter.md): the standards the agents write and review against.
-- [Usage handoff](docs/usage-handoff.md): passing work between Claude Code and Codex when a usage limit runs out.
