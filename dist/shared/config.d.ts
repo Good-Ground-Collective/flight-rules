@@ -1,6 +1,4 @@
 import { z } from "zod";
-export declare const usageHandoffThresholdSchema: z.ZodCoercedNumber<unknown>;
-export declare const usageHandoffMinResetMinutesSchema: z.ZodCoercedNumber<unknown>;
 export declare const ConfigSchema: z.ZodObject<{
     tracker: z.ZodEnum<{
         github: "github";
@@ -21,8 +19,6 @@ export declare const ConfigSchema: z.ZodObject<{
     }>>;
     rfcStoragePath: z.ZodOptional<z.ZodString>;
     qaRecipe: z.ZodOptional<z.ZodString>;
-    usageHandoffThreshold: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
-    usageHandoffMinResetMinutes: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
 }, z.core.$strip>;
 export type Config = z.infer<typeof ConfigSchema>;
 export declare function parseFrontmatter(contents: string): Record<string, unknown>;
