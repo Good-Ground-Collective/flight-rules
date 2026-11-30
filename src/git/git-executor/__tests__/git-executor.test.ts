@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -24,7 +24,7 @@ describe("NodeGitExecutor.stage", () => {
   });
 
   it("calls git add -- with provided files", async () => {
-    const exec = makeExec();
+    const exec = makeExec("listed\n");
     const executor = new NodeGitExecutor({ execFile: exec });
     await executor.stage(["src/foo.ts", "src/bar.ts"]);
     expect(exec).toHaveBeenCalledWith(
@@ -206,6 +206,39 @@ describe("NodeGitExecutor.commit against a real repository", () => {
     await executor.commit({ message: "fix(KAN-1): tracked only", all: true });
     const { stdout } = await inRepo("git", ["show", "--name-only", "--format=", "HEAD"]);
     expect(stdout.trim()).toBe("a.txt");
+  });
+
+  it("commits deletions made with rm and git rm alongside edits, scoped to the named paths", async () => {
+    mkdirSync(join(dir, "d"));
+    for (const path of ["b.txt", "e.txt", "d/c.txt", "kept.txt"]) writeFileSync(join(dir, path), "seed\n");
+    await inRepo("git", ["add", "."]);
+    await inRepo("git", ["commit", "-q", "-m", "seed"]);
+    await inRepo("git", ["rm", "-q", "b.txt"]);
+    await inRepo("git", ["rm", "-rq", "d"]);
+    rmSync(join(dir, "e.txt"));
+    writeFileSync(join(dir, "a.txt"), "changed\n");
+    writeFileSync(join(dir, "new.txt"), "n\n");
+    writeFileSync(join(dir, "kept.txt"), "staged elsewhere\n");
+    await inRepo("git", ["add", "kept.txt"]);
+
+    const executor = new NodeGitExecutor({ cwd: dir });
+    const files = ["a.txt", "new.txt", "b.txt", "d", "e.txt"];
+    await executor.stage(files);
+    await executor.commit({ message: "fix(KAN-1): mixed", files });
+
+    const { stdout } = await inRepo("git", ["show", "--name-status", "--format=", "HEAD"]);
+    expect(stdout.trim().split("\n").sort()).toEqual(
+      ["D\tb.txt", "D\td/c.txt", "D\te.txt", "M\ta.txt", "A\tnew.txt"].sort(),
+    );
+    const { stdout: status } = await inRepo("git", ["status", "--porcelain"]);
+    expect(status.trim()).toBe("M  kept.txt");
+  });
+
+  it("refuses a path that matches nothing in HEAD, the index or the working tree", async () => {
+    const executor = await seedCommit();
+    await expect(executor.stage(["a.txt", "missing.txt"])).rejects.toThrow(
+      /cannot stage missing\.txt: it matches nothing in HEAD, the index or the working tree/,
+    );
   });
 
   it("refuses to amend when there is no commit yet", async () => {
