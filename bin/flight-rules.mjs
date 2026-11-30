@@ -30572,8 +30572,14 @@ var NodeGitExecutor = class {
     });
   }
   async stage(files) {
-    if (files.length === 0) return;
-    await this.run(["add", "--", ...files]);
+    const present = [];
+    for (const file2 of files) {
+      if (await this.lists(["ls-files", "--cached", "--others", "--", file2])) present.push(file2);
+      else if (!await this.lists(["ls-tree", "-r", "--name-only", "HEAD", "--", file2]))
+        throw new Error(`cannot stage ${file2}: it matches nothing in HEAD, the index or the working tree`);
+    }
+    if (present.length === 0) return;
+    await this.run(["add", "--", ...present]);
   }
   async commit(spec) {
     const { message, files, all: all2, amend } = CommitSpecSchema.parse(spec);
@@ -30706,6 +30712,15 @@ var NodeGitExecutor = class {
       return stdout.trim().replace(/^origin\//, "");
     } catch {
       return void 0;
+    }
+  }
+  /** Whether a listing command prints anything; a failure (such as no HEAD yet) counts as empty. */
+  async lists(args) {
+    try {
+      const { stdout } = await this.run(args);
+      return stdout.trim() !== "";
+    } catch {
+      return false;
     }
   }
   async succeeds(args) {
@@ -55154,7 +55169,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.11.4";
+var appVersion = false ? "0.0.0-dev" : "3.11.5";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {

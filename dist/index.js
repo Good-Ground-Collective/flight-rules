@@ -161,8 +161,14 @@ var NodeGitExecutor = class {
     });
   }
   async stage(files) {
-    if (files.length === 0) return;
-    await this.run(["add", "--", ...files]);
+    const present = [];
+    for (const file of files) {
+      if (await this.lists(["ls-files", "--cached", "--others", "--", file])) present.push(file);
+      else if (!await this.lists(["ls-tree", "-r", "--name-only", "HEAD", "--", file]))
+        throw new Error(`cannot stage ${file}: it matches nothing in HEAD, the index or the working tree`);
+    }
+    if (present.length === 0) return;
+    await this.run(["add", "--", ...present]);
   }
   async commit(spec) {
     const { message, files, all, amend } = CommitSpecSchema.parse(spec);
@@ -295,6 +301,15 @@ var NodeGitExecutor = class {
       return stdout.trim().replace(/^origin\//, "");
     } catch {
       return void 0;
+    }
+  }
+  /** Whether a listing command prints anything; a failure (such as no HEAD yet) counts as empty. */
+  async lists(args) {
+    try {
+      const { stdout } = await this.run(args);
+      return stdout.trim() !== "";
+    } catch {
+      return false;
     }
   }
   async succeeds(args) {
@@ -9398,7 +9413,7 @@ function createFlightRules(props = {}) {
 var settingsScopes = ["user", "project", "local"];
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.11.4";
+var appVersion = false ? "0.0.0-dev" : "3.11.5";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 import { parse as parseYaml4 } from "yaml";

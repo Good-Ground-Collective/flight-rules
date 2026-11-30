@@ -39,6 +39,11 @@ export declare const CommitSpecSchema: z.ZodObject<{
 }, z.core.$strip>;
 export type CommitSpec = z.input<typeof CommitSpecSchema>;
 export interface GitExecutor {
+    /**
+     * Stages `files`. A path that exists only in HEAD is a deletion `git rm`
+     * already staged, so it is skipped rather than handed to `git add`; a path
+     * that matches nothing in HEAD, the index or the working tree throws.
+     */
     stage(files: string[]): Promise<void>;
     /**
      * Restricted to `files` when given: anything else in the index is left behind.
@@ -90,6 +95,8 @@ export declare class NodeGitExecutor implements GitExecutor {
     private conflictMessage;
     private isDisposableWorktreeBranch;
     private defaultBranch;
+    /** Whether a listing command prints anything; a failure (such as no HEAD yet) counts as empty. */
+    private lists;
     private succeeds;
     private run;
 }
