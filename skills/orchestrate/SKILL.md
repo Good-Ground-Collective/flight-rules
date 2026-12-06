@@ -66,6 +66,9 @@ If that fails, try:
 flight-rules initiative get <id>
 ```
 
+On a GitHub tracker an issue number and a Project number can be the same integer. There,
+try both, and if both resolve, ask which one the user meant before step 3.
+
 State which one you resolved it as. If the id is a **ticket**, stop and point the user at
 `/execute-work`. This skill does not drive single tickets.
 
@@ -118,16 +121,32 @@ from here ends with `flight-rules mission stop`, including errors and context ru
 
 ### 4. Loop on mission status
 
-After every action, re-read `flight-rules mission status <scope> <id>`. Work the items in
-this order on each pass, because merging first unblocks the most work:
+After every action, re-read `flight-rules mission status <scope> <id>`.
 
-1. **`close`**: the PR merged but the ticket is open. Run:
+**Keep a settled list for the run.** `mission status` does not know what this run already
+tried, so an item can return to `next` forever. Add an item to the list when:
+
+- its ticket parked (below);
+- `remediate-review` already ran on that PR head and the same reasons came back;
+- `pr merge` returned `queued` or `auto-merge-enabled` for that PR head;
+- its close failed.
+
+Work `next` minus settled items. A queued or auto-merge PR counts as a `wait` item until
+it shows merged. Every other settled item counts as a `human` item. A new PR head takes an
+item off the list.
+
+Work the items in this order on each pass, because merging first unblocks the most work:
+
+1. **`close`**: the PR merged but the ticket is open. Pick the done status from the
+   ticket's workflow, such as `Done`, `Closed` or `Resolved`:
 
    ```bash
-   flight-rules ticket status <id> --to closed
+   flight-rules ticket transitions <id>
+   flight-rules ticket status <id> --to <done status>
    ```
 
-   On GitHub the closed status label counts as done, even where the issue stays open.
+   On GitHub the closed status label counts as done, even where the issue stays open. If
+   no transition reaches a done status, or the call fails, settle the item.
 2. **`merge`**: the policy says the PR is ready. Run:
 
    ```bash
@@ -135,10 +154,20 @@ this order on each pass, because merging first unblocks the most work:
    ```
 
    Do not retry a `MergeBlocked` exit blindly. Re-read `mission status`, and
-   treat the PR as the item it now reports.
+   treat the PR as the item it now reports. A `queued` or `auto-merge-enabled` result
+   settles the PR head: GitHub finishes the merge, so never call `pr merge` on it again.
 3. **`remediate`**: read the item's `reasons` first. They name what blocks the PR. Then
    invoke `remediate-review` as a sibling skill on the PR with human questions disabled.
-4. **`start`**: invoke `execute-work` as a sibling skill with the ticket id, its
+   Run it at most once per PR head.
+4. **`start`**: first bring the base branch up to date, because merges this run land
+   only on the remote. On the base branch, fetch it (read-only `git fetch origin <base>`),
+   then fast-forward it:
+
+   ```bash
+   flight-rules git merge origin/<base>
+   ```
+
+   Then invoke `execute-work` as a sibling skill with the ticket id, its
    caller-created run context, **the base branch from step 2** and questions disabled.
    Mirror `execute-wave` step 6: a distinct run ID and task ID per ticket, `--from` the base
    branch, and a return to the base branch afterwards. Without the base, ticket three
@@ -150,7 +179,7 @@ Run tickets **sequentially**. One working tree supports one branch at a time.
 
 **Park on failure.** When `execute-work` or `remediate-review` stops without finishing,
 follow `execute-wave` step 7. Commit unverified work to its own branch by explicit path to
-free the tree. Never push it, leave the ticket's status as it is, and keep going. Queue any
+free the tree. For `remediate-review`, that is a new park branch, never the PR branch. Never push it, leave the ticket's status as it is, and keep going. Queue any
 `openQuestions` and `QUESTIONS_DISABLED` result from the sibling instead of acting on it.
 Never re-drive a parked ticket in the same run.
 
@@ -163,10 +192,12 @@ Go to step 7.
 
 ### 5. Wait
 
-When `next` is empty but `wait` items exist, wait a bounded time (for example two
-minutes) using the host's normal scheduling, then re-read `mission status`. Allow at most
-fifteen waits in a row without any change in the status. After that, treat the waiting
-items as human items and queue a question for each.
+When the unsettled `next` is empty but `wait` items exist, wait a bounded time (for
+example two minutes), then re-read `mission status`. Wait inside the turn, with a timed
+command or the host's background wait that notifies you. Never end the turn to wait: the
+Stop hook allows a stop when `next` is empty, so the mission would stall with its marker
+left behind. Allow at most fifteen waits in a row without any change in the status. After
+that, treat the waiting items as human items and queue a question for each.
 
 ### 6. Ask, once, when nothing else can move
 
@@ -174,7 +205,8 @@ Queue a question from each source: a sibling's `openQuestions` or `QUESTIONS_DIS
 result, and each `human` item from `mission status`. Queued questions never stall
 independent work. Keep working every other item first.
 
-When `next` is empty and the queue is non-empty, ask the whole queue in one batch through
+When the unsettled `next` is empty, no `wait` items are left, and the queue is non-empty,
+ask the whole queue in one batch through
 the host's question mechanism. Reuse answers that already authorize the work. Apply each
 answer, then re-read `mission status`. With `allowHumanQuestions` false, skip the ask and
 return the queue as `QUESTIONS_DISABLED`. With no way to ask, return it as
@@ -190,7 +222,7 @@ yourself, never merge outside `flight-rules pr merge`, and never pass `--admin`.
 Exit when one of these holds:
 
 - `mission status` reports `complete`.
-- Only `human` or `none` items remain, and no question can be asked or answered.
+- Only `human`, `none` or settled items remain, and no question can be asked or answered.
 - Context is running short. Stop at the current item boundary rather than start work you cannot finish.
 - The environment is untrustworthy (step 4).
 
@@ -199,6 +231,8 @@ Then run:
 ```bash
 flight-rules mission stop
 ```
+
+This removes the session's marker, so the Stop hook no longer blocks on settled items.
 
 Check out the base branch from step 2 and confirm the tree is clean.
 
@@ -223,7 +257,8 @@ Give the user, in this order:
 - **The policy on the default branch is the only merge authority.** A blocked merge becomes a human question, never a bypass.
 - **Never start without the go-ahead** from step 3, and never ask for another between actions.
 - **Every exit path runs `flight-rules mission stop`.**
-- **Siblings run with questions disabled.** Only this skill asks, and only when `next` is empty.
+- **Siblings run with questions disabled.** Only this skill asks, and only when nothing else can move.
+- **Never end the turn while a mission runs**, except after `flight-rules mission stop`.
 - **Never run tickets concurrently.** One working tree, one branch at a time.
 - **One epic in flight.** Never open a second epic by hand.
 - **Never build or fix the ticket yourself.** A parked ticket is the outcome. Hand-built work removes the verifier from the loop.
