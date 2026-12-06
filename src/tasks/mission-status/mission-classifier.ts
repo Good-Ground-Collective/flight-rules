@@ -1,0 +1,294 @@
+import type { MergeBlocker, MergeBlockerCode, MergeDecision } from '../../pr/merge-policy/merge-policy.schema.js'
+import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request-signals.schema.js'
+import { TicketStatusClassifier, type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js'
+import type { DependencyPlan } from '../dependency-planner/dependency-planner.js'
+import {
+  MissionStatusSchema,
+  missionAgentActions,
+  missionBucketLimit,
+  missionCycleLimit,
+  MissionCrossEpicEdgeSchema,
+  missionBuckets,
+  missionDetailLimit,
+  missionReasonLimit,
+  missionWarningLength,
+  missionWarningLimit,
+  missionWaveLimit,
+  type MissionAction,
+  type MissionItem,
+  type MissionStatus,
+} from './mission-status.schema.js'
+
+type MissionBucket = (typeof missionBuckets)[number]
+type MissionReason = MissionItem['reasons'][number]
+type CrossEpicEdge = MissionStatus['crossEpicEdges'][number]
+
+export interface MissionTicket {
+  id: string
+  title: string
+  /** The tracker's own status string; the classifier normalizes it. */
+  status: string
+  epicId: string
+  /** Ids this ticket is blocked by, in or out of the scope. */
+  blockedBy: string[]
+}
+
+export interface MissionClassifierInput {
+  scope: { kind: 'epic' | 'initiative'; id: string; title: string }
+  /** Epic ids in the order the mission works them. */
+  epicOrder: string[]
+  plan: Pick<DependencyPlan, 'waves'> & { crossEpicEdges: CrossEpicEdge[]; warnings: string[] }
+  tickets: MissionTicket[]
+  /** Status of every blocker outside the scope; a blocker missing here counts as open. */
+  externalBlockerStatus: Record<string, 'done' | 'open'>
+  prs: PullRequestSignals[]
+  /** Merge decision per pull request number. */
+  decisions: Record<number, MergeDecision>
+}
+
+const remediableCodes: ReadonlySet<MergeBlockerCode> = new Set([
+  'unresolved-threads',
+  'verdict-not-approved',
+  'conflicting',
+  'behind',
+  'checks-failed',
+  'draft',
+])
+
+/** Codes neither an agent nor waiting clears, so a person decides even though the policy marks them agent-cleared. */
+const humanCodes: ReadonlySet<MergeBlockerCode> = new Set(['checks-truncated'])
+
+const bucketOf: Record<Exclude<MissionAction, 'none'>, MissionBucket> = {
+  start: 'startable',
+  merge: 'mergeable',
+  remediate: 'inFlight',
+  close: 'inFlight',
+  wait: 'inFlight',
+  human: 'awaitingHuman',
+}
+
+/**
+ * Puts every ticket of a mission in exactly one bucket with one action and coded reasons.
+ * Pure: it reads only its input, so a hook and an orchestrator that share it always agree.
+ */
+export class MissionClassifier {
+  private readonly statuses: TicketStatusClassifier
+
+  constructor(props: TicketStatusClassifierProps = {}) {
+    this.statuses = new TicketStatusClassifier(props)
+  }
+
+  classify(input: MissionClassifierInput): MissionStatus {
+    const warnings: string[] = []
+    const statusOf = new Map(input.tickets.map((ticket) => [ticket.id, this.statuses.classify(ticket.status)]))
+    const inScope = new Set(input.tickets.map((ticket) => ticket.id))
+    const isOpen = (id: string): boolean => statusOf.get(id) !== 'done'
+    const openIds = input.tickets.filter((ticket) => isOpen(ticket.id)).map((ticket) => ticket.id)
+
+    const waveOf = new Map<string, number>()
+    input.plan.waves.forEach((wave, index) => wave.forEach((planned) => waveOf.set(planned.id, index)))
+    const cycleWave = input.plan.waves.length
+
+    const epicInFlight = this.epicInFlight(input, statusOf)
+    const cycles = this.cycles(input.tickets, new Set(openIds))
+    const items: MissionItem[] = input.tickets.map((ticket) => {
+      const status = statusOf.get(ticket.id) ?? 'todo'
+      const wave = status === 'done' ? 0 : Math.min(waveOf.get(ticket.id) ?? cycleWave, missionWaveLimit)
+      const pr = this.pickPullRequest(ticket.id, input.prs, warnings)
+      const { action, reasons } = this.decide({ ticket, status, wave, pr, input, inScope, isOpen, epicInFlight })
+      return {
+        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId },
+        wave,
+        action,
+        pr:
+          pr === null
+            ? null
+            : { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft, headSha: pr.headSha, baseRefName: pr.baseRefName },
+        reasons: reasons.slice(0, missionReasonLimit).map((reason) => ({ code: reason.code, detail: this.fit(reason.detail, missionDetailLimit, reason.code) })),
+      }
+    })
+
+    items.sort((a, b) => a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id))
+
+    const grouped: Record<MissionBucket, MissionItem[]> = { startable: [], inFlight: [], mergeable: [], awaitingHuman: [], blocked: [], done: [] }
+    for (const item of items) grouped[this.bucketFor(item)].push(item)
+
+    const present = new Set(items.map((item) => item.action))
+    const next = missionAgentActions.filter((action) => present.has(action)).sort()
+
+    for (const name of missionBuckets) {
+      if (grouped[name].length > missionBucketLimit) {
+        warnings.push(`bucket ${name} has ${grouped[name].length} tickets; only the first ${missionBucketLimit} are listed`)
+        grouped[name] = grouped[name].slice(0, missionBucketLimit)
+      }
+    }
+
+    const validEdges = input.plan.crossEpicEdges.filter((edge) => MissionCrossEpicEdgeSchema.safeParse({ ...edge, justification: null }).success)
+    if (validEdges.length < input.plan.crossEpicEdges.length) {
+      warnings.push(`${input.plan.crossEpicEdges.length - validEdges.length} cross-epic edges have an empty or over-long id and are not listed`)
+    }
+    const edges = validEdges.slice(0, missionBucketLimit).map((edge) => ({ ...edge, justification: edge.justification === null ? null : edge.justification.slice(0, 1000) }))
+    if (validEdges.length > edges.length) warnings.push(`${validEdges.length} cross-epic edges found; only the first ${missionBucketLimit} are listed`)
+    const limitedCycles = cycles.slice(0, missionCycleLimit).map((cycle) => {
+      if (cycle.length > missionBucketLimit) warnings.push(`a dependency cycle has ${cycle.length} tickets; only the first ${missionBucketLimit} are listed`)
+      return cycle.slice(0, missionBucketLimit)
+    })
+    if (cycles.length > limitedCycles.length) warnings.push(`${cycles.length} dependency cycles found; only the first ${missionCycleLimit} are listed`)
+
+    return MissionStatusSchema.parse({
+      v: 1,
+      scope: { kind: input.scope.kind, id: input.scope.id, title: this.fit(input.scope.title, 500, input.scope.id) },
+      epicInFlight,
+      complete: items.every((item) => item.ticket.status === 'done'),
+      next,
+      counts: {
+        startable: grouped.startable.length,
+        inFlight: grouped.inFlight.length,
+        mergeable: grouped.mergeable.length,
+        awaitingHuman: grouped.awaitingHuman.length,
+        blocked: grouped.blocked.length,
+        done: grouped.done.length,
+      },
+      ...grouped,
+      cycles: limitedCycles,
+      crossEpicEdges: edges,
+      warnings: this.limitWarnings([...warnings, ...input.plan.warnings]),
+    })
+  }
+
+  private decide(context: {
+    ticket: MissionTicket
+    status: MissionItem['ticket']['status']
+    wave: number
+    pr: PullRequestSignals | null
+    input: MissionClassifierInput
+    inScope: Set<string>
+    isOpen: (id: string) => boolean
+    epicInFlight: string | null
+  }): { action: MissionAction; reasons: MissionReason[] } {
+    const { ticket, status, wave, pr, input } = context
+    if (status === 'done') return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
+
+    if (status === 'todo' && pr === null) {
+      const reasons: MissionReason[] = []
+      const external = ticket.blockedBy.filter((id) => !context.inScope.has(id) && input.externalBlockerStatus[id] !== 'done')
+      if (external.length > 0) reasons.push({ code: 'external-blocker', detail: `open blocker outside the mission: ${external.join(', ')}` })
+      const internal = ticket.blockedBy.filter((id) => context.inScope.has(id) && context.isOpen(id))
+      if (internal.length > 0) reasons.push({ code: 'waiting-on-blocker', detail: `waiting on open ticket(s): ${internal.join(', ')}` })
+      else if (wave > 0) reasons.push({ code: 'waiting-on-blocker', detail: 'waiting on a ticket that is itself blocked or in a dependency cycle' })
+      if (wave === 0 && context.epicInFlight !== ticket.epicId) {
+        reasons.push({ code: 'epic-not-in-flight', detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight ?? 'none'})` })
+      }
+      if (reasons.length === 0) return { action: 'start', reasons: [{ code: 'ready-to-start', detail: 'wave 0, no open blocker, epic is in flight' }] }
+      return { action: 'none', reasons }
+    }
+
+    if (pr === null) {
+      if (status === 'in-review') return { action: 'human', reasons: [{ code: 'in-review-without-pr', detail: 'ticket is in review but no pull request matches it' }] }
+      return { action: 'wait', reasons: [{ code: 'no-open-pr', detail: 'ticket is in progress and has no open pull request' }] }
+    }
+    if (pr.state === 'merged') return { action: 'close', reasons: [{ code: 'merged-pending-close', detail: `pull request #${pr.number} is merged; ticket is still open` }] }
+
+    const decision = input.decisions[pr.number]
+    if (decision === undefined) return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: `no merge decision supplied for #${pr.number}` }] }
+    if (decision.status === 'ready') return { action: 'merge', reasons: [{ code: 'policy-ready', detail: `#${pr.number} is ready to merge at ${decision.headSha}` }] }
+
+    const reasons: MissionReason[] = decision.reasons.map((reason) => ({ code: reason.code, detail: reason.detail }))
+    return { action: this.actionFor(decision.reasons), reasons }
+  }
+
+  /** Any human-cleared reason means a person decides; else any fixable reason means remediate; else waiting will clear it. */
+  private actionFor(reasons: MergeBlocker[]): MissionAction {
+    if (reasons.some((reason) => reason.clearedBy === 'human' || humanCodes.has(reason.code))) return 'human'
+    const fixable = reasons.some(
+      (reason) => remediableCodes.has(reason.code) && (reason.code !== 'verdict-not-approved' || reason.detail.includes('CHANGES_NEEDED')),
+    )
+    return fixable ? 'remediate' : 'wait'
+  }
+
+  /** An open pull request beats a merged one, then the highest number wins; closed ones never count. */
+  private pickPullRequest(ticketId: string, prs: PullRequestSignals[], warnings: string[]): PullRequestSignals | null {
+    const matches = prs.filter((pr) => pr.ticket === ticketId && pr.state !== 'closed')
+    const best = [...matches].sort((a, b) => Number(b.state === 'open') - Number(a.state === 'open') || b.number - a.number)[0]
+    if (best === undefined) return null
+    if (matches.length > 1) warnings.push(`ticket ${ticketId} matches ${matches.length} pull requests; using #${best.number}`)
+    return best
+  }
+
+  /** The earliest epic with a started-but-open ticket, else the first epic with an open ticket. */
+  private epicInFlight(input: MissionClassifierInput, statusOf: Map<string, string>): string | null {
+    const order = [...input.epicOrder]
+    for (const epic of [...new Set(input.tickets.map((ticket) => ticket.epicId))].sort((a, b) => this.compareIds(a, b))) {
+      if (!order.includes(epic)) order.push(epic)
+    }
+    const open = (epic: string, started: boolean): boolean =>
+      input.tickets.some((ticket) => {
+        const status = statusOf.get(ticket.id)
+        return ticket.epicId === epic && (started ? status === 'in-progress' || status === 'in-review' : status !== 'done')
+      })
+    return order.find((epic) => open(epic, true)) ?? order.find((epic) => open(epic, false)) ?? null
+  }
+
+  /** Tarjan's strongly connected components over blocked-by edges among open tickets; keeps real cycles only. */
+  private cycles(tickets: MissionTicket[], open: Set<string>): string[][] {
+    const edges = new Map(tickets.filter((ticket) => open.has(ticket.id)).map((ticket) => [ticket.id, ticket.blockedBy.filter((id) => open.has(id))]))
+    const index = new Map<string, number>()
+    const low = new Map<string, number>()
+    const stack: string[] = []
+    const onStack = new Set<string>()
+    const found: string[][] = []
+    let counter = 0
+
+    const visit = (id: string): void => {
+      index.set(id, counter)
+      low.set(id, counter)
+      counter += 1
+      stack.push(id)
+      onStack.add(id)
+      for (const next of edges.get(id) ?? []) {
+        if (!index.has(next)) {
+          visit(next)
+          low.set(id, Math.min(low.get(id) ?? 0, low.get(next) ?? 0))
+        } else if (onStack.has(next)) {
+          low.set(id, Math.min(low.get(id) ?? 0, index.get(next) ?? 0))
+        }
+      }
+      if (low.get(id) !== index.get(id)) return
+      const component: string[] = []
+      let member: string | undefined
+      do {
+        member = stack.pop()
+        if (member === undefined) break
+        onStack.delete(member)
+        component.push(member)
+      } while (member !== id)
+      const selfLoop = component.length === 1 && (edges.get(id) ?? []).includes(id)
+      if (component.length > 1 || selfLoop) found.push(component.sort((a, b) => this.compareIds(a, b)))
+    }
+
+    for (const id of edges.keys()) if (!index.has(id)) visit(id)
+    return found.sort((a, b) => this.compareIds(a[0] ?? '', b[0] ?? ''))
+  }
+
+  private bucketFor(item: MissionItem): MissionBucket {
+    if (item.action !== 'none') return bucketOf[item.action]
+    return item.ticket.status === 'done' ? 'done' : 'blocked'
+  }
+
+  /** Numeric when both ids are all digits, else lexical, so Jira keys sort stably. */
+  private compareIds(a: string, b: string): number {
+    if (/^\d+$/.test(a) && /^\d+$/.test(b)) return Number(a) - Number(b) || (a < b ? -1 : a > b ? 1 : 0)
+    return a < b ? -1 : a > b ? 1 : 0
+  }
+
+  private fit(text: string, max: number, fallback: string): string {
+    const trimmed = text.trim() === '' ? fallback : text
+    return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}…`
+  }
+
+  private limitWarnings(warnings: string[]): string[] {
+    const fitted = warnings.map((warning) => this.fit(warning, missionWarningLength, 'warning'))
+    if (fitted.length <= missionWarningLimit) return fitted
+    return [...fitted.slice(0, missionWarningLimit - 1), `${fitted.length - missionWarningLimit + 1} more warnings omitted`]
+  }
+}
