@@ -161,8 +161,10 @@ Work the items in this order on each pass, because merging first unblocks the mo
 
    - `unresolved-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
      skill on the PR with human questions disabled. Run it at most once per PR head.
-   - `behind` alone: check out the PR branch, bring it up to date, push, and return to the
-     base branch. A new head reruns CI and review.
+   - `behind` alone: fetch the base first (read-only `git fetch origin <base>`), then
+     check out the PR branch, bring it up to date, push, and return to the base branch. A
+     new head reruns CI and review. Do this at most once per PR head; if the merge changes
+     nothing, settle the item.
 
      ```bash
      flight-rules git merge origin/<base>
