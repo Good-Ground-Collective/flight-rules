@@ -59,7 +59,7 @@ export interface ReadMergePolicyOptions {
 /** Reads the merge policy pinned to the default branch. */
 export interface MergePolicySource {
   read(options?: ReadMergePolicyOptions): Promise<LoadedMergePolicy>
-  /** The `owner/name` the `origin` remote points at, or null when it cannot be read or parsed. */
+  /** The lowercased `host/owner/name` the `origin` remote points at, or null when it cannot be read or names no host (a local path, say). */
   originRepository(): Promise<string | null>
 }
 
@@ -72,13 +72,16 @@ export class RepositoryMergePolicySource implements MergePolicySource {
   }
 
   async originRepository(): Promise<string | null> {
+    let url: string
     try {
-      const url = await this.props.git.originUrl({ cwd: this.props.cwd })
-      const match = /[:/]([^/:\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url)
-      return match ? `${match[1]}/${match[2]}` : null
+      url = await this.props.git.originUrl({ cwd: this.props.cwd })
     } catch {
       return null
     }
+    const match =
+      /^(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url) ??
+      /^(?:[^@/\s]+@)?([^/:\s]+):([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url)
+    return match ? `${match[1]}/${match[2]}/${match[3]}`.toLowerCase() : null
   }
 
   async read(options: ReadMergePolicyOptions = {}): Promise<LoadedMergePolicy> {

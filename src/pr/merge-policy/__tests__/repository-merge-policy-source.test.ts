@@ -85,10 +85,13 @@ describe('RepositoryMergePolicySource', () => {
   })
 
   it.each([
-    ['git@github.com:o/r.git', 'o/r'],
-    ['https://github.com/o/r', 'o/r'],
-    ['https://github.com/o/r.git/', 'o/r'],
-    ['ssh://git@github.com/o/r.git', 'o/r'],
+    ['git@github.com:o/r.git', 'github.com/o/r'],
+    ['https://github.com/O/R', 'github.com/o/r'],
+    ['https://github.com/o/r.git/', 'github.com/o/r'],
+    ['ssh://git@github.com:22/o/r.git', 'github.com/o/r'],
+    ['https://other.example/o/r.git', 'other.example/o/r'],
+    ['/tmp/o/r', null],
+    ['../o/r', null],
     ['not a url', null],
   ])('reads the origin repository from %s', async (url, expected) => {
     const git = new FakeGit({ tree: blob })

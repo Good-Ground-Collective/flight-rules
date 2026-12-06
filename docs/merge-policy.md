@@ -70,6 +70,6 @@ The result adds `"result"`, read from the pull request after the call: `merged`,
 
 When the decision is `blocked`, no merge call is made. The decision is printed with `"result": null` and the command exits non-zero with a `MergeBlocked` error naming the codes, for example `merge blocked: draft, unresolved-threads`.
 
-Both verbs also check that the `origin` remote is the pull request's repository. When it is not (a fork checked out as `origin`, say) or cannot be read, the policy falls back to `mode: "never"`, so another repository's policy cannot authorize the merge.
+Both verbs also check that the `origin` remote is the pull request's repository, comparing host, owner and name. When it is not (a fork checked out as `origin`, say), names no host (a local path) or cannot be read, the policy falls back to `mode: "never"`, so another repository's policy cannot authorize the merge.
 
 A policy warning (an unreadable policy file, a failed refresh fetch or an `origin` that is not the pull request's repository, each of which disables merging) is in the `warning` field and is also written to stderr by the CLI.

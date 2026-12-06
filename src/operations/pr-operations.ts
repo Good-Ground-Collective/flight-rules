@@ -242,9 +242,9 @@ export class DefaultPrOperations implements PrOperations {
 
   /** A policy read from a different repository than the PR's (a fork as `origin`, say) cannot authorize the merge. */
   private async pinToPullRequestRepository(source: MergePolicySource, pullRequestUrl: string, loaded: LoadedMergePolicy): Promise<LoadedMergePolicy> {
-    const target = /^https:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+/.exec(pullRequestUrl)?.[1] ?? null;
+    const target = /^https:\/\/([^/]+\/[^/]+\/[^/]+)\/pull\/\d+/.exec(pullRequestUrl)?.[1]?.toLowerCase() ?? null;
     const origin = await source.originRepository();
-    if (target !== null && origin !== null && origin.toLowerCase() === target.toLowerCase()) return loaded;
+    if (target !== null && origin !== null && origin === target) return loaded;
     return {
       policy: MergePolicySchema.parse({ v: 1 }),
       warning: `the origin remote (${origin ?? "unknown"}) is not the pull request's repository (${target ?? "unknown"}); merging is disabled`,

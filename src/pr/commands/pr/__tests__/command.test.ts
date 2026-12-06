@@ -469,7 +469,7 @@ describe('pr merge-status and pr merge commands', () => {
       operations: new DefaultPrOperations({
         cwd: testCwd,
         getHost: () => host,
-        getMergePolicySource: () => ({ read: async () => ({ policy: MergePolicySchema.parse(policy), warning }), originRepository: async () => 'o/r' }),
+        getMergePolicySource: () => ({ read: async () => ({ policy: MergePolicySchema.parse(policy), warning }), originRepository: async () => 'github.com/o/r' }),
       }).operations(),
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ['read', 'write', 'network', 'process'] }),
     })

@@ -190,7 +190,7 @@ const readySignals = {
   unresolvedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const },
 };
 
-const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "O/R") => {
+const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "github.com/o/r") => {
   const cwd = await makeRoot();
   const host = hostFixture();
   vi.mocked(host.pullRequestSignals).mockResolvedValue(signals as never);
@@ -231,7 +231,7 @@ describe("pr merge-status and pr merge", () => {
     expect(host.mergePullRequest).toHaveBeenCalledWith(12, { method: "rebase", expectedHeadOid: "abc123", deleteBranch: false });
   });
 
-  it.each([["x/fork"], [null]])("merge is blocked when origin (%s) is not the pull request's repository", async (origin) => {
+  it.each([["github.com/x/fork"], ["other.example/o/r"], [null]])("merge is blocked when origin (%s) is not the pull request's repository", async (origin) => {
     const { host, registry } = await mergeRegistry(whenReady, readySignals, null, origin);
     const result = await registry.invoke("pr-merge", { number: 12 });
     expect(result).toMatchObject({
