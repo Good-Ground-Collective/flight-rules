@@ -63,6 +63,7 @@ const makeHost = (open: OpenPullRequest[] = []): PullRequestHost => ({
   defaultBranch: vi.fn().mockResolvedValue("main"),
   pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),
   pullRequestSignals: vi.fn(),
+  mergePullRequest: vi.fn(),
   requestReviewers: vi.fn(),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),

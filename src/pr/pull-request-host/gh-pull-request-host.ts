@@ -14,6 +14,8 @@ import {
 import type {
   CreatedPullRequest,
   ListReviewThreadsOptions,
+  MergeOutcome,
+  MergePullRequestOptions,
   OpenPullRequest,
   PullRequestAttachOptions,
   PullRequestComment,
@@ -26,6 +28,7 @@ import type {
 } from './pull-request-host.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
+import { MergeNotConfirmedError } from './pull-request-host-errors.js'
 
 type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
 
@@ -87,6 +90,40 @@ const replyToReviewThreadMutation = `mutation($id: ID!, $body: String!) {
     comment { id url }
   }
 }`
+
+/** Reads the merge outcome through GraphQL, since `gh pr view --json` has no merge-queue field. */
+const mergeOutcomeQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state
+      autoMergeRequest { enabledAt }
+      mergeQueueEntry { id }
+    }
+  }
+}`
+
+/** gh refuses `--delete-branch` when the base branch has a merge queue, so the flag is dropped there. */
+const mergeQueueQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { isMergeQueueEnabled }
+  }
+}`
+
+const GhMergeQueueSchema = z.object({
+  data: z.object({ repository: z.object({ pullRequest: z.object({ isMergeQueueEnabled: z.boolean() }) }) }),
+})
+
+const GhMergeOutcomeSchema = z.object({
+  data: z.object({
+    repository: z.object({
+      pullRequest: z.object({
+        state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
+        autoMergeRequest: z.object({}).passthrough().nullable(),
+        mergeQueueEntry: z.object({}).passthrough().nullable(),
+      }),
+    }),
+  }),
+})
 
 const GhReplyToReviewThreadSchema = z.object({
   data: z.object({
@@ -265,6 +302,27 @@ export class GhPullRequestHost implements PullRequestHost {
     return this.signalReader.readOne(number, options)
   }
 
+  async mergePullRequest(number: number, options: MergePullRequestOptions): Promise<MergeOutcome> {
+    const deleteBranch = options.deleteBranch && !GhMergeQueueSchema.parse(JSON.parse(await this.pullRequestQuery(mergeQueueQuery, number))).data.repository.pullRequest.isMergeQueueEnabled
+    await this.execFile('gh', [
+      'pr',
+      'merge',
+      String(number),
+      '--repo',
+      this.repo,
+      `--${options.method}`,
+      '--match-head-commit',
+      options.expectedHeadOid,
+      ...(deleteBranch ? ['--delete-branch'] : []),
+    ])
+    const stdout = await this.pullRequestQuery(mergeOutcomeQuery, number)
+    const pullRequest = GhMergeOutcomeSchema.parse(JSON.parse(stdout)).data.repository.pullRequest
+    if (pullRequest.state === 'MERGED') return 'merged'
+    if (pullRequest.mergeQueueEntry !== null) return 'queued'
+    if (pullRequest.autoMergeRequest !== null) return 'auto-merge-enabled'
+    throw new MergeNotConfirmedError({ number, state: pullRequest.state })
+  }
+
   async defaultBranch(): Promise<string> {
     const { stdout } = await this.execFile('gh', [
       'repo',
@@ -351,6 +409,12 @@ export class GhPullRequestHost implements PullRequestHost {
       ]),
     )
     return GhReplyToReviewThreadSchema.parse(JSON.parse(stdout)).data.addPullRequestReviewThreadReply.comment
+  }
+
+  private async pullRequestQuery(query: string, number: number): Promise<string> {
+    const [owner = '', name = ''] = this.repo.split('/')
+    const { stdout } = await this.execFile('gh', ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`])
+    return stdout
   }
 
   private toReviewThread(node: GhReviewThreadNode, trusted: ReadonlySet<string>): ReviewThread {
