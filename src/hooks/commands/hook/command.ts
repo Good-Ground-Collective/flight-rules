@@ -2,6 +2,8 @@ import { text } from "node:stream/consumers";
 import { Command } from "commander";
 import { PreBashHook } from "../../pre-bash/pre-bash.js";
 import { MissionMarkerHook } from "../../mission-marker/mission-marker-hook.js";
+import { MissionStopHook } from "../../mission-stop/mission-stop-hook.js";
+import { OperationMissionStatusReader } from "../../mission-stop/operation-mission-status-reader.js";
 import { SubagentHarnessSchema, SubagentStatusRecorder } from "../../subagent-status/subagent-status.js";
 
 export function createHookCommand(
@@ -9,6 +11,10 @@ export function createHookCommand(
   readStdin: () => Promise<string> = () => text(process.stdin),
   getStatusRecorder: () => SubagentStatusRecorder = () => new SubagentStatusRecorder(),
   getMarkerHook: () => MissionMarkerHook = () => new MissionMarkerHook(),
+  getStopHook: () => MissionStopHook = () => {
+    const reader = new OperationMissionStatusReader();
+    return new MissionStopHook({ status: (scope, id, cwd) => reader.read(scope, id, cwd) });
+  },
 ): Command {
   const hook = new Command("hook").description("handlers for the plugin's Claude Code hooks");
 
@@ -59,6 +65,24 @@ export function createHookCommand(
         const harness = SubagentHarnessSchema.safeParse(opts.harness);
         if (!harness.success) return;
         getMarkerHook().handle(harness.data, JSON.parse(await readStdin()));
+      } catch {
+        return;
+      }
+    });
+
+  hook
+    .command("mission-stop")
+    .description(
+      "Stop: keep a session that started a mission going while mission status has work an agent can move; Claude Code and Codex; does nothing in sessions without a mission marker, allows the stop on any error",
+    )
+    .option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code")
+    .exitOverride()
+    .action(async (opts: { harness: string }) => {
+      try {
+        const harness = SubagentHarnessSchema.safeParse(opts.harness);
+        if (!harness.success) return;
+        const output = await getStopHook().handle(harness.data, JSON.parse(await readStdin()));
+        if (output !== undefined) process.stdout.write(JSON.stringify(output) + "\n");
       } catch {
         return;
       }

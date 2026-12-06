@@ -62,3 +62,33 @@ The hook changes nothing, prints nothing and never blocks when:
 ## Sessions without a marker
 
 A session that never ran `flight-rules mission start` has no file, so the Stop hook finds nothing and does nothing. Markers are never created for a session by anything else.
+
+# Mission Stop hook
+
+`flight-rules hook mission-stop --harness <claude-code|codex>` runs when the session is about to stop (Stop). It is registered in `hooks/hooks.json` and `adapters/codex/hooks.json` with a 30 second timeout and no `if` field: a Claude Code hook with an `if` on a non-tool event never runs.
+
+## When it blocks and allows
+
+With no marker for the payload's `session_id` the hook prints nothing and exits 0 before it loads config, builds a tracker or touches the network. With a marker it computes mission status in-process for the marker's scope and id, with config, tracker and git resolved for the marker's `repositoryRoot` rather than the hook's working directory.
+
+| Mission status | Result |
+| --- | --- |
+| `next` has `start`, `merge`, `remediate` or `close` | Blocks: prints `{"decision":"block","reason":"…"}` and exit 0. |
+| `next` is empty: only `wait`, `human` or `blocked` items remain | Allows: prints nothing. |
+| `complete` is true | Allows and removes the marker. |
+
+The reason names up to five items as `#<ticket> <action>`, one per line, and says to run them before stopping. Items are listed mergeable first, then in-flight (`remediate`, `close`), then startable, and within each bucket in the order mission status reports them. When more than five qualify the reason says how many more there are. Running workers show as `wait` items, so the hook does not read `background_tasks`.
+
+## Loop guard
+
+The marker stores a fingerprint of the next items (every ticket and action that can move, not just the five listed) and a count of consecutive blocks. An unchanged fingerprint increments the count; a changed one starts it again at one. After 3 consecutive blocks with an unchanged fingerprint the hook allows the stop and resets the count, so an item that cannot actually move never traps the session. A status with nothing to run also resets the guard.
+
+## Failing open
+
+The hook allows the stop, printing nothing and exiting 0, on any error: a malformed or non-Stop payload, invalid JSON, a missing config or credentials, a tracker or git failure, a marker it cannot update, or mission status taking longer than its 20 second in-process deadline. A failed status leaves the marker's loop guard as it was.
+
+## Host limits
+
+Claude Code caps consecutive Stop-hook continuations at 8 and resets the count on each tool call. `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` changes the cap. The hook's own guard of 3 is lower, so it is the one that normally ends a stuck loop. Codex documents no cap, which is why the hook carries its own.
+
+Claude Code's Stop payload carries `session_id`, `stop_hook_active`, `cwd` and `background_tasks`; Codex's carries `session_id`, `turn_id` and `stop_hook_active`. The hook reads only `session_id` and the event name. Both hosts accept the block decision on stdout with exit 0.

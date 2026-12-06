@@ -1,0 +1,165 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MissionMarkerStore } from "../../mission-marker/mission-marker-store.js";
+import type { MissionAction, MissionItem, MissionStatus } from "../../../tasks/mission-status/mission-status.schema.js";
+import { MissionStopHook, type MissionStatusFunction } from "../mission-stop-hook.js";
+
+const directories: string[] = [];
+afterEach(() => {
+  vi.useRealTimers();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+const item = (id: string, action: MissionAction): MissionItem => ({
+  ticket: { id, title: `Ticket ${id}`, status: "todo", epicId: "100" },
+  wave: 0,
+  action,
+  pr: null,
+  reasons: [{ code: "ready-to-start", detail: "" }],
+});
+
+type Buckets = Partial<Pick<MissionStatus, "startable" | "inFlight" | "mergeable" | "awaitingHuman" | "blocked">>;
+
+const status = (buckets: Buckets, complete = false): MissionStatus => {
+  const full = { startable: [], inFlight: [], mergeable: [], awaitingHuman: [], blocked: [], ...buckets };
+  const agentActions = new Set([...full.startable, ...full.inFlight, ...full.mergeable].map((entry) => entry.action));
+  const next = (["start", "merge", "remediate", "close"] as const).filter((action) => agentActions.has(action));
+  return {
+    v: 1,
+    scope: { kind: "epic", id: "100", title: "Epic" },
+    epicInFlight: null,
+    complete,
+    next,
+    counts: { startable: 0, inFlight: 0, mergeable: 0, awaitingHuman: 0, blocked: 0, done: 0 },
+    ...full,
+    done: [],
+    cycles: [],
+    crossEpicEdges: [],
+    warnings: [],
+  };
+};
+
+const stopPayload = { session_id: "s1", hook_event_name: "Stop", stop_hook_active: false };
+
+const setup = (statusFn: MissionStatusFunction, armed = true) => {
+  const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
+  directories.push(state);
+  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+  if (armed) {
+    markers.write({
+      v: 1,
+      harness: "claude-code",
+      sessionId: "s1",
+      scope: "epic",
+      id: "100",
+      repositoryRoot: "/repo",
+      startedAt: "2026-12-06T14:00:00Z",
+      consecutiveBlocks: 0,
+      lastFingerprint: null,
+    });
+  }
+  return { markers, hook: new MissionStopHook({ markers, status: statusFn, deadlineMs: 50 }) };
+};
+
+describe("MissionStopHook", () => {
+  it("allows a session without a marker and never computes status", async () => {
+    const statusFn = vi.fn<MissionStatusFunction>();
+    const { hook } = setup(statusFn, false);
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+    expect(statusFn).not.toHaveBeenCalled();
+  });
+
+  it("computes status for the marker's scope, id and repository root", async () => {
+    const statusFn = vi.fn<MissionStatusFunction>().mockResolvedValue(status({ startable: [item("7", "start")] }));
+    const { hook } = setup(statusFn);
+    await hook.handle("claude-code", stopPayload);
+    expect(statusFn).toHaveBeenCalledWith("epic", "100", "/repo");
+  });
+
+  const blockingCases: [string, Buckets][] = [
+    ["start", { startable: [item("7", "start")] }],
+    ["merge", { mergeable: [item("7", "merge")] }],
+    ["remediate", { inFlight: [item("7", "remediate")] }],
+    ["close", { inFlight: [item("7", "close")] }],
+  ];
+  it.each(blockingCases)("blocks while a %s item remains", async (action, buckets) => {
+    const { hook } = setup(() => Promise.resolve(status(buckets)));
+    const output = await hook.handle("claude-code", stopPayload);
+    expect(output?.decision).toBe("block");
+    expect(output?.reason).toContain(`#7 ${action}`);
+    expect(output?.reason).toContain("before stopping");
+  });
+
+  it("lists at most five items, mergeable first, then in-flight, then startable", async () => {
+    const buckets = {
+      startable: [item("5", "start"), item("6", "start")],
+      inFlight: [item("3", "remediate"), item("4", "close"), item("99", "wait")],
+      mergeable: [item("1", "merge"), item("2", "merge")],
+    };
+    const { hook } = setup(() => Promise.resolve(status(buckets)));
+    const reason = (await hook.handle("claude-code", stopPayload))?.reason ?? "";
+    expect(reason).toContain("#1 merge\n#2 merge\n#3 remediate\n#4 close\n#5 start");
+    expect(reason).not.toContain("#6");
+    expect(reason).not.toContain("#99");
+    expect(reason).toContain("and 1 more");
+  });
+
+  it("allows when only wait, human or blocked items remain", async () => {
+    const waiting = status({ inFlight: [item("1", "wait")], awaitingHuman: [item("2", "human")], blocked: [item("3", "none")] });
+    const { hook } = setup(() => Promise.resolve(waiting));
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+  });
+
+  it("removes the marker when the mission is complete", async () => {
+    const { hook, markers } = setup(() => Promise.resolve(status({}, true)));
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+    expect(markers.read("claude-code", "s1")).toBeUndefined();
+    expect(readdirSync(markers.folder())).toEqual([]);
+  });
+
+  it("allows after three consecutive blocks with an unchanged fingerprint and resets the count", async () => {
+    const { hook, markers } = setup(() => Promise.resolve(status({ startable: [item("7", "start")] })));
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect((await hook.handle("claude-code", stopPayload))?.decision).toBe("block");
+      expect(markers.read("claude-code", "s1")?.consecutiveBlocks).toBe(attempt);
+    }
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+    expect(markers.read("claude-code", "s1")?.consecutiveBlocks).toBe(0);
+    expect((await hook.handle("claude-code", stopPayload))?.decision).toBe("block");
+  });
+
+  it("resets the count when the next items change", async () => {
+    let current = status({ startable: [item("7", "start")] });
+    const { hook, markers } = setup(() => Promise.resolve(current));
+    await hook.handle("claude-code", stopPayload);
+    await hook.handle("claude-code", stopPayload);
+    expect(markers.read("claude-code", "s1")?.consecutiveBlocks).toBe(2);
+
+    current = status({ mergeable: [item("8", "merge")] });
+    expect((await hook.handle("claude-code", stopPayload))?.decision).toBe("block");
+    expect(markers.read("claude-code", "s1")?.consecutiveBlocks).toBe(1);
+  });
+
+  it("allows when the status service throws, leaving the marker alone", async () => {
+    const { hook, markers } = setup(() => Promise.reject(new Error("tracker down")));
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+    expect(markers.read("claude-code", "s1")?.consecutiveBlocks).toBe(0);
+  });
+
+  it("allows when status exceeds the deadline", async () => {
+    const { hook } = setup(() => new Promise<MissionStatus>(() => undefined));
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+  });
+
+  it.each([[undefined], ["{not json"], [{ session_id: "s1" }], [{ hook_event_name: "Stop" }], [{ session_id: "s1", hook_event_name: "SessionEnd" }]])(
+    "allows a malformed payload %j",
+    async (payload) => {
+      const statusFn = vi.fn<MissionStatusFunction>();
+      const { hook } = setup(statusFn);
+      expect(await hook.handle("claude-code", payload)).toBeUndefined();
+      expect(statusFn).not.toHaveBeenCalled();
+    },
+  );
+});
