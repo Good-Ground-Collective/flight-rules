@@ -133,9 +133,11 @@ tried, so an item can return to `next` forever. Add an item to the list when:
 - `pr merge` returned `queued` or `auto-merge-enabled` for that PR head;
 - its close failed.
 
-Work `next` minus settled items. A queued or auto-merge PR counts as a `wait` item until
-it shows merged. Every other settled item counts as a `human` item. A new PR head takes an
-item off the list.
+Record each entry as ticket, action and PR head. An item is settled only while all three
+match, so a new action or a new head takes it off the list. A queued PR that merges turns
+into a `close` item, which is not settled. Work `next` minus settled items. A queued or
+auto-merge PR counts as a `wait` item until it merges. Every other settled item counts as a
+`human` item.
 
 Work the items in this order on each pass, because merging first unblocks the most work:
 
