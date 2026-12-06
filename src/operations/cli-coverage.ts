@@ -214,6 +214,11 @@ const excludedRoutes = [
     reason: "Consumes Claude Code and Codex PostToolUse payloads and writes local mission marker files.",
   },
   {
+    path: ["hook", "mission-stop"],
+    aliases: [],
+    reason: "Consumes Claude Code and Codex Stop payloads and answers the host with a block decision; it is the host's lifecycle hook, not a capability an MCP client calls.",
+  },
+  {
     path: ["mission", "start"],
     aliases: [],
     reason: "Announces a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never arm a marker.",

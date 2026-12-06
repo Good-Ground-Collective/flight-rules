@@ -1,0 +1,138 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { missionAgentActions, type MissionAction, type MissionItem, type MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import type { SubagentHarness } from "../subagent-status/subagent-status.js";
+import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
+import type { MissionMarker, MissionScope } from "../mission-marker/mission-marker.schema.js";
+
+const StopPayloadSchema = z.looseObject({
+  session_id: z.string().min(1),
+  hook_event_name: z.literal("Stop"),
+  agent_id: z.string().optional(),
+});
+
+export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionStatus>;
+
+const MissionStopHookPropsSchema = z.object({
+  markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  status: z.custom<MissionStatusFunction>((value) => typeof value === "function"),
+  deadlineMs: z.number().int().positive().default(20_000),
+  maxConsecutiveBlocks: z.number().int().positive().default(3),
+  listedItemLimit: z.number().int().positive().default(5),
+});
+export type MissionStopHookProps = z.input<typeof MissionStopHookPropsSchema>;
+
+export interface MissionStopBlock {
+  decision: "block";
+  reason: string;
+}
+
+class MissionStatusDeadlineError extends Error {
+  override name = "MissionStatusDeadlineError";
+}
+
+/**
+ * Stop handler for sessions running a mission. A session without a marker is
+ * allowed to stop before any status is computed. With one, the stop is
+ * blocked while mission status names work an agent can move: items are listed
+ * in the order mergeable, in-flight (remediate or close), then startable, and
+ * within a bucket as the status reports them. A guard allows the stop after
+ * the same next-items blocked it several times in a row, so an item that
+ * cannot actually move never traps the session. Any failure allows the stop.
+ */
+export class MissionStopHook {
+  private readonly agentActions = new Set<string>(missionAgentActions);
+  private readonly markers: MissionMarkerStore;
+  private readonly status: MissionStatusFunction;
+  private readonly deadlineMs: number;
+  private readonly maxConsecutiveBlocks: number;
+  private readonly listedItemLimit: number;
+
+  constructor(props: MissionStopHookProps) {
+    const parsed = MissionStopHookPropsSchema.parse(props);
+    this.markers = parsed.markers;
+    this.status = parsed.status;
+    this.deadlineMs = parsed.deadlineMs;
+    this.maxConsecutiveBlocks = parsed.maxConsecutiveBlocks;
+    this.listedItemLimit = parsed.listedItemLimit;
+  }
+
+  async handle(harness: SubagentHarness, payload: unknown): Promise<MissionStopBlock | undefined> {
+    try {
+      return await this.decide(harness, payload);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async decide(harness: SubagentHarness, payload: unknown): Promise<MissionStopBlock | undefined> {
+    const parsed = StopPayloadSchema.safeParse(payload);
+    if (!parsed.success || parsed.data.agent_id !== undefined) return undefined;
+
+    const sessionId = parsed.data.session_id;
+    const marker = this.markers.read(harness, sessionId);
+    if (marker === undefined) return undefined;
+
+    const status = await this.statusWithinDeadline(marker);
+    if (status.complete) {
+      this.markers.remove(harness, sessionId);
+      return undefined;
+    }
+
+    if (status.next.length === 0) {
+      this.resetGuard(harness, marker);
+      return undefined;
+    }
+
+    const items = this.nextItems(status);
+    const fingerprint = this.fingerprint(items);
+    const blocks = fingerprint === marker.lastFingerprint ? marker.consecutiveBlocks : 0;
+    if (blocks >= this.maxConsecutiveBlocks) {
+      this.markers.update(harness, sessionId, { consecutiveBlocks: 0, lastFingerprint: fingerprint });
+      return undefined;
+    }
+
+    this.markers.update(harness, sessionId, { consecutiveBlocks: blocks + 1, lastFingerprint: fingerprint });
+    return { decision: "block", reason: this.reason(marker, items) };
+  }
+
+  private resetGuard(harness: SubagentHarness, marker: MissionMarker): void {
+    if (marker.consecutiveBlocks === 0 && marker.lastFingerprint === null) return;
+    this.markers.update(harness, marker.sessionId, { consecutiveBlocks: 0, lastFingerprint: null });
+  }
+
+  private async statusWithinDeadline(marker: MissionMarker): Promise<MissionStatus> {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new MissionStatusDeadlineError(`mission status exceeded ${this.deadlineMs} ms`)), this.deadlineMs);
+    });
+    try {
+      return await Promise.race([this.status(marker.scope, marker.id, marker.repositoryRoot), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private nextItems(status: MissionStatus): MissionItem[] {
+    const ordered = [...status.mergeable, ...status.inFlight, ...status.startable];
+    return ordered.filter((item) => this.isAgentAction(item.action));
+  }
+
+  private isAgentAction(action: MissionAction): boolean {
+    return this.agentActions.has(action);
+  }
+
+  private fingerprint(items: MissionItem[]): string {
+    const lines = items.map((item) => `${item.ticket.id} ${item.action}`);
+    return createHash("sha256").update(lines.join("\n")).digest("hex");
+  }
+
+  private reason(marker: MissionMarker, items: MissionItem[]): string {
+    const listed = items.slice(0, this.listedItemLimit).map((item) => `#${item.ticket.id} ${item.action}`);
+    const more = items.length - listed.length;
+    const header = `Mission ${marker.scope} ${marker.id} still has work an agent can move.`;
+    const lines = listed.length > 0 ? listed.join("\n") : `Run \`flight-rules mission status ${marker.scope} ${marker.id}\` to see it.`;
+    const tail = more > 0 ? `\nand ${more} more; run \`flight-rules mission status ${marker.scope} ${marker.id}\` for the rest.` : "";
+    return `${header} Run these before stopping:\n${lines}${tail}`;
+  }
+}
