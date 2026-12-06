@@ -109,6 +109,8 @@ const makeHost = (
   commentOnPullRequest: vi.fn(),
   listOpenPullRequestsForTickets: vi.fn().mockResolvedValue(open),
   defaultBranch: vi.fn().mockResolvedValue("main"),
+  pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),
+  pullRequestSignals: vi.fn(),
   requestReviewers: vi.fn(),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),

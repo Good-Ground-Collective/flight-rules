@@ -116,7 +116,9 @@ const {
   `path|start_line|line|subject`; a missing `start_line` is empty.
 - `applyVerdicts(review, verdicts)` takes verdicts validated by
   `VerdictSchema`. It drops rejected findings, keeps findings without a verdict
-  and returns unknown keys in `problems`. A rejection requires a reason.
+  and returns unknown keys in `problems`. A rejection requires a reason. The
+  verifier is a filter, never a second reviewer. In strict mode a consumer must
+  not pass a rejection of a blocking Tier A finding to `applyVerdicts`.
 
 ## Repository context
 
@@ -151,7 +153,11 @@ and its separate risk gate, is the final write. The local skill posts COMMENT.
 tlp-actions keeps its Tier 1 High pilot hold separate from the core outcome.
 It owns prompt assembly, CI/bot triggers, posting/chunking, human-readable
 summary shortening, and its remediation round cap. The action and local skill
-must not run two independent reviewers and merge their opinions.
+may run lens passes merged by `ReviewEnsemble.merge`, plus an optional
+verifier filter (see Lens ensembles). Both sit behind consumer inputs, are off
+by default, and are adopted only on eval evidence. They must not run two
+independent reviewers and merge their opinions: the merge is deterministic,
+and the verifier only filters.
 
 ## Changed lines
 

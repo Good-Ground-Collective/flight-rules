@@ -75,6 +75,8 @@ export declare class JiraTaskTracker implements TaskTracker {
         signal?: AbortSignal;
     }): Promise<void>;
     private searchChildren;
+    /** A done-category status reads as `closed` whatever the workflow calls it; the classifier is the only interpreter. */
+    private ticketStatus;
     private mapTicket;
     private mapAttachment;
     private mapAttachments;

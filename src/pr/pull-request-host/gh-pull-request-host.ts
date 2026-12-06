@@ -24,6 +24,8 @@ import type {
   ReviewThreadComment,
   ReviewThreadReply,
 } from './pull-request-host.js'
+import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
+import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
 
 type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
 
@@ -48,6 +50,16 @@ const GhPullRequestListSchema = z.array(
     headRefName: z.string(),
     baseRefName: z.string(),
     title: z.string(),
+  }),
+)
+
+const GhPullRequestStateListSchema = z.array(
+  z.object({
+    number: z.number(),
+    headRefName: z.string(),
+    baseRefName: z.string(),
+    title: z.string(),
+    state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
   }),
 )
 
@@ -140,6 +152,9 @@ export class GhOutputParseError extends Error {
   }
 }
 
+/** Large enough for a batch of discussion-heavy pull requests; execFile's 1 MiB default overflows. */
+export const defaultMaxBuffer = 64 * 1024 * 1024
+
 /**
  * Opens pull requests and posts comments by shelling out to the `gh` CLI, so
  * screenshots and video reach a PR through `--attach` — an upload path
@@ -151,6 +166,7 @@ export class GhPullRequestHost implements PullRequestHost {
   private readonly builder: PullRequestBuilder
   private readonly codec: ReviewCodec
   private readonly execFile: ExecFileFn
+  private readonly signalReader: GhPullRequestSignalsReader
 
   constructor(props: GhPullRequestHostProps) {
     const parsed = GhPullRequestHostPropsSchema.parse(props)
@@ -161,7 +177,8 @@ export class GhPullRequestHost implements PullRequestHost {
     const promisified = promisify(execFile)
     const cwd = parsed.cwd ?? process.cwd()
     const env = { ...(props.env ?? process.env) }
-    this.execFile = props.execFileFn ?? ((file, args) => promisified(file, [...args], { cwd, env }))
+    this.execFile = props.execFileFn ?? ((file, args) => promisified(file, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }))
+    this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
   }
 
   async createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest> {
@@ -218,14 +235,34 @@ export class GhPullRequestHost implements PullRequestHost {
     ])
     const open = GhPullRequestListSchema.parse(JSON.parse(stdout))
 
-    return ticketIds.flatMap((ticket) => {
-      const id = this.escapeRegExp(ticket)
-      const branch = new RegExp(`^[a-z]+/${id}(-|$)`)
-      const titleScope = new RegExp(`^[a-z]+\\(${id}\\)!?:`)
-      return open
-        .filter((candidate) => branch.test(candidate.headRefName) || titleScope.test(candidate.title))
-        .map((candidate) => ({ ticket, ...candidate }))
+    return this.matchTickets(open, ticketIds)
+  }
+
+  async pullRequestSignalsForTickets(
+    ticketIds: readonly string[],
+    options: PullRequestSignalsOptions,
+  ): Promise<PullRequestSignals[]> {
+    const open = await this.listPullRequestsByState('open')
+    const merged = await this.listPullRequestsByState('merged')
+    const byNumber = new Map([...open, ...merged].map((candidate) => [candidate.number, candidate]))
+    const candidates = [...byNumber.values()].filter((candidate) => candidate.state !== 'CLOSED')
+    const matches = this.matchTickets(candidates, ticketIds)
+    if (matches.length === 0) return []
+
+    const numbers = [...new Set(matches.map((match) => match.number))]
+    const { defaultBranch, signals } = await this.signalReader.readMany(numbers, options)
+
+    return matches.flatMap((match) => {
+      const status = signals.get(match.number)
+      if (status === undefined) return []
+      if (status.state === 'closed') return []
+      if (status.state === 'merged' && status.baseRefName !== defaultBranch) return []
+      return [{ ticket: match.ticket, ...status }]
     })
+  }
+
+  async pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus> {
+    return this.signalReader.readOne(number, options)
   }
 
   async defaultBranch(): Promise<string> {
@@ -355,6 +392,36 @@ export class GhPullRequestHost implements PullRequestHost {
     const stderr = this.readStringProperty(err, 'stderr')?.trim()
     const text = stderr !== undefined && stderr.length > 0 ? stderr : err instanceof Error ? err.message : String(err)
     return text.split('\n')[0]?.trim() ?? text
+  }
+
+  private async listPullRequestsByState(state: 'open' | 'merged') {
+    const { stdout } = await this.execFile('gh', [
+      'pr',
+      'list',
+      '--repo',
+      this.repo,
+      '--state',
+      state,
+      '--limit',
+      '200',
+      '--json',
+      'number,headRefName,baseRefName,title,state',
+    ])
+    return GhPullRequestStateListSchema.parse(JSON.parse(stdout))
+  }
+
+  private matchTickets<T extends { headRefName: string; title: string }>(
+    candidates: readonly T[],
+    ticketIds: readonly string[],
+  ): (T & { ticket: string })[] {
+    return ticketIds.flatMap((ticket) => {
+      const id = this.escapeRegExp(ticket)
+      const branch = new RegExp(`^[a-z]+/${id}(-|$)`)
+      const titleScope = new RegExp(`^[a-z]+\\(${id}\\)!?:`)
+      return candidates
+        .filter((candidate) => branch.test(candidate.headRefName) || titleScope.test(candidate.title))
+        .map((candidate) => ({ ticket, ...candidate }))
+    })
   }
 
   private escapeRegExp(text: string): string {

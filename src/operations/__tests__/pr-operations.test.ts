@@ -28,6 +28,8 @@ const hostFixture = (): PullRequestHost => ({
     { ticket: "KAN-31", number: 12, url: "https://github.com/o/r/pull/12", headRefName: "feat/KAN-31-x", baseRefName: "main", title: "feat(KAN-31): x" },
   ]),
   defaultBranch: vi.fn().mockResolvedValue("main"),
+  pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),
+  pullRequestSignals: vi.fn(),
   requestReviewers: vi.fn().mockResolvedValue({ number: 12, requested: ["alice"], failed: [{ login: "bob", error: "not found" }] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),

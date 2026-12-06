@@ -1,3 +1,5 @@
+import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
+
 export interface PlannerTicket {
   id: string
   status: string
@@ -12,9 +14,11 @@ export interface DependencyPlan {
 }
 
 export class DependencyPlannerService {
+  private readonly statuses = new TicketStatusClassifier()
+
   plan(tickets: PlannerTicket[]): DependencyPlan {
     const byId = new Map(tickets.map((t) => [t.id, t]))
-    const isOpen = (t: PlannerTicket): boolean => t.status !== 'closed'
+    const isOpen = (t: PlannerTicket): boolean => this.statuses.isOpen(t.status)
     const openTickets = tickets.filter(isOpen)
 
     const waveOf = new Map<string, number>()

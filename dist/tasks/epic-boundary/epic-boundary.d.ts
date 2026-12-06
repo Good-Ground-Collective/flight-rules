@@ -65,6 +65,7 @@ export declare class EpicBoundaryGuard {
  */
 export declare class CrossEpicEdgeFinder {
     private readonly tracker;
+    private readonly statuses;
     constructor(tracker: EpicLookup);
     find(epics: readonly Pick<Epic, 'id' | 'childIssues'>[]): Promise<CrossEpicEdge[]>;
     /** One human-readable warning line per edge, for stderr. */

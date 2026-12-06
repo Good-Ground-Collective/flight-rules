@@ -31,6 +31,16 @@ describe('DependencyPlannerService.plan', () => {
     expect(plan.cycles).toEqual([])
   })
 
+  it.each(['Done', 'resolved', 'Completed'])('lets a dependent of a %s blocker into wave 0', (status) => {
+    const plan = planner.plan([t('1', [], status), t('2', ['1'])])
+    expect(plan.waves.map(ids)).toEqual([['2']])
+  })
+
+  it('keeps a blocker in review open', () => {
+    const plan = planner.plan([t('1', [], 'In Review'), t('2', ['1'])])
+    expect(plan.waves.map(ids)).toEqual([['1'], ['2']])
+  })
+
   it('treats an out-of-epic blocker as satisfied', () => {
     const plan = planner.plan([t('2', ['999'])])
     expect(plan.waves.map(ids)).toEqual([['2']])

@@ -1,5 +1,6 @@
 import type { DependencyPlan } from '../dependency-planner/dependency-planner.js'
 import type { Ticket } from '../task-tracker/task-tracker.js'
+import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
 import type { OpenPullRequest } from '../../pr/pull-request-host/pull-request-host.js'
 
 /** A PR set larger than this needs per-PR reviewer choices in wave order rather than one request for the set. */
@@ -83,16 +84,8 @@ export class ReviewRouteClassifier {
 export class ReviewPlanService {
   private readonly classifier = new ReviewRouteClassifier()
 
-  /** Tracker statuses are display names on some trackers, so "In Review" and "in-review" must match. */
-  normalizeStatus(status: string): string {
-    return status.trim().toLowerCase().replace(/[\s-]+/g, '-')
-  }
-
   isInReview(status: string, inReviewStatus?: string): boolean {
-    const normalized = this.normalizeStatus(status)
-    return (
-      normalized === 'in-review' || (inReviewStatus !== undefined && normalized === this.normalizeStatus(inReviewStatus))
-    )
+    return new TicketStatusClassifier({ inReviewStatus }).classify(status) === 'in-review'
   }
 
   /** Ids of open tickets in review, in plan order. */

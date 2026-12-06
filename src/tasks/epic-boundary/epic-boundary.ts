@@ -1,4 +1,5 @@
 import type { Epic, TaskTracker } from '../task-tracker/task-tracker.js'
+import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
 
 /** The tracker surface the guard needs: parent lookup, the link itself, and where a reason is recorded. */
 export type EpicBoundaryTracker = Pick<
@@ -174,6 +175,8 @@ export class EpicBoundaryGuard {
  * 'epic unknown' rather than failing the plan.
  */
 export class CrossEpicEdgeFinder {
+  private readonly statuses = new TicketStatusClassifier()
+
   constructor(private readonly tracker: EpicLookup) {}
 
   async find(epics: readonly Pick<Epic, 'id' | 'childIssues'>[]): Promise<CrossEpicEdge[]> {
@@ -197,7 +200,7 @@ export class CrossEpicEdgeFinder {
 
     return epics.flatMap((epic) =>
       epic.childIssues
-        .filter((ticket) => ticket.status !== 'closed')
+        .filter((ticket) => this.statuses.isOpen(ticket.status))
         .flatMap((ticket) =>
           ticket.blockedBy
             .filter((blockerId) => epicOf.get(blockerId) !== epic.id)
