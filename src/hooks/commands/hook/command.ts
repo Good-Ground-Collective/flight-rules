@@ -60,7 +60,6 @@ export function createHookCommand(
         if (!harness.success) return;
         getMarkerHook().handle(harness.data, JSON.parse(await readStdin()));
       } catch {
-        // A mission marker is never worth breaking the agent's shell.
         return;
       }
     });

@@ -53,7 +53,7 @@ The hook changes nothing, prints nothing and never blocks when:
 
 - the payload carries `agent_id`, because a sub-agent never starts or ends the parent's mission;
 - the command is anything else;
-- the command failed, by a non-zero exit code, an error flag, or a PostToolUseFailure event;
+- the command failed, by a non-zero exit code or an error flag;
 - the payload is not valid JSON or lacks a session id or a shell command;
 - `cwd` is not inside a git repository, so there is no `repositoryRoot` to record.
 
