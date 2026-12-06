@@ -269,7 +269,7 @@ describe("pr merge-status and pr merge", () => {
       data: { warning: "policy file is invalid", policy: { mode: "never", reviewer: null } },
       error: { name: "MergeBlocked" },
     });
-    expect(vi.mocked(host.pullRequestSignals).mock.calls[0]?.[1].reviewer).toEqual(expect.any(String));
+    expect(host.pullRequestSignals).toHaveBeenCalledWith(12, { reviewer: undefined });
     expect(host.mergePullRequest).not.toHaveBeenCalled();
   });
 

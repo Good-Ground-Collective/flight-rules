@@ -727,6 +727,15 @@ describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
     expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
   })
 
+  it('returns a null verdict when no reviewer is configured, whoever posted a marker', async () => {
+    const node = signalNode(1, {
+      comments: { nodes: [{ body: stateMarker(sha), createdAt: '2026-01-02T00:00:00Z', author: author('rev') }] },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], {})
+    expect(signals?.reviewerVerdict).toBeNull()
+  })
+
   it('orders markers by last edit time, so an edited older comment wins', async () => {
     const node = signalNode(1, {
       comments: {
@@ -840,6 +849,15 @@ describe('GhPullRequestHost.pullRequestSignals', () => {
     const status = await host.pullRequestSignals(7, { reviewer: 'rev' })
     expect(status.number).toBe(7)
     expect(status).not.toHaveProperty('ticket')
+  })
+
+  it('reads one PR by number with no reviewer and a null verdict', async () => {
+    const node = signalNode(7, {
+      comments: { nodes: [{ body: stateMarker(sha), createdAt: '2026-01-02T00:00:00Z', author: author('rev') }] },
+    })
+    const { host } = signalsHost([], { 7: node })
+    const status = await host.pullRequestSignals(7, { reviewer: undefined })
+    expect(status.reviewerVerdict).toBeNull()
   })
 
   it('throws when the PR does not exist', async () => {

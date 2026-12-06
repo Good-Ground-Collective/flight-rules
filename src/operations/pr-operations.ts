@@ -103,7 +103,6 @@ const mergeResultSchema = mergeStatusSchema.extend({
     .nullable()
     .describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged."),
 });
-const noReviewer = "<none>";
 const createdSchema = z.object({ number: z.number().int().positive(), url: z.string().url() });
 const commentResultSchema = z.object({ url: z.string() });
 const openPullRequestSchema = z.object({
@@ -231,7 +230,7 @@ export class DefaultPrOperations implements PrOperations {
     const defaultBranch = await host.defaultBranch();
     const source = this.getMergePolicySource(defaultBranch);
     const loaded = await source.read({ refresh });
-    const signals = await host.pullRequestSignals(number, { reviewer: loaded.policy.reviewer ?? noReviewer });
+    const signals = await host.pullRequestSignals(number, { reviewer: loaded.policy.reviewer });
     const { policy, warning } = await this.pinToPullRequestRepository(source, signals.url, loaded);
     return {
       decision: this.evaluator.evaluate(policy, signals),
