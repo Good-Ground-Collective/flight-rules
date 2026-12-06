@@ -3590,7 +3590,7 @@ var TrackerMissionStatusReader = class {
     try {
       const defaultBranch = await host.defaultBranch();
       const loaded = await new RepositoryMergePolicySource({ cwd: this.props.cwd, defaultBranch }).read();
-      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer ?? "<none>" });
+      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer });
       return {
         prs,
         decisions: this.decide(loaded.policy, prs),
@@ -5094,7 +5094,6 @@ var mergeStatusSchema = z41.strictObject({
 var mergeResultSchema = mergeStatusSchema.extend({
   result: z41.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged.")
 });
-var noReviewer = "<none>";
 var createdSchema = z41.object({ number: z41.number().int().positive(), url: z41.string().url() });
 var commentResultSchema = z41.object({ url: z41.string() });
 var openPullRequestSchema = z41.object({
@@ -5205,7 +5204,7 @@ var DefaultPrOperations = class {
     const defaultBranch = await host.defaultBranch();
     const source = this.getMergePolicySource(defaultBranch);
     const loaded = await source.read({ refresh });
-    const signals = await host.pullRequestSignals(number, { reviewer: loaded.policy.reviewer ?? noReviewer });
+    const signals = await host.pullRequestSignals(number, { reviewer: loaded.policy.reviewer });
     const { policy, warning } = await this.pinToPullRequestRepository(source, signals.url, loaded);
     return {
       decision: this.evaluator.evaluate(policy, signals),

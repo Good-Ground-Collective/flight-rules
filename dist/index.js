@@ -1067,6 +1067,7 @@ ${pullRequestFragment}`;
     return bodies;
   }
   readVerdict(entries, reviewer) {
+    if (reviewer === void 0) return null;
     const newestFirst = entries.filter((entry) => this.isReviewer(entry.author, reviewer) && entry.body.includes(stateMarkerPrefix)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
     for (const entry of newestFirst) {
       try {
@@ -9205,7 +9206,7 @@ var TrackerMissionStatusReader = class {
     try {
       const defaultBranch = await host.defaultBranch();
       const loaded = await new RepositoryMergePolicySource({ cwd: this.props.cwd, defaultBranch }).read();
-      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer ?? "<none>" });
+      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer });
       return {
         prs,
         decisions: this.decide(loaded.policy, prs),
@@ -10483,7 +10484,7 @@ function createFlightRules(props = {}) {
 var settingsScopes = ["user", "project", "local"];
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.20.0";
+var appVersion = false ? "0.0.0-dev" : "3.20.1";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 import { parse as parseYaml4 } from "yaml";

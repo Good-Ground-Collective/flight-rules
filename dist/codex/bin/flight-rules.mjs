@@ -31468,6 +31468,7 @@ ${pullRequestFragment}`;
     return bodies;
   }
   readVerdict(entries, reviewer) {
+    if (reviewer === void 0) return null;
     const newestFirst = entries.filter((entry) => this.isReviewer(entry.author, reviewer) && entry.body.includes(stateMarkerPrefix)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
     for (const entry of newestFirst) {
       try {
@@ -52487,7 +52488,7 @@ var TrackerMissionStatusReader = class {
     try {
       const defaultBranch = await host.defaultBranch();
       const loaded = await new RepositoryMergePolicySource({ cwd: this.props.cwd, defaultBranch }).read();
-      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer ?? "<none>" });
+      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer });
       return {
         prs,
         decisions: this.decide(loaded.policy, prs),
@@ -56766,7 +56767,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.20.0";
+var appVersion = false ? "0.0.0-dev" : "3.20.1";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -71910,7 +71911,6 @@ var mergeStatusSchema = external_exports.strictObject({
 var mergeResultSchema = mergeStatusSchema.extend({
   result: external_exports.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged.")
 });
-var noReviewer = "<none>";
 var createdSchema = external_exports.object({ number: external_exports.number().int().positive(), url: external_exports.string().url() });
 var commentResultSchema = external_exports.object({ url: external_exports.string() });
 var openPullRequestSchema = external_exports.object({
@@ -72021,7 +72021,7 @@ var DefaultPrOperations = class {
     const defaultBranch = await host.defaultBranch();
     const source = this.getMergePolicySource(defaultBranch);
     const loaded = await source.read({ refresh });
-    const signals = await host.pullRequestSignals(number4, { reviewer: loaded.policy.reviewer ?? noReviewer });
+    const signals = await host.pullRequestSignals(number4, { reviewer: loaded.policy.reviewer });
     const { policy, warning } = await this.pinToPullRequestRepository(source, signals.url, loaded);
     return {
       decision: this.evaluator.evaluate(policy, signals),
