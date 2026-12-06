@@ -1,0 +1,186 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHookCommand } from "../../commands/hook/command.js";
+import { MissionMarkerHook } from "../mission-marker-hook.js";
+import { MissionMarkerStore } from "../mission-marker-store.js";
+
+const directories: string[] = [];
+const temporary = (): string => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "flight-rules-mission-hook-")));
+  directories.push(directory);
+  return directory;
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+const setup = () => {
+  const state = temporary();
+  const repository = temporary();
+  execFileSync("git", ["init", "--quiet"], { cwd: repository });
+  const store = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+  return { store, hook: new MissionMarkerHook({ store }), repository, state };
+};
+
+const payload = (cwd: string, command: string, extra: Record<string, unknown> = {}) => ({
+  hook_event_name: "PostToolUse",
+  session_id: "session-1",
+  cwd,
+  tool_name: "Bash",
+  tool_input: { command },
+  tool_response: { stdout: "", stderr: "", interrupted: false },
+  ...extra,
+});
+
+describe("MissionMarkerHook", () => {
+  it("writes the marker when a mission start succeeded, keyed by the session", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-06T14:00:00.123Z"));
+    const { store, hook, repository } = setup();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+
+    expect(store.read("claude-code", "session-1")).toEqual({
+      v: 1,
+      harness: "claude-code",
+      sessionId: "session-1",
+      scope: "epic",
+      id: "352",
+      repositoryRoot: repository,
+      startedAt: "2026-12-06T14:00:00Z",
+      consecutiveBlocks: 0,
+      lastFingerprint: null,
+    });
+  });
+
+  it("records the git top level when the command ran in a subdirectory", () => {
+    const { store, hook, repository } = setup();
+    execFileSync("mkdir", ["-p", join(repository, "pkg", "deep")]);
+
+    hook.handle("codex", payload(join(repository, "pkg", "deep"), "flight-rules mission start initiative 4"));
+
+    expect(store.read("codex", "session-1")).toMatchObject({ harness: "codex", scope: "initiative", id: "4", repositoryRoot: repository });
+  });
+
+  it("removes the marker when a mission stop succeeded", () => {
+    const { store, hook, repository } = setup();
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop"));
+
+    expect(store.read("claude-code", "session-1")).toBeUndefined();
+  });
+
+  it("accepts a Codex shell command given as an argument list", () => {
+    const { store, hook, repository } = setup();
+
+    hook.handle("codex", payload(repository, "", { tool_input: { command: ["bash", "-lc", "flight-rules mission start epic 5"] } }));
+
+    expect(store.read("codex", "session-1")?.id).toBe("5");
+  });
+
+  it("never writes or removes a marker for a sub-agent payload", () => {
+    const { store, hook, repository } = setup();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352", { agent_id: "agent-a" }));
+    expect(store.read("claude-code", "session-1")).toBeUndefined();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop", { agent_id: "agent-a" }));
+    expect(store.read("claude-code", "session-1")).toBeDefined();
+  });
+
+  it("ignores unrelated commands and non-shell tools", () => {
+    const { store, hook, repository } = setup();
+
+    hook.handle("claude-code", payload(repository, "git status"));
+    hook.handle("claude-code", payload(repository, 'echo "flight-rules mission start epic 1"'));
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 1", { tool_name: "Read" }));
+
+    expect(existsSync(store.folder())).toBe(false);
+  });
+
+  it.each([
+    ["a non-zero exit code", { tool_response: { exit_code: 1 } }],
+    ["an error flag", { tool_response: { is_error: true } }],
+    ["a failure text", { tool_response: "Exit code: 2\nboom" }],
+    ["a failure event", { hook_event_name: "PostToolUseFailure" }],
+  ])("does nothing when the command failed with %s", (_name, extra) => {
+    const { store, hook, repository } = setup();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 1", extra));
+
+    expect(existsSync(store.folder())).toBe(false);
+  });
+
+  it("keeps the marker when the stop command failed", () => {
+    const { store, hook, repository } = setup();
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 1"));
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop", { tool_response: { exit_code: 1 } }));
+
+    expect(store.read("claude-code", "session-1")).toBeDefined();
+  });
+
+  it("does nothing outside a git repository", () => {
+    const { store, hook } = setup();
+
+    hook.handle("claude-code", payload(temporary(), "flight-rules mission start epic 1"));
+
+    expect(existsSync(store.folder())).toBe(false);
+  });
+
+  it.each([null, "text", 3, {}, { session_id: "s" }, { session_id: "s", tool_name: "Bash", tool_input: { command: 4 } }])(
+    "does nothing for the malformed payload %j",
+    (bad) => {
+      const { store, hook } = setup();
+      expect(() => hook.handle("claude-code", bad)).not.toThrow();
+      expect(existsSync(store.folder())).toBe(false);
+    },
+  );
+
+  it("never throws when the marker cannot be written", () => {
+    const { hook, repository, state } = setup();
+    execFileSync("touch", [join(state, "flight-rules")]);
+
+    expect(() => hook.handle("claude-code", payload(repository, "flight-rules mission start epic 1"))).not.toThrow();
+    expect(readdirSync(state)).toEqual(["flight-rules"]);
+  });
+});
+
+describe("hook mission-marker command", () => {
+  const run = async (args: string[], stdin: string, hook: MissionMarkerHook) => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      await createHookCommand(undefined, () => Promise.resolve(stdin), undefined, () => hook).parseAsync(["mission-marker", ...args], {
+        from: "user",
+      });
+      return write.mock.calls.length;
+    } finally {
+      write.mockRestore();
+    }
+  };
+
+  it("records the marker for the harness flag and prints nothing", async () => {
+    const { store, hook, repository } = setup();
+
+    const printed = await run(["--harness", "codex"], JSON.stringify(payload(repository, "flight-rules mission start epic 8")), hook);
+
+    expect(printed).toBe(0);
+    expect(store.read("codex", "session-1")?.id).toBe("8");
+  });
+
+  it("swallows invalid JSON and an unknown harness", async () => {
+    const { store, hook, repository } = setup();
+
+    expect(await run([], "{not json", hook)).toBe(0);
+    expect(await run(["--harness", "other"], JSON.stringify(payload(repository, "flight-rules mission start epic 8")), hook)).toBe(0);
+
+    expect(existsSync(store.folder())).toBe(false);
+  });
+});
