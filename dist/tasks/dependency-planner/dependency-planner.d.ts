@@ -10,5 +10,6 @@ export interface DependencyPlan {
     cycles: string[];
 }
 export declare class DependencyPlannerService {
+    private readonly statuses;
     plan(tickets: PlannerTicket[]): DependencyPlan;
 }

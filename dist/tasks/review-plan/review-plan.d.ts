@@ -53,8 +53,6 @@ export declare class ReviewRouteClassifier {
  */
 export declare class ReviewPlanService {
     private readonly classifier;
-    /** Tracker statuses are display names on some trackers, so "In Review" and "in-review" must match. */
-    normalizeStatus(status: string): string;
     isInReview(status: string, inReviewStatus?: string): boolean;
     /** Ids of open tickets in review, in plan order. */
     inReviewTicketIds(plan: DependencyPlan, inReviewStatus?: string): string[];

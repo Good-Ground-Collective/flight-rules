@@ -64,6 +64,10 @@ export interface JiraIssue {
         summary: string;
         status?: {
             name: string;
+            statusCategory?: {
+                key?: string;
+                name?: string;
+            };
         };
         labels?: string[];
         assignee?: {

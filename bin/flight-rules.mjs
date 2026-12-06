@@ -37232,7 +37232,7 @@ var GitHubTaskTracker = class {
     return {
       id: String(issue2.number),
       size: "ticket",
-      status: statusLabel !== void 0 ? statusLabel.slice("status:".length) : issue2.state,
+      status: issue2.state === "closed" || statusLabel === void 0 ? issue2.state : statusLabel.slice("status:".length),
       labels,
       title: issue2.title,
       body: issue2.body ?? "",
@@ -47368,7 +47368,7 @@ var jiraAdfMetadataService = new JiraAdfMetadataService();
 
 // src/tasks/jira-task-tracker/jira-task-tracker.ts
 var metadataExpandTitle = "LLM Context";
-var issueFields = "summary,status,labels,assignee,description,issuelinks,updated";
+var issueFields = "summary,status,statusCategory,labels,assignee,description,issuelinks,updated";
 var ticketFields = `${issueFields},attachment,reporter,issuetype`;
 var ideaIssueType = "Idea";
 var jpdProjectType = "product_discovery";
@@ -47832,6 +47832,11 @@ var JiraTaskTracker = class {
     ]);
     return page.issues.map((issue2) => this.mapTicket(issue2, blocksLinkType));
   }
+  /** A done-category status reads as `closed` whatever the workflow calls it; the classifier is the only interpreter. */
+  ticketStatus(issue2) {
+    if (issue2.fields.status?.statusCategory?.key === "done") return "closed";
+    return issue2.fields.status?.name ?? "unknown";
+  }
   mapTicket(issue2, blocksLinkType) {
     const { blockedBy, blocking } = this.blockingLinks(
       issue2.fields.issuelinks ?? [],
@@ -47840,7 +47845,7 @@ var JiraTaskTracker = class {
     return {
       id: issue2.key,
       size: "ticket",
-      status: issue2.fields.status?.name ?? "unknown",
+      status: this.ticketStatus(issue2),
       labels: issue2.fields.labels ?? [],
       title: issue2.fields.summary,
       body: this.extractBody(issue2.fields.description),
@@ -51026,6 +51031,38 @@ var MapOperationRegistry = class {
   }
 };
 
+// src/tasks/ticket-status/ticket-status-classifier.ts
+var propsSchema = external_exports.object({
+  inProgressStatus: external_exports.string().optional(),
+  inReviewStatus: external_exports.string().optional()
+}).default({});
+var doneStatuses = /* @__PURE__ */ new Set(["closed", "done", "resolved", "complete", "completed"]);
+var TicketStatusClassifier = class {
+  inProgress;
+  inReview;
+  constructor(props = {}) {
+    const parsed = propsSchema.parse(props);
+    this.inProgress = parsed.inProgressStatus === void 0 ? void 0 : this.normalize(parsed.inProgressStatus);
+    this.inReview = parsed.inReviewStatus === void 0 ? void 0 : this.normalize(parsed.inReviewStatus);
+  }
+  normalize(status) {
+    return status.trim().toLowerCase().replace(/[\s-]+/g, "-");
+  }
+  classify(status) {
+    const normalized = this.normalize(status);
+    if (doneStatuses.has(normalized)) return "done";
+    if (normalized === "in-review" || normalized === this.inReview) return "in-review";
+    if (normalized === "in-progress" || normalized === this.inProgress) return "in-progress";
+    return "todo";
+  }
+  isDone(status) {
+    return this.classify(status) === "done";
+  }
+  isOpen(status) {
+    return !this.isDone(status);
+  }
+};
+
 // src/tasks/epic-boundary/epic-boundary.ts
 var TrackerRefFormatter = class {
   format(id) {
@@ -51127,6 +51164,7 @@ var CrossEpicEdgeFinder = class {
     this.tracker = tracker;
   }
   tracker;
+  statuses = new TicketStatusClassifier();
   async find(epics) {
     const epicOf = /* @__PURE__ */ new Map();
     for (const epic of epics) for (const ticket of epic.childIssues) epicOf.set(ticket.id, epic.id);
@@ -51145,7 +51183,7 @@ var CrossEpicEdgeFinder = class {
     for (const [id, epic] of resolved)
       if (epic !== null && epic !== void 0) epicOf.set(id, epic);
     return epics.flatMap(
-      (epic) => epic.childIssues.filter((ticket) => ticket.status !== "closed").flatMap(
+      (epic) => epic.childIssues.filter((ticket) => this.statuses.isOpen(ticket.status)).flatMap(
         (ticket) => ticket.blockedBy.filter((blockerId) => epicOf.get(blockerId) !== epic.id).map((blockerId) => ({
           ticket: ticket.id,
           ticketEpic: epic.id,
@@ -51168,9 +51206,10 @@ var CrossEpicEdgeFinder = class {
 
 // src/tasks/dependency-planner/dependency-planner.ts
 var DependencyPlannerService = class {
+  statuses = new TicketStatusClassifier();
   plan(tickets) {
     const byId = new Map(tickets.map((t) => [t.id, t]));
-    const isOpen = (t) => t.status !== "closed";
+    const isOpen = (t) => this.statuses.isOpen(t.status);
     const openTickets = tickets.filter(isOpen);
     const waveOf = /* @__PURE__ */ new Map();
     const failed = /* @__PURE__ */ new Set();
@@ -51227,13 +51266,8 @@ var ReviewRouteClassifier = class {
 };
 var ReviewPlanService = class {
   classifier = new ReviewRouteClassifier();
-  /** Tracker statuses are display names on some trackers, so "In Review" and "in-review" must match. */
-  normalizeStatus(status) {
-    return status.trim().toLowerCase().replace(/[\s-]+/g, "-");
-  }
   isInReview(status, inReviewStatus) {
-    const normalized = this.normalizeStatus(status);
-    return normalized === "in-review" || inReviewStatus !== void 0 && normalized === this.normalizeStatus(inReviewStatus);
+    return new TicketStatusClassifier({ inReviewStatus }).classify(status) === "in-review";
   }
   /** Ids of open tickets in review, in plan order. */
   inReviewTicketIds(plan, inReviewStatus) {
@@ -51484,7 +51518,7 @@ var PrecedenceBodyFormatDetector = class {
 var bodyFormatDetector = new PrecedenceBodyFormatDetector();
 
 // src/operations/tracker-read-operations.ts
-var propsSchema = external_exports.object({
+var propsSchema2 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
   getConfig: external_exports.custom((value) => typeof value === "function").optional()
@@ -51576,7 +51610,7 @@ var TrackerReviewPlanSchema = external_exports.object({
 var DefaultTrackerReadOperations = class {
   props;
   constructor(props) {
-    this.props = propsSchema.parse(props);
+    this.props = propsSchema2.parse(props);
   }
   operations() {
     return [
@@ -51783,7 +51817,7 @@ var PullRequestHostUnavailableError = class extends Error {
 // src/operations/ticket-lifecycle-operations.ts
 import { existsSync as existsSync9, realpathSync as realpathSync6, statSync as statSync4 } from "node:fs";
 import { isAbsolute as isAbsolute4, relative as relative4, resolve as resolve8 } from "node:path";
-var propsSchema2 = external_exports.object({
+var propsSchema3 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   cwd: external_exports.string().min(1),
   trustedRoots: external_exports.array(external_exports.string().min(1)).default([])
@@ -51846,7 +51880,7 @@ var DefaultTicketLifecycleOperations = class {
   props;
   roots;
   constructor(props) {
-    this.props = propsSchema2.parse(props);
+    this.props = propsSchema3.parse(props);
     const roots = this.props.trustedRoots.length === 0 ? [this.props.cwd] : this.props.trustedRoots;
     this.roots = [...new Set(roots.map((root) => realpathSync6(root)))];
   }
@@ -52127,7 +52161,7 @@ var partialEntityWrite = external_exports.object({
   body: external_exports.string().optional()
 });
 var partialTddCreate = external_exports.object({ id: entityId, epicId: entityId, body: external_exports.string() });
-var propsSchema3 = external_exports.object({
+var propsSchema4 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
   getConfig: external_exports.custom((value) => typeof value === "function").optional(),
@@ -52138,7 +52172,7 @@ var DefaultTrackerEntityOperations = class {
   props;
   roots;
   constructor(props) {
-    this.props = propsSchema3.parse(props);
+    this.props = propsSchema4.parse(props);
     const roots = this.props.trustedRoots.length === 0 ? [this.props.cwd] : this.props.trustedRoots;
     this.roots = [...new Set(roots.map((root) => realpathSync7(root)))];
   }
@@ -55089,7 +55123,7 @@ var DecimalIntegerParser = class {
 var decimalIntegers = new DecimalIntegerParser();
 
 // src/pr/commands/pr/command.ts
-var propsSchema4 = external_exports.strictObject({
+var propsSchema5 = external_exports.strictObject({
   registry: external_exports.custom(
     (value) => typeof value === "object" && value !== null && "invoke" in value
   )
@@ -55097,7 +55131,7 @@ var propsSchema4 = external_exports.strictObject({
 var CommanderPrCommand = class {
   registry;
   constructor(props) {
-    this.registry = propsSchema4.parse(props).registry;
+    this.registry = propsSchema5.parse(props).registry;
   }
   create() {
     const pr = new Command("pr");
@@ -55169,7 +55203,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.11.5";
+var appVersion = false ? "0.0.0-dev" : "3.12.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -65806,8 +65840,8 @@ var require_additionalProperties = /* @__PURE__ */ __commonJSMin(((exports) => {
       function isAdditional(key) {
         let definedProp;
         if (props.length > 8) {
-          const propsSchema6 = (0, util_1.schemaRefOrVal)(it, parentSchema.properties, "properties");
-          definedProp = (0, code_1.isOwnProperty)(gen, propsSchema6, key);
+          const propsSchema7 = (0, util_1.schemaRefOrVal)(it, parentSchema.properties, "properties");
+          definedProp = (0, code_1.isOwnProperty)(gen, propsSchema7, key);
         } else if (props.length) definedProp = (0, codegen_1.or)(...props.map((p) => (0, codegen_1._)`${key} === ${p}`));
         else definedProp = codegen_1.nil;
         if (patProps.length) definedProp = (0, codegen_1.or)(definedProp, ...patProps.map((p) => (0, codegen_1._)`${(0, code_1.usePattern)(cxt, p)}.test(${key})`));
@@ -70203,7 +70237,7 @@ var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
 import { isAbsolute as isAbsolute8, relative as relative6, resolve as resolve13 } from "node:path";
-var propsSchema5 = external_exports.strictObject({
+var propsSchema6 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
   getHost: external_exports.custom((value) => typeof value === "function")
 });
@@ -70299,7 +70333,7 @@ var DefaultPrOperations = class {
   launchInode;
   getHost;
   constructor(props) {
-    const parsed = propsSchema5.parse(props);
+    const parsed = propsSchema6.parse(props);
     this.cwd = resolve13(parsed.cwd);
     this.launchRoot = realpathSync8(this.cwd);
     const launchStat = statSync7(this.launchRoot);

@@ -20,14 +20,14 @@
 
 ### 1.1 Composition: how the action uses the skill
 
-**One reviewer run, two sources of instruction.**
+**One merged review, two sources of instruction.**
 
 - **The skill supplies the method.** In action mode it returns the §7 review object and never posts. The method covers the charter, the Tier A, Tier B and holistic passes, and the rules for writing findings.
 - **The action supplies everything around the run.** That means gathering context and earlier findings (§5.1), its own rubric for the grade (`extensions.github_action`), and the poster.
-- **One session follows both and returns one review object.**
+- **One merged review object comes back.** It comes from one session that follows both, or from lens sessions that each follow both and are merged by `ReviewEnsemble.merge` (see Lens passes below). Either way the poster sees one review object.
 - **The reviewer assesses meaning; the poster enforces the contract.** The reviewer judges whether code or an answer meets a finding's resolution criteria. The poster validates the references supporting that judgment, normalizes findings (§3.2), places them (§4.4), removes duplicates, enforces authority (§5.3) and computes the outcome (§6). A qualifying person's reply is not sufficient unless it actually answers the decision.
 
-**Lens passes are allowed.** A consumer may run several independent passes (lenses) over the same head, each returning a §7 review, and merge them into one candidate review before the poster sees it. The merge is deterministic and rule-based, not another model call, so the same lenses always produce the same result:
+**Lens passes are allowed.** A consumer may run several passes (lenses) over the same head, each returning a §7 review, and merge them into one candidate review before the poster sees it. The merge is deterministic and rule-based, not another model call, so the same lenses always produce the same result. Lens passes and the verifier sit behind consumer inputs, are off by default, and a consumer adopts them only on eval evidence that they improve review quality. Two independent reviewers whose opinions are merged by judgment, by a model or by a person, are not lens passes and stay disallowed:
 
 - **Same head.** Lenses must agree on `head_sha`, `contract_version` and `schema_revision`; otherwise the merge is rejected.
 - **Duplicates.** Merging happens only across different lenses: a group never holds two findings from one lens, so a lens's own distinct findings stay separate even when they share a line and category. Two new findings from different lenses are one issue when they share `path` and kind (actionable or informational), their line ranges overlap (a file-level finding on line 0 overlaps only another line 0), and they share a `category` or their lowercased subjects have word-token Jaccard similarity of at least 0.5. The survivor is the first in lens order, then finding order.
@@ -37,7 +37,7 @@
 - **Consumer coverage.** `extensions.flight_rules` keeps the shape the skill reports. The merge unions `charterCoverage.mandates` by mandate `id`: the stricter state wins in the order `enforced`, `reviewed`, `waived`, `not_applicable`, and `files` are unioned. It unions `coverage.files` by `path`: `reviewed` beats `skipped_generated` and `skipped_binary`, which beat `not_applicable`, and `hunks_reviewed` is the maximum. `charterCoverage.charters`, `lint` and `counts` come from the primary. The primary lens must carry `extensions.flight_rules`: if it does not, the merge keeps the primary's extensions unchanged and drops the other lenses' coverage.
 - **Traceable.** Every merge reports the surviving finding's key, the keys it absorbed and the lenses involved. A finding key is the first 16 hex characters of the SHA-256 of `path|start_line|line|subject`.
 
-**The verifier is a filter, never a second reviewer.** A later pass, cheaper than a lens, checks each merged finding against the code and returns a verdict per key: `confirmed` or `rejected`. A rejection needs a reason and drops the finding. A finding with no verdict stays. A verdict for an unknown key is reported as a problem. The verifier cannot add findings or change them.
+**The verifier is a filter, never a second reviewer.** A later pass, cheaper than a lens, checks each merged finding against the code and returns a verdict per key: `confirmed` or `rejected`. A rejection needs a reason and drops the finding. A finding with no verdict stays. A verdict for an unknown key is reported as a problem. The verifier cannot add findings or change them. In strict mode it may not drop a blocking Tier A finding; such a finding stays whatever the verdict.
 
 ## 2. Finding types
 
