@@ -2,11 +2,22 @@ import { z } from "zod";
 export declare const WorkflowSchema: z.ZodEnum<{
     "execute-work": "execute-work";
     "execute-wave": "execute-wave";
+    orchestrate: "orchestrate";
     "break-down-work": "break-down-work";
     "reproduce-bug": "reproduce-bug";
     "verify-ticket": "verify-ticket";
     "remediate-review": "remediate-review";
 }>;
+/** The workflows that edit code, and so need checkout, push and worker-agent checks. */
+export declare const CodeWorkflowSchema: z.ZodEnum<{
+    "execute-work": "execute-work";
+    "execute-wave": "execute-wave";
+    orchestrate: "orchestrate";
+}>;
+/** Answers whether a workflow edits code. */
+export declare class CodeWorkflows {
+    static includes(workflow: z.infer<typeof WorkflowSchema> | undefined): boolean;
+}
 /** Optional programmatic host diagnostics; native skills do not need a runtime manifest. */
 export declare const WorkflowEvidenceSchema: z.ZodObject<{
     context: z.ZodObject<{
@@ -142,6 +153,7 @@ export declare const ReadinessOptionsSchema: z.ZodObject<{
     workflow: z.ZodOptional<z.ZodEnum<{
         "execute-work": "execute-work";
         "execute-wave": "execute-wave";
+        orchestrate: "orchestrate";
         "break-down-work": "break-down-work";
         "reproduce-bug": "reproduce-bug";
         "verify-ticket": "verify-ticket";

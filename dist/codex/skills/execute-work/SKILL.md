@@ -447,7 +447,7 @@ Give the user, in this order:
 
 - **Maximum 3 initial implementation attempts and 3 remediation attempts.** Step 8 permits one separate remediation pass after the initial run passed. Neither pass can restart its count or gain a fourth attempt; new findings at the cap go to the caller.
 - **Dispatch `code-implementation-escalated` only on iteration 3, and the verifier never escalates.** Iterations 1 and 2 dispatch `code-implementation`. A ticket that "looks hard" is not a reason to escalate early — two recorded FAILs is the only one.
-- **Never merge.** This skill opens a PR and stops. Merging is a human decision.
+- **Never merge.** This skill opens a PR and stops. Merging is a human decision; only `orchestrate` merges, and only through `flight-rules pr merge`.
 - **Never let an unverified change reach a PR.** `verified: true` is the only key that unlocks step 7.
 - **Review remediation is private and verified.** Follow step 8 and `flight-rules doc review-remediation`: triage first, then one bounded follow-up pass. Reverify the original contract and accepted fixes before publishing changes. No self-review comments, summaries, state markers or approval/hold decisions on the PR.
 - **Never tick contract checkboxes.** The `items[].done` flags are read-only to this skill; the verifier's itemized verdict is the record of what passed. A ticked box in a tracker is a claim nobody checked.

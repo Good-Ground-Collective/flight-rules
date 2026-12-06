@@ -5772,11 +5772,22 @@ import { z as z29 } from "zod";
 var WorkflowSchema = z29.enum([
   "execute-work",
   "execute-wave",
+  "orchestrate",
   "break-down-work",
   "reproduce-bug",
   "verify-ticket",
   "remediate-review"
 ]);
+var CodeWorkflowSchema = WorkflowSchema.extract([
+  "execute-work",
+  "execute-wave",
+  "orchestrate"
+]);
+var CodeWorkflows = class {
+  static includes(workflow) {
+    return CodeWorkflowSchema.safeParse(workflow).success;
+  }
+};
 var WorkflowEvidenceSchema = z29.strictObject({
   context: CallerContextSchema,
   callerCapabilities: z29.record(z29.string(), CapabilityEvidenceSchema),
@@ -5819,7 +5830,7 @@ var NodeWorkflowPreflight = class {
     const selected = WorkflowSchema.parse(workflow);
     const parsed = evidence === void 0 ? void 0 : WorkflowEvidenceSchema.parse(evidence);
     const diagnostics = new RedactedProbeDiagnostics({ env: this.env });
-    const codeWorkflow = selected === "execute-work" || selected === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(selected);
     const checks = parsed === void 0 ? [] : this.hostChecks(selected, parsed, diagnostics);
     if (codeWorkflow) {
       checks.push(await this.checkoutContext(parsed, diagnostics));
@@ -5830,7 +5841,7 @@ var NodeWorkflowPreflight = class {
     return checks;
   }
   hostChecks(selected, parsed, diagnostics) {
-    const codeWorkflow = selected === "execute-work" || selected === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(selected);
     const requiredAgents = codeWorkflow ? ["code-implementation", "code-implementation-escalated", "code-verifier", "tech-writer"] : selected === "remediate-review" ? [] : selected === "break-down-work" ? ["research-agent"] : [selected === "reproduce-bug" ? "qa-engineer" : "qa-engineer-verify"];
     const checks = [];
     const contextMatches = resolve4(parsed.context.cwd) === resolve4(this.cwd);
@@ -6135,7 +6146,7 @@ var NodeRepositoryReadiness = class {
     } catch (error) {
       checks.push(diagnostics.failure("qa-instructions", error, qaWorkflow));
     }
-    const codeWorkflow = options.workflow === "execute-work" || options.workflow === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(options.workflow);
     checks.push(
       ...await input.probe.probe({
         repo: config.repo,
@@ -10472,7 +10483,7 @@ function createFlightRules(props = {}) {
 var settingsScopes = ["user", "project", "local"];
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.19.0";
+var appVersion = false ? "0.0.0-dev" : "3.20.0";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 import { parse as parseYaml4 } from "yaml";

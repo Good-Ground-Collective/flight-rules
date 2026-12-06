@@ -589,11 +589,22 @@ var SiblingSkillRequestSchema = z8.strictObject({
 var WorkflowSchema = z9.enum([
   "execute-work",
   "execute-wave",
+  "orchestrate",
   "break-down-work",
   "reproduce-bug",
   "verify-ticket",
   "remediate-review"
 ]);
+var CodeWorkflowSchema = WorkflowSchema.extract([
+  "execute-work",
+  "execute-wave",
+  "orchestrate"
+]);
+var CodeWorkflows = class {
+  static includes(workflow) {
+    return CodeWorkflowSchema.safeParse(workflow).success;
+  }
+};
 var WorkflowEvidenceSchema = z9.strictObject({
   context: CallerContextSchema,
   callerCapabilities: z9.record(z9.string(), CapabilityEvidenceSchema),
@@ -9775,7 +9786,7 @@ var NodeWorkflowPreflight = class {
     const selected = WorkflowSchema.parse(workflow);
     const parsed = evidence === void 0 ? void 0 : WorkflowEvidenceSchema.parse(evidence);
     const diagnostics = new RedactedProbeDiagnostics({ env: this.env });
-    const codeWorkflow = selected === "execute-work" || selected === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(selected);
     const checks = parsed === void 0 ? [] : this.hostChecks(selected, parsed, diagnostics);
     if (codeWorkflow) {
       checks.push(await this.checkoutContext(parsed, diagnostics));
@@ -9786,7 +9797,7 @@ var NodeWorkflowPreflight = class {
     return checks;
   }
   hostChecks(selected, parsed, diagnostics) {
-    const codeWorkflow = selected === "execute-work" || selected === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(selected);
     const requiredAgents = codeWorkflow ? ["code-implementation", "code-implementation-escalated", "code-verifier", "tech-writer"] : selected === "remediate-review" ? [] : selected === "break-down-work" ? ["research-agent"] : [selected === "reproduce-bug" ? "qa-engineer" : "qa-engineer-verify"];
     const checks = [];
     const contextMatches = resolve9(parsed.context.cwd) === resolve9(this.cwd);
@@ -10091,7 +10102,7 @@ var NodeRepositoryReadiness = class {
     } catch (error) {
       checks.push(diagnostics.failure("qa-instructions", error, qaWorkflow));
     }
-    const codeWorkflow = options.workflow === "execute-work" || options.workflow === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(options.workflow);
     checks.push(
       ...await input.probe.probe({
         repo: config.repo,

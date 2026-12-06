@@ -1311,10 +1311,16 @@ import { z as z14 } from "zod";
 var WorkflowSchema = z14.enum([
   "execute-work",
   "execute-wave",
+  "orchestrate",
   "break-down-work",
   "reproduce-bug",
   "verify-ticket",
   "remediate-review"
+]);
+var CodeWorkflowSchema = WorkflowSchema.extract([
+  "execute-work",
+  "execute-wave",
+  "orchestrate"
 ]);
 var WorkflowEvidenceSchema = z14.strictObject({
   context: CallerContextSchema,

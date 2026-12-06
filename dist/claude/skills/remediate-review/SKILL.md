@@ -175,7 +175,7 @@ Report to the caller, in this order: attempts used; per-criterion verdicts for e
 - **Trust only named authors.** Finding markers count only from `--trusted-author` matches; `name[bot]` trusts only that bot and a bare name only a user.
 - **Never overrule the verifier.** A FAIL stays a FAIL; feed it back or stop.
 - **All git and tracker mutations go through `flight-rules`** (commit, push, thread replies, comment). Checking out the existing PR branch and read-only inspection with plain `git` or `gh` are the only exceptions.
-- **Never merge.**
+- **Never merge.** Only `orchestrate` merges, and only through `flight-rules pr merge`.
 
 ## Error handling
 
