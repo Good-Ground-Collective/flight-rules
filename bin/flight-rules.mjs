@@ -56072,8 +56072,128 @@ var MissionMarkerHook = class {
   }
 };
 
+// src/hooks/mission-stop/mission-stop-hook.ts
+import { createHash as createHash3 } from "node:crypto";
+var StopPayloadSchema = external_exports.looseObject({
+  session_id: external_exports.string().min(1),
+  hook_event_name: external_exports.literal("Stop"),
+  agent_id: external_exports.string().optional()
+});
+var MissionStopHookPropsSchema = external_exports.object({
+  markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  status: external_exports.custom((value) => typeof value === "function"),
+  deadlineMs: external_exports.number().int().positive().default(2e4),
+  maxConsecutiveBlocks: external_exports.number().int().positive().default(3),
+  listedItemLimit: external_exports.number().int().positive().default(5)
+});
+var MissionStatusDeadlineError = class extends Error {
+  name = "MissionStatusDeadlineError";
+};
+var MissionStopHook = class {
+  agentActions = new Set(missionAgentActions);
+  markers;
+  status;
+  deadlineMs;
+  maxConsecutiveBlocks;
+  listedItemLimit;
+  constructor(props) {
+    const parsed = MissionStopHookPropsSchema.parse(props);
+    this.markers = parsed.markers;
+    this.status = parsed.status;
+    this.deadlineMs = parsed.deadlineMs;
+    this.maxConsecutiveBlocks = parsed.maxConsecutiveBlocks;
+    this.listedItemLimit = parsed.listedItemLimit;
+  }
+  async handle(harness, payload) {
+    try {
+      return await this.decide(harness, payload);
+    } catch {
+      return void 0;
+    }
+  }
+  async decide(harness, payload) {
+    const parsed = StopPayloadSchema.safeParse(payload);
+    if (!parsed.success || parsed.data.agent_id !== void 0) return void 0;
+    const sessionId = parsed.data.session_id;
+    const marker = this.markers.read(harness, sessionId);
+    if (marker === void 0) return void 0;
+    const status = await this.statusWithinDeadline(marker);
+    if (status.complete) {
+      this.markers.remove(harness, sessionId);
+      return void 0;
+    }
+    if (status.next.length === 0) {
+      this.resetGuard(harness, marker);
+      return void 0;
+    }
+    const items = this.nextItems(status);
+    const fingerprint = this.fingerprint(items);
+    const blocks = fingerprint === marker.lastFingerprint ? marker.consecutiveBlocks : 0;
+    if (blocks >= this.maxConsecutiveBlocks) {
+      this.markers.update(harness, sessionId, { consecutiveBlocks: 0, lastFingerprint: fingerprint });
+      return void 0;
+    }
+    this.markers.update(harness, sessionId, { consecutiveBlocks: blocks + 1, lastFingerprint: fingerprint });
+    return { decision: "block", reason: this.reason(marker, items) };
+  }
+  resetGuard(harness, marker) {
+    if (marker.consecutiveBlocks === 0 && marker.lastFingerprint === null) return;
+    this.markers.update(harness, marker.sessionId, { consecutiveBlocks: 0, lastFingerprint: null });
+  }
+  async statusWithinDeadline(marker) {
+    let timer;
+    const deadline = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new MissionStatusDeadlineError(`mission status exceeded ${this.deadlineMs} ms`)), this.deadlineMs);
+    });
+    try {
+      return await Promise.race([this.status(marker.scope, marker.id, marker.repositoryRoot), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  nextItems(status) {
+    const ordered = [...status.mergeable, ...status.inFlight, ...status.startable];
+    return ordered.filter((item) => this.isAgentAction(item.action));
+  }
+  isAgentAction(action) {
+    return this.agentActions.has(action);
+  }
+  fingerprint(items) {
+    const lines = items.map((item) => `${item.ticket.id} ${item.action}`);
+    return createHash3("sha256").update(lines.join("\n")).digest("hex");
+  }
+  reason(marker, items) {
+    const listed = items.slice(0, this.listedItemLimit).map((item) => `#${item.ticket.id} ${item.action}`);
+    const more = items.length - listed.length;
+    const header = `Mission ${marker.scope} ${marker.id} still has work an agent can move.`;
+    const lines = listed.length > 0 ? listed.join("\n") : `Run \`flight-rules mission status ${marker.scope} ${marker.id}\` to see it.`;
+    const tail = more > 0 ? `
+and ${more} more; run \`flight-rules mission status ${marker.scope} ${marker.id}\` for the rest.` : "";
+    return `${header} Run these before stopping:
+${lines}${tail}`;
+  }
+};
+
+// src/hooks/mission-stop/operation-mission-status-reader.ts
+var OperationMissionStatusReader = class {
+  async read(scope, id, cwd) {
+    const flightRules = createFlightRules({ cwd });
+    const operations = new DefaultTrackerReadOperations({
+      getTracker: () => flightRules.tracker(),
+      getPrHost: () => flightRules.prHost(),
+      getConfig: () => flightRules.config(),
+      cwd
+    });
+    const client = new RegistryCommandOperationClient({ registry: operations.registry() });
+    return client.invoke("mission-status", { scope, id }, MissionStatusSchema);
+  }
+};
+
 // src/hooks/commands/hook/command.ts
-function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () => text5(process.stdin), getStatusRecorder = () => new SubagentStatusRecorder(), getMarkerHook = () => new MissionMarkerHook()) {
+function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () => text5(process.stdin), getStatusRecorder = () => new SubagentStatusRecorder(), getMarkerHook = () => new MissionMarkerHook(), getStopHook = () => {
+  const reader = new OperationMissionStatusReader();
+  return new MissionStopHook({ status: (scope, id, cwd) => reader.read(scope, id, cwd) });
+}) {
   const hook2 = new Command("hook").description("handlers for the plugin's Claude Code hooks");
   hook2.command("pre-bash").alias("guard-commit").description(
     "PreToolUse(Bash): block a hand-written `git commit` in a flight-rules repo, and strip Claude's attribution trailers from commit and PR commands"
@@ -56103,6 +56223,18 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
       const harness = SubagentHarnessSchema.safeParse(opts.harness);
       if (!harness.success) return;
       getMarkerHook().handle(harness.data, JSON.parse(await readStdin()));
+    } catch {
+      return;
+    }
+  });
+  hook2.command("mission-stop").description(
+    "Stop: keep a session that started a mission going while mission status has work an agent can move; Claude Code and Codex; does nothing in sessions without a mission marker, allows the stop on any error"
+  ).option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code").exitOverride().action(async (opts) => {
+    try {
+      const harness = SubagentHarnessSchema.safeParse(opts.harness);
+      if (!harness.success) return;
+      const output2 = await getStopHook().handle(harness.data, JSON.parse(await readStdin()));
+      if (output2 !== void 0) process.stdout.write(JSON.stringify(output2) + "\n");
     } catch {
       return;
     }
@@ -56623,7 +56755,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.18.0";
+var appVersion = false ? "0.0.0-dev" : "3.19.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -56800,6 +56932,11 @@ var excludedRoutes = [
     path: ["hook", "mission-marker"],
     aliases: [],
     reason: "Consumes Claude Code and Codex PostToolUse payloads and writes local mission marker files."
+  },
+  {
+    path: ["hook", "mission-stop"],
+    aliases: [],
+    reason: "Consumes Claude Code and Codex Stop payloads and answers the host with a block decision; it is the host's lifecycle hook, not a capability an MCP client calls."
   },
   {
     path: ["mission", "start"],

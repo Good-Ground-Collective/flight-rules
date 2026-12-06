@@ -10472,7 +10472,7 @@ function createFlightRules(props = {}) {
 var settingsScopes = ["user", "project", "local"];
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.18.0";
+var appVersion = false ? "0.0.0-dev" : "3.19.0";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 import { parse as parseYaml4 } from "yaml";
@@ -10715,7 +10715,7 @@ var NativePluginCompiler = class {
     const diagnostics = codexEmitter === void 0 ? [] : [...new Set(definitions.flatMap((agent) => codexEmitter.diagnostics(agent)))];
     if (target === "codex")
       diagnostics.push(
-        "Claude commit hooks are omitted; Codex gets the sub-agent status and mission marker hooks, which run once trusted through /hooks."
+        "Claude commit hooks are omitted; Codex gets the sub-agent status, mission marker and mission stop hooks, which run once trusted through /hooks."
       );
     for (const executable of ["flight-rules", "flight-rules.mjs"]) {
       if (!existsSync11(join13(this.sourceDir, "bin", executable))) {
