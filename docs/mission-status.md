@@ -17,7 +17,7 @@ It is also the `mission-status` operation, available through the SDK and MCP wit
 
 Exit status is non-zero when the status lists a dependency cycle, after the JSON has been printed.
 
-Without a pull request host (no `repo` in config) or when the host fails, the command still runs: every `pr` is `null`, a warning says `PR signals were unavailable` with the reason, and every in-progress or in-review ticket waits with `merge-state-unknown`.
+Without a pull request host (no `repo` in config) or when the host fails, the command still runs: every `pr` is `null`, a warning says `PR signals were unavailable` with the reason, and every in-progress or in-review ticket waits with `merge-state-unknown`. When a configured host fails, `todo` tickets wait too, because a pull request already opened for one cannot be ruled out; with no host configured they can still start.
 
 The status of each blocker outside the mission (from `crossEpicEdges`) is read from the tracker; while a blocker is open, its dependents stay blocked.
 

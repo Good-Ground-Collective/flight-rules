@@ -33,6 +33,9 @@ export interface MissionTicket {
   blockedBy: string[]
 }
 
+/** Whether pull request signals were read for this mission. */
+export type PullRequestSignalsState = 'available' | 'unconfigured' | 'failed'
+
 export interface MissionClassifierInput {
   scope: { kind: 'epic' | 'initiative'; id: string; title: string }
   /** Epic ids in the order the mission works them. */
@@ -44,8 +47,11 @@ export interface MissionClassifierInput {
   prs: PullRequestSignals[]
   /** Merge decision per pull request number. */
   decisions: Record<number, MergeDecision>
-  /** False when PR signals could not be read, so a ticket without a matched PR waits instead of being judged by its absence. */
-  prSignalsAvailable?: boolean
+  /**
+   * `failed` when the host was configured but its read failed, so no ticket is judged by a missing PR;
+   * `unconfigured` when there is no host, so open tickets wait but `todo` ones may still start. Defaults to `available`.
+   */
+  prSignals?: PullRequestSignalsState
 }
 
 const remediableCodes: ReadonlySet<MergeBlockerCode> = new Set([
@@ -171,6 +177,10 @@ export class MissionClassifier {
     const { ticket, status, wave, pr, input } = context
     if (status === 'done') return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
 
+    const signalsMissing = (input.prSignals ?? 'available') !== 'available'
+    if (status === 'todo' && pr === null && input.prSignals === 'failed') {
+      return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: 'pull request signals could not be read, so an existing pull request cannot be ruled out' }] }
+    }
     if (status === 'todo' && pr === null) {
       const reasons: MissionReason[] = []
       const external = ticket.blockedBy.filter((id) => !context.inScope.has(id) && input.externalBlockerStatus[id] !== 'done')
@@ -186,7 +196,7 @@ export class MissionClassifier {
     }
 
     if (pr === null) {
-      if (input.prSignalsAvailable === false) return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: 'pull request signals were unavailable' }] }
+      if (signalsMissing) return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: 'pull request signals were unavailable' }] }
       if (status === 'in-review') return { action: 'human', reasons: [{ code: 'in-review-without-pr', detail: 'ticket is in review but no pull request matches it' }] }
       return { action: 'wait', reasons: [{ code: 'no-open-pr', detail: 'ticket is in progress and has no open pull request' }] }
     }

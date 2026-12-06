@@ -6,7 +6,7 @@ import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-ho
 import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request-signals.schema.js'
 import type { TaskTracker } from '../task-tracker/task-tracker.js'
 import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
-import { MissionClassifier, type MissionClassifierInput, type MissionTicket } from './mission-classifier.js'
+import { MissionClassifier, type MissionClassifierInput, type MissionTicket, type PullRequestSignalsState } from './mission-classifier.js'
 import type { MissionStatus } from './mission-status.schema.js'
 
 const PropsSchema = z.object({
@@ -18,7 +18,7 @@ const PropsSchema = z.object({
   cwd: z.string().min(1),
 })
 
-export type MissionStatusServiceProps = z.input<typeof PropsSchema>
+export type MissionStatusReaderProps = z.input<typeof PropsSchema>
 
 /** A mission's scope after its epics were fetched and planned. */
 export interface MissionScope {
@@ -33,7 +33,7 @@ export interface MissionScope {
 interface PullRequestReadout {
   prs: PullRequestSignals[]
   decisions: Record<number, MergeDecision>
-  available: boolean
+  prSignals: PullRequestSignalsState
   warnings: string[]
 }
 
@@ -49,7 +49,7 @@ export interface MissionStatusReader {
 export class TrackerMissionStatusReader implements MissionStatusReader {
   private readonly props: z.output<typeof PropsSchema>
 
-  constructor(props: MissionStatusServiceProps) {
+  constructor(props: MissionStatusReaderProps) {
     this.props = PropsSchema.parse(props)
   }
 
@@ -70,7 +70,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
       externalBlockerStatus: externalBlockerStatus.statuses,
       prs: readout.prs,
       decisions: readout.decisions,
-      prSignalsAvailable: readout.available,
+      prSignals: readout.prSignals,
     })
   }
 
@@ -100,21 +100,21 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
   }
 
   private async readPullRequests(openIds: string[]): Promise<PullRequestReadout> {
-    const unavailable = (reason: string): PullRequestReadout => ({
+    const unavailable = (reason: string, prSignals: PullRequestSignalsState): PullRequestReadout => ({
       prs: [],
       decisions: {},
-      available: false,
+      prSignals,
       warnings: [`PR signals were unavailable: ${reason}`],
     })
 
     let host: PullRequestHost
     try {
-      if (this.props.getPrHost === undefined) return unavailable('no pull request host is configured')
+      if (this.props.getPrHost === undefined) return unavailable('no pull request host is configured', 'unconfigured')
       host = this.props.getPrHost()
     } catch (error) {
-      return unavailable(this.describe(error))
+      return unavailable(this.describe(error), 'unconfigured')
     }
-    if (openIds.length === 0) return { prs: [], decisions: {}, available: true, warnings: [] }
+    if (openIds.length === 0) return { prs: [], decisions: {}, prSignals: 'available', warnings: [] }
 
     try {
       const defaultBranch = await host.defaultBranch()
@@ -124,11 +124,11 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
       return {
         prs,
         decisions: this.decide(loaded.policy, prs),
-        available: true,
+        prSignals: 'available',
         warnings: loaded.warning === null ? [] : [loaded.warning],
       }
     } catch (error) {
-      return unavailable(this.describe(error))
+      return unavailable(this.describe(error), 'failed')
     }
   }
 

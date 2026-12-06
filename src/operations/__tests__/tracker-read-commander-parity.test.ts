@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Command } from "commander";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PullRequestHost } from "../../pr/pull-request-host/pull-request-host.js";
@@ -19,6 +22,8 @@ import type {
 import type { MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import type { OperationCliError, OperationRegistry } from "../operation-registry.js";
 import { DefaultTrackerReadOperations } from "../tracker-read-operations.js";
+
+const policyCwd = mkdtempSync(join(tmpdir(), "mission-policy-"));
 
 const ticket = (id: string, status = "open", blockedBy: string[] = []): Ticket => ({
   id,
@@ -259,6 +264,7 @@ describe("tracker read Commander parity", () => {
     const tracker = makeTracker();
     const host = makeHost();
     const registry = new DefaultTrackerReadOperations({
+      cwd: policyCwd,
       getTracker: () => tracker,
       getPrHost: () => host,
       getConfig: () => ({ inReviewStatus: "In Review" }),
@@ -301,6 +307,7 @@ describe("tracker read Commander parity", () => {
       const tracker = makeTracker();
       const host = makeHost();
       const registry = new DefaultTrackerReadOperations({
+        cwd: policyCwd,
         getTracker: () => tracker,
         getPrHost: () => host,
         getConfig: () => ({ inReviewStatus: "In Review" }),
@@ -346,6 +353,7 @@ describe("tracker read Commander parity", () => {
     });
     const host = makeHost();
     const registry = new DefaultTrackerReadOperations({
+      cwd: policyCwd,
       getTracker: () => tracker,
       getPrHost: () => host,
       getConfig: () => ({ inReviewStatus: "In Review" }),
@@ -376,6 +384,7 @@ describe("tracker read Commander parity", () => {
     const tracker = makeTracker({ getEpic: vi.fn().mockResolvedValue(cyclicEpic) });
     const host = makeHost();
     const registry = new DefaultTrackerReadOperations({
+      cwd: policyCwd,
       getTracker: () => tracker,
       getPrHost: () => host,
       getConfig: () => ({ inReviewStatus: "In Review" }),
@@ -404,6 +413,7 @@ describe("tracker read Commander parity", () => {
 describe("mission status", () => {
   const readStatus = async (tracker: TaskTracker, host: PullRequestHost | undefined) => {
     const registry = new DefaultTrackerReadOperations({
+      cwd: policyCwd,
       getTracker: () => tracker,
       ...(host === undefined
         ? {
@@ -424,6 +434,9 @@ describe("mission status", () => {
 
     const items = [...status.startable, ...status.inFlight, ...status.awaitingHuman, ...status.blocked];
     expect(items.every((item) => item.pr === null)).toBe(true);
+    const started = items.filter((item) => item.ticket.status === "in-progress" || item.ticket.status === "in-review");
+    expect(started.length).toBeGreaterThan(0);
+    expect(started.map((item) => [item.action, item.reasons[0]?.code])).toEqual(started.map(() => ["wait", "merge-state-unknown"]));
     expect(status.warnings.some((warning) => warning.startsWith("PR signals were unavailable"))).toBe(true);
     expect(status.warnings.join("\n")).toContain("repo (owner/repo) is required in config");
   });
@@ -435,6 +448,9 @@ describe("mission status", () => {
     const status = await readStatus(makeTracker(), host);
 
     expect(status.warnings.join("\n")).toContain("PR signals were unavailable: rate limited");
+    expect(status.startable).toEqual([]);
+    expect(status.inFlight.length).toBeGreaterThan(0);
+    expect(status.inFlight.every((item) => item.action === "wait" && item.reasons[0]?.code === "merge-state-unknown")).toBe(true);
   });
 
   it("keeps a dependent blocked while its blocker outside the mission is open", async () => {
@@ -482,6 +498,7 @@ describe("mission status", () => {
     const tracker = makeTracker({ getEpic: vi.fn().mockResolvedValue(cyclicEpic) });
     const host = makeHost();
     const registry = new DefaultTrackerReadOperations({
+      cwd: policyCwd,
       getTracker: () => tracker,
       getPrHost: () => host,
       getConfig: () => ({ inReviewStatus: "In Review" }),
@@ -507,6 +524,7 @@ describe("mission status", () => {
   it("sends warnings to stderr and keeps stdout to the JSON", async () => {
     const tracker = makeTracker();
     const registry = new DefaultTrackerReadOperations({
+      cwd: policyCwd,
       getTracker: () => tracker,
       getPrHost: () => {
         throw new Error("no host");

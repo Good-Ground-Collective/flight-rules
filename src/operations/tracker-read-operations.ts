@@ -17,7 +17,7 @@ import {
   type Ticket,
 } from "../tasks/task-tracker/task-tracker.js";
 import { edgeResult, TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
-import { TrackerMissionStatusReader } from "../tasks/mission-status/mission-status-service.js";
+import { TrackerMissionStatusReader } from "../tasks/mission-status/mission-status-reader.js";
 import { MissionStatusSchema } from "../tasks/mission-status/mission-status.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import {
