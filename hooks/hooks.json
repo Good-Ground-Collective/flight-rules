@@ -40,6 +40,18 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*flight-rules*)",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/flight-rules.mjs", "hook", "mission-marker", "--harness", "claude-code"],
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SubagentStop": [

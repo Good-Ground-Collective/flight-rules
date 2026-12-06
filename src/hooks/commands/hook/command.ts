@@ -1,12 +1,14 @@
 import { text } from "node:stream/consumers";
 import { Command } from "commander";
 import { PreBashHook } from "../../pre-bash/pre-bash.js";
+import { MissionMarkerHook } from "../../mission-marker/mission-marker-hook.js";
 import { SubagentHarnessSchema, SubagentStatusRecorder } from "../../subagent-status/subagent-status.js";
 
 export function createHookCommand(
   getHandler: () => PreBashHook = () => new PreBashHook(),
   readStdin: () => Promise<string> = () => text(process.stdin),
   getStatusRecorder: () => SubagentStatusRecorder = () => new SubagentStatusRecorder(),
+  getMarkerHook: () => MissionMarkerHook = () => new MissionMarkerHook(),
 ): Command {
   const hook = new Command("hook").description("handlers for the plugin's Claude Code hooks");
 
@@ -41,6 +43,23 @@ export function createHookCommand(
         getStatusRecorder().handle(harness.data, JSON.parse(await readStdin()));
       } catch {
         // A status file is never worth slowing or breaking the agent.
+        return;
+      }
+    });
+
+  hook
+    .command("mission-marker")
+    .description(
+      "PostToolUse(shell): record which session started a mission, from `flight-rules mission start` and `mission stop`, under $XDG_STATE_HOME/flight-rules/missions; Claude Code and Codex; local only, no output, never blocks",
+    )
+    .option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code")
+    .exitOverride()
+    .action(async (opts: { harness: string }) => {
+      try {
+        const harness = SubagentHarnessSchema.safeParse(opts.harness);
+        if (!harness.success) return;
+        getMarkerHook().handle(harness.data, JSON.parse(await readStdin()));
+      } catch {
         return;
       }
     });

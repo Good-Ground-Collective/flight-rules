@@ -1,6 +1,6 @@
 # Native plugin packages
 
-`NativePluginCompiler` assembles native packages under `dist/claude` and `dist/codex`. Both contain canonical skills and resources, docs, the bundled CLI and executable shim, model bindings and native manifests. Claude also contains native Markdown agent registrations and existing Claude hooks. Codex contains standalone TOML agent registrations under `.codex/agents`, the reasoning profile and `hooks/hooks.json` with the sub-agent status hooks.
+`NativePluginCompiler` assembles native packages under `dist/claude` and `dist/codex`. Both contain canonical skills and resources, docs, the bundled CLI and executable shim, model bindings and native manifests. Claude also contains native Markdown agent registrations and existing Claude hooks. Codex contains standalone TOML agent registrations under `.codex/agents`, the reasoning profile and `hooks/hooks.json` with the sub-agent status and mission marker hooks.
 
 Canonical identity lives in `adapters/plugin.json`; version comes from the root package. Skill and document bytes are copied unchanged. Agent metadata is emitted from the neutral registry, with the canonical prompt body preserved. A fresh assembly replaces the owned target tree so removed resources do not survive an earlier build. Source symlinks and a symlinked output parent fail validation before replacement.
 

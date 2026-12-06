@@ -123,7 +123,7 @@ describe("NativePluginCompiler", () => {
     }
   });
 
-  it("assembles a native Codex plugin plus standalone agents with only the sub-agent status hook and no agent discovery", () => {
+  it("assembles a native Codex plugin plus standalone agents with the sub-agent status and mission marker hooks and no agent discovery", () => {
     const sourceDir = fixture();
     const result = new NativePluginCompiler({ sourceDir }).compile("codex");
     expect(result.directory).toBe(resolve(sourceDir, "dist/codex"));
@@ -157,7 +157,7 @@ describe("NativePluginCompiler", () => {
     }
     expect(parseToml(readFileSync(join(result.directory, ".codex/config.toml"), "utf8"))).toEqual({ agents: { enabled: true } });
     expect(JSON.parse(readFileSync(join(result.directory, "diagnostics.json"), "utf8"))).toEqual(result.diagnostics);
-    expect(result.diagnostics).toContain("Claude commit hooks are omitted; Codex gets only the sub-agent status hook, which runs once trusted through /hooks.");
+    expect(result.diagnostics).toContain("Claude commit hooks are omitted; Codex gets the sub-agent status and mission marker hooks, which run once trusted through /hooks.");
     const reasoning = "adapters/codex/reasoning-tiers.json";
     expect(readFileSync(join(result.directory, reasoning), "utf8")).toBe(readFileSync(join(sourceDir, reasoning), "utf8"));
   });

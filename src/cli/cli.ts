@@ -14,6 +14,7 @@ import {
 import { DocCharterCatalog } from "../bundled-docs/charter-catalog/charter-catalog.js";
 import { createReviewCommand } from "../code-review/commands/command.js";
 import type { Config } from "../shared/config.js";
+import { createMissionCommand } from "../tasks/commands/mission/command.js";
 import { createEpicCommand } from "../tasks/commands/epic/command.js";
 import { createInitiativeCommand } from "../tasks/commands/initiative/command.js";
 import { createTicketCommand } from "../tasks/commands/ticket/command.js";
@@ -114,6 +115,7 @@ export function buildProgram(
   });
   program.addCommand(createPrCommand(operationRegistry));
   program.addCommand(createEpicCommand(tracker, prHost, config, operationRegistry));
+  program.addCommand(createMissionCommand());
   program.addCommand(createInitiativeCommand(tracker, prHost, config, operationRegistry));
   program.addCommand(createTicketCommand(tracker, operationRegistry));
   program.addCommand(createTddCommand(tracker, operationRegistry));
