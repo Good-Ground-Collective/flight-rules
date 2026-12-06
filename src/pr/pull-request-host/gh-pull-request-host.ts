@@ -14,6 +14,8 @@ import {
 import type {
   CreatedPullRequest,
   ListReviewThreadsOptions,
+  MergeOutcome,
+  MergePullRequestOptions,
   OpenPullRequest,
   PullRequestAttachOptions,
   PullRequestComment,
@@ -87,6 +89,38 @@ const replyToReviewThreadMutation = `mutation($id: ID!, $body: String!) {
     comment { id url }
   }
 }`
+
+/** Reads the merge outcome through GraphQL, since `gh pr view --json` has no merge-queue field. */
+const mergeOutcomeQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state
+      autoMergeRequest { enabledAt }
+      mergeQueueEntry { id }
+    }
+  }
+}`
+
+const GhMergeOutcomeSchema = z.object({
+  data: z.object({
+    repository: z.object({
+      pullRequest: z.object({
+        state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
+        autoMergeRequest: z.object({}).passthrough().nullable(),
+        mergeQueueEntry: z.object({}).passthrough().nullable(),
+      }),
+    }),
+  }),
+})
+
+/** gh accepted the merge call but the pull request shows neither as merged, queued nor with auto-merge on. */
+export class MergeNotConfirmedError extends Error {
+  override name = 'MergeNotConfirmedError'
+
+  constructor(props: { number: number; state: string }) {
+    super(`pull request #${props.number} is ${props.state} after the merge call; it is not merged, queued or set to auto-merge`)
+  }
+}
 
 const GhReplyToReviewThreadSchema = z.object({
   data: z.object({
@@ -263,6 +297,38 @@ export class GhPullRequestHost implements PullRequestHost {
 
   async pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus> {
     return this.signalReader.readOne(number, options)
+  }
+
+  async mergePullRequest(number: number, options: MergePullRequestOptions): Promise<MergeOutcome> {
+    await this.execFile('gh', [
+      'pr',
+      'merge',
+      String(number),
+      '--repo',
+      this.repo,
+      `--${options.method}`,
+      '--match-head-commit',
+      options.expectedHeadOid,
+      ...(options.deleteBranch ? ['--delete-branch'] : []),
+    ])
+    const [owner = '', name = ''] = this.repo.split('/')
+    const { stdout } = await this.execFile('gh', [
+      'api',
+      'graphql',
+      '-f',
+      `query=${mergeOutcomeQuery}`,
+      '-f',
+      `owner=${owner}`,
+      '-f',
+      `name=${name}`,
+      '-F',
+      `number=${number}`,
+    ])
+    const pullRequest = GhMergeOutcomeSchema.parse(JSON.parse(stdout)).data.repository.pullRequest
+    if (pullRequest.state === 'MERGED') return 'merged'
+    if (pullRequest.mergeQueueEntry !== null) return 'queued'
+    if (pullRequest.autoMergeRequest !== null) return 'auto-merge-enabled'
+    throw new MergeNotConfirmedError({ number, state: pullRequest.state })
   }
 
   async defaultBranch(): Promise<string> {

@@ -3,6 +3,8 @@ import { RepositoryMergePolicySource, type MergePolicyGit } from '../repository-
 
 class FakeGit implements MergePolicyGit {
   readonly refs: string[] = []
+  readonly fetched: string[] = []
+  fetchError: Error | null = null
   private readonly tree: string
   private readonly contents: string | Error
 
@@ -13,6 +15,10 @@ class FakeGit implements MergePolicyGit {
   async lsTree({ ref }: { ref: string }): Promise<string> {
     this.refs.push(ref)
     return this.tree
+  }
+  async fetch({ branch }: { branch: string }): Promise<void> {
+    this.fetched.push(branch)
+    if (this.fetchError) throw this.fetchError
   }
   async show(): Promise<string> {
     if (this.contents instanceof Error) throw this.contents
@@ -46,5 +52,23 @@ describe('RepositoryMergePolicySource', () => {
     const { policy, warning } = await source(git).read()
     expect(policy.mode).toBe('never')
     expect(warning).toContain('merging is disabled')
+  })
+
+  it('fetches the default branch before reading when refresh is set, and not otherwise', async () => {
+    const contents = JSON.stringify({ v: 1, mode: 'when-ready', reviewer: 'example-review-bot[bot]' })
+    const git = new FakeGit({ tree: blob, contents })
+    await source(git).read()
+    expect(git.fetched).toEqual([])
+    const result = await source(git).read({ refresh: true })
+    expect(git.fetched).toEqual(['main'])
+    expect(result.policy.mode).toBe('when-ready')
+  })
+
+  it('returns never with a warning when the refresh fetch fails', async () => {
+    const git = new FakeGit({ tree: blob, contents: JSON.stringify({ v: 1, mode: 'when-ready', reviewer: 'x' }) })
+    git.fetchError = new Error('offline')
+    const { policy, warning } = await source(git).read({ refresh: true })
+    expect(policy.mode).toBe('never')
+    expect(warning).toContain('offline')
   })
 })

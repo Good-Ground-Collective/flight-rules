@@ -4,6 +4,13 @@ import { z } from "zod";
 import { PullRequestTemplateSchema } from "../git/pr-template/pr-template.js";
 import { SemanticTypeSchema } from "../git/semantic-types.js";
 import { FindingRecordSchema } from "../code-review/review.schema.js";
+import { MergePolicyEvaluator } from "../pr/merge-policy/merge-policy-evaluator.js";
+import { MergeDecisionSchema, type MergeDecision, type MergePolicy } from "../pr/merge-policy/merge-policy.schema.js";
+import {
+  RepositoryMergePolicySource,
+  type LoadedMergePolicy,
+  type ReadMergePolicyOptions,
+} from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
@@ -11,7 +18,15 @@ import type { OperationEffect } from "./operation.schema.js";
 const propsSchema = z.strictObject({
   cwd: z.string().min(1),
   getHost: z.custom<() => PullRequestHost>((value) => typeof value === "function"),
+  getMergePolicySource: z
+    .custom<(defaultBranch: string) => MergePolicySource>((value) => typeof value === "function")
+    .optional(),
 });
+
+/** Reads the merge policy pinned to the default branch. */
+export interface MergePolicySource {
+  read(options?: ReadMergePolicyOptions): Promise<LoadedMergePolicy>;
+}
 const createInput = z.strictObject({
   type: SemanticTypeSchema,
   scope: z.string().min(1),
@@ -79,6 +94,25 @@ const pullRequestThreadsSchema = z.strictObject({
   }),
   threads: z.array(reviewThreadSchema),
 });
+const mergeInput = z.strictObject({ number: z.number().int().positive() });
+const mergePolicySummarySchema = z.strictObject({
+  mode: z.enum(["never", "when-ready"]),
+  method: z.enum(["squash", "merge", "rebase"]),
+  reviewer: z.string().nullable(),
+});
+const mergeStatusSchema = z.strictObject({
+  number: z.number().int().positive(),
+  decision: MergeDecisionSchema,
+  policy: mergePolicySummarySchema,
+  warning: z.string().nullable().describe("Set when the policy file could not be trusted and merging fell back to disabled."),
+});
+const mergeResultSchema = mergeStatusSchema.extend({
+  result: z
+    .enum(["merged", "queued", "auto-merge-enabled"])
+    .nullable()
+    .describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged."),
+});
+const noReviewer = "<none>";
 const createdSchema = z.object({ number: z.number().int().positive(), url: z.string().url() });
 const commentResultSchema = z.object({ url: z.string() });
 const openPullRequestSchema = z.object({
@@ -95,6 +129,8 @@ const reviewerResultSchema = z.object({
   failed: z.array(z.object({ login: z.string(), error: z.string() })),
 });
 
+type PartialOr<TOutput> = TOutput | { status: "partial"; data: TOutput; error: { name: string; message: string } };
+
 export interface PrOperations {
   operations(): OperationDescriptor[];
 }
@@ -110,6 +146,8 @@ export class DefaultPrOperations implements PrOperations {
   private readonly launchDevice: number;
   private readonly launchInode: number;
   private readonly getHost: () => PullRequestHost;
+  private readonly getMergePolicySource: (defaultBranch: string) => MergePolicySource;
+  private readonly evaluator = new MergePolicyEvaluator();
 
   constructor(props: z.input<typeof propsSchema>) {
     const parsed = propsSchema.parse(props);
@@ -119,6 +157,9 @@ export class DefaultPrOperations implements PrOperations {
     this.launchDevice = launchStat.dev;
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
+    this.getMergePolicySource =
+      parsed.getMergePolicySource ??
+      ((defaultBranch) => new RepositoryMergePolicySource({ cwd: this.cwd, defaultBranch }));
   }
 
   operations(): OperationDescriptor[] {
@@ -163,7 +204,47 @@ export class DefaultPrOperations implements PrOperations {
         }
         return result;
       }),
+      this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeInput, mergeStatusSchema, async (input) => {
+        const { decision, ...status } = await this.evaluate(input.number, false);
+        return { number: input.number, decision, ...status };
+      }),
+      this.descriptor("pr-merge", "Merge a pull request only when the repository merge policy says ready, pinned to the evaluated head.", effects, ["pr", "merge"], mergeInput, mergeResultSchema, async (input) => {
+        const evaluated = await this.evaluate(input.number, true);
+        const { decision } = evaluated;
+        const base = { number: input.number, ...evaluated };
+        if (decision.status === "blocked") {
+          return {
+            status: "partial" as const,
+            data: { ...base, result: null },
+            error: {
+              name: "MergeBlocked",
+              message: `merge blocked: ${decision.reasons.map(({ code }) => code).join(", ")}`,
+            },
+          };
+        }
+        const result = await this.getHost().mergePullRequest(input.number, {
+          method: decision.method,
+          expectedHeadOid: decision.headSha,
+          deleteBranch: decision.deleteBranch,
+        });
+        return { ...base, result };
+      }),
     ];
+  }
+
+  private async evaluate(
+    number: number,
+    refresh: boolean,
+  ): Promise<{ decision: MergeDecision; policy: { mode: MergePolicy["mode"]; method: MergePolicy["method"]; reviewer: string | null }; warning: string | null }> {
+    const host = this.getHost();
+    const defaultBranch = await host.defaultBranch();
+    const { policy, warning } = await this.getMergePolicySource(defaultBranch).read({ refresh });
+    const signals = await host.pullRequestSignals(number, { reviewer: policy.reviewer ?? noReviewer });
+    return {
+      decision: this.evaluator.evaluate(policy, signals),
+      policy: { mode: policy.mode, method: policy.method, reviewer: policy.reviewer ?? null },
+      warning,
+    };
   }
 
   private descriptor<TInput, TOutput>(
@@ -173,7 +254,7 @@ export class DefaultPrOperations implements PrOperations {
     path: string[],
     inputSchema: z.ZodType<TInput>,
     outputSchema: z.ZodType<TOutput>,
-    handler: (input: TInput) => TOutput | Promise<TOutput> | { status: "partial"; data: TOutput; error: { name: string; message: string } },
+    handler: (input: TInput) => PartialOr<TOutput> | Promise<PartialOr<TOutput>>,
   ): OperationDescriptor<TInput, TOutput> {
     return { id, description, effects, cli: { path, aliases: [] }, inputSchema, outputSchema, handler };
   }

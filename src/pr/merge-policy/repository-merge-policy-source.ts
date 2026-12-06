@@ -13,6 +13,8 @@ export interface MergePolicyGit {
   lsTree(input: { cwd: string; ref: string; path: string }): Promise<string>
   /** Contents of `git show <ref>:<path>`. */
   show(input: { cwd: string; ref: string; path: string }): Promise<string>
+  /** Runs `git fetch origin <branch>` so `origin/<branch>` is current. */
+  fetch(input: { cwd: string; branch: string }): Promise<void>
 }
 
 export class ExecMergePolicyGit implements MergePolicyGit {
@@ -22,6 +24,10 @@ export class ExecMergePolicyGit implements MergePolicyGit {
 
   async show({ cwd, ref, path }: { cwd: string; ref: string; path: string }): Promise<string> {
     return (await run('git', ['show', `${ref}:${path}`], { cwd, maxBuffer: 1_000_000 })).stdout
+  }
+
+  async fetch({ cwd, branch }: { cwd: string; branch: string }): Promise<void> {
+    await run('git', ['fetch', 'origin', branch], { cwd })
   }
 }
 
@@ -39,6 +45,11 @@ export interface LoadedMergePolicy {
   warning: string | null
 }
 
+export interface ReadMergePolicyOptions {
+  /** Fetches `origin/<default branch>` first, so a stale local ref cannot authorize a write; a failed fetch disables merging. */
+  refresh?: boolean
+}
+
 /** Reads the merge policy from `origin/<default branch>`, so a PR branch or local edit cannot loosen it. */
 export class RepositoryMergePolicySource {
   private readonly props: z.output<typeof PropsSchema>
@@ -47,12 +58,20 @@ export class RepositoryMergePolicySource {
     this.props = PropsSchema.parse(props)
   }
 
-  async read(): Promise<LoadedMergePolicy> {
+  async read(options: ReadMergePolicyOptions = {}): Promise<LoadedMergePolicy> {
     const { cwd, defaultBranch, git } = this.props
     const ref = `origin/${defaultBranch}`
     const input = { cwd, ref, path: mergePolicyPath }
     const never = MergePolicySchema.parse({ v: 1 })
     const fallback = (warning: string): LoadedMergePolicy => ({ policy: never, warning })
+
+    if (options.refresh === true) {
+      try {
+        await git.fetch({ cwd, branch: defaultBranch })
+      } catch (error) {
+        return fallback(`could not refresh ${ref}: ${error instanceof Error ? error.message : String(error)}; merging is disabled`)
+      }
+    }
 
     let contents: string
     try {

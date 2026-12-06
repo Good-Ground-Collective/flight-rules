@@ -847,3 +847,48 @@ describe('GhPullRequestHost.pullRequestSignals', () => {
     await expect(host.pullRequestSignals(7, { reviewer: 'rev' })).rejects.toThrow('pull request #7 was not found')
   })
 })
+
+describe('GhPullRequestHost.mergePullRequest', () => {
+  const outcome = (pullRequest: { state: string; autoMergeRequest?: object | null; mergeQueueEntry?: object | null }) =>
+    JSON.stringify({ data: { repository: { pullRequest: { autoMergeRequest: null, mergeQueueEntry: null, ...pullRequest } } } })
+  const hostWith = (stdout: string) => {
+    const calls: (readonly string[])[] = []
+    const execFileFn = vi.fn(async (_file: string, args: readonly string[]) => {
+      calls.push(args)
+      return { stdout: args[0] === 'api' ? stdout : '', stderr: '' }
+    })
+    return { host: new GhPullRequestHost({ repo: 'o/r', execFileFn }), calls }
+  }
+  const options = { method: 'squash' as const, expectedHeadOid: 'abc123', deleteBranch: true }
+
+  it('pins the head, passes the method and delete flag, and never passes --admin', async () => {
+    const { host, calls } = hostWith(outcome({ state: 'MERGED' }))
+    expect(await host.mergePullRequest(7, options)).toBe('merged')
+    expect(calls[0]).toEqual(['pr', 'merge', '7', '--repo', 'o/r', '--squash', '--match-head-commit', 'abc123', '--delete-branch'])
+    expect(calls.flat()).not.toContain('--admin')
+  })
+
+  it('omits --delete-branch when the policy does not ask for it', async () => {
+    const { host, calls } = hostWith(outcome({ state: 'MERGED' }))
+    await host.mergePullRequest(7, { ...options, method: 'rebase', deleteBranch: false })
+    expect(calls[0]).toEqual(['pr', 'merge', '7', '--repo', 'o/r', '--rebase', '--match-head-commit', 'abc123'])
+  })
+
+  it('reports queued and auto-merge-enabled from the pull request after the call', async () => {
+    expect(await hostWith(outcome({ state: 'OPEN', mergeQueueEntry: { id: 'q' } })).host.mergePullRequest(7, options)).toBe('queued')
+    expect(await hostWith(outcome({ state: 'OPEN', autoMergeRequest: { enabledAt: 'now' } })).host.mergePullRequest(7, options)).toBe('auto-merge-enabled')
+  })
+
+  it('throws when the pull request is neither merged, queued nor set to auto-merge', async () => {
+    await expect(hostWith(outcome({ state: 'OPEN' })).host.mergePullRequest(7, options)).rejects.toThrow(/not merged, queued/)
+  })
+
+  it('propagates a failed merge call without reading the outcome', async () => {
+    const execFileFn = vi.fn(async () => {
+      throw new Error('head moved')
+    })
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    await expect(host.mergePullRequest(7, options)).rejects.toThrow('head moved')
+    expect(execFileFn).toHaveBeenCalledTimes(1)
+  })
+})
