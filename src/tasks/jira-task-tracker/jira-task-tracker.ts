@@ -61,7 +61,7 @@ import type {
 } from "../task-tracker/task-tracker.js";
 
 const metadataExpandTitle = "LLM Context";
-const issueFields = "summary,status,labels,assignee,description,issuelinks,updated";
+const issueFields = "summary,status,statusCategory,labels,assignee,description,issuelinks,updated";
 const ticketFields = `${issueFields},attachment,reporter,issuetype`;
 const ideaIssueType = "Idea";
 const jpdProjectType = "product_discovery";
@@ -637,6 +637,12 @@ export class JiraTaskTracker implements TaskTracker {
     return page.issues.map((issue) => this.mapTicket(issue, blocksLinkType));
   }
 
+  /** A done-category status reads as `closed` whatever the workflow calls it; the classifier is the only interpreter. */
+  private ticketStatus(issue: JiraIssue): string {
+    if (issue.fields.status?.statusCategory?.key === "done") return "closed";
+    return issue.fields.status?.name ?? "unknown";
+  }
+
   private mapTicket(issue: JiraIssue, blocksLinkType: string): Ticket {
     const { blockedBy, blocking } = this.blockingLinks(
       issue.fields.issuelinks ?? [],
@@ -645,7 +651,7 @@ export class JiraTaskTracker implements TaskTracker {
     return {
       id: issue.key,
       size: "ticket",
-      status: issue.fields.status?.name ?? "unknown",
+      status: this.ticketStatus(issue),
       labels: issue.fields.labels ?? [],
       title: issue.fields.summary,
       body: this.extractBody(issue.fields.description),

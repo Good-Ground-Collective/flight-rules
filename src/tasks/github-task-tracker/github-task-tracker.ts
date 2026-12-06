@@ -1008,7 +1008,10 @@ export class GitHubTaskTracker implements TaskTracker {
     return {
       id: String(issue.number),
       size: "ticket",
-      status: statusLabel !== undefined ? statusLabel.slice("status:".length) : issue.state,
+      status:
+        issue.state === "closed" || statusLabel === undefined
+          ? issue.state
+          : statusLabel.slice("status:".length),
       labels,
       title: issue.title,
       body: issue.body ?? "",
