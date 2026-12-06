@@ -2,29 +2,14 @@ import { z } from "zod";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
 import { type TaskTracker } from "../tasks/task-tracker/task-tracker.js";
+import { TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import { type OperationRegistry } from "./operation-registry.js";
 declare const propsSchema: z.ZodObject<{
     getTracker: z.ZodCustom<() => TaskTracker, () => TaskTracker>;
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
-    getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inReviewStatus">, () => Pick<Config, "inReviewStatus">>>;
-}, z.core.$strip>;
-export declare const TrackerDependencyPlanSchema: z.ZodObject<{
-    waves: z.ZodArray<z.ZodArray<z.ZodObject<{
-        id: z.ZodString;
-        status: z.ZodString;
-        blockedBy: z.ZodArray<z.ZodString>;
-        epicId: z.ZodOptional<z.ZodString>;
-    }, z.core.$strip>>>;
-    cycles: z.ZodArray<z.ZodString>;
-    crossEpicEdges: z.ZodArray<z.ZodObject<{
-        ticket: z.ZodString;
-        ticketEpic: z.ZodString;
-        blockedBy: z.ZodString;
-        blockerEpic: z.ZodNullable<z.ZodString>;
-        justification: z.ZodNullable<z.ZodString>;
-    }, z.core.$strip>>;
-    warnings: z.ZodArray<z.ZodString>;
+    getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inProgressStatus" | "inReviewStatus">, () => Pick<Config, "inProgressStatus" | "inReviewStatus">>>;
+    cwd: z.ZodDefault<z.ZodString>;
 }, z.core.$strip>;
 export declare const TrackerReviewPlanSchema: z.ZodObject<{
     epic: z.ZodOptional<z.ZodObject<{
@@ -66,6 +51,7 @@ export declare const TrackerReviewPlanSchema: z.ZodObject<{
     warnings: z.ZodArray<z.ZodString>;
     cycles: z.ZodArray<z.ZodString>;
 }, z.core.$strip>;
+export { TrackerDependencyPlanSchema };
 export interface TrackerReadOperations {
     operations(): OperationDescriptor[];
 }
@@ -79,6 +65,11 @@ export declare class DefaultTrackerReadOperations implements TrackerReadOperatio
     private getTicket;
     private planEpic;
     private planInitiative;
+    private missionStatus;
+    private loadScope;
+    private loadEpicScope;
+    private loadInitiativeScope;
+    private missionTickets;
     private reviewEpic;
     private reviewInitiative;
     private reviewPlan;
@@ -87,4 +78,3 @@ export declare class DefaultTrackerReadOperations implements TrackerReadOperatio
 export declare class PullRequestHostUnavailableError extends Error {
     name: string;
 }
-export {};

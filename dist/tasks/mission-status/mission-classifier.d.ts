@@ -13,6 +13,8 @@ export interface MissionTicket {
     /** Ids this ticket is blocked by, in or out of the scope. */
     blockedBy: string[];
 }
+/** Whether pull request signals were read for this mission. */
+export type PullRequestSignalsState = 'available' | 'unconfigured' | 'failed';
 export interface MissionClassifierInput {
     scope: {
         kind: 'epic' | 'initiative';
@@ -31,6 +33,11 @@ export interface MissionClassifierInput {
     prs: PullRequestSignals[];
     /** Merge decision per pull request number. */
     decisions: Record<number, MergeDecision>;
+    /**
+     * `failed` when the host was configured but its read failed, so no ticket is judged by a missing PR;
+     * `unconfigured` when there is no host, so open tickets wait but `todo` ones may still start. Defaults to `available`.
+     */
+    prSignals?: PullRequestSignalsState;
 }
 /**
  * Puts every ticket of a mission in exactly one bucket with one action and coded reasons.
