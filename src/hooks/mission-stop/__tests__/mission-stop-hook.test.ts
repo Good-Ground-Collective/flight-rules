@@ -106,8 +106,13 @@ describe("MissionStopHook", () => {
     expect(reason).toContain("and 1 more");
   });
 
-  it("allows when only wait, human or blocked items remain", async () => {
-    const waiting = status({ inFlight: [item("1", "wait")], awaitingHuman: [item("2", "human")], blocked: [item("3", "none")] });
+  it.each<[string, Buckets]>([
+    ["wait", { inFlight: [item("1", "wait")] }],
+    ["human", { awaitingHuman: [item("2", "human")] }],
+    ["blocked", { blocked: [item("3", "none")] }],
+    ["mixed", { inFlight: [item("1", "wait")], awaitingHuman: [item("2", "human")], blocked: [item("3", "none")] }],
+  ])("allows when only %s items remain", async (_kind, buckets) => {
+    const waiting = status(buckets);
     const { hook } = setup(() => Promise.resolve(waiting));
     expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
   });
@@ -153,8 +158,8 @@ describe("MissionStopHook", () => {
     expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
   });
 
-  it.each([[undefined], ["{not json"], [{ session_id: "s1" }], [{ hook_event_name: "Stop" }], [{ session_id: "s1", hook_event_name: "SessionEnd" }]])(
-    "allows a malformed payload %j",
+  it.each([[undefined], ["{not json"], [{ session_id: "s1" }], [{ hook_event_name: "Stop" }], [{ session_id: "s1", hook_event_name: "SessionEnd" }], [{ session_id: "s1", hook_event_name: "Stop", agent_id: "worker-1" }]])(
+    "allows a malformed or sub-agent payload %j",
     async (payload) => {
       const statusFn = vi.fn<MissionStatusFunction>();
       const { hook } = setup(statusFn);

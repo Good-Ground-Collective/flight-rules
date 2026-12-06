@@ -8,6 +8,7 @@ import type { MissionMarker, MissionScope } from "../mission-marker/mission-mark
 const StopPayloadSchema = z.looseObject({
   session_id: z.string().min(1),
   hook_event_name: z.literal("Stop"),
+  agent_id: z.string().optional(),
 });
 
 export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionStatus>;
@@ -66,7 +67,7 @@ export class MissionStopHook {
 
   private async decide(harness: SubagentHarness, payload: unknown): Promise<MissionStopBlock | undefined> {
     const parsed = StopPayloadSchema.safeParse(payload);
-    if (!parsed.success) return undefined;
+    if (!parsed.success || parsed.data.agent_id !== undefined) return undefined;
 
     const sessionId = parsed.data.session_id;
     const marker = this.markers.read(harness, sessionId);

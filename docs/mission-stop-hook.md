@@ -69,7 +69,7 @@ A session that never ran `flight-rules mission start` has no file, so the Stop h
 
 ## When it blocks and allows
 
-With no marker for the payload's `session_id` the hook prints nothing and exits 0 before it loads config, builds a tracker or touches the network. With a marker it computes mission status in-process for the marker's scope and id, with config, tracker and git resolved for the marker's `repositoryRoot` rather than the hook's working directory.
+With no marker for the payload's `session_id`, or with an `agent_id` in the payload (a sub-agent's turn), the hook prints nothing and exits 0 before it loads config, builds a tracker or touches the network. With a marker it computes mission status in-process for the marker's scope and id, with config, tracker and git resolved for the marker's `repositoryRoot` rather than the hook's working directory.
 
 | Mission status | Result |
 | --- | --- |
@@ -85,7 +85,7 @@ The marker stores a fingerprint of the next items (every ticket and action that 
 
 ## Failing open
 
-The hook allows the stop, printing nothing and exiting 0, on any error: a malformed or non-Stop payload, invalid JSON, a missing config or credentials, a tracker or git failure, a marker it cannot update, or mission status taking longer than its 20 second in-process deadline. A failed status leaves the marker's loop guard as it was.
+The hook allows the stop, printing nothing and exiting 0, on any error: a malformed or non-Stop payload, invalid JSON, a missing config or credentials, a tracker or git failure, a marker it cannot update, or mission status taking longer than its 20 second in-process deadline. A failed status leaves the marker's loop guard as it was. The deadline answers early, but a tracker or `gh` call still in flight can keep the process alive until the host's 30 second timeout ends it; either way the stop is allowed.
 
 ## Host limits
 

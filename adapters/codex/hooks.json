@@ -1,5 +1,5 @@
 {
-  "description": "Keep a status file per sub-agent under $XDG_STATE_HOME/flight-rules/agents so terminal multiplexers can show in-process sub-agents",
+  "description": "Keep a status file per sub-agent under $XDG_STATE_HOME/flight-rules/agents so terminal multiplexers can show in-process sub-agents, record a session's mission marker, and keep a mission session going while work can move",
   "hooks": {
     "SubagentStart": [
       {
