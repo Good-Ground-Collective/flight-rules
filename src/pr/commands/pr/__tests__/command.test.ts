@@ -13,6 +13,7 @@ import type {
 } from '../../../pull-request-host/pull-request-host.js'
 import { createPrCommand } from '../command.js'
 import { GhPullRequestHost } from '../../../pull-request-host/gh-pull-request-host.js'
+import { MergePolicySchema } from '../../../merge-policy/merge-policy.schema.js'
 import { DefaultPrOperations } from '../../../../operations/pr-operations.js'
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from '../../../../operations/operation-registry.js'
 
@@ -26,6 +27,7 @@ const makeMockHost = (
   defaultBranch: vi.fn().mockResolvedValue('main'),
   pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),
   pullRequestSignals: vi.fn(),
+  mergePullRequest: vi.fn(),
   requestReviewers: vi.fn().mockResolvedValue({ number: 7, requested: [], failed: [] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
@@ -450,5 +452,63 @@ describe('pr request-review command', () => {
     )
     expect(output).toHaveBeenCalledWith(JSON.stringify(result) + '\n')
     output.mockRestore()
+  })
+})
+
+describe('pr merge-status and pr merge commands', () => {
+  const signals = {
+    number: 5, url: 'https://github.com/o/r/pull/5', title: 't', state: 'open' as const, isDraft: false, headSha: 'abc', headRefName: 'h', baseRefName: 'main',
+    labels: [], mergeable: 'MERGEABLE' as const, mergeStateStatus: 'CLEAN' as const, checks: [], checksTruncated: false,
+    unresolvedThreads: 0, reviewerVerdict: { sha: 'abc', outcome: 'APPROVED' as const },
+  }
+  const setup = (policy: object, warning: string | null) => {
+    const host = makeMockHost()
+    vi.mocked(host.pullRequestSignals).mockResolvedValue(signals)
+    vi.mocked(host.mergePullRequest).mockResolvedValue('merged')
+    const registry = new MapOperationRegistry({
+      operations: new DefaultPrOperations({
+        cwd: testCwd,
+        getHost: () => host,
+        getMergePolicySource: () => ({ read: async () => ({ policy: MergePolicySchema.parse(policy), warning }), originRepository: async () => 'github.com/o/r' }),
+      }).operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ['read', 'write', 'network', 'process'] }),
+    })
+    return { host, registry }
+  }
+  const capture = () => {
+    const out: string[] = []
+    const err: string[] = []
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => (out.push(String(chunk)), true))
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => (err.push(String(chunk)), true))
+    return { out, err }
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it('merge-status prints number, decision and policy as JSON', async () => {
+    const { registry } = setup({ v: 1, mode: 'when-ready', reviewer: 'bot[bot]' }, null)
+    const { out } = capture()
+    await createPrCommand(registry).parseAsync(['merge-status', '5'], { from: 'user' })
+    expect(JSON.parse(out.join(''))).toMatchObject({
+      number: 5,
+      decision: { status: 'ready', headSha: 'abc' },
+      policy: { mode: 'when-ready', method: 'squash', reviewer: 'bot[bot]' },
+    })
+  })
+
+  it('merge prints the result and sends the policy warning to stderr', async () => {
+    const { host, registry } = setup({ v: 1, mode: 'when-ready', reviewer: 'bot[bot]' }, 'be careful')
+    const { out, err } = capture()
+    await createPrCommand(registry).parseAsync(['merge', '5'], { from: 'user' })
+    expect(JSON.parse(out.join(''))).toMatchObject({ number: 5, result: 'merged' })
+    expect(err.join('')).toContain('warning: be careful')
+    expect(host.mergePullRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it('merge prints the blocked decision and exits non-zero with MergeBlocked', async () => {
+    const { host, registry } = setup({ v: 1 }, null)
+    const { out } = capture()
+    await expect(createPrCommand(registry).parseAsync(['merge', '5'], { from: 'user' })).rejects.toThrow(/policy-never/)
+    expect(JSON.parse(out.join(''))).toMatchObject({ result: null, decision: { status: 'blocked' } })
+    expect(host.mergePullRequest).not.toHaveBeenCalled()
   })
 })

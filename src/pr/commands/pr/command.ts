@@ -16,6 +16,8 @@ const propsSchema = z.strictObject({
   ),
 });
 
+const warningSchema = z.object({ warning: z.string() });
+
 type CreateOptions = {
   type: string;
   scope: string;
@@ -125,6 +127,20 @@ export class CommanderPrCommand implements PrCommandAdapter {
         await this.invokeAndPrint("pr-request-review", { number, reviewer: opts.reviewer }, command);
       });
 
+    pr.command("merge-status")
+      .exitOverride()
+      .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))
+      .action(async (number: number, _opts: unknown, command: Command) => {
+        await this.invokeAndPrint("pr-merge-status", { number }, command);
+      });
+
+    pr.command("merge")
+      .exitOverride()
+      .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))
+      .action(async (number: number, _opts: unknown, command: Command) => {
+        await this.invokeAndPrint("pr-merge", { number }, command);
+      });
+
     return pr;
   }
 
@@ -145,6 +161,8 @@ export class CommanderPrCommand implements PrCommandAdapter {
       });
     }
     process.stdout.write(`${JSON.stringify(envelope.data)}\n`);
+    const warning = warningSchema.safeParse(envelope.data);
+    if (warning.success) process.stderr.write(`warning: ${warning.data.warning}\n`);
     if (envelope.status === "partial") {
       throw new OperationCliError({
         operationId: id,

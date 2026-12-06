@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PullRequestHost } from "../../pr/pull-request-host/pull-request-host.js";
+import { MergePolicySchema } from "../../pr/merge-policy/merge-policy.schema.js";
 import { DefaultPrOperations } from "../pr-operations.js";
 import {
   LaunchOperationAccessPolicy,
@@ -30,6 +31,7 @@ const hostFixture = (): PullRequestHost => ({
   defaultBranch: vi.fn().mockResolvedValue("main"),
   pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),
   pullRequestSignals: vi.fn(),
+  mergePullRequest: vi.fn(),
   requestReviewers: vi.fn().mockResolvedValue({ number: 12, requested: ["alice"], failed: [{ login: "bob", error: "not found" }] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
@@ -42,7 +44,7 @@ const registryFor = (cwd: string, host: PullRequestHost, allowedEffects: Array<"
   });
 
 describe("shared PR operations", () => {
-  it("exposes all six routes and uses the existing host for create, comment, and list", async () => {
+  it("exposes all eight routes and uses the existing host for create, comment, and list", async () => {
     const cwd = await makeRoot();
     const host = hostFixture();
     const registry = registryFor(cwd, host);
@@ -53,6 +55,8 @@ describe("shared PR operations", () => {
       ["pr-threads", ["pr", "threads"]],
       ["pr-thread-reply", ["pr", "thread-reply"]],
       ["pr-request-review", ["pr", "request-review"]],
+      ["pr-merge-status", ["pr", "merge-status"]],
+      ["pr-merge", ["pr", "merge"]],
     ]);
     const create = await registry.invoke("pr-create", {
       type: "feat", scope: "KAN-31", description: "add support", why: "Because.", what: ["Added it."],
@@ -175,5 +179,106 @@ describe("shared PR operations", () => {
     });
     expect(host.requestReviewers).toHaveBeenCalledTimes(1);
     expect(host.requestReviewers).toHaveBeenCalledWith(12, ["alice", "bob"]);
+  });
+});
+
+const readySignals = {
+  number: 12, url: "https://github.com/o/r/pull/12", title: "t", state: "open" as const, isDraft: false,
+  headSha: "abc123", headRefName: "feat/x", baseRefName: "main", labels: [],
+  mergeable: "MERGEABLE" as const, mergeStateStatus: "CLEAN" as const,
+  checks: [{ name: "ci", status: "completed", conclusion: "success" }], checksTruncated: false,
+  unresolvedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const },
+};
+
+const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "github.com/o/r") => {
+  const cwd = await makeRoot();
+  const host = hostFixture();
+  vi.mocked(host.pullRequestSignals).mockResolvedValue(signals as never);
+  vi.mocked(host.mergePullRequest).mockResolvedValue("merged");
+  const read = vi.fn().mockResolvedValue({ policy: MergePolicySchema.parse(policy), warning });
+  const registry = new MapOperationRegistry({
+    operations: new DefaultPrOperations({ cwd, getHost: () => host, getMergePolicySource: () => ({ read, originRepository: async () => origin }) }).operations(),
+    policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
+  });
+  return { host, read, registry };
+};
+
+describe("pr merge-status and pr merge", () => {
+  const whenReady = { v: 1, mode: "when-ready", reviewer: "example-review-bot[bot]" };
+
+  it("merge-status prints the decision and policy without merging or refreshing", async () => {
+    const { host, read, registry } = await mergeRegistry(whenReady);
+    const result = await registry.invoke("pr-merge-status", { number: 12 });
+    expect(result).toEqual({
+      status: "success",
+      data: {
+        number: 12,
+        decision: { status: "ready", headSha: "abc123", method: "squash", deleteBranch: true },
+        policy: { mode: "when-ready", method: "squash", reviewer: "example-review-bot[bot]" },
+        warning: null,
+      },
+    });
+    expect(read).toHaveBeenCalledWith({ refresh: false });
+    expect(host.pullRequestSignals).toHaveBeenCalledWith(12, { reviewer: "example-review-bot[bot]" });
+    expect(host.mergePullRequest).not.toHaveBeenCalled();
+  });
+
+  it("merge refreshes the policy ref, then merges pinned to the evaluated head", async () => {
+    const { host, read, registry } = await mergeRegistry({ ...whenReady, method: "rebase", deleteBranch: false });
+    const result = await registry.invoke("pr-merge", { number: 12 });
+    expect(result).toMatchObject({ status: "success", data: { number: 12, result: "merged", decision: { status: "ready" } } });
+    expect(read).toHaveBeenCalledWith({ refresh: true });
+    expect(host.mergePullRequest).toHaveBeenCalledWith(12, { method: "rebase", expectedHeadOid: "abc123", deleteBranch: false });
+  });
+
+  it.each([["github.com/x/fork"], ["other.example/o/r"], [null]])("merge is blocked when origin (%s) is not the pull request's repository", async (origin) => {
+    const { host, registry } = await mergeRegistry(whenReady, readySignals, null, origin);
+    const result = await registry.invoke("pr-merge", { number: 12 });
+    expect(result).toMatchObject({
+      status: "partial",
+      data: { policy: { mode: "never" }, warning: expect.stringContaining("is not the pull request's repository"), result: null },
+      error: { name: "MergeBlocked" },
+    });
+    expect(host.mergePullRequest).not.toHaveBeenCalled();
+  });
+
+  it("merge reports queued and auto-merge-enabled outcomes as returned by the host", async () => {
+    const { host, registry } = await mergeRegistry(whenReady);
+    vi.mocked(host.mergePullRequest).mockResolvedValue("queued");
+    expect(await registry.invoke("pr-merge", { number: 12 })).toMatchObject({ status: "success", data: { result: "queued" } });
+    vi.mocked(host.mergePullRequest).mockResolvedValue("auto-merge-enabled");
+    expect(await registry.invoke("pr-merge", { number: 12 })).toMatchObject({ status: "success", data: { result: "auto-merge-enabled" } });
+  });
+
+  it("merge makes no merge call when blocked and names every code in a MergeBlocked error", async () => {
+    const { host, registry } = await mergeRegistry(whenReady, { ...readySignals, isDraft: true, unresolvedThreads: 2 });
+    const result = await registry.invoke("pr-merge", { number: 12 });
+    expect(result).toMatchObject({
+      status: "partial",
+      data: { number: 12, result: null, decision: { status: "blocked" } },
+      error: { name: "MergeBlocked", message: "merge blocked: draft, unresolved-threads" },
+    });
+    expect(host.mergePullRequest).not.toHaveBeenCalled();
+  });
+
+  it("mode never needs no reviewer, blocks with policy-never and carries the policy warning", async () => {
+    const { host, registry } = await mergeRegistry({ v: 1 }, { ...readySignals, reviewerVerdict: null }, "policy file is invalid");
+    const result = await registry.invoke("pr-merge", { number: 12 });
+    expect(result).toMatchObject({
+      status: "partial",
+      data: { warning: "policy file is invalid", policy: { mode: "never", reviewer: null } },
+      error: { name: "MergeBlocked" },
+    });
+    expect(vi.mocked(host.pullRequestSignals).mock.calls[0]?.[1].reviewer).toEqual(expect.any(String));
+    expect(host.mergePullRequest).not.toHaveBeenCalled();
+  });
+
+  it("denies pr merge without the write grant before any host call", async () => {
+    const cwd = await makeRoot();
+    const host = hostFixture();
+    const registry = registryFor(cwd, host, ["read", "network", "process"]);
+    expect(await registry.invoke("pr-merge", { number: 12 })).toMatchObject({ status: "error", error: { name: "OperationAccessDeniedError" } });
+    expect(host.defaultBranch).not.toHaveBeenCalled();
+    expect(host.mergePullRequest).not.toHaveBeenCalled();
   });
 });
