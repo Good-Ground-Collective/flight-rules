@@ -331,7 +331,7 @@ ${pullRequestFragment}`
 
   private isReviewer(author: GhAuthoredBody['author'], reviewer: string): boolean {
     if (author === null) return false
-    if (reviewer.endsWith('[bot]')) return author.type === 'Bot' && `${author.login}[bot]` === reviewer
+    if (reviewer.endsWith('[bot]')) return author.type === 'Bot' && `${author.login.replace(/\[bot\]$/, '')}[bot]` === reviewer
     return author.type === 'User' && author.login === reviewer
   }
 }

@@ -810,6 +810,15 @@ describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
     expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
   })
 
+  it('trusts a Bot author whose login already carries the [bot] suffix', async () => {
+    const node = signalNode(1, {
+      comments: { nodes: [{ body: stateMarker(sha), createdAt: '2026-01-03T00:00:00Z', author: author('coderabbit[bot]', 'Bot') }] },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'coderabbit[bot]' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+  })
+
   it('gives a null verdict when the newest trusted marker is malformed', async () => {
     const node = signalNode(1, {
       comments: {
