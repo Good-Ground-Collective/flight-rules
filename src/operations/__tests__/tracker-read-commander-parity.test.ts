@@ -484,13 +484,13 @@ describe("mission status", () => {
     expect(status.startable.map((item) => item.ticket.id)).toEqual(["PROJ-12"]);
   });
 
-  it("reads signals for open tickets only, with a placeholder reviewer when the policy names none", async () => {
+  it("reads signals for open tickets only, with no reviewer when the policy names none", async () => {
     const host = makeHost();
 
     await readStatus(makeTracker(), host);
 
     expect(host.pullRequestSignalsForTickets).toHaveBeenCalledWith(["PROJ-11", "PROJ-12"], {
-      reviewer: "<none>",
+      reviewer: undefined,
     });
   });
 

@@ -36,6 +36,9 @@ export type PullRequestSignals = z.infer<typeof PullRequestSignalsSchema>
 export type PullRequestStatus = Omit<PullRequestSignals, 'ticket'>
 
 export interface PullRequestSignalsOptions {
-  /** Login whose state marker counts as the review verdict; an entry ending in `[bot]` trusts only the Bot with that login. */
-  reviewer: string
+  /**
+   * Login whose state marker counts as the review verdict; an entry ending in `[bot]` trusts only the Bot with that login.
+   * Unset when the merge policy names no reviewer, so the verdict is always null.
+   */
+  reviewer?: string | undefined
 }

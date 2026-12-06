@@ -312,7 +312,8 @@ ${pullRequestFragment}`
     return bodies
   }
 
-  private readVerdict(entries: readonly GhAuthoredBody[], reviewer: string): PullRequestStatus['reviewerVerdict'] {
+  private readVerdict(entries: readonly GhAuthoredBody[], reviewer: string | undefined): PullRequestStatus['reviewerVerdict'] {
+    if (reviewer === undefined) return null
     const newestFirst = entries
       .filter((entry) => this.isReviewer(entry.author, reviewer) && entry.body.includes(stateMarkerPrefix))
       .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))

@@ -119,7 +119,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
     try {
       const defaultBranch = await host.defaultBranch()
       const loaded = await new RepositoryMergePolicySource({ cwd: this.props.cwd, defaultBranch }).read()
-      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer ?? '<none>' })
+      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer })
 
       return {
         prs,
