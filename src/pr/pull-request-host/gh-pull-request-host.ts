@@ -239,19 +239,10 @@ export class GhPullRequestHost implements PullRequestHost {
     ticketIds: readonly string[],
     options: PullRequestSignalsOptions,
   ): Promise<PullRequestSignals[]> {
-    const { stdout } = await this.execFile('gh', [
-      'pr',
-      'list',
-      '--repo',
-      this.repo,
-      '--state',
-      'all',
-      '--limit',
-      '200',
-      '--json',
-      'number,headRefName,baseRefName,title,state',
-    ])
-    const candidates = GhPullRequestStateListSchema.parse(JSON.parse(stdout)).filter((candidate) => candidate.state !== 'CLOSED')
+    const open = await this.listPullRequestsByState('open')
+    const merged = await this.listPullRequestsByState('merged')
+    const byNumber = new Map([...open, ...merged].map((candidate) => [candidate.number, candidate]))
+    const candidates = [...byNumber.values()].filter((candidate) => candidate.state !== 'CLOSED')
     const matches = this.matchTickets(candidates, ticketIds)
     if (matches.length === 0) return []
 
@@ -398,6 +389,22 @@ export class GhPullRequestHost implements PullRequestHost {
     const stderr = this.readStringProperty(err, 'stderr')?.trim()
     const text = stderr !== undefined && stderr.length > 0 ? stderr : err instanceof Error ? err.message : String(err)
     return text.split('\n')[0]?.trim() ?? text
+  }
+
+  private async listPullRequestsByState(state: 'open' | 'merged') {
+    const { stdout } = await this.execFile('gh', [
+      'pr',
+      'list',
+      '--repo',
+      this.repo,
+      '--state',
+      state,
+      '--limit',
+      '200',
+      '--json',
+      'number,headRefName,baseRefName,title,state',
+    ])
+    return GhPullRequestStateListSchema.parse(JSON.parse(stdout))
   }
 
   private matchTickets<T extends { headRefName: string; title: string }>(

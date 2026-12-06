@@ -615,7 +615,11 @@ const signalsHost = (list: unknown[], nodes: Record<number, unknown>, extra: unk
   const calls: [string, readonly string[]][] = []
   const execFileFn = vi.fn(async (file: string, args: readonly string[]) => {
     calls.push([file, args])
-    if (args[0] === 'pr') return { stdout: JSON.stringify(list), stderr: '' }
+    if (args[0] === 'pr') {
+      const wanted = { open: 'OPEN', merged: 'MERGED' }[args[args.indexOf('--state') + 1] ?? '']
+      const rows = (list as { state: string }[]).filter((row) => wanted === undefined || row.state === wanted)
+      return { stdout: JSON.stringify(rows), stderr: '' }
+    }
     const next = extra.shift()
     if (next !== undefined) return { stdout: JSON.stringify(next), stderr: '' }
     const repository: Record<string, unknown> = { defaultBranchRef: { name: 'main' } }
@@ -636,12 +640,12 @@ const listed = (number: number, state = 'OPEN', base = 'main') => ({
 const author = (login: string, type = 'User') => ({ login, type })
 
 describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
-  it('maps the GraphQL node into signals with one pr list and one query', async () => {
+  it('maps the GraphQL node into signals with an open and a merged pr list and one query', async () => {
     const { host, calls } = signalsHost([listed(1)], { 1: signalNode(1) })
     const result = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
 
-    expect(calls.map(([, args]) => args.slice(0, 2))).toEqual([['pr', 'list'], ['api', 'graphql']])
-    expect(calls[0]?.[1]).toContain('all')
+    expect(calls.map(([, args]) => args.slice(0, 2))).toEqual([['pr', 'list'], ['pr', 'list'], ['api', 'graphql']])
+    expect(calls.slice(0, 2).map(([, args]) => args[args.indexOf('--state') + 1])).toEqual(['open', 'merged'])
     expect(result).toEqual([
       {
         ticket: '42',
@@ -681,7 +685,14 @@ describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
   it('makes no GraphQL call when no PR matches', async () => {
     const { host, calls } = signalsHost([listed(1)], {})
     expect(await host.pullRequestSignalsForTickets(['99'], { reviewer: 'rev' })).toEqual([])
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('returns an open PR however many merged PRs exist', async () => {
+    const merged = Array.from({ length: 300 }, (_, i) => listed(100 + i, 'MERGED'))
+    const { host } = signalsHost([listed(1), ...merged], { 1: signalNode(1) })
+    const result = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(result.some((r) => r.number === 1 && r.state === 'open')).toBe(true)
   })
 
   it('flags truncated checks', async () => {
@@ -714,6 +725,37 @@ describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
     const { host } = signalsHost([listed(1)], { 1: node })
     const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
     expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+  })
+
+  it('orders markers by last edit time, so an edited older comment wins', async () => {
+    const node = signalNode(1, {
+      comments: {
+        nodes: [
+          { body: stateMarker(staleSha, 'CHANGES_NEEDED'), createdAt: '2026-01-05T00:00:00Z', author: author('rev') },
+          { body: stateMarker(sha), createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-09T00:00:00Z', author: author('rev') },
+        ],
+      },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+  })
+
+  it('finds the verdict when the state comment is older than 50 newer comments and asks for 100', async () => {
+    const newer = Array.from({ length: 60 }, (_, i) => ({
+      body: 'chatter',
+      createdAt: `2026-02-01T00:00:${String(i).padStart(2, '0')}Z`,
+      author: author('someone'),
+    }))
+    const node = signalNode(1, {
+      comments: { nodes: [{ body: stateMarker(sha), createdAt: '2026-01-01T00:00:00Z', author: author('rev') }, ...newer] },
+    })
+    const { host, calls } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+    const query = calls.at(-1)?.[1].find((arg) => arg.startsWith('query=')) ?? ''
+    expect(query).toContain('comments(last: 100)')
+    expect(query).toContain('reviews(last: 100)')
   })
 
   it('ignores a marker from any other author, including a user sharing a bot login', async () => {

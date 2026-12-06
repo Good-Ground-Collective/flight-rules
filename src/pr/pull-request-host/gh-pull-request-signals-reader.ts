@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { JsonReviewCodec, type ReviewCodec } from '../../code-review/review-codec.js'
+import { PullRequestNotFoundError } from './pull-request-host-errors.js'
 import type { PullRequestCheck, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
 
 type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
@@ -34,8 +35,8 @@ const pullRequestFragment = `fragment PullRequestSignals on PullRequest {
     pageInfo { hasNextPage endCursor }
     nodes { isResolved }
   }
-  reviews(last: 50) { nodes { body createdAt author { type: __typename login } } }
-  comments(last: 50) { nodes { body createdAt author { type: __typename login } } }
+  reviews(last: 100) { nodes { body createdAt updatedAt author { type: __typename login } } }
+  comments(last: 100) { nodes { body createdAt updatedAt author { type: __typename login } } }
 }`
 
 const remainingThreadsQuery = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
@@ -50,7 +51,7 @@ const remainingThreadsQuery = `query($owner: String!, $name: String!, $number: I
 }`
 
 const AuthorSchema = z.object({ type: z.string(), login: z.string() }).nullable()
-const AuthoredBodySchema = z.object({ body: z.string(), createdAt: z.string(), author: AuthorSchema })
+const AuthoredBodySchema = z.object({ body: z.string(), createdAt: z.string(), updatedAt: z.string().optional(), author: AuthorSchema })
 const ThreadPageSchema = z.object({
   pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
   nodes: z.array(z.object({ isResolved: z.boolean() })),
@@ -111,15 +112,6 @@ type GhAuthoredBody = z.infer<typeof AuthoredBodySchema>
 
 const batchSize = 25
 const stateMarkerPrefix = '<!-- code-review:state '
-
-/** The pull request number is not in the repository, so there are no signals to read. */
-export class PullRequestNotFoundError extends Error {
-  override name = 'PullRequestNotFoundError'
-
-  constructor(props: { number: number; repo: string }) {
-    super(`pull request #${props.number} was not found in ${props.repo}`)
-  }
-}
 
 /**
  * Reads what decides whether a pull request can merge (state, checks, unresolved threads,
@@ -266,7 +258,7 @@ ${pullRequestFragment}`
   private readVerdict(entries: readonly GhAuthoredBody[], reviewer: string): PullRequestStatus['reviewerVerdict'] {
     const newestFirst = entries
       .filter((entry) => this.isReviewer(entry.author, reviewer) && entry.body.includes(stateMarkerPrefix))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
 
     for (const entry of newestFirst) {
       try {
