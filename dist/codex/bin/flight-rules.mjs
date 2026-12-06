@@ -15916,23 +15916,23 @@ function isRecursiveSchema(inst) {
   return isRecursive(inst, /* @__PURE__ */ new Set(), true) !== NONE;
 }
 function bucketFor(state, inst) {
-  let bucket = state.buckets.get(inst);
-  if (!bucket) {
-    bucket = /* @__PURE__ */ new WeakMap();
-    state.buckets.set(inst, bucket);
+  let bucket2 = state.buckets.get(inst);
+  if (!bucket2) {
+    bucket2 = /* @__PURE__ */ new WeakMap();
+    state.buckets.set(inst, bucket2);
   }
-  return bucket;
+  return bucket2;
 }
 var handoff;
 var open = [];
 var memo = {
   alloc(_inst, payload, empty2) {
-    const bucket = handoff;
-    if (!bucket)
+    const bucket2 = handoff;
+    if (!bucket2)
       return empty2;
     handoff = void 0;
     const entry = { value: empty2, issues: null };
-    bucket.set(payload.value, entry);
+    bucket2.set(payload.value, entry);
     open.push(entry);
     return empty2;
   },
@@ -15982,15 +15982,15 @@ var memo = {
           state = { buckets: /* @__PURE__ */ new WeakMap(), backEdges: void 0 };
           ctx[STATE] = state;
         }
-        let bucket;
+        let bucket2;
         if (lastCtx === ctx) {
-          bucket = lastBucket;
+          bucket2 = lastBucket;
         } else {
-          bucket = bucketFor(state, inst);
+          bucket2 = bucketFor(state, inst);
           lastCtx = ctx;
-          lastBucket = bucket;
+          lastBucket = bucket2;
         }
-        const hit = bucket.get(input2);
+        const hit = bucket2.get(input2);
         if (hit) {
           payload.value = hit.value;
           if (hit.issues) {
@@ -16003,7 +16003,7 @@ var memo = {
           }
           return payload;
         }
-        handoff = bucket;
+        handoff = bucket2;
         const depth = open.length;
         const result = base(payload, ctx);
         handoff = void 0;
@@ -51916,11 +51916,598 @@ var PrecedenceBodyFormatDetector = class {
 };
 var bodyFormatDetector = new PrecedenceBodyFormatDetector();
 
+// src/operations/tracker-dependency-plan.schema.ts
+var edgeResult = external_exports.object({
+  ticket: external_exports.string(),
+  ticketEpic: external_exports.string(),
+  blockedBy: external_exports.string(),
+  blockerEpic: external_exports.string().nullable(),
+  justification: external_exports.string().nullable()
+});
+var planTicket = external_exports.object({
+  id: external_exports.string(),
+  status: external_exports.string(),
+  blockedBy: external_exports.array(external_exports.string()),
+  epicId: external_exports.string().optional()
+});
+var dependencyPlan = external_exports.object({
+  waves: external_exports.array(external_exports.array(planTicket)),
+  cycles: external_exports.array(external_exports.string())
+});
+var TrackerDependencyPlanSchema = dependencyPlan.extend({
+  crossEpicEdges: external_exports.array(edgeResult),
+  warnings: external_exports.array(external_exports.string())
+});
+
+// src/pr/merge-policy/merge-policy-evaluator.ts
+var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "merge-state-blocked"]);
+var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
+var MergePolicyEvaluator = class {
+  evaluate(policy, signals) {
+    const reasons = [];
+    const block = (code2, detail, human = humanCodes.has(code2)) => {
+      reasons.push({ code: code2, detail, clearedBy: human ? "human" : "agent" });
+    };
+    if (policy.mode === "never") block("policy-never", 'the repository merge policy mode is "never"');
+    if (signals.state !== "open") block("not-open", `pull request is ${signals.state}`);
+    if (signals.isDraft) block("draft", "pull request is a draft");
+    const holds = new Set(policy.holdLabels.map((label) => label.toLowerCase()));
+    const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
+    if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
+    const verdict = signals.reviewerVerdict;
+    if (verdict === null) {
+      block("no-reviewer-verdict", "no reviewer verdict marker found");
+    } else {
+      if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
+      if (verdict.outcome !== "APPROVED") {
+        block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
+      }
+    }
+    const pending = signals.checks.filter((check2) => check2.status !== "completed");
+    if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check2) => check2.name).join(", ")}`);
+    const failed = signals.checks.filter(
+      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.isReviewerCheck(check2.name, policy.reviewer))
+    );
+    if (failed.length > 0) {
+      block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
+    }
+    if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
+    if (signals.unresolvedThreads > 0) block("unresolved-threads", `${signals.unresolvedThreads} unresolved review thread(s)`);
+    if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
+    if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
+      block("merge-state-unknown", "GitHub has not computed the merge state yet");
+    }
+    const state = signals.mergeStateStatus;
+    if (state === "BEHIND") block("behind", "branch is behind its base");
+    if (state === "BLOCKED") block("merge-state-blocked", "branch protection blocks the merge");
+    if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
+    if (state === "UNSTABLE" && failed.length === 0) block("checks-failed", "merge state is UNSTABLE");
+    if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
+    if (reasons.length > 0) return { status: "blocked", reasons };
+    return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
+  }
+  /**
+   * The policy names the reviewer by login, not by check, so a skipped check is treated as the reviewer's own when
+   * its name mentions "review" or the reviewer login; a skipped review job must never pass for a review.
+   */
+  isReviewerCheck(name, reviewer) {
+    const lower = name.toLowerCase();
+    if (lower.includes("review")) return true;
+    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
+    return login !== void 0 && login !== "" && lower.includes(login);
+  }
+};
+
+// src/pr/merge-policy/repository-merge-policy-source.ts
+import { execFile as execFile7 } from "node:child_process";
+import { promisify as promisify7 } from "node:util";
+
+// src/pr/merge-policy/merge-policy.schema.ts
+var MergePolicySchema = external_exports.strictObject({
+  v: external_exports.literal(1),
+  mode: external_exports.enum(["never", "when-ready"]).default("never").describe("`never` blocks every merge; `when-ready` allows a merge once every readiness rule holds."),
+  reviewer: external_exports.string().min(1).optional().describe("Login whose state marker is the review verdict; required for `when-ready`."),
+  holdLabels: external_exports.array(external_exports.string()).default(["hold", "do-not-merge"]).describe("Labels that block a merge, matched case-insensitively."),
+  method: external_exports.enum(["squash", "merge", "rebase"]).default("squash"),
+  deleteBranch: external_exports.boolean().default(true)
+}).refine((policy) => policy.mode !== "when-ready" || policy.reviewer !== void 0, {
+  message: "`reviewer` is required when `mode` is `when-ready`",
+  path: ["reviewer"]
+});
+var MergeBlockerCodeSchema = external_exports.enum([
+  "policy-never",
+  "not-open",
+  "draft",
+  "hold-label",
+  "no-reviewer-verdict",
+  "verdict-not-approved",
+  "verdict-stale",
+  "checks-pending",
+  "checks-failed",
+  "checks-truncated",
+  "unresolved-threads",
+  "conflicting",
+  "merge-state-unknown",
+  "merge-state-blocked",
+  "behind"
+]);
+var MergeBlockerSchema = external_exports.object({
+  code: MergeBlockerCodeSchema,
+  detail: external_exports.string(),
+  clearedBy: external_exports.enum(["human", "agent"]).describe("`human` when only a person can clear the blocker; `agent` when an agent can fix it or waiting will.")
+});
+var MergeDecisionSchema = external_exports.discriminatedUnion("status", [
+  external_exports.object({
+    status: external_exports.literal("ready"),
+    headSha: external_exports.string(),
+    method: external_exports.enum(["squash", "merge", "rebase"]),
+    deleteBranch: external_exports.boolean()
+  }),
+  external_exports.object({
+    status: external_exports.literal("blocked"),
+    reasons: external_exports.array(MergeBlockerSchema).min(1).describe("Every failed rule, not only the first.")
+  })
+]);
+
+// src/pr/merge-policy/repository-merge-policy-source.ts
+var run2 = promisify7(execFile7);
+var mergePolicyPath = ".github/agent-merge-policy.json";
+var ExecMergePolicyGit = class {
+  async lsTree({ cwd, ref, path: path3 }) {
+    return (await run2("git", ["ls-tree", "-z", ref, "--", path3], { cwd })).stdout;
+  }
+  async show({ cwd, ref, path: path3 }) {
+    return (await run2("git", ["show", `${ref}:${path3}`], { cwd, maxBuffer: 1e6 })).stdout;
+  }
+  async fetch({ cwd, branch }) {
+    await run2("git", ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd });
+  }
+  async originUrl({ cwd }) {
+    return (await run2("git", ["remote", "get-url", "origin"], { cwd })).stdout.trim();
+  }
+};
+var PropsSchema3 = external_exports.object({
+  cwd: external_exports.string().min(1),
+  defaultBranch: external_exports.string().min(1),
+  git: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new ExecMergePolicyGit())
+});
+var RepositoryMergePolicySource = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema3.parse(props);
+  }
+  async originRepository() {
+    let url2;
+    try {
+      url2 = await this.props.git.originUrl({ cwd: this.props.cwd });
+    } catch {
+      return null;
+    }
+    const match = /^(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url2) ?? /^(?:[^@/\s]+@)?([^/:\s]+):([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url2);
+    return match ? `${match[1]}/${match[2]}/${match[3]}`.toLowerCase() : null;
+  }
+  async read(options = {}) {
+    const { cwd, defaultBranch, git } = this.props;
+    const ref = `refs/remotes/origin/${defaultBranch}`;
+    const input2 = { cwd, ref, path: mergePolicyPath };
+    const never2 = MergePolicySchema.parse({ v: 1 });
+    const fallback = (warning) => ({ policy: never2, warning });
+    if (options.refresh === true) {
+      try {
+        await git.fetch({ cwd, branch: defaultBranch });
+      } catch (error62) {
+        return fallback(`could not refresh ${ref}: ${error62 instanceof Error ? error62.message : String(error62)}; merging is disabled`);
+      }
+    }
+    let contents;
+    try {
+      const tree = await git.lsTree(input2);
+      if (!tree) return { policy: never2, warning: null };
+      if (!/^100(?:644|755) blob [a-f0-9]+\t/.test(tree)) {
+        return fallback(`${mergePolicyPath} at ${ref} is not a regular file; merging is disabled`);
+      }
+      contents = await git.show(input2);
+    } catch (error62) {
+      return fallback(`could not read ${mergePolicyPath} at ${ref}: ${error62 instanceof Error ? error62.message : String(error62)}; merging is disabled`);
+    }
+    let json2;
+    try {
+      json2 = JSON.parse(contents);
+    } catch {
+      return fallback(`${mergePolicyPath} at ${ref} is not valid JSON; merging is disabled`);
+    }
+    const parsed = MergePolicySchema.safeParse(json2);
+    if (!parsed.success) {
+      const issue2 = parsed.error.issues[0];
+      return fallback(`${mergePolicyPath} at ${ref} is invalid (${issue2?.path.join(".") || "root"}: ${issue2?.message}); merging is disabled`);
+    }
+    return { policy: parsed.data, warning: null };
+  }
+};
+
+// src/tasks/mission-status/mission-status.schema.ts
+var missionActions = ["start", "merge", "remediate", "close", "wait", "human", "none"];
+var missionAgentActions = ["start", "merge", "remediate", "close"];
+var missionBuckets = ["startable", "inFlight", "mergeable", "awaitingHuman", "blocked", "done"];
+var missionBucketLimit = 200;
+var missionReasonLimit = 8;
+var missionDetailLimit = 200;
+var missionWarningLimit = 50;
+var missionWarningLength = 500;
+var missionCycleLimit = 50;
+var missionWaveLimit = 1e3;
+var MissionActionSchema = external_exports.enum(missionActions);
+var MissionReasonCodeSchema = external_exports.enum([
+  ...MergeBlockerCodeSchema.options,
+  "policy-ready",
+  "ready-to-start",
+  "ticket-done",
+  "no-open-pr",
+  "in-review-without-pr",
+  "external-blocker",
+  "epic-not-in-flight",
+  "waiting-on-blocker",
+  "merged-pending-close"
+]);
+var TicketIdSchema = external_exports.string().min(1).max(64);
+var MissionItemSchema = external_exports.object({
+  ticket: external_exports.object({
+    id: TicketIdSchema,
+    title: external_exports.string().min(1).max(500),
+    status: external_exports.enum(["todo", "in-progress", "in-review", "done"]).describe("Normalized across trackers."),
+    epicId: TicketIdSchema
+  }),
+  wave: external_exports.number().int().min(0).max(missionWaveLimit).describe("Never negative: a done ticket is wave 0; a ticket in or behind a dependency cycle is one past the last planned wave."),
+  action: MissionActionSchema,
+  pr: external_exports.object({
+    number: external_exports.number().int().min(1).max(2147483647),
+    url: external_exports.string().min(1).max(512),
+    state: external_exports.enum(["open", "merged", "closed"]),
+    isDraft: external_exports.boolean(),
+    headSha: external_exports.string().min(1).max(64),
+    baseRefName: external_exports.string().min(1).max(256)
+  }).nullable().describe("Null when no pull request matches the ticket. With several matches, an open one beats a merged one, then the highest number wins."),
+  reasons: external_exports.array(external_exports.object({ code: MissionReasonCodeSchema, detail: external_exports.string().max(missionDetailLimit) })).min(1).max(missionReasonLimit)
+});
+var bucket = external_exports.array(MissionItemSchema).max(missionBucketLimit);
+var MissionCrossEpicEdgeSchema = TrackerDependencyPlanSchema.shape.crossEpicEdges.element.extend({
+  ticket: TicketIdSchema,
+  ticketEpic: TicketIdSchema,
+  blockedBy: TicketIdSchema,
+  blockerEpic: TicketIdSchema.nullable(),
+  justification: external_exports.string().max(1e3).nullable()
+});
+var MissionStatusSchema = external_exports.object({
+  v: external_exports.literal(1),
+  scope: external_exports.object({ kind: external_exports.enum(["epic", "initiative"]), id: TicketIdSchema, title: external_exports.string().min(1).max(500) }),
+  epicInFlight: TicketIdSchema.nullable().describe("Null when no epic has open tickets."),
+  complete: external_exports.boolean().describe("True only when every ticket is done."),
+  next: external_exports.array(external_exports.enum(missionAgentActions)).describe("The sorted set of `start`, `merge`, `remediate` and `close` present."),
+  counts: external_exports.object({
+    startable: external_exports.number().int().min(0),
+    inFlight: external_exports.number().int().min(0),
+    mergeable: external_exports.number().int().min(0),
+    awaitingHuman: external_exports.number().int().min(0),
+    blocked: external_exports.number().int().min(0),
+    done: external_exports.number().int().min(0)
+  }),
+  startable: bucket,
+  inFlight: bucket,
+  mergeable: bucket,
+  awaitingHuman: bucket,
+  blocked: bucket,
+  done: bucket,
+  cycles: external_exports.array(external_exports.array(TicketIdSchema).max(missionBucketLimit)).max(missionCycleLimit).describe("One sorted id list per strongly connected component of the blocked-by graph among open tickets, ordered by first id."),
+  crossEpicEdges: external_exports.array(MissionCrossEpicEdgeSchema).max(missionBucketLimit),
+  warnings: external_exports.array(external_exports.string().max(missionWarningLength)).max(missionWarningLimit)
+});
+
+// src/tasks/mission-status/mission-classifier.ts
+var remediableCodes = /* @__PURE__ */ new Set([
+  "unresolved-threads",
+  "verdict-not-approved",
+  "conflicting",
+  "behind",
+  "checks-failed",
+  "draft"
+]);
+var humanCodes2 = /* @__PURE__ */ new Set(["checks-truncated"]);
+var bucketOf = {
+  start: "startable",
+  merge: "mergeable",
+  remediate: "inFlight",
+  close: "inFlight",
+  wait: "inFlight",
+  human: "awaitingHuman"
+};
+var MissionClassifier = class {
+  statuses;
+  constructor(props = {}) {
+    this.statuses = new TicketStatusClassifier(props);
+  }
+  classify(input2) {
+    const warnings = [];
+    const statusOf = new Map(input2.tickets.map((ticket) => [ticket.id, this.statuses.classify(ticket.status)]));
+    const inScope = new Set(input2.tickets.map((ticket) => ticket.id));
+    const isOpen = (id) => statusOf.get(id) !== "done";
+    const openIds = input2.tickets.filter((ticket) => isOpen(ticket.id)).map((ticket) => ticket.id);
+    const waveOf = /* @__PURE__ */ new Map();
+    input2.plan.waves.forEach((wave, index2) => wave.forEach((planned) => waveOf.set(planned.id, index2)));
+    const cycleWave = input2.plan.waves.length;
+    const epicInFlight = this.epicInFlight(input2, statusOf);
+    const cycles = this.cycles(input2.tickets, new Set(openIds));
+    const items = input2.tickets.map((ticket) => {
+      const status = statusOf.get(ticket.id) ?? "todo";
+      const wave = status === "done" ? 0 : Math.min(waveOf.get(ticket.id) ?? cycleWave, missionWaveLimit);
+      const pr = this.pickPullRequest(ticket.id, input2.prs, warnings);
+      const { action, reasons } = this.decide({ ticket, status, wave, pr, input: input2, inScope, isOpen, epicInFlight });
+      return {
+        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId },
+        wave,
+        action,
+        pr: pr === null ? null : { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft, headSha: pr.headSha, baseRefName: pr.baseRefName },
+        reasons: reasons.slice(0, missionReasonLimit).map((reason) => ({ code: reason.code, detail: this.fit(reason.detail, missionDetailLimit, reason.code) }))
+      };
+    });
+    items.sort((a, b) => a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id));
+    const grouped = { startable: [], inFlight: [], mergeable: [], awaitingHuman: [], blocked: [], done: [] };
+    for (const item of items) grouped[this.bucketFor(item)].push(item);
+    const present = new Set(items.map((item) => item.action));
+    const next = missionAgentActions.filter((action) => present.has(action)).sort();
+    for (const name of missionBuckets) {
+      if (grouped[name].length > missionBucketLimit) {
+        warnings.push(`bucket ${name} has ${grouped[name].length} tickets; only the first ${missionBucketLimit} are listed`);
+        grouped[name] = grouped[name].slice(0, missionBucketLimit);
+      }
+    }
+    const validEdges = input2.plan.crossEpicEdges.filter((edge) => MissionCrossEpicEdgeSchema.safeParse({ ...edge, justification: null }).success);
+    if (validEdges.length < input2.plan.crossEpicEdges.length) {
+      warnings.push(`${input2.plan.crossEpicEdges.length - validEdges.length} cross-epic edges have an empty or over-long id and are not listed`);
+    }
+    const edges = validEdges.slice(0, missionBucketLimit).map((edge) => ({ ...edge, justification: edge.justification === null ? null : edge.justification.slice(0, 1e3) }));
+    if (validEdges.length > edges.length) warnings.push(`${validEdges.length} cross-epic edges found; only the first ${missionBucketLimit} are listed`);
+    const limitedCycles = cycles.slice(0, missionCycleLimit).map((cycle) => {
+      if (cycle.length > missionBucketLimit) warnings.push(`a dependency cycle has ${cycle.length} tickets; only the first ${missionBucketLimit} are listed`);
+      return cycle.slice(0, missionBucketLimit);
+    });
+    if (cycles.length > limitedCycles.length) warnings.push(`${cycles.length} dependency cycles found; only the first ${missionCycleLimit} are listed`);
+    return MissionStatusSchema.parse({
+      v: 1,
+      scope: { kind: input2.scope.kind, id: input2.scope.id, title: this.fit(input2.scope.title, 500, input2.scope.id) },
+      epicInFlight,
+      complete: items.every((item) => item.ticket.status === "done"),
+      next,
+      counts: {
+        startable: grouped.startable.length,
+        inFlight: grouped.inFlight.length,
+        mergeable: grouped.mergeable.length,
+        awaitingHuman: grouped.awaitingHuman.length,
+        blocked: grouped.blocked.length,
+        done: grouped.done.length
+      },
+      ...grouped,
+      cycles: limitedCycles,
+      crossEpicEdges: edges,
+      warnings: this.limitWarnings([...warnings, ...input2.plan.warnings])
+    });
+  }
+  decide(context) {
+    const { ticket, status, wave, pr, input: input2 } = context;
+    if (status === "done") return { action: "none", reasons: [{ code: "ticket-done", detail: "ticket is done" }] };
+    const signalsMissing = (input2.prSignals ?? "available") !== "available";
+    if (status === "todo" && pr === null && input2.prSignals === "failed") {
+      return { action: "wait", reasons: [{ code: "merge-state-unknown", detail: "pull request signals could not be read, so an existing pull request cannot be ruled out" }] };
+    }
+    if (status === "todo" && pr === null) {
+      const reasons2 = [];
+      const external = ticket.blockedBy.filter((id) => !context.inScope.has(id) && input2.externalBlockerStatus[id] !== "done");
+      if (external.length > 0) reasons2.push({ code: "external-blocker", detail: `open blocker outside the mission: ${external.join(", ")}` });
+      const internal = ticket.blockedBy.filter((id) => context.inScope.has(id) && context.isOpen(id));
+      if (internal.length > 0) reasons2.push({ code: "waiting-on-blocker", detail: `waiting on open ticket(s): ${internal.join(", ")}` });
+      else if (wave > 0) reasons2.push({ code: "waiting-on-blocker", detail: "waiting on a ticket that is itself blocked or in a dependency cycle" });
+      if (wave === 0 && context.epicInFlight !== ticket.epicId) {
+        reasons2.push({ code: "epic-not-in-flight", detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight ?? "none"})` });
+      }
+      if (reasons2.length === 0) return { action: "start", reasons: [{ code: "ready-to-start", detail: "wave 0, no open blocker, epic is in flight" }] };
+      return { action: "none", reasons: reasons2 };
+    }
+    if (pr === null) {
+      if (signalsMissing) return { action: "wait", reasons: [{ code: "merge-state-unknown", detail: "pull request signals were unavailable" }] };
+      if (status === "in-review") return { action: "human", reasons: [{ code: "in-review-without-pr", detail: "ticket is in review but no pull request matches it" }] };
+      return { action: "wait", reasons: [{ code: "no-open-pr", detail: "ticket is in progress and has no open pull request" }] };
+    }
+    if (pr.state === "merged") return { action: "close", reasons: [{ code: "merged-pending-close", detail: `pull request #${pr.number} is merged; ticket is still open` }] };
+    const decision = input2.decisions[pr.number];
+    if (decision === void 0) return { action: "wait", reasons: [{ code: "merge-state-unknown", detail: `no merge decision supplied for #${pr.number}` }] };
+    if (decision.status === "ready") return { action: "merge", reasons: [{ code: "policy-ready", detail: `#${pr.number} is ready to merge at ${decision.headSha}` }] };
+    const reasons = decision.reasons.map((reason) => ({ code: reason.code, detail: reason.detail }));
+    return { action: this.actionFor(decision.reasons), reasons };
+  }
+  /** Any human-cleared reason means a person decides; else any fixable reason means remediate; else waiting will clear it. */
+  actionFor(reasons) {
+    if (reasons.some((reason) => reason.clearedBy === "human" || humanCodes2.has(reason.code))) return "human";
+    const fixable = reasons.some(
+      (reason) => remediableCodes.has(reason.code) && (reason.code !== "verdict-not-approved" || reason.detail.includes("CHANGES_NEEDED"))
+    );
+    return fixable ? "remediate" : "wait";
+  }
+  /** An open pull request beats a merged one, then the highest number wins; closed ones never count. */
+  pickPullRequest(ticketId, prs, warnings) {
+    const matches = prs.filter((pr) => pr.ticket === ticketId && pr.state !== "closed");
+    const best = [...matches].sort((a, b) => Number(b.state === "open") - Number(a.state === "open") || b.number - a.number)[0];
+    if (best === void 0) return null;
+    if (matches.length > 1) warnings.push(`ticket ${ticketId} matches ${matches.length} pull requests; using #${best.number}`);
+    return best;
+  }
+  /** The earliest epic with a started-but-open ticket, else the first epic with an open ticket. */
+  epicInFlight(input2, statusOf) {
+    const order = [...input2.epicOrder];
+    for (const epic of [...new Set(input2.tickets.map((ticket) => ticket.epicId))].sort((a, b) => this.compareIds(a, b))) {
+      if (!order.includes(epic)) order.push(epic);
+    }
+    const open2 = (epic, started) => input2.tickets.some((ticket) => {
+      const status = statusOf.get(ticket.id);
+      return ticket.epicId === epic && (started ? status === "in-progress" || status === "in-review" : status !== "done");
+    });
+    return order.find((epic) => open2(epic, true)) ?? order.find((epic) => open2(epic, false)) ?? null;
+  }
+  /** Tarjan's strongly connected components over blocked-by edges among open tickets; keeps real cycles only. */
+  cycles(tickets, open2) {
+    const edges = new Map(tickets.filter((ticket) => open2.has(ticket.id)).map((ticket) => [ticket.id, ticket.blockedBy.filter((id) => open2.has(id))]));
+    const index2 = /* @__PURE__ */ new Map();
+    const low = /* @__PURE__ */ new Map();
+    const stack = [];
+    const onStack = /* @__PURE__ */ new Set();
+    const found = [];
+    let counter = 0;
+    const visit2 = (id) => {
+      index2.set(id, counter);
+      low.set(id, counter);
+      counter += 1;
+      stack.push(id);
+      onStack.add(id);
+      for (const next of edges.get(id) ?? []) {
+        if (!index2.has(next)) {
+          visit2(next);
+          low.set(id, Math.min(low.get(id) ?? 0, low.get(next) ?? 0));
+        } else if (onStack.has(next)) {
+          low.set(id, Math.min(low.get(id) ?? 0, index2.get(next) ?? 0));
+        }
+      }
+      if (low.get(id) !== index2.get(id)) return;
+      const component = [];
+      let member;
+      do {
+        member = stack.pop();
+        if (member === void 0) break;
+        onStack.delete(member);
+        component.push(member);
+      } while (member !== id);
+      const selfLoop = component.length === 1 && (edges.get(id) ?? []).includes(id);
+      if (component.length > 1 || selfLoop) found.push(component.sort((a, b) => this.compareIds(a, b)));
+    };
+    for (const id of edges.keys()) if (!index2.has(id)) visit2(id);
+    return found.sort((a, b) => this.compareIds(a[0] ?? "", b[0] ?? ""));
+  }
+  bucketFor(item) {
+    if (item.action !== "none") return bucketOf[item.action];
+    return item.ticket.status === "done" ? "done" : "blocked";
+  }
+  /** Numeric when both ids are all digits, else lexical, so Jira keys sort stably. */
+  compareIds(a, b) {
+    if (/^\d+$/.test(a) && /^\d+$/.test(b)) return Number(a) - Number(b) || (a < b ? -1 : a > b ? 1 : 0);
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  fit(text6, max, fallback) {
+    const trimmed = text6.trim() === "" ? fallback : text6;
+    return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}\u2026`;
+  }
+  limitWarnings(warnings) {
+    const fitted = warnings.map((warning) => this.fit(warning, missionWarningLength, "warning"));
+    if (fitted.length <= missionWarningLimit) return fitted;
+    return [...fitted.slice(0, missionWarningLimit - 1), `${fitted.length - missionWarningLimit + 1} more warnings omitted`];
+  }
+};
+
+// src/tasks/mission-status/mission-status-reader.ts
+var PropsSchema4 = external_exports.object({
+  getTracker: external_exports.custom((value) => typeof value === "function"),
+  getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getConfig: external_exports.custom((value) => typeof value === "function").optional(),
+  cwd: external_exports.string().min(1)
+});
+var TrackerMissionStatusReader = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema4.parse(props);
+  }
+  async read(scope) {
+    const config2 = this.props.getConfig?.() ?? {};
+    const statuses = new TicketStatusClassifier(config2);
+    const openIds = scope.tickets.filter((ticket) => statuses.classify(ticket.status) !== "done").map((ticket) => ticket.id);
+    const externalBlockerStatus = await this.externalBlockerStatus(scope, statuses);
+    const readout = await this.readPullRequests(openIds);
+    const classifier = new MissionClassifier(config2);
+    return classifier.classify({
+      scope: { kind: scope.kind, id: scope.id, title: scope.title },
+      epicOrder: scope.epicOrder,
+      plan: { ...scope.plan, warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...readout.warnings] },
+      tickets: scope.tickets,
+      externalBlockerStatus: externalBlockerStatus.statuses,
+      prs: readout.prs,
+      decisions: readout.decisions,
+      prSignals: readout.prSignals
+    });
+  }
+  async externalBlockerStatus(scope, statuses) {
+    const inScope = new Set(scope.tickets.map((ticket) => ticket.id));
+    const blockers = [...new Set(scope.plan.crossEpicEdges.map((edge) => edge.blockedBy))].filter((id) => !inScope.has(id));
+    const tracker = this.props.getTracker();
+    const result = {};
+    const warnings = [];
+    await Promise.all(
+      blockers.map(async (id) => {
+        try {
+          const blocker = await tracker.getTicket(id);
+          result[id] = statuses.classify(blocker.status) === "done" ? "done" : "open";
+        } catch (error62) {
+          result[id] = "open";
+          warnings.push(`could not read blocker ${id}; treating it as open: ${this.describe(error62)}`);
+        }
+      })
+    );
+    return { statuses: result, warnings };
+  }
+  async readPullRequests(openIds) {
+    const unavailable = (reason, prSignals) => ({
+      prs: [],
+      decisions: {},
+      prSignals,
+      warnings: [`PR signals were unavailable: ${reason}`]
+    });
+    let host;
+    try {
+      if (this.props.getPrHost === void 0) return unavailable("no pull request host is configured", "unconfigured");
+      host = this.props.getPrHost();
+    } catch (error62) {
+      return unavailable(this.describe(error62), "unconfigured");
+    }
+    if (openIds.length === 0) return { prs: [], decisions: {}, prSignals: "available", warnings: [] };
+    try {
+      const defaultBranch = await host.defaultBranch();
+      const loaded = await new RepositoryMergePolicySource({ cwd: this.props.cwd, defaultBranch }).read();
+      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer ?? "<none>" });
+      return {
+        prs,
+        decisions: this.decide(loaded.policy, prs),
+        prSignals: "available",
+        warnings: loaded.warning === null ? [] : [loaded.warning]
+      };
+    } catch (error62) {
+      return unavailable(this.describe(error62), "failed");
+    }
+  }
+  decide(policy, prs) {
+    const evaluator = new MergePolicyEvaluator();
+    const decisions = {};
+    for (const pr of prs) {
+      if (pr.state === "open") decisions[pr.number] = evaluator.evaluate(policy, pr);
+    }
+    return decisions;
+  }
+  describe(error62) {
+    return error62 instanceof Error ? error62.message : String(error62);
+  }
+};
+
 // src/operations/tracker-read-operations.ts
 var propsSchema2 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
-  getConfig: external_exports.custom((value) => typeof value === "function").optional()
+  getConfig: external_exports.custom(
+    (value) => typeof value === "function"
+  ).optional(),
+  cwd: external_exports.string().min(1).default(() => process.cwd())
 });
 var sectionNames = [
   "problem-statement",
@@ -51946,6 +52533,10 @@ var entityInput = external_exports.strictObject({ id: external_exports.string().
 var ticketInput = entityInput.extend({
   section: sectionName.optional()
 });
+var missionStatusInput = external_exports.strictObject({
+  scope: external_exports.enum(["epic", "initiative"]),
+  id: external_exports.string().min(1)
+});
 var ticketResult = TicketSchema.passthrough();
 var epicResult = EpicSchema.extend({ childIssues: external_exports.array(ticketResult) }).passthrough();
 var initiativeResult = InitiativeSchema.extend({
@@ -51958,27 +52549,6 @@ var sectionResult = external_exports.object({
   format: external_exports.enum(["layered-body", "bug-report"]),
   markdown: external_exports.string().nullable(),
   items: external_exports.array(external_exports.object({ text: external_exports.string(), done: external_exports.boolean() })).optional()
-});
-var edgeResult = external_exports.object({
-  ticket: external_exports.string(),
-  ticketEpic: external_exports.string(),
-  blockedBy: external_exports.string(),
-  blockerEpic: external_exports.string().nullable(),
-  justification: external_exports.string().nullable()
-});
-var planTicket = external_exports.object({
-  id: external_exports.string(),
-  status: external_exports.string(),
-  blockedBy: external_exports.array(external_exports.string()),
-  epicId: external_exports.string().optional()
-});
-var dependencyPlan = external_exports.object({
-  waves: external_exports.array(external_exports.array(planTicket)),
-  cycles: external_exports.array(external_exports.string())
-});
-var TrackerDependencyPlanSchema = dependencyPlan.extend({
-  crossEpicEdges: external_exports.array(edgeResult),
-  warnings: external_exports.array(external_exports.string())
 });
 var TrackerReviewPlanSchema = external_exports.object({
   epic: external_exports.object({ id: external_exports.string(), title: external_exports.string() }).optional(),
@@ -52102,6 +52672,15 @@ var DefaultTrackerReadOperations = class {
         entityInput,
         TrackerReviewPlanSchema,
         ({ id }) => this.reviewInitiative(id)
+      ),
+      this.descriptor(
+        "mission-status",
+        "Classify every ticket of an epic or initiative into the next action for a mission.",
+        ["read", "network", "process"],
+        ["mission", "status"],
+        missionStatusInput,
+        MissionStatusSchema,
+        (input2) => this.missionStatus(input2)
       )
     ];
   }
@@ -52137,31 +52716,64 @@ var DefaultTrackerReadOperations = class {
     );
   }
   async planEpic(id) {
-    const tracker = this.props.getTracker();
-    const epic = await tracker.getEpic(id);
-    const plan = new DependencyPlannerService().plan(this.plannerTickets(epic.childIssues));
-    const edges = new CrossEpicEdgeFinder(tracker);
-    const crossEpicEdges = await edges.find([epic]);
-    return { ...plan, crossEpicEdges, warnings: edges.warnings(crossEpicEdges) };
+    const { plan, crossEpicEdges, warnings } = await this.loadScope({ scope: "epic", id });
+    return { ...plan, crossEpicEdges, warnings };
   }
   async planInitiative(id) {
+    const { plan, crossEpicEdges, warnings } = await this.loadScope({ scope: "initiative", id });
+    return { ...plan, crossEpicEdges, warnings };
+  }
+  async missionStatus(input2) {
+    const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input2);
+    return new TrackerMissionStatusReader({
+      getTracker: this.props.getTracker,
+      ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
+      cwd: this.props.cwd
+    }).read({ ...loaded, kind: input2.scope, plan: { waves: plan.waves, crossEpicEdges, warnings } });
+  }
+  async loadScope(input2) {
     const tracker = this.props.getTracker();
-    const initiative = await tracker.getInitiative(id);
-    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpic(epic.id)));
-    const tickets = epics.flatMap(
-      (epic) => epic.childIssues.map((ticket) => ({ ticket, epicId: epic.id }))
-    );
+    const scoped = input2.scope === "epic" ? await this.loadEpicScope(tracker, input2.id) : await this.loadInitiativeScope(tracker, input2.id);
     const plan = new DependencyPlannerService().plan(
-      tickets.map(({ ticket, epicId }) => ({
+      scoped.tickets.map((ticket) => ({
         id: ticket.id,
         status: ticket.status,
         blockedBy: ticket.blockedBy,
-        epicId
+        ...input2.scope === "initiative" ? { epicId: ticket.epicId } : {}
       }))
     );
     const edges = new CrossEpicEdgeFinder(tracker);
-    const crossEpicEdges = await edges.find(epics);
-    return { ...plan, crossEpicEdges, warnings: edges.warnings(crossEpicEdges) };
+    const crossEpicEdges = await edges.find(scoped.epics);
+    return {
+      id: input2.id,
+      title: scoped.title,
+      epicOrder: scoped.epics.map((epic) => epic.id),
+      tickets: scoped.tickets,
+      plan,
+      crossEpicEdges,
+      warnings: edges.warnings(crossEpicEdges)
+    };
+  }
+  async loadEpicScope(tracker, id) {
+    const epic = await tracker.getEpic(id);
+    return { title: epic.title, epics: [epic], tickets: this.missionTickets([epic]) };
+  }
+  async loadInitiativeScope(tracker, id) {
+    const initiative = await tracker.getInitiative(id);
+    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpic(epic.id)));
+    return { title: initiative.title, epics, tickets: this.missionTickets(epics) };
+  }
+  missionTickets(epics) {
+    return epics.flatMap(
+      (epic) => epic.childIssues.map((ticket) => ({
+        id: ticket.id,
+        title: ticket.title,
+        status: ticket.status,
+        epicId: epic.id,
+        blockedBy: ticket.blockedBy
+      }))
+    );
   }
   async reviewEpic(id) {
     const tracker = this.props.getTracker();
@@ -52563,7 +53175,9 @@ var partialTddCreate = external_exports.object({ id: entityId, epicId: entityId,
 var propsSchema4 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
-  getConfig: external_exports.custom((value) => typeof value === "function").optional(),
+  getConfig: external_exports.custom(
+    (value) => typeof value === "function"
+  ).optional(),
   cwd: external_exports.string().min(1),
   trustedRoots: external_exports.array(external_exports.string().min(1)).default([])
 });
@@ -52580,7 +53194,8 @@ var DefaultTrackerEntityOperations = class {
       ...new DefaultTrackerReadOperations({
         getTracker: this.props.getTracker,
         ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
-        ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig }
+        ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
+        cwd: this.props.cwd
       }).operations(),
       ...new DefaultTicketLifecycleOperations({
         getTracker: this.props.getTracker,
@@ -53499,6 +54114,31 @@ function createReviewCommand(props) {
   return new CommanderReviewCommand(props).create();
 }
 
+// src/operations/command-operation-client.ts
+var CommandOperationClientPropsSchema = external_exports.object({
+  registry: external_exports.custom(
+    (value) => typeof value === "object" && value !== null && "invoke" in value
+  )
+});
+var RegistryCommandOperationClient = class {
+  registry;
+  constructor(props) {
+    this.registry = CommandOperationClientPropsSchema.parse(props).registry;
+  }
+  async invoke(id, input2, outputSchema) {
+    const result = await this.registry.invoke(id, input2);
+    if (result.status !== "success") {
+      throw new OperationCliError({
+        operationId: id,
+        errorName: result.error.name,
+        message: result.error.message,
+        ...result.status === "partial" ? { partialData: result.data } : {}
+      });
+    }
+    return outputSchema.parse(result.data);
+  }
+};
+
 // src/hooks/subagent-status/subagent-status.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { closeSync, mkdirSync as mkdirSync5, openSync, readFileSync as readFileSync12, readSync, readdirSync as readdirSync3, renameSync, rmSync, statSync as statSync6, writeFileSync as writeFileSync5 } from "node:fs";
@@ -53983,8 +54623,22 @@ var MissionMarkerPatchSchema = MissionMarkerSchema.pick({
 var InvalidMissionIdError = class extends Error {
   name = "InvalidMissionIdError";
 };
-function createMissionCommand() {
-  const mission = new Command("mission").description("mark the start and end of a mission for this session");
+var MissionCycleError = class extends Error {
+  name = "MissionCycleError";
+};
+function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), registry2) {
+  const mission = new Command("mission").description("read a mission's status and mark its start and end for this session");
+  const operations = new RegistryCommandOperationClient({
+    registry: registry2 ?? new DefaultTrackerReadOperations({ getTracker, getPrHost, getConfig }).registry()
+  });
+  mission.command("status").description("print the next action for every ticket of an epic or an initiative as JSON").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").exitOverride().action(async (scope, id) => {
+    const status = await operations.invoke("mission-status", { scope, id }, MissionStatusSchema);
+    for (const warning of status.warnings) process.stderr.write(warning + "\n");
+    process.stdout.write(JSON.stringify(status) + "\n");
+    if (status.cycles.length > 0) {
+      throw new MissionCycleError(`dependency cycle detected among tickets: ${status.cycles.map((cycle) => cycle.join(", ")).join("; ")}`);
+    }
+  });
   mission.command("start").description("announce that this session is running a mission over an epic or an initiative").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").exitOverride().action((scope, id) => {
     const parsed = MissionIdSchema.safeParse(id);
     if (!parsed.success) throw new InvalidMissionIdError(`Invalid mission id "${id}": use letters, digits, ".", "_" and "-"`);
@@ -54003,31 +54657,6 @@ function resolveBody(opts) {
   if (opts.body !== void 0) return opts.body;
   throw new Error("one of --body or --body-file is required");
 }
-
-// src/operations/command-operation-client.ts
-var CommandOperationClientPropsSchema = external_exports.object({
-  registry: external_exports.custom(
-    (value) => typeof value === "object" && value !== null && "invoke" in value
-  )
-});
-var RegistryCommandOperationClient = class {
-  registry;
-  constructor(props) {
-    this.registry = CommandOperationClientPropsSchema.parse(props).registry;
-  }
-  async invoke(id, input2, outputSchema) {
-    const result = await this.registry.invoke(id, input2);
-    if (result.status !== "success") {
-      throw new OperationCliError({
-        operationId: id,
-        errorName: result.error.name,
-        message: result.error.message,
-        ...result.status === "partial" ? { partialData: result.data } : {}
-      });
-    }
-    return outputSchema.parse(result.data);
-  }
-};
 
 // src/tasks/commands/epic/command.ts
 function createEpicCommand(getTracker, getPrHost, getConfig = () => ({}), registry2) {
@@ -55994,7 +56623,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.17.0";
+var appVersion = false ? "0.0.0-dev" : "3.18.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -56222,6 +56851,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["initiative get", "initiative-get"],
       ["initiative plan", "initiative-plan"],
       ["initiative review-plan", "initiative-review-plan"],
+      ["mission status", "mission-status"],
       ["charter", "charter"],
       ["rfc dir", "rfc-dir"],
       ["rfc next-id", "rfc-next-id"],
@@ -71045,192 +71675,6 @@ var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
 import { isAbsolute as isAbsolute10, relative as relative6, resolve as resolve13 } from "node:path";
-
-// src/pr/merge-policy/merge-policy-evaluator.ts
-var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "merge-state-blocked"]);
-var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
-var MergePolicyEvaluator = class {
-  evaluate(policy, signals) {
-    const reasons = [];
-    const block = (code2, detail, human = humanCodes.has(code2)) => {
-      reasons.push({ code: code2, detail, clearedBy: human ? "human" : "agent" });
-    };
-    if (policy.mode === "never") block("policy-never", 'the repository merge policy mode is "never"');
-    if (signals.state !== "open") block("not-open", `pull request is ${signals.state}`);
-    if (signals.isDraft) block("draft", "pull request is a draft");
-    const holds = new Set(policy.holdLabels.map((label) => label.toLowerCase()));
-    const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
-    if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
-    const verdict = signals.reviewerVerdict;
-    if (verdict === null) {
-      block("no-reviewer-verdict", "no reviewer verdict marker found");
-    } else {
-      if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
-      if (verdict.outcome !== "APPROVED") {
-        block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
-      }
-    }
-    const pending = signals.checks.filter((check2) => check2.status !== "completed");
-    if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check2) => check2.name).join(", ")}`);
-    const failed = signals.checks.filter(
-      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.isReviewerCheck(check2.name, policy.reviewer))
-    );
-    if (failed.length > 0) {
-      block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
-    }
-    if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
-    if (signals.unresolvedThreads > 0) block("unresolved-threads", `${signals.unresolvedThreads} unresolved review thread(s)`);
-    if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
-    if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
-      block("merge-state-unknown", "GitHub has not computed the merge state yet");
-    }
-    const state = signals.mergeStateStatus;
-    if (state === "BEHIND") block("behind", "branch is behind its base");
-    if (state === "BLOCKED") block("merge-state-blocked", "branch protection blocks the merge");
-    if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
-    if (state === "UNSTABLE" && failed.length === 0) block("checks-failed", "merge state is UNSTABLE");
-    if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
-    if (reasons.length > 0) return { status: "blocked", reasons };
-    return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
-  }
-  /**
-   * The policy names the reviewer by login, not by check, so a skipped check is treated as the reviewer's own when
-   * its name mentions "review" or the reviewer login; a skipped review job must never pass for a review.
-   */
-  isReviewerCheck(name, reviewer) {
-    const lower = name.toLowerCase();
-    if (lower.includes("review")) return true;
-    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
-    return login !== void 0 && login !== "" && lower.includes(login);
-  }
-};
-
-// src/pr/merge-policy/merge-policy.schema.ts
-var MergePolicySchema = external_exports.strictObject({
-  v: external_exports.literal(1),
-  mode: external_exports.enum(["never", "when-ready"]).default("never").describe("`never` blocks every merge; `when-ready` allows a merge once every readiness rule holds."),
-  reviewer: external_exports.string().min(1).optional().describe("Login whose state marker is the review verdict; required for `when-ready`."),
-  holdLabels: external_exports.array(external_exports.string()).default(["hold", "do-not-merge"]).describe("Labels that block a merge, matched case-insensitively."),
-  method: external_exports.enum(["squash", "merge", "rebase"]).default("squash"),
-  deleteBranch: external_exports.boolean().default(true)
-}).refine((policy) => policy.mode !== "when-ready" || policy.reviewer !== void 0, {
-  message: "`reviewer` is required when `mode` is `when-ready`",
-  path: ["reviewer"]
-});
-var MergeBlockerCodeSchema = external_exports.enum([
-  "policy-never",
-  "not-open",
-  "draft",
-  "hold-label",
-  "no-reviewer-verdict",
-  "verdict-not-approved",
-  "verdict-stale",
-  "checks-pending",
-  "checks-failed",
-  "checks-truncated",
-  "unresolved-threads",
-  "conflicting",
-  "merge-state-unknown",
-  "merge-state-blocked",
-  "behind"
-]);
-var MergeBlockerSchema = external_exports.object({
-  code: MergeBlockerCodeSchema,
-  detail: external_exports.string(),
-  clearedBy: external_exports.enum(["human", "agent"]).describe("`human` when only a person can clear the blocker; `agent` when an agent can fix it or waiting will.")
-});
-var MergeDecisionSchema = external_exports.discriminatedUnion("status", [
-  external_exports.object({
-    status: external_exports.literal("ready"),
-    headSha: external_exports.string(),
-    method: external_exports.enum(["squash", "merge", "rebase"]),
-    deleteBranch: external_exports.boolean()
-  }),
-  external_exports.object({
-    status: external_exports.literal("blocked"),
-    reasons: external_exports.array(MergeBlockerSchema).min(1).describe("Every failed rule, not only the first.")
-  })
-]);
-
-// src/pr/merge-policy/repository-merge-policy-source.ts
-import { execFile as execFile7 } from "node:child_process";
-import { promisify as promisify7 } from "node:util";
-var run2 = promisify7(execFile7);
-var mergePolicyPath = ".github/agent-merge-policy.json";
-var ExecMergePolicyGit = class {
-  async lsTree({ cwd, ref, path: path3 }) {
-    return (await run2("git", ["ls-tree", "-z", ref, "--", path3], { cwd })).stdout;
-  }
-  async show({ cwd, ref, path: path3 }) {
-    return (await run2("git", ["show", `${ref}:${path3}`], { cwd, maxBuffer: 1e6 })).stdout;
-  }
-  async fetch({ cwd, branch }) {
-    await run2("git", ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd });
-  }
-  async originUrl({ cwd }) {
-    return (await run2("git", ["remote", "get-url", "origin"], { cwd })).stdout.trim();
-  }
-};
-var PropsSchema3 = external_exports.object({
-  cwd: external_exports.string().min(1),
-  defaultBranch: external_exports.string().min(1),
-  git: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new ExecMergePolicyGit())
-});
-var RepositoryMergePolicySource = class {
-  props;
-  constructor(props) {
-    this.props = PropsSchema3.parse(props);
-  }
-  async originRepository() {
-    let url2;
-    try {
-      url2 = await this.props.git.originUrl({ cwd: this.props.cwd });
-    } catch {
-      return null;
-    }
-    const match = /^(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url2) ?? /^(?:[^@/\s]+@)?([^/:\s]+):([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url2);
-    return match ? `${match[1]}/${match[2]}/${match[3]}`.toLowerCase() : null;
-  }
-  async read(options = {}) {
-    const { cwd, defaultBranch, git } = this.props;
-    const ref = `refs/remotes/origin/${defaultBranch}`;
-    const input2 = { cwd, ref, path: mergePolicyPath };
-    const never2 = MergePolicySchema.parse({ v: 1 });
-    const fallback = (warning) => ({ policy: never2, warning });
-    if (options.refresh === true) {
-      try {
-        await git.fetch({ cwd, branch: defaultBranch });
-      } catch (error62) {
-        return fallback(`could not refresh ${ref}: ${error62 instanceof Error ? error62.message : String(error62)}; merging is disabled`);
-      }
-    }
-    let contents;
-    try {
-      const tree = await git.lsTree(input2);
-      if (!tree) return { policy: never2, warning: null };
-      if (!/^100(?:644|755) blob [a-f0-9]+\t/.test(tree)) {
-        return fallback(`${mergePolicyPath} at ${ref} is not a regular file; merging is disabled`);
-      }
-      contents = await git.show(input2);
-    } catch (error62) {
-      return fallback(`could not read ${mergePolicyPath} at ${ref}: ${error62 instanceof Error ? error62.message : String(error62)}; merging is disabled`);
-    }
-    let json2;
-    try {
-      json2 = JSON.parse(contents);
-    } catch {
-      return fallback(`${mergePolicyPath} at ${ref} is not valid JSON; merging is disabled`);
-    }
-    const parsed = MergePolicySchema.safeParse(json2);
-    if (!parsed.success) {
-      const issue2 = parsed.error.issues[0];
-      return fallback(`${mergePolicyPath} at ${ref} is invalid (${issue2?.path.join(".") || "root"}: ${issue2?.message}); merging is disabled`);
-    }
-    return { policy: parsed.data, warning: null };
-  }
-};
-
-// src/operations/pr-operations.ts
 var propsSchema6 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
   getHost: external_exports.custom((value) => typeof value === "function"),
@@ -72035,7 +72479,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   });
   program2.addCommand(createPrCommand(operationRegistry));
   program2.addCommand(createEpicCommand(tracker, prHost, config2, operationRegistry));
-  program2.addCommand(createMissionCommand());
+  program2.addCommand(createMissionCommand(tracker, prHost, config2, operationRegistry));
   program2.addCommand(createInitiativeCommand(tracker, prHost, config2, operationRegistry));
   program2.addCommand(createTicketCommand(tracker, operationRegistry));
   program2.addCommand(createTddCommand(tracker, operationRegistry));
