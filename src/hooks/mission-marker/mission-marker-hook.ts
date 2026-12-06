@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
-import { MissionCommandDetector } from "./mission-command-detector.js";
+import { MissionCommandDetector, type MissionCommand } from "./mission-command-detector.js";
 import { MissionMarkerStore } from "./mission-marker-store.js";
 import { GitRepositoryRootFinder } from "./repository-root-finder.js";
 
@@ -76,21 +76,23 @@ export class MissionMarkerHook {
     if (this.failed(input.tool_response)) return;
 
     const line = input.tool_input.command ?? input.tool_input.cmd;
-    const command = line === undefined ? undefined : this.detector.detect(line);
-    if (command === undefined) return;
+    const commands = line === undefined ? [] : this.detector.detect(line);
+    for (const command of commands) this.applyCommand(harness, input.session_id, input.cwd, command);
+  }
 
+  private applyCommand(harness: SubagentHarness, sessionId: string, cwd: string | undefined, command: MissionCommand): void {
     if (command.kind === "stop") {
-      this.store.remove(harness, input.session_id);
+      this.store.remove(harness, sessionId);
       return;
     }
 
-    const repositoryRoot = input.cwd === undefined || !isAbsolute(input.cwd) ? undefined : this.repositoryRoots.find(input.cwd);
+    const repositoryRoot = cwd === undefined || !isAbsolute(cwd) ? undefined : this.repositoryRoots.find(cwd);
     if (repositoryRoot === undefined) return;
 
     this.store.write({
       v: 1,
       harness,
-      sessionId: input.session_id,
+      sessionId,
       scope: command.scope,
       id: command.id,
       repositoryRoot,

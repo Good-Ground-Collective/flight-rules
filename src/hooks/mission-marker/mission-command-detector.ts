@@ -2,6 +2,8 @@ import { MissionIdSchema, MissionScopeSchema, type MissionScope } from "./missio
 
 export type MissionCommand = { kind: "start"; scope: MissionScope; id: string } | { kind: "stop" };
 
+type Segment = { words: string[]; operator: string | undefined };
+
 const commandName = /(^|\/)flight-rules$/;
 const environmentAssignment = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const redirectWithTarget = /^\d*(?:>>?|<)&?\S+$/;
@@ -10,16 +12,25 @@ const heredocStart = /<<-?\s*(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_]+))/;
 
 /**
  * Finds `flight-rules mission start <scope> <id>` and `flight-rules mission
- * stop` in a shell command line, as the whole command or one segment of a
- * compound one. Words inside quotes and heredoc bodies are never commands.
+ * stop` in a shell command line, in command order. Only the overall exit
+ * status is known, so a command counts only when its success is implied by
+ * it: no `||` anywhere, and only `&&` between it and the end of the line.
+ * Words inside quotes and heredoc bodies are never commands.
  */
 export class MissionCommandDetector {
-  detect(commandLine: string): MissionCommand | undefined {
-    for (const segment of this.segments(this.withoutHeredocBodies(commandLine))) {
-      const command = this.match(this.words(segment));
-      if (command !== undefined) return command;
-    }
-    return undefined;
+  detect(commandLine: string): MissionCommand[] {
+    const segments = this.tokenize(this.withoutHeredocBodies(commandLine).trimEnd());
+    if (segments.some((segment) => segment.operator === "||")) return [];
+
+    const commands: MissionCommand[] = [];
+    segments.forEach((segment, index) => {
+      const command = this.match(segment.words);
+      if (command === undefined) return;
+      if (segments[index - 1]?.operator === "|") return;
+      const reachedOnlyThroughAnd = segments.slice(index).every((later) => later.operator === undefined || later.operator === "&&");
+      if (reachedOnlyThroughAnd) commands.push(command);
+    });
+    return commands;
   }
 
   private match(words: string[]): MissionCommand | undefined {
@@ -65,62 +76,64 @@ export class MissionCommandDetector {
     return kept.join("\n");
   }
 
-  private segments(commandLine: string): string[] {
-    return this.scan(commandLine, true);
-  }
-
-  private words(segment: string): string[] {
-    return this.scan(segment, false);
-  }
-
   /**
-   * One quote-aware pass: with `splitSegments` it cuts at unquoted `;`, `&`,
-   * `|` and newlines, otherwise at unquoted whitespace. Quote characters are
-   * removed from words, so a quoted phrase stays a single word.
+   * One quote-aware pass that yields every command segment with its words and
+   * the operator that ends it. Quote characters are removed from words, so a
+   * quoted phrase stays a single word and later words are never merged.
    */
-  private scan(text: string, splitSegments: boolean): string[] {
-    const pieces: string[] = [];
+  private tokenize(text: string): Segment[] {
+    const segments: Segment[] = [];
+    let words: string[] = [];
     let current = "";
     let quote: string | undefined;
     let hasContent = false;
 
-    const flush = (): void => {
-      if (hasContent) pieces.push(current);
+    const flushWord = (): void => {
+      if (hasContent) words.push(current);
       current = "";
       hasContent = false;
+    };
+    const endSegment = (operator: string): void => {
+      flushWord();
+      segments.push({ words, operator });
+      words = [];
     };
 
     for (let index = 0; index < text.length; index += 1) {
       const char = text[index] ?? "";
       if (quote !== undefined) {
         if (char === quote) quote = undefined;
-        else if (char === "\\" && quote === '"' && index + 1 < text.length) current += splitSegments ? char + (text[++index] ?? "") : (text[++index] ?? "");
-        else current += splitSegments ? this.shield(char) : char;
+        else if (char === "\\" && quote === '"' && index + 1 < text.length) current += text[++index] ?? "";
+        else current += char;
         hasContent = true;
       } else if (char === "'" || char === '"') {
         quote = char;
         hasContent = true;
-        if (splitSegments) current += char;
       } else if (char === "\\" && index + 1 < text.length) {
         current += char + (text[++index] ?? "");
         hasContent = true;
-      } else if (splitSegments ? /[;&|\n]/.test(char) : /\s/.test(char)) {
-        if (splitSegments && char === "&" && (text[index - 1] === ">" || text[index - 1] === "<" || text[index + 1] === ">")) {
-          current += char;
-          hasContent = true;
+      } else if (char === "&" && (text[index - 1] === ">" || text[index - 1] === "<" || text[index + 1] === ">")) {
+        current += char;
+        hasContent = true;
+      } else if (char === "&" || char === "|") {
+        if (text[index + 1] === char) {
+          index += 1;
+          endSegment(char + char);
         } else {
-          flush();
+          if (char === "|" && text[index + 1] === "&") index += 1;
+          endSegment(char);
         }
+      } else if (char === ";" || char === "\n") {
+        endSegment(char);
+      } else if (/\s/.test(char)) {
+        flushWord();
       } else {
         current += char;
         hasContent = true;
       }
     }
-    flush();
-    return pieces;
-  }
-
-  private shield(char: string): string {
-    return /[;&|\n]/.test(char) ? " " : char;
+    flushWord();
+    segments.push({ words, operator: undefined });
+    return segments;
   }
 }

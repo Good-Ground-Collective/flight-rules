@@ -76,6 +76,27 @@ describe("MissionMarkerHook", () => {
     expect(store.read("claude-code", "session-1")).toBeUndefined();
   });
 
+  it("applies every transition in order so the marker reflects the final state", () => {
+    const { store, hook, repository } = setup();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 1 && flight-rules mission stop"));
+    expect(store.read("claude-code", "session-1")).toBeUndefined();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop && flight-rules mission start epic 2"));
+    expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "2" });
+  });
+
+  it("ignores mission commands the shell may have skipped", () => {
+    const { store, hook, repository } = setup();
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+
+    hook.handle("claude-code", payload(repository, "true || flight-rules mission stop"));
+    expect(store.read("claude-code", "session-1")).toMatchObject({ id: "352" });
+
+    hook.handle("claude-code", payload(repository, "false && flight-rules mission start epic 9; true"));
+    expect(store.read("claude-code", "session-1")).toMatchObject({ id: "352" });
+  });
+
   it("accepts a Codex shell command given as an argument list", () => {
     const { store, hook, repository } = setup();
 

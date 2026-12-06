@@ -44,6 +44,8 @@ Each validates its arguments and prints a one-line JSON acknowledgement, such as
 
 `flight-rules hook mission-marker --harness <claude-code|codex>` runs after every shell tool call (PostToolUse). It reads the command from the payload and acts only when a successful call ran one of the mission commands, alone or as one segment of a compound command. Text inside quotes or a heredoc doesn't count.
 
+The hook sees only the overall exit status, so in a compound command a mission command counts only when that status implies it ran and succeeded: the command line has no `||`, and only `&&` follows the mission command. One in a pipeline, backgrounded, or followed by `;` or a newline is ignored. Several qualifying commands apply in order, so the last one decides the marker.
+
 | Shell command | Effect |
 | --- | --- |
 | `flight-rules mission start <scope> <id>` | Writes the session's marker, replacing any earlier one. |
