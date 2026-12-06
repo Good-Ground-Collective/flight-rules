@@ -102,6 +102,17 @@ const mergeOutcomeQuery = `query($owner: String!, $name: String!, $number: Int!)
   }
 }`
 
+/** gh refuses `--delete-branch` when the base branch has a merge queue, so the flag is dropped there. */
+const mergeQueueQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { isMergeQueueEnabled }
+  }
+}`
+
+const GhMergeQueueSchema = z.object({
+  data: z.object({ repository: z.object({ pullRequest: z.object({ isMergeQueueEnabled: z.boolean() }) }) }),
+})
+
 const GhMergeOutcomeSchema = z.object({
   data: z.object({
     repository: z.object({
@@ -292,6 +303,7 @@ export class GhPullRequestHost implements PullRequestHost {
   }
 
   async mergePullRequest(number: number, options: MergePullRequestOptions): Promise<MergeOutcome> {
+    const deleteBranch = options.deleteBranch && !GhMergeQueueSchema.parse(JSON.parse(await this.pullRequestQuery(mergeQueueQuery, number))).data.repository.pullRequest.isMergeQueueEnabled
     await this.execFile('gh', [
       'pr',
       'merge',
@@ -301,21 +313,9 @@ export class GhPullRequestHost implements PullRequestHost {
       `--${options.method}`,
       '--match-head-commit',
       options.expectedHeadOid,
-      ...(options.deleteBranch ? ['--delete-branch'] : []),
+      ...(deleteBranch ? ['--delete-branch'] : []),
     ])
-    const [owner = '', name = ''] = this.repo.split('/')
-    const { stdout } = await this.execFile('gh', [
-      'api',
-      'graphql',
-      '-f',
-      `query=${mergeOutcomeQuery}`,
-      '-f',
-      `owner=${owner}`,
-      '-f',
-      `name=${name}`,
-      '-F',
-      `number=${number}`,
-    ])
+    const stdout = await this.pullRequestQuery(mergeOutcomeQuery, number)
     const pullRequest = GhMergeOutcomeSchema.parse(JSON.parse(stdout)).data.repository.pullRequest
     if (pullRequest.state === 'MERGED') return 'merged'
     if (pullRequest.mergeQueueEntry !== null) return 'queued'
@@ -409,6 +409,12 @@ export class GhPullRequestHost implements PullRequestHost {
       ]),
     )
     return GhReplyToReviewThreadSchema.parse(JSON.parse(stdout)).data.addPullRequestReviewThreadReply.comment
+  }
+
+  private async pullRequestQuery(query: string, number: number): Promise<string> {
+    const [owner = '', name = ''] = this.repo.split('/')
+    const { stdout } = await this.execFile('gh', ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`])
+    return stdout
   }
 
   private toReviewThread(node: GhReviewThreadNode, trusted: ReadonlySet<string>): ReviewThread {
