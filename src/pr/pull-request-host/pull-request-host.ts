@@ -101,7 +101,10 @@ export interface PullRequestHost {
   commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment>
   /** Returns every open PR matched to each ticket id, so a ticket with several PRs shows all of them. */
   listOpenPullRequestsForTickets(ticketIds: readonly string[]): Promise<OpenPullRequest[]>
-  /** Signals for every open PR and every PR merged into the default branch matched to each ticket, read in one batch. */
+  /**
+   * Signals for the open PRs and the PRs merged into the default branch matched to each ticket, read in one batch.
+   * Each state is searched within its 200 most recent PRs, so a ticket whose PR merged before that window reads as having no PR.
+   */
   pullRequestSignalsForTickets(ticketIds: readonly string[], options: PullRequestSignalsOptions): Promise<PullRequestSignals[]>
   /** Signals for one PR by number, whatever its state. */
   pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus>
