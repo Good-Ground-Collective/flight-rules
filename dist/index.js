@@ -801,6 +801,12 @@ var PullRequestNotFoundError = class extends Error {
     super(`pull request #${props.number} was not found in ${props.repo}`);
   }
 };
+var MergeNotConfirmedError = class extends Error {
+  name = "MergeNotConfirmedError";
+  constructor(props) {
+    super(`pull request #${props.number} is ${props.state} after the merge call; it is not merged, queued or set to auto-merge`);
+  }
+};
 
 // src/pr/pull-request-host/gh-pull-request-signals-reader.ts
 var GhPullRequestSignalsReaderPropsSchema = z8.object({
@@ -1128,6 +1134,34 @@ var replyToReviewThreadMutation = `mutation($id: ID!, $body: String!) {
     comment { id url }
   }
 }`;
+var mergeOutcomeQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state
+      autoMergeRequest { enabledAt }
+      mergeQueueEntry { id }
+    }
+  }
+}`;
+var mergeQueueQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { isMergeQueueEnabled }
+  }
+}`;
+var GhMergeQueueSchema = z9.object({
+  data: z9.object({ repository: z9.object({ pullRequest: z9.object({ isMergeQueueEnabled: z9.boolean() }) }) })
+});
+var GhMergeOutcomeSchema = z9.object({
+  data: z9.object({
+    repository: z9.object({
+      pullRequest: z9.object({
+        state: z9.enum(["OPEN", "MERGED", "CLOSED"]),
+        autoMergeRequest: z9.object({}).passthrough().nullable(),
+        mergeQueueEntry: z9.object({}).passthrough().nullable()
+      })
+    })
+  })
+});
 var GhReplyToReviewThreadSchema = z9.object({
   data: z9.object({
     addPullRequestReviewThreadReply: z9.object({
@@ -1270,6 +1304,26 @@ var GhPullRequestHost = class {
   async pullRequestSignals(number, options) {
     return this.signalReader.readOne(number, options);
   }
+  async mergePullRequest(number, options) {
+    const deleteBranch = options.deleteBranch && !GhMergeQueueSchema.parse(JSON.parse(await this.pullRequestQuery(mergeQueueQuery, number))).data.repository.pullRequest.isMergeQueueEnabled;
+    await this.execFile("gh", [
+      "pr",
+      "merge",
+      String(number),
+      "--repo",
+      this.repo,
+      `--${options.method}`,
+      "--match-head-commit",
+      options.expectedHeadOid,
+      ...deleteBranch ? ["--delete-branch"] : []
+    ]);
+    const stdout = await this.pullRequestQuery(mergeOutcomeQuery, number);
+    const pullRequest = GhMergeOutcomeSchema.parse(JSON.parse(stdout)).data.repository.pullRequest;
+    if (pullRequest.state === "MERGED") return "merged";
+    if (pullRequest.mergeQueueEntry !== null) return "queued";
+    if (pullRequest.autoMergeRequest !== null) return "auto-merge-enabled";
+    throw new MergeNotConfirmedError({ number, state: pullRequest.state });
+  }
   async defaultBranch() {
     const { stdout } = await this.execFile("gh", [
       "repo",
@@ -1349,6 +1403,11 @@ var GhPullRequestHost = class {
       ])
     );
     return GhReplyToReviewThreadSchema.parse(JSON.parse(stdout)).data.addPullRequestReviewThreadReply.comment;
+  }
+  async pullRequestQuery(query, number) {
+    const [owner = "", name = ""] = this.repo.split("/");
+    const { stdout } = await this.execFile("gh", ["api", "graphql", "-f", `query=${query}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`]);
+    return stdout;
   }
   toReviewThread(node, trusted) {
     const comments = node.comments.nodes.map((comment) => ({
@@ -9791,7 +9850,7 @@ function createFlightRules(props = {}) {
 var settingsScopes = ["user", "project", "local"];
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.16.0";
+var appVersion = false ? "0.0.0-dev" : "3.17.0";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 import { parse as parseYaml4 } from "yaml";

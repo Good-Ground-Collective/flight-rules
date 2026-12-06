@@ -15,6 +15,15 @@ export interface MergePolicyGit {
         ref: string;
         path: string;
     }): Promise<string>;
+    /** Fetches `<branch>` into `refs/remotes/origin/<branch>` with an explicit refspec, so the ref moves whatever `remote.origin.fetch` covers. */
+    fetch(input: {
+        cwd: string;
+        branch: string;
+    }): Promise<void>;
+    /** Output of `git remote get-url origin`. */
+    originUrl(input: {
+        cwd: string;
+    }): Promise<string>;
 }
 export declare class ExecMergePolicyGit implements MergePolicyGit {
     lsTree({ cwd, ref, path }: {
@@ -26,6 +35,13 @@ export declare class ExecMergePolicyGit implements MergePolicyGit {
         cwd: string;
         ref: string;
         path: string;
+    }): Promise<string>;
+    fetch({ cwd, branch }: {
+        cwd: string;
+        branch: string;
+    }): Promise<void>;
+    originUrl({ cwd }: {
+        cwd: string;
     }): Promise<string>;
 }
 declare const PropsSchema: z.ZodObject<{
@@ -39,10 +55,21 @@ export interface LoadedMergePolicy {
     /** Set when the file could not be trusted and the policy fell back to `mode: "never"`. */
     warning: string | null;
 }
+export interface ReadMergePolicyOptions {
+    /** Fetches `origin/<default branch>` first, so a stale local ref cannot authorize a write; a failed fetch disables merging. */
+    refresh?: boolean;
+}
+/** Reads the merge policy pinned to the default branch. */
+export interface MergePolicySource {
+    read(options?: ReadMergePolicyOptions): Promise<LoadedMergePolicy>;
+    /** The lowercased `host/owner/name` the `origin` remote points at, or null when it cannot be read or names no host (a local path, say). */
+    originRepository(): Promise<string | null>;
+}
 /** Reads the merge policy from `origin/<default branch>`, so a PR branch or local edit cannot loosen it. */
-export declare class RepositoryMergePolicySource {
+export declare class RepositoryMergePolicySource implements MergePolicySource {
     private readonly props;
     constructor(props: RepositoryMergePolicySourceProps);
-    read(): Promise<LoadedMergePolicy>;
+    originRepository(): Promise<string | null>;
+    read(options?: ReadMergePolicyOptions): Promise<LoadedMergePolicy>;
 }
 export {};

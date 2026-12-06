@@ -77,6 +77,14 @@ export interface ReviewerRequestResult {
         error: string;
     }[];
 }
+/** Where a merge request landed, read from the pull request after the call. */
+export type MergeOutcome = 'merged' | 'queued' | 'auto-merge-enabled';
+export interface MergePullRequestOptions {
+    method: 'squash' | 'merge' | 'rebase';
+    /** The head commit that was evaluated; the host refuses to merge any other head. */
+    expectedHeadOid: string;
+    deleteBranch: boolean;
+}
 /** Files to attach beside a PR or comment body, each formatted as `<path>#<caption>` and passed straight through to the hosting CLI. */
 export interface PullRequestAttachOptions {
     attach?: readonly string[];
@@ -99,6 +107,8 @@ export interface PullRequestHost {
     pullRequestSignalsForTickets(ticketIds: readonly string[], options: PullRequestSignalsOptions): Promise<PullRequestSignals[]>;
     /** Signals for one PR by number, whatever its state. */
     pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus>;
+    /** Merges one PR pinned to `expectedHeadOid`, never as an administrator, and reports whether it merged, queued or enabled auto-merge. */
+    mergePullRequest(number: number, options: MergePullRequestOptions): Promise<MergeOutcome>;
     /** Name of the repository's default branch, the base a non-stacked PR targets. */
     defaultBranch(): Promise<string>;
     /** Attempts every login and reports each outcome rather than stopping at the first failure. */

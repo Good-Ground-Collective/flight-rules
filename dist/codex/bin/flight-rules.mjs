@@ -30189,7 +30189,7 @@ function visit(schema, fnOrHandlers) {
     return h ? h(node3, rewritten) : node3;
   };
   const cache = /* @__PURE__ */ new Map();
-  function run3(s) {
+  function run4(s) {
     const cached2 = cache.get(s);
     if (cached2 === RESOLVING) {
       return new $ZodLazy({
@@ -30215,21 +30215,21 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newShape = {};
         for (const k of keys) {
-          const mapped = run3(oldShape[k]);
+          const mapped = run4(oldShape[k]);
           if (mapped !== oldShape[k])
             changed = true;
           newShape[k] = mapped;
         }
         let newCatchall = def.catchall;
         if (def.catchall) {
-          newCatchall = run3(def.catchall);
+          newCatchall = run4(def.catchall);
           if (newCatchall !== def.catchall)
             changed = true;
         }
         return changed ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
       }
       case "array": {
-        const mapped = run3(def.element);
+        const mapped = run4(def.element);
         return mapped === def.element ? s : clone(s, { ...def, element: mapped });
       }
       case "tuple": {
@@ -30237,14 +30237,14 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newItems = [];
         for (const item of oldItems) {
-          const mapped = run3(item);
+          const mapped = run4(item);
           if (mapped !== item)
             changed = true;
           newItems.push(mapped);
         }
         let newRest = def.rest;
         if (def.rest) {
-          newRest = run3(def.rest);
+          newRest = run4(def.rest);
           if (newRest !== def.rest)
             changed = true;
         }
@@ -30252,12 +30252,12 @@ function visit(schema, fnOrHandlers) {
       }
       case "record":
       case "map": {
-        const newKey = run3(def.keyType);
-        const newVal = run3(def.valueType);
+        const newKey = run4(def.keyType);
+        const newVal = run4(def.valueType);
         return newKey === def.keyType && newVal === def.valueType ? s : clone(s, { ...def, keyType: newKey, valueType: newVal });
       }
       case "set": {
-        const newVal = run3(def.valueType);
+        const newVal = run4(def.valueType);
         return newVal === def.valueType ? s : clone(s, { ...def, valueType: newVal });
       }
       case "union": {
@@ -30265,7 +30265,7 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newOptions = [];
         for (const opt of oldOptions) {
-          const mapped = run3(opt);
+          const mapped = run4(opt);
           if (mapped !== opt)
             changed = true;
           newOptions.push(mapped);
@@ -30273,8 +30273,8 @@ function visit(schema, fnOrHandlers) {
         return changed ? clone(s, { ...def, options: newOptions }) : s;
       }
       case "intersection": {
-        const newLeft = run3(def.left);
-        const newRight = run3(def.right);
+        const newLeft = run4(def.left);
+        const newRight = run4(def.right);
         return newLeft === def.left && newRight === def.right ? s : clone(s, { ...def, left: newLeft, right: newRight });
       }
       case "optional":
@@ -30286,30 +30286,30 @@ function visit(schema, fnOrHandlers) {
       case "nonoptional":
       case "promise":
       case "success": {
-        const newInner = run3(def.innerType);
+        const newInner = run4(def.innerType);
         return newInner === def.innerType ? s : clone(s, { ...def, innerType: newInner });
       }
       case "pipe": {
-        const newIn = run3(def.in);
-        const newOut = run3(def.out);
+        const newIn = run4(def.in);
+        const newOut = run4(def.out);
         return newIn === def.in && newOut === def.out ? s : clone(s, { ...def, in: newIn, out: newOut });
       }
       case "function": {
-        const newInput = run3(def.input);
-        const newOutput = run3(def.output);
+        const newInput = run4(def.input);
+        const newOutput = run4(def.output);
         return newInput === def.input && newOutput === def.output ? s : clone(s, { ...def, input: newInput, output: newOutput });
       }
       case "lazy": {
         const original = def.getter;
         const { _cachedInner, ...rest } = def;
-        return clone(s, { ...rest, getter: () => run3(original()) });
+        return clone(s, { ...rest, getter: () => run4(original()) });
       }
       case "properties": {
         const oldShape = def.shape;
         let changed = false;
         const newShape = {};
         for (const k of Reflect.ownKeys(oldShape)) {
-          const mapped = run3(oldShape[k]);
+          const mapped = run4(oldShape[k]);
           if (mapped !== oldShape[k])
             changed = true;
           newShape[k] = mapped;
@@ -30345,7 +30345,7 @@ function visit(schema, fnOrHandlers) {
       }
     }
   }
-  return run3(schema);
+  return run4(schema);
 }
 
 // node_modules/zod/v4/classic/deep-partial.js
@@ -31202,6 +31202,12 @@ var PullRequestNotFoundError = class extends Error {
     super(`pull request #${props.number} was not found in ${props.repo}`);
   }
 };
+var MergeNotConfirmedError = class extends Error {
+  name = "MergeNotConfirmedError";
+  constructor(props) {
+    super(`pull request #${props.number} is ${props.state} after the merge call; it is not merged, queued or set to auto-merge`);
+  }
+};
 
 // src/pr/pull-request-host/gh-pull-request-signals-reader.ts
 var GhPullRequestSignalsReaderPropsSchema = external_exports.object({
@@ -31529,6 +31535,34 @@ var replyToReviewThreadMutation = `mutation($id: ID!, $body: String!) {
     comment { id url }
   }
 }`;
+var mergeOutcomeQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state
+      autoMergeRequest { enabledAt }
+      mergeQueueEntry { id }
+    }
+  }
+}`;
+var mergeQueueQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { isMergeQueueEnabled }
+  }
+}`;
+var GhMergeQueueSchema = external_exports.object({
+  data: external_exports.object({ repository: external_exports.object({ pullRequest: external_exports.object({ isMergeQueueEnabled: external_exports.boolean() }) }) })
+});
+var GhMergeOutcomeSchema = external_exports.object({
+  data: external_exports.object({
+    repository: external_exports.object({
+      pullRequest: external_exports.object({
+        state: external_exports.enum(["OPEN", "MERGED", "CLOSED"]),
+        autoMergeRequest: external_exports.object({}).passthrough().nullable(),
+        mergeQueueEntry: external_exports.object({}).passthrough().nullable()
+      })
+    })
+  })
+});
 var GhReplyToReviewThreadSchema = external_exports.object({
   data: external_exports.object({
     addPullRequestReviewThreadReply: external_exports.object({
@@ -31671,6 +31705,26 @@ var GhPullRequestHost = class {
   async pullRequestSignals(number4, options) {
     return this.signalReader.readOne(number4, options);
   }
+  async mergePullRequest(number4, options) {
+    const deleteBranch = options.deleteBranch && !GhMergeQueueSchema.parse(JSON.parse(await this.pullRequestQuery(mergeQueueQuery, number4))).data.repository.pullRequest.isMergeQueueEnabled;
+    await this.execFile("gh", [
+      "pr",
+      "merge",
+      String(number4),
+      "--repo",
+      this.repo,
+      `--${options.method}`,
+      "--match-head-commit",
+      options.expectedHeadOid,
+      ...deleteBranch ? ["--delete-branch"] : []
+    ]);
+    const stdout = await this.pullRequestQuery(mergeOutcomeQuery, number4);
+    const pullRequest = GhMergeOutcomeSchema.parse(JSON.parse(stdout)).data.repository.pullRequest;
+    if (pullRequest.state === "MERGED") return "merged";
+    if (pullRequest.mergeQueueEntry !== null) return "queued";
+    if (pullRequest.autoMergeRequest !== null) return "auto-merge-enabled";
+    throw new MergeNotConfirmedError({ number: number4, state: pullRequest.state });
+  }
   async defaultBranch() {
     const { stdout } = await this.execFile("gh", [
       "repo",
@@ -31750,6 +31804,11 @@ var GhPullRequestHost = class {
       ])
     );
     return GhReplyToReviewThreadSchema.parse(JSON.parse(stdout)).data.addPullRequestReviewThreadReply.comment;
+  }
+  async pullRequestQuery(query, number4) {
+    const [owner = "", name = ""] = this.repo.split("/");
+    const { stdout } = await this.execFile("gh", ["api", "graphql", "-f", `query=${query}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number4}`]);
+    return stdout;
   }
   toReviewThread(node3, trusted) {
     const comments = node3.comments.nodes.map((comment) => ({
@@ -31852,12 +31911,12 @@ var GhPullRequestHost = class {
     if (match?.[1] === void 0) throw new GhOutputParseError(url2);
     return { number: Number(match[1]), url: url2 };
   }
-  async withBodyFile(body, run3) {
+  async withBodyFile(body, run4) {
     const dir = await mkdtemp(join2(tmpdir(), "flight-rules-"));
     const bodyFile = join2(dir, "body.md");
     try {
       await writeFile(bodyFile, body, "utf8");
-      return await run3(bodyFile);
+      return await run4(bodyFile);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -49149,8 +49208,8 @@ var NodeWorkflowPreflight = class {
     return checks;
   }
   async command(args) {
-    const run3 = promisify4(execFile4);
-    const { stdout } = await run3("git", args, {
+    const run4 = promisify4(execFile4);
+    const { stdout } = await run4("git", args, {
       cwd: this.cwd,
       env: { ...this.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" },
       timeout: this.timeoutMs,
@@ -51059,11 +51118,11 @@ var TrackerEvidenceService = class {
   openingFence(line) {
     const match = fenceRun2.exec(line);
     if (match === null) return void 0;
-    const run3 = match[1];
+    const run4 = match[1];
     const rest = match[2];
-    if (run3 === void 0 || rest === void 0) return void 0;
-    if (run3.charAt(0) === "`" && rest.includes("`")) return void 0;
-    return { char: run3.charAt(0), length: run3.length };
+    if (run4 === void 0 || rest === void 0) return void 0;
+    if (run4.charAt(0) === "`" && rest.includes("`")) return void 0;
+    return { char: run4.charAt(0), length: run4.length };
   }
   /**
    * A line closes an open fence only when it is a run of the SAME character, at
@@ -51072,10 +51131,10 @@ var TrackerEvidenceService = class {
   closesFence(line, fence) {
     const match = fenceRun2.exec(line);
     if (match === null) return false;
-    const run3 = match[1];
+    const run4 = match[1];
     const rest = match[2];
-    if (run3 === void 0 || rest === void 0) return false;
-    return run3.charAt(0) === fence.char && run3.length >= fence.length && rest.trim().length === 0;
+    if (run4 === void 0 || rest === void 0) return false;
+    return run4.charAt(0) === fence.char && run4.length >= fence.length && rest.trim().length === 0;
   }
   rewriteLine(line, byName) {
     let result = "";
@@ -55850,6 +55909,7 @@ var propsSchema5 = external_exports.strictObject({
     (value) => typeof value === "object" && value !== null && "invoke" in value
   )
 });
+var warningSchema = external_exports.object({ warning: external_exports.string() });
 var CommanderPrCommand = class {
   registry;
   constructor(props) {
@@ -55891,6 +55951,12 @@ var CommanderPrCommand = class {
     pr.command("request-review").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--reviewer <login>", "reviewer to request (repeatable, required)", collect, []).action(async (number4, opts, command) => {
       await this.invokeAndPrint("pr-request-review", { number: number4, reviewer: opts.reviewer }, command);
     });
+    pr.command("merge-status").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
+      await this.invokeAndPrint("pr-merge-status", { number: number4 }, command);
+    });
+    pr.command("merge").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
+      await this.invokeAndPrint("pr-merge", { number: number4 }, command);
+    });
     return pr;
   }
   async invokeAndPrint(id, input2, command) {
@@ -55911,6 +55977,9 @@ var CommanderPrCommand = class {
     }
     process.stdout.write(`${JSON.stringify(envelope.data)}
 `);
+    const warning = warningSchema.safeParse(envelope.data);
+    if (warning.success) process.stderr.write(`warning: ${warning.data.warning}
+`);
     if (envelope.status === "partial") {
       throw new OperationCliError({
         operationId: id,
@@ -55925,7 +55994,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.16.0";
+var appVersion = false ? "0.0.0-dev" : "3.17.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -56181,7 +56250,9 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr list", "pr-list"],
       ["pr threads", "pr-threads"],
       ["pr thread-reply", "pr-thread-reply"],
-      ["pr request-review", "pr-request-review"]
+      ["pr request-review", "pr-request-review"],
+      ["pr merge-status", "pr-merge-status"],
+      ["pr merge", "pr-merge"]
     ].map(([path3, operationId]) => ({
       status: "supported",
       route: { path: (path3 ?? "").split(" "), aliases: [] },
@@ -70974,9 +71045,196 @@ var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
 import { isAbsolute as isAbsolute10, relative as relative6, resolve as resolve13 } from "node:path";
+
+// src/pr/merge-policy/merge-policy-evaluator.ts
+var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "merge-state-blocked"]);
+var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
+var MergePolicyEvaluator = class {
+  evaluate(policy, signals) {
+    const reasons = [];
+    const block = (code2, detail, human = humanCodes.has(code2)) => {
+      reasons.push({ code: code2, detail, clearedBy: human ? "human" : "agent" });
+    };
+    if (policy.mode === "never") block("policy-never", 'the repository merge policy mode is "never"');
+    if (signals.state !== "open") block("not-open", `pull request is ${signals.state}`);
+    if (signals.isDraft) block("draft", "pull request is a draft");
+    const holds = new Set(policy.holdLabels.map((label) => label.toLowerCase()));
+    const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
+    if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
+    const verdict = signals.reviewerVerdict;
+    if (verdict === null) {
+      block("no-reviewer-verdict", "no reviewer verdict marker found");
+    } else {
+      if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
+      if (verdict.outcome !== "APPROVED") {
+        block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
+      }
+    }
+    const pending = signals.checks.filter((check2) => check2.status !== "completed");
+    if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check2) => check2.name).join(", ")}`);
+    const failed = signals.checks.filter(
+      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.isReviewerCheck(check2.name, policy.reviewer))
+    );
+    if (failed.length > 0) {
+      block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
+    }
+    if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
+    if (signals.unresolvedThreads > 0) block("unresolved-threads", `${signals.unresolvedThreads} unresolved review thread(s)`);
+    if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
+    if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
+      block("merge-state-unknown", "GitHub has not computed the merge state yet");
+    }
+    const state = signals.mergeStateStatus;
+    if (state === "BEHIND") block("behind", "branch is behind its base");
+    if (state === "BLOCKED") block("merge-state-blocked", "branch protection blocks the merge");
+    if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
+    if (state === "UNSTABLE" && failed.length === 0) block("checks-failed", "merge state is UNSTABLE");
+    if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
+    if (reasons.length > 0) return { status: "blocked", reasons };
+    return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
+  }
+  /**
+   * The policy names the reviewer by login, not by check, so a skipped check is treated as the reviewer's own when
+   * its name mentions "review" or the reviewer login; a skipped review job must never pass for a review.
+   */
+  isReviewerCheck(name, reviewer) {
+    const lower = name.toLowerCase();
+    if (lower.includes("review")) return true;
+    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
+    return login !== void 0 && login !== "" && lower.includes(login);
+  }
+};
+
+// src/pr/merge-policy/merge-policy.schema.ts
+var MergePolicySchema = external_exports.strictObject({
+  v: external_exports.literal(1),
+  mode: external_exports.enum(["never", "when-ready"]).default("never").describe("`never` blocks every merge; `when-ready` allows a merge once every readiness rule holds."),
+  reviewer: external_exports.string().min(1).optional().describe("Login whose state marker is the review verdict; required for `when-ready`."),
+  holdLabels: external_exports.array(external_exports.string()).default(["hold", "do-not-merge"]).describe("Labels that block a merge, matched case-insensitively."),
+  method: external_exports.enum(["squash", "merge", "rebase"]).default("squash"),
+  deleteBranch: external_exports.boolean().default(true)
+}).refine((policy) => policy.mode !== "when-ready" || policy.reviewer !== void 0, {
+  message: "`reviewer` is required when `mode` is `when-ready`",
+  path: ["reviewer"]
+});
+var MergeBlockerCodeSchema = external_exports.enum([
+  "policy-never",
+  "not-open",
+  "draft",
+  "hold-label",
+  "no-reviewer-verdict",
+  "verdict-not-approved",
+  "verdict-stale",
+  "checks-pending",
+  "checks-failed",
+  "checks-truncated",
+  "unresolved-threads",
+  "conflicting",
+  "merge-state-unknown",
+  "merge-state-blocked",
+  "behind"
+]);
+var MergeBlockerSchema = external_exports.object({
+  code: MergeBlockerCodeSchema,
+  detail: external_exports.string(),
+  clearedBy: external_exports.enum(["human", "agent"]).describe("`human` when only a person can clear the blocker; `agent` when an agent can fix it or waiting will.")
+});
+var MergeDecisionSchema = external_exports.discriminatedUnion("status", [
+  external_exports.object({
+    status: external_exports.literal("ready"),
+    headSha: external_exports.string(),
+    method: external_exports.enum(["squash", "merge", "rebase"]),
+    deleteBranch: external_exports.boolean()
+  }),
+  external_exports.object({
+    status: external_exports.literal("blocked"),
+    reasons: external_exports.array(MergeBlockerSchema).min(1).describe("Every failed rule, not only the first.")
+  })
+]);
+
+// src/pr/merge-policy/repository-merge-policy-source.ts
+import { execFile as execFile7 } from "node:child_process";
+import { promisify as promisify7 } from "node:util";
+var run2 = promisify7(execFile7);
+var mergePolicyPath = ".github/agent-merge-policy.json";
+var ExecMergePolicyGit = class {
+  async lsTree({ cwd, ref, path: path3 }) {
+    return (await run2("git", ["ls-tree", "-z", ref, "--", path3], { cwd })).stdout;
+  }
+  async show({ cwd, ref, path: path3 }) {
+    return (await run2("git", ["show", `${ref}:${path3}`], { cwd, maxBuffer: 1e6 })).stdout;
+  }
+  async fetch({ cwd, branch }) {
+    await run2("git", ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd });
+  }
+  async originUrl({ cwd }) {
+    return (await run2("git", ["remote", "get-url", "origin"], { cwd })).stdout.trim();
+  }
+};
+var PropsSchema3 = external_exports.object({
+  cwd: external_exports.string().min(1),
+  defaultBranch: external_exports.string().min(1),
+  git: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new ExecMergePolicyGit())
+});
+var RepositoryMergePolicySource = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema3.parse(props);
+  }
+  async originRepository() {
+    let url2;
+    try {
+      url2 = await this.props.git.originUrl({ cwd: this.props.cwd });
+    } catch {
+      return null;
+    }
+    const match = /^(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url2) ?? /^(?:[^@/\s]+@)?([^/:\s]+):([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url2);
+    return match ? `${match[1]}/${match[2]}/${match[3]}`.toLowerCase() : null;
+  }
+  async read(options = {}) {
+    const { cwd, defaultBranch, git } = this.props;
+    const ref = `refs/remotes/origin/${defaultBranch}`;
+    const input2 = { cwd, ref, path: mergePolicyPath };
+    const never2 = MergePolicySchema.parse({ v: 1 });
+    const fallback = (warning) => ({ policy: never2, warning });
+    if (options.refresh === true) {
+      try {
+        await git.fetch({ cwd, branch: defaultBranch });
+      } catch (error62) {
+        return fallback(`could not refresh ${ref}: ${error62 instanceof Error ? error62.message : String(error62)}; merging is disabled`);
+      }
+    }
+    let contents;
+    try {
+      const tree = await git.lsTree(input2);
+      if (!tree) return { policy: never2, warning: null };
+      if (!/^100(?:644|755) blob [a-f0-9]+\t/.test(tree)) {
+        return fallback(`${mergePolicyPath} at ${ref} is not a regular file; merging is disabled`);
+      }
+      contents = await git.show(input2);
+    } catch (error62) {
+      return fallback(`could not read ${mergePolicyPath} at ${ref}: ${error62 instanceof Error ? error62.message : String(error62)}; merging is disabled`);
+    }
+    let json2;
+    try {
+      json2 = JSON.parse(contents);
+    } catch {
+      return fallback(`${mergePolicyPath} at ${ref} is not valid JSON; merging is disabled`);
+    }
+    const parsed = MergePolicySchema.safeParse(json2);
+    if (!parsed.success) {
+      const issue2 = parsed.error.issues[0];
+      return fallback(`${mergePolicyPath} at ${ref} is invalid (${issue2?.path.join(".") || "root"}: ${issue2?.message}); merging is disabled`);
+    }
+    return { policy: parsed.data, warning: null };
+  }
+};
+
+// src/operations/pr-operations.ts
 var propsSchema6 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
-  getHost: external_exports.custom((value) => typeof value === "function")
+  getHost: external_exports.custom((value) => typeof value === "function"),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional()
 });
 var createInput = external_exports.strictObject({
   type: SemanticTypeSchema,
@@ -71045,6 +71303,22 @@ var pullRequestThreadsSchema = external_exports.strictObject({
   }),
   threads: external_exports.array(reviewThreadSchema)
 });
+var mergeInput = external_exports.strictObject({ number: external_exports.number().int().positive() });
+var mergePolicySummarySchema = external_exports.strictObject({
+  mode: external_exports.enum(["never", "when-ready"]),
+  method: external_exports.enum(["squash", "merge", "rebase"]),
+  reviewer: external_exports.string().nullable()
+});
+var mergeStatusSchema = external_exports.strictObject({
+  number: external_exports.number().int().positive(),
+  decision: MergeDecisionSchema,
+  policy: mergePolicySummarySchema,
+  warning: external_exports.string().nullable().describe("Set when the policy file could not be trusted and merging fell back to disabled.")
+});
+var mergeResultSchema = mergeStatusSchema.extend({
+  result: external_exports.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged.")
+});
+var noReviewer = "<none>";
 var createdSchema = external_exports.object({ number: external_exports.number().int().positive(), url: external_exports.string().url() });
 var commentResultSchema = external_exports.object({ url: external_exports.string() });
 var openPullRequestSchema = external_exports.object({
@@ -71069,6 +71343,8 @@ var DefaultPrOperations = class {
   launchDevice;
   launchInode;
   getHost;
+  getMergePolicySource;
+  evaluator = new MergePolicyEvaluator();
   constructor(props) {
     const parsed = propsSchema6.parse(props);
     this.cwd = resolve13(parsed.cwd);
@@ -71077,6 +71353,7 @@ var DefaultPrOperations = class {
     this.launchDevice = launchStat.dev;
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
+    this.getMergePolicySource = parsed.getMergePolicySource ?? ((defaultBranch) => new RepositoryMergePolicySource({ cwd: this.cwd, defaultBranch }));
   }
   operations() {
     const effects = ["write", "network", "process"];
@@ -71119,8 +71396,56 @@ var DefaultPrOperations = class {
           };
         }
         return result;
+      }),
+      this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeInput, mergeStatusSchema, async (input2) => {
+        const { decision, ...status } = await this.evaluate(input2.number, false);
+        return { number: input2.number, decision, ...status };
+      }),
+      this.descriptor("pr-merge", "Merge a pull request only when the repository merge policy says ready, pinned to the evaluated head.", effects, ["pr", "merge"], mergeInput, mergeResultSchema, async (input2) => {
+        const evaluated = await this.evaluate(input2.number, true);
+        const { decision } = evaluated;
+        const base = { number: input2.number, ...evaluated };
+        if (decision.status === "blocked") {
+          return {
+            status: "partial",
+            data: { ...base, result: null },
+            error: {
+              name: "MergeBlocked",
+              message: `merge blocked: ${decision.reasons.map(({ code: code2 }) => code2).join(", ")}`
+            }
+          };
+        }
+        const result = await this.getHost().mergePullRequest(input2.number, {
+          method: decision.method,
+          expectedHeadOid: decision.headSha,
+          deleteBranch: decision.deleteBranch
+        });
+        return { ...base, result };
       })
     ];
+  }
+  async evaluate(number4, refresh) {
+    const host = this.getHost();
+    const defaultBranch = await host.defaultBranch();
+    const source = this.getMergePolicySource(defaultBranch);
+    const loaded = await source.read({ refresh });
+    const signals = await host.pullRequestSignals(number4, { reviewer: loaded.policy.reviewer ?? noReviewer });
+    const { policy, warning } = await this.pinToPullRequestRepository(source, signals.url, loaded);
+    return {
+      decision: this.evaluator.evaluate(policy, signals),
+      policy: { mode: policy.mode, method: policy.method, reviewer: policy.reviewer ?? null },
+      warning
+    };
+  }
+  /** A policy read from a different repository than the PR's (a fork as `origin`, say) cannot authorize the merge. */
+  async pinToPullRequestRepository(source, pullRequestUrl, loaded) {
+    const target = /^https:\/\/([^/]+\/[^/]+\/[^/]+)\/pull\/\d+/.exec(pullRequestUrl)?.[1]?.toLowerCase() ?? null;
+    const origin = await source.originRepository();
+    if (target !== null && origin !== null && origin === target) return loaded;
+    return {
+      policy: MergePolicySchema.parse({ v: 1 }),
+      warning: `the origin remote (${origin ?? "unknown"}) is not the pull request's repository (${target ?? "unknown"}); merging is disabled`
+    };
   }
   descriptor(id, description, effects, path3, inputSchema, outputSchema, handler2) {
     return { id, description, effects, cli: { path: path3, aliases: [] }, inputSchema, outputSchema, handler: handler2 };
@@ -71744,7 +72069,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   cliRouteCoverage.check(program2, operationRegistry);
   return program2;
 }
-async function run2(argv, flightRules = createFlightRules()) {
+async function run3(argv, flightRules = createFlightRules()) {
   await buildProgram(
     (override) => flightRules.tracker(override),
     (override) => flightRules.config(override),
@@ -71757,7 +72082,7 @@ async function run2(argv, flightRules = createFlightRules()) {
 }
 
 // src/main.ts
-run2(process.argv.slice(2)).catch((err) => {
+run3(process.argv.slice(2)).catch((err) => {
   if (err instanceof CommanderError) {
     process.exit(err.exitCode);
   }

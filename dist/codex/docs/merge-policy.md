@@ -6,7 +6,7 @@ Orchestrate merges a pull request only where the repository allows it. The polic
 .github/agent-merge-policy.json
 ```
 
-It is read from `origin/<default branch>` with `git show`, never from the working tree, so a PR branch or `config set` cannot loosen it. No file means `mode: "never"`. A malformed file also means `mode: "never"`, with a warning.
+It is read from the fully qualified `refs/remotes/origin/<default branch>` with `git show`, so a local branch or tag named `origin/<default branch>` cannot shadow it, and never from the working tree, so a PR branch or `config set` cannot loosen it. No file means `mode: "never"`. A malformed file also means `mode: "never"`, with a warning.
 
 ## Schema
 
@@ -55,3 +55,21 @@ The evaluator lists every failed rule, not only the first.
 ## Never `--admin`
 
 A merge that branch protection blocks becomes a human question, never a bypass. Do not merge with `--admin`.
+
+## Merging
+
+`flight-rules pr merge-status <number>` is read-only. It reads the policy from `origin/<default branch>`, reads the pull request's signals and prints the decision:
+
+```json
+{ "number": 12, "decision": { "status": "ready", "headSha": "abc123", "method": "squash", "deleteBranch": true }, "policy": { "mode": "when-ready", "method": "squash", "reviewer": "example-review-bot[bot]" }, "warning": null }
+```
+
+`flight-rules pr merge <number>` first fetches the default branch into `origin/<default branch>` with an explicit refspec, so a stale local ref cannot authorize a merge, then re-reads the signals and evaluates again. When the decision is `ready` it runs `gh pr merge <number> --repo <repo> --<method> --match-head-commit <headSha>`, adding `--delete-branch` when the policy says so and the base branch has no merge queue (gh refuses the flag with a queue, so a queued branch is left for the repository's auto-delete setting). It never passes `--admin`, so branch protection still applies, and the head pin makes GitHub refuse the merge if the branch moved after the evaluation. GitHub composes the merge message; the verb sets no subject or body.
+
+The result adds `"result"`, read from the pull request after the call: `merged`, `queued` (merge queue) or `auto-merge-enabled`. If the pull request is none of these the command fails rather than reporting a merge.
+
+When the decision is `blocked`, no merge call is made. The decision is printed with `"result": null` and the command exits non-zero with a `MergeBlocked` error naming the codes, for example `merge blocked: draft, unresolved-threads`.
+
+Both verbs also check that the `origin` remote is the pull request's repository, comparing host, owner and name. When it is not (a fork checked out as `origin`, say), names no host (a local path) or cannot be read, the policy falls back to `mode: "never"`, so another repository's policy cannot authorize the merge.
+
+A policy warning (an unreadable policy file, a failed refresh fetch or an `origin` that is not the pull request's repository, each of which disables merging) is in the `warning` field and is also written to stderr by the CLI.

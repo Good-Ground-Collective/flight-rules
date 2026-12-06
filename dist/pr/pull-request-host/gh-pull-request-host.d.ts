@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { type PullRequestBuilder, type PullRequestTemplate } from '../../git/pr-template/pr-template.js';
-import type { CreatedPullRequest, ListReviewThreadsOptions, OpenPullRequest, PullRequestAttachOptions, PullRequestComment, PullRequestHost, PullRequestThreads, ReviewerRequestResult, ReviewThreadReply } from './pull-request-host.js';
+import type { CreatedPullRequest, ListReviewThreadsOptions, MergeOutcome, MergePullRequestOptions, OpenPullRequest, PullRequestAttachOptions, PullRequestComment, PullRequestHost, PullRequestThreads, ReviewerRequestResult, ReviewThreadReply } from './pull-request-host.js';
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js';
 type ExecFileFn = (file: string, args: readonly string[]) => Promise<{
     stdout: string;
@@ -40,10 +40,12 @@ export declare class GhPullRequestHost implements PullRequestHost {
     listOpenPullRequestsForTickets(ticketIds: readonly string[]): Promise<OpenPullRequest[]>;
     pullRequestSignalsForTickets(ticketIds: readonly string[], options: PullRequestSignalsOptions): Promise<PullRequestSignals[]>;
     pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus>;
+    mergePullRequest(number: number, options: MergePullRequestOptions): Promise<MergeOutcome>;
     defaultBranch(): Promise<string>;
     requestReviewers(number: number, logins: readonly string[]): Promise<ReviewerRequestResult>;
     listReviewThreads(number: number, options: ListReviewThreadsOptions): Promise<PullRequestThreads>;
     replyToReviewThread(threadId: string, body: string): Promise<ReviewThreadReply>;
+    private pullRequestQuery;
     private toReviewThread;
     private describeFailure;
     private listPullRequestsByState;
