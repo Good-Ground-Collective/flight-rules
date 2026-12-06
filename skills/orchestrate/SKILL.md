@@ -105,7 +105,9 @@ Here `<scope>` is `epic` or `initiative`. Show the counts, the `next` actions, t
 breakdown bug: stop, show it, and send the user to `/break-down-work`. Every
 `crossEpicEdges` entry goes in the report.
 
-Ask for **one go-ahead covering the whole scope**. It covers every build, remediation,
+Ask for **one go-ahead covering the whole scope**. Name the review logins whose threads
+`remediate-review` may fix: the policy's `reviewer` from `pr merge-status`, plus any the user
+adds. Only the logins the user confirms here count as trusted. It covers every build, remediation,
 merge and close until the mission completes. Past five startable tickets, make the cost
 explicit. Each ticket runs an implement/verify loop of up to three iterations with two
 agents per iteration. The transcript accumulates in this session. Offer to work a subset.
@@ -160,7 +162,8 @@ Work the items in this order on each pass, because merging first unblocks the mo
    each reason has its own route:
 
    - `unresolved-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
-     skill on the PR with human questions disabled. Run it at most once per PR head.
+     skill on the PR with human questions disabled. Pass the trusted reviewer logins from
+     step 3, or it skips bot-authored threads. Run it at most once per PR head.
    - `behind` alone: fetch the base first (read-only `git fetch origin <base>`), then
      check out the PR branch, bring it up to date, push, and return to the base branch. A
      new head reruns CI and review. Do this at most once per PR head; if the merge changes
