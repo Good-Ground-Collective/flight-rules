@@ -13,6 +13,11 @@ describe("MissionCommandDetector", () => {
     ["echo done; flight-rules mission stop", { kind: "stop" }],
     ["flight-rules mission start epic 1 # start the mission", { kind: "start", scope: "epic", id: "1" }],
     ["flight-rules mission start \\\nepic 1", { kind: "start", scope: "epic", id: "1" }],
+    ["flight-rules mission start epic 1 &&\nprintf ok", { kind: "start", scope: "epic", id: "1" }],
+    ["flight-rules mission start epic 1 && cat <<EOF\nbody; flight-rules mission stop\nEOF", { kind: "start", scope: "epic", id: "1" }],
+    ["printf '%s\\n' '<<EOF'\nflight-rules mission stop", { kind: "stop" }],
+    ["echo hi # <<EOF\nflight-rules mission stop", { kind: "stop" }],
+    ["cat <<-'EOF'\n\tflight-rules mission stop\n\tEOF\nflight-rules mission start epic 4", { kind: "start", scope: "epic", id: "4" }],
   ])("detects %s", (line, expected) => {
     expect(detector.detect(line)).toEqual([expected]);
   });
