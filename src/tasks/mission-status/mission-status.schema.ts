@@ -1,0 +1,106 @@
+import { z } from 'zod'
+import { MergeBlockerCodeSchema } from '../../pr/merge-policy/merge-policy.schema.js'
+import { TrackerDependencyPlanSchema } from '../../operations/tracker-read-operations.js'
+
+export const missionActions = ['start', 'merge', 'remediate', 'close', 'wait', 'human', 'none'] as const
+export const missionAgentActions = ['start', 'merge', 'remediate', 'close'] as const
+export const missionBuckets = ['startable', 'inFlight', 'mergeable', 'awaitingHuman', 'blocked', 'done'] as const
+
+/** Most items one bucket carries; the classifier drops the rest and warns. */
+export const missionBucketLimit = 200
+/** Most reasons one item carries. */
+export const missionReasonLimit = 8
+/** Longest reason detail, in characters. */
+export const missionDetailLimit = 200
+/** Most warnings a status carries. */
+export const missionWarningLimit = 50
+/** Longest warning, in characters. */
+export const missionWarningLength = 500
+/** Highest wave an item reports. */
+export const missionWaveLimit = 1000
+
+export const MissionActionSchema = z.enum(missionActions)
+
+export const MissionReasonCodeSchema = z.enum([
+  ...MergeBlockerCodeSchema.options,
+  'policy-ready',
+  'ready-to-start',
+  'ticket-done',
+  'no-open-pr',
+  'in-review-without-pr',
+  'external-blocker',
+  'epic-not-in-flight',
+  'waiting-on-blocker',
+  'merged-pending-close',
+])
+
+const TicketIdSchema = z.string().min(1).max(64)
+
+export const MissionItemSchema = z.object({
+  ticket: z.object({
+    id: TicketIdSchema,
+    title: z.string().min(1).max(500),
+    status: z.enum(['todo', 'in-progress', 'in-review', 'done']).describe('Normalized across trackers.'),
+    epicId: TicketIdSchema,
+  }),
+  wave: z
+    .number()
+    .int()
+    .min(0)
+    .max(missionWaveLimit)
+    .describe('Never negative: a done ticket is wave 0; a ticket in or behind a dependency cycle is one past the last planned wave.'),
+  action: MissionActionSchema,
+  pr: z
+    .object({
+      number: z.number().int().min(1),
+      url: z.string().min(1).max(512),
+      state: z.enum(['open', 'merged', 'closed']),
+      isDraft: z.boolean(),
+      headSha: z.string().min(1).max(64),
+      baseRefName: z.string().min(1).max(256),
+    })
+    .nullable()
+    .describe('Null when no pull request matches the ticket. With several matches, an open one beats a merged one, then the highest number wins.'),
+  reasons: z
+    .array(z.object({ code: MissionReasonCodeSchema, detail: z.string().max(missionDetailLimit) }))
+    .min(1)
+    .max(missionReasonLimit),
+})
+
+const bucket = z.array(MissionItemSchema).max(missionBucketLimit)
+const crossEpicEdge = TrackerDependencyPlanSchema.shape.crossEpicEdges.element.extend({
+  justification: z.string().max(1000).nullable(),
+})
+
+export const MissionStatusSchema = z.object({
+  v: z.literal(1),
+  scope: z.object({ kind: z.enum(['epic', 'initiative']), id: TicketIdSchema, title: z.string().min(1).max(500) }),
+  epicInFlight: TicketIdSchema.nullable().describe('Null when no epic has open tickets.'),
+  complete: z.boolean().describe('True only when every ticket is done.'),
+  next: z.array(z.enum(missionAgentActions)).describe('The sorted set of `start`, `merge`, `remediate` and `close` present.'),
+  counts: z.object({
+    startable: z.number().int().min(0),
+    inFlight: z.number().int().min(0),
+    mergeable: z.number().int().min(0),
+    awaitingHuman: z.number().int().min(0),
+    blocked: z.number().int().min(0),
+    done: z.number().int().min(0),
+  }),
+  startable: bucket,
+  inFlight: bucket,
+  mergeable: bucket,
+  awaitingHuman: bucket,
+  blocked: bucket,
+  done: bucket,
+  cycles: z
+    .array(z.array(TicketIdSchema).max(missionBucketLimit))
+    .max(missionWarningLimit)
+    .describe('One sorted id list per strongly connected component of the blocked-by graph among open tickets, ordered by first id.'),
+  crossEpicEdges: z.array(crossEpicEdge).max(missionBucketLimit),
+  warnings: z.array(z.string().max(missionWarningLength)).max(missionWarningLimit),
+})
+
+export type MissionAction = z.infer<typeof MissionActionSchema>
+export type MissionReasonCode = z.infer<typeof MissionReasonCodeSchema>
+export type MissionItem = z.infer<typeof MissionItemSchema>
+export type MissionStatus = z.infer<typeof MissionStatusSchema>

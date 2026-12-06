@@ -1,0 +1,169 @@
+import { describe, it, expect } from 'vitest'
+import { MissionClassifier, type MissionClassifierInput, type MissionTicket } from '../mission-classifier.js'
+import { MissionStatusSchema, type MissionStatus } from '../mission-status.schema.js'
+import type { PullRequestSignals } from '../../../pr/pull-request-host/pull-request-signals.schema.js'
+import type { MergeBlocker, MergeBlockerCode, MergeDecision } from '../../../pr/merge-policy/merge-policy.schema.js'
+
+const ticket = (id: string, status = 'open', blockedBy: string[] = [], epicId = 'E1'): MissionTicket => ({
+  id,
+  title: `Ticket ${id}`,
+  status,
+  epicId,
+  blockedBy,
+})
+
+const pr = (ticketId: string, number: number, state: PullRequestSignals['state'] = 'open'): PullRequestSignals => ({
+  ticket: ticketId,
+  number,
+  url: `https://example.test/pull/${number}`,
+  title: `feat(${ticketId}): x`,
+  state,
+  isDraft: false,
+  headSha: 'a'.repeat(40),
+  headRefName: `feat/${ticketId}-x`,
+  baseRefName: 'main',
+  labels: [],
+  mergeable: 'MERGEABLE',
+  mergeStateStatus: 'CLEAN',
+  checks: [],
+  checksTruncated: false,
+  unresolvedThreads: 0,
+  reviewerVerdict: null,
+})
+
+const blocker = (code: MergeBlockerCode, clearedBy: 'human' | 'agent' = 'agent', detail: string = code): MergeBlocker => ({ code, detail, clearedBy })
+const blocked = (...reasons: MergeBlocker[]): MergeDecision => ({ status: 'blocked', reasons })
+const ready = (): MergeDecision => ({ status: 'ready', headSha: 'a'.repeat(40), method: 'squash', deleteBranch: true })
+
+const waves = (tickets: MissionTicket[], layout: string[][]): MissionClassifierInput['plan'] => ({
+  waves: layout.map((ids) => ids.map((id) => ({ id, status: 'open', blockedBy: tickets.find((t) => t.id === id)?.blockedBy ?? [] }))),
+  crossEpicEdges: [],
+  warnings: [],
+})
+
+const run = (
+  tickets: MissionTicket[],
+  layout: string[][],
+  extra: Partial<MissionClassifierInput> = {},
+): MissionStatus =>
+  new MissionClassifier().classify({
+    scope: { kind: 'epic', id: 'E1', title: 'Epic' },
+    epicOrder: ['E1'],
+    plan: waves(tickets, layout),
+    tickets,
+    externalBlockerStatus: {},
+    prs: [],
+    decisions: {},
+    ...extra,
+  })
+
+const only = (status: MissionStatus) => [...status.startable, ...status.inFlight, ...status.mergeable, ...status.awaitingHuman, ...status.blocked, ...status.done][0]
+
+describe('MissionClassifier rules', () => {
+  const cases: [string, MissionTicket, Partial<MissionClassifierInput>, string, string, string][] = [
+    ['done status', ticket('1', 'closed'), {}, 'done', 'none', 'ticket-done'],
+    ['todo in wave 0', ticket('1'), {}, 'startable', 'start', 'ready-to-start'],
+    ['in-progress without pr', ticket('1', 'in-progress'), {}, 'inFlight', 'wait', 'no-open-pr'],
+    ['in-review without pr', ticket('1', 'in-review'), {}, 'awaitingHuman', 'human', 'in-review-without-pr'],
+    ['merged pr, ticket open', ticket('1', 'in-review'), { prs: [pr('1', 5, 'merged')] }, 'inFlight', 'close', 'merged-pending-close'],
+    ['ready decision', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: ready() } }, 'mergeable', 'merge', 'policy-ready'],
+    ['unresolved threads', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('unresolved-threads')) } }, 'inFlight', 'remediate', 'unresolved-threads'],
+    ['changes needed', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('verdict-not-approved', 'agent', 'reviewer outcome is CHANGES_NEEDED')) } }, 'inFlight', 'remediate', 'verdict-not-approved'],
+    ['incomplete verdict', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('verdict-not-approved', 'agent', 'reviewer outcome is INCOMPLETE')) } }, 'inFlight', 'wait', 'verdict-not-approved'],
+    ['conflicting', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('conflicting')) } }, 'inFlight', 'remediate', 'conflicting'],
+    ['behind', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('behind')) } }, 'inFlight', 'remediate', 'behind'],
+    ['checks failed', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-failed')) } }, 'inFlight', 'remediate', 'checks-failed'],
+    ['checks pending', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-pending')) } }, 'inFlight', 'wait', 'checks-pending'],
+    ['unknown merge state', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('merge-state-unknown')) } }, 'inFlight', 'wait', 'merge-state-unknown'],
+    ['hold label', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('hold-label', 'human')) } }, 'awaitingHuman', 'human', 'hold-label'],
+    ['human beats fixable', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-failed'), blocker('policy-never', 'human')) } }, 'awaitingHuman', 'human', 'checks-failed'],
+    ['no decision supplied', ticket('1', 'in-review'), { prs: [pr('1', 5)] }, 'inFlight', 'wait', 'merge-state-unknown'],
+    ['closed pr only', ticket('1', 'in-review'), { prs: [pr('1', 5, 'closed')] }, 'awaitingHuman', 'human', 'in-review-without-pr'],
+    ['external blocker', ticket('1', 'open', ['X-9']), { externalBlockerStatus: { 'X-9': 'open' } }, 'blocked', 'none', 'external-blocker'],
+    ['unknown external blocker', ticket('1', 'open', ['X-9']), {}, 'blocked', 'none', 'external-blocker'],
+    ['done external blocker', ticket('1', 'open', ['X-9']), { externalBlockerStatus: { 'X-9': 'done' } }, 'startable', 'start', 'ready-to-start'],
+  ]
+
+  it.each(cases)('%s', (_name, subject, extra, bucket, action, code) => {
+    const status = run([subject], [[subject.id]], extra)
+    const item = only(status)
+    expect(status[bucket as 'done'].map((i) => i.ticket.id)).toEqual(['1'])
+    expect(item?.action).toBe(action)
+    expect(item?.reasons.map((r) => r.code)).toContain(code)
+    expect(status.counts[bucket as 'done']).toBe(1)
+  })
+})
+
+describe('MissionClassifier shape', () => {
+  it('buckets blocked-by-ticket as waiting-on-blocker and sorts by wave then numeric id', () => {
+    const tickets = [ticket('10'), ticket('9'), ticket('2', 'open', ['10']), ticket('3', 'closed')]
+    const status = run(tickets, [['10', '9'], ['2']])
+    expect(status.startable.map((i) => i.ticket.id)).toEqual(['9', '10'])
+    expect(status.blocked[0]?.reasons[0]?.code).toBe('waiting-on-blocker')
+    expect(status.done[0]?.wave).toBe(0)
+    expect(status.counts).toEqual({ startable: 2, inFlight: 0, mergeable: 0, awaitingHuman: 0, blocked: 1, done: 1 })
+    expect(MissionStatusSchema.parse(status)).toEqual(status)
+  })
+
+  it('computes next and complete', () => {
+    const tickets = [ticket('1'), ticket('2', 'in-review'), ticket('3', 'in-review'), ticket('4', 'in-review')]
+    const status = run(tickets, [['1', '2', '3', '4']], {
+      prs: [pr('2', 12), pr('3', 13), pr('4', 14, 'merged')],
+      decisions: { 12: ready(), 13: blocked(blocker('behind')) },
+    })
+    expect(status.next).toEqual(['close', 'merge', 'remediate', 'start'])
+    expect(status.complete).toBe(false)
+    const finished = run([ticket('1', 'done')], [])
+    expect(finished.complete).toBe(true)
+    expect(finished.next).toEqual([])
+    expect(finished.epicInFlight).toBeNull()
+  })
+
+  it('picks the earliest started epic, else the first open one', () => {
+    const tickets = [ticket('1', 'open', [], 'E1'), ticket('2', 'in-progress', [], 'E2'), ticket('3', 'open', [], 'E2')]
+    const input = { scope: { kind: 'initiative' as const, id: 'I', title: 'Init' }, epicOrder: ['E1', 'E2'] }
+    const started = run(tickets, [['1', '2', '3']], input)
+    expect(started.epicInFlight).toBe('E2')
+    expect(started.blocked.map((i) => [i.ticket.id, i.reasons[0]?.code])).toEqual([['1', 'epic-not-in-flight']])
+    expect(started.startable.map((i) => i.ticket.id)).toEqual(['3'])
+    const fresh = run([ticket('1', 'open', [], 'E1'), ticket('3', 'open', [], 'E2')], [['1', '3']], input)
+    expect(fresh.epicInFlight).toBe('E1')
+  })
+
+  it('picks one pull request deterministically and warns', () => {
+    const status = run([ticket('1', 'in-review')], [['1']], {
+      prs: [pr('1', 20, 'merged'), pr('1', 7), pr('1', 9), pr('1', 30, 'closed')],
+      decisions: { 9: ready() },
+    })
+    expect(only(status)?.pr?.number).toBe(9)
+    expect(status.warnings).toEqual(['ticket 1 matches 3 pull requests; using #9'])
+  })
+
+  it('reports cycles as sorted components and gives them a non-negative wave', () => {
+    const tickets = [ticket('5', 'open', ['4']), ticket('4', 'open', ['5']), ticket('2', 'open', ['3']), ticket('3', 'open', ['2']), ticket('6', 'open', ['4']), ticket('1')]
+    const status = run(tickets, [['1']])
+    expect(status.cycles).toEqual([['2', '3'], ['4', '5']])
+    expect(status.blocked.map((i) => [i.ticket.id, i.wave])).toEqual([['2', 1], ['3', 1], ['4', 1], ['5', 1], ['6', 1]])
+  })
+
+  it('does not count a done blocker in a cycle', () => {
+    const tickets = [ticket('1', 'closed', ['2']), ticket('2', 'open', ['1'])]
+    expect(run(tickets, [['2']]).cycles).toEqual([])
+  })
+
+  it('enforces output limits', () => {
+    const long = 'x'.repeat(900)
+    const many = Array.from({ length: 10 }, () => blocker('checks-pending', 'agent', long))
+    const status = run([ticket('1', 'in-review')], [['1']], { prs: [pr('1', 5)], decisions: { 5: blocked(...many) } })
+    const reasons = only(status)?.reasons ?? []
+    expect(reasons).toHaveLength(8)
+    expect(reasons.every((r) => r.detail.length <= 200)).toBe(true)
+
+    const tickets = Array.from({ length: 205 }, (_, i) => ticket(String(i + 1), 'closed'))
+    const big = run(tickets, [], { plan: { waves: [], crossEpicEdges: [], warnings: Array.from({ length: 60 }, () => 'w') } })
+    expect(big.done).toHaveLength(200)
+    expect(big.counts.done).toBe(200)
+    expect(big.warnings).toHaveLength(50)
+    expect(big.complete).toBe(true)
+  })
+})
