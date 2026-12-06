@@ -1,3 +1,4 @@
+import { TicketStatusClassifier } from "../../ticket-status/ticket-status-classifier.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GitHubTaskTracker } from "../github-task-tracker.js";
 import { BodyMetadataService } from "../../body-metadata/body-metadata.js";
@@ -1374,5 +1375,44 @@ describe("GitHubTracker technical design attachments", () => {
       /GitHub tracker does not support attaching files to a technical design/,
     );
     await expect(tracker.addTechnicalDesignAttachment()).rejects.toThrow(/--tracker jira/);
+  });
+});
+
+describe("GitHubTracker.getTicket status precedence", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ["closed", ["ticket", "status:in-review"], "closed"],
+    ["open", ["ticket", "status:in-review"], "in-review"],
+    ["open", ["ticket"], "open"],
+    ["closed", ["ticket"], "closed"],
+  ])("reads a %s issue labelled %j as %s", async (state, labels, expected) => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    // @ts-expect-error — accessing private field for test setup
+    const mockListComments = vi.mocked(tracker.octokit.rest.issues.listComments);
+    // @ts-expect-error — accessing private field for test setup
+    const mockRequest = vi.mocked(tracker.octokit.request);
+    mockGet.mockResolvedValueOnce({
+      data: {
+        number: 7,
+        state,
+        labels: labels.map((name) => ({ name })),
+        title: "Fix login",
+        body: "",
+        updated_at: "2026-01-01T00:00:00Z",
+        assignee: null,
+        user: { login: "alice" },
+        type: { name: "Bug" },
+      },
+    } as never);
+    mockListComments.mockResolvedValueOnce({ data: [] } as never);
+    mockRequest.mockResolvedValue({ data: [] } as never);
+
+    const ticket = await tracker.getTicket("7");
+
+    expect(ticket.status).toBe(expected);
+    expect(new TicketStatusClassifier().isDone(ticket.status)).toBe(state === "closed");
   });
 });

@@ -65,7 +65,7 @@ export interface JiraIssue {
   key: string
   fields: {
     summary: string
-    status?: { name: string }
+    status?: { name: string; statusCategory?: { key?: string; name?: string } }
     labels?: string[]
     assignee?: { accountId: string } | null
     reporter?: { accountId: string; displayName?: string } | null

@@ -8,6 +8,7 @@ vi.mock('../jira-client.js', () => ({
 }))
 
 import { JiraTaskTracker } from '../jira-task-tracker.js'
+import { TicketStatusClassifier } from '../../ticket-status/ticket-status-classifier.js'
 
 const makeTracker = () =>
   new JiraTaskTracker({
@@ -84,5 +85,44 @@ describe('JiraTaskTracker.listTransitions', () => {
   it('returns an empty list when no transitions are reachable', async () => {
     request.mockResolvedValueOnce({ transitions: [] })
     await expect(makeTracker().listTransitions('PROJ-35')).resolves.toEqual([])
+  })
+})
+
+describe('JiraTaskTracker.getTicket status', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const issue = (status: { name: string; statusCategory?: { key: string } }) => ({
+    id: '1',
+    key: 'PROJ-1',
+    fields: { summary: 'Do it', status, updated: '2026-01-01T00:00:00Z' },
+  })
+
+  const read = async (status: { name: string; statusCategory?: { key: string } }) => {
+    request.mockImplementation((_method: string, path: string) =>
+      Promise.resolve(path === '/issueLinkType' ? { issueLinkTypes: [{ name: 'Blocks' }] } : issue(status)),
+    )
+    return makeTracker().getTicket('PROJ-1')
+  }
+
+  it('requests the status category', async () => {
+    await read({ name: 'To Do' })
+    expect(request).toHaveBeenCalledWith('GET', '/issue/PROJ-1', undefined, {
+      fields: expect.stringContaining('statusCategory'),
+    })
+  })
+
+  it.each([
+    ['Done', 'done'],
+    ['Closed', 'done'],
+    ['Shipped to Customers', 'done'],
+  ])('reports the done-category status %j so the classifier returns done', async (name, expected) => {
+    const ticket = await read({ name, statusCategory: { key: 'done' } })
+    expect(new TicketStatusClassifier().classify(ticket.status)).toBe(expected)
+  })
+
+  it('keeps the display name for a status outside the done category', async () => {
+    const ticket = await read({ name: 'In Review', statusCategory: { key: 'indeterminate' } })
+    expect(ticket.status).toBe('In Review')
+    expect(new TicketStatusClassifier({ inReviewStatus: 'In Review' }).classify(ticket.status)).toBe('in-review')
   })
 })
