@@ -6,7 +6,7 @@ Orchestrate merges a pull request only where the repository allows it. The polic
 .github/agent-merge-policy.json
 ```
 
-It is read from `origin/<default branch>` with `git show`, never from the working tree, so a PR branch or `config set` cannot loosen it. No file means `mode: "never"`. A malformed file also means `mode: "never"`, with a warning.
+It is read from the fully qualified `refs/remotes/origin/<default branch>` with `git show`, so a local branch or tag named `origin/<default branch>` cannot shadow it, and never from the working tree, so a PR branch or `config set` cannot loosen it. No file means `mode: "never"`. A malformed file also means `mode: "never"`, with a warning.
 
 ## Schema
 

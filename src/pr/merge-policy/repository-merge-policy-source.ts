@@ -86,7 +86,7 @@ export class RepositoryMergePolicySource implements MergePolicySource {
 
   async read(options: ReadMergePolicyOptions = {}): Promise<LoadedMergePolicy> {
     const { cwd, defaultBranch, git } = this.props
-    const ref = `origin/${defaultBranch}`
+    const ref = `refs/remotes/origin/${defaultBranch}`
     const input = { cwd, ref, path: mergePolicyPath }
     const never = MergePolicySchema.parse({ v: 1 })
     const fallback = (warning: string): LoadedMergePolicy => ({ policy: never, warning })

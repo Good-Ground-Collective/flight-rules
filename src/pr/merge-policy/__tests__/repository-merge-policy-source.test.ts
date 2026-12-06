@@ -46,7 +46,7 @@ describe('RepositoryMergePolicySource', () => {
     const contents = JSON.stringify({ v: 1, mode: 'when-ready', reviewer: 'example-review-bot[bot]', method: 'rebase' })
     const git = new FakeGit({ tree: blob, contents })
     const { policy, warning } = await source(git).read()
-    expect(git.refs).toEqual(['origin/main'])
+    expect(git.refs).toEqual(['refs/remotes/origin/main'])
     expect(warning).toBeNull()
     expect(policy).toMatchObject({ mode: 'when-ready', method: 'rebase', deleteBranch: true })
   })
@@ -105,7 +105,7 @@ describe('RepositoryMergePolicySource', () => {
     expect(await source(git).originRepository()).toBeNull()
   })
 
-  it('refreshes origin/<default branch> even when remote.origin.fetch does not cover it', async () => {
+  it('refreshes origin/<default branch> whatever remote.origin.fetch covers, and is not shadowed by a local origin/<branch>', async () => {
     const root = await mkdtemp(join(tmpdir(), 'merge-policy-'))
     try {
       const run = (cwd: string, ...args: string[]) => git('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd })
@@ -122,6 +122,12 @@ describe('RepositoryMergePolicySource', () => {
       await run(upstream, 'commit', '-qam', 'when-ready')
       const { policy } = await new RepositoryMergePolicySource({ cwd: clone, defaultBranch: 'main' }).read({ refresh: true })
       expect(policy.mode).toBe('when-ready')
+
+      await writeFile(join(upstream, '.github/agent-merge-policy.json'), JSON.stringify({ v: 1 }))
+      await run(upstream, 'commit', '-qam', 'never again')
+      await run(clone, 'branch', 'origin/main', 'refs/remotes/origin/main')
+      const shadowed = await new RepositoryMergePolicySource({ cwd: clone, defaultBranch: 'main' }).read({ refresh: true })
+      expect(shadowed.policy.mode).toBe('never')
     } finally {
       await rm(root, { recursive: true, force: true })
     }
