@@ -11,6 +11,8 @@ describe("MissionCommandDetector", () => {
     ["FR_X=1 flight-rules mission start epic 7 > /dev/null", { kind: "start", scope: "epic", id: "7" }],
     ["/usr/local/bin/flight-rules mission stop", { kind: "stop" }],
     ["echo done; flight-rules mission stop", { kind: "stop" }],
+    ["flight-rules mission start epic 1 # start the mission", { kind: "start", scope: "epic", id: "1" }],
+    ["flight-rules mission start \\\nepic 1", { kind: "start", scope: "epic", id: "1" }],
   ])("detects %s", (line, expected) => {
     expect(detector.detect(line)).toEqual([expected]);
   });
@@ -25,6 +27,8 @@ describe("MissionCommandDetector", () => {
     "echo 'x; flight-rules mission stop'",
     "cat <<'EOF'\nflight-rules mission stop\nEOF",
     "grep flight-rules mission stop",
+    "echo ok # ; flight-rules mission stop",
+    "echo ok #&& flight-rules mission stop",
   ])("ignores %s", (line) => {
     expect(detector.detect(line)).toEqual([]);
   });

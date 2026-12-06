@@ -109,9 +109,13 @@ export class MissionCommandDetector {
       } else if (char === "'" || char === '"') {
         quote = char;
         hasContent = true;
+      } else if (char === "\\" && text[index + 1] === "\n") {
+        index += 1;
       } else if (char === "\\" && index + 1 < text.length) {
         current += char + (text[++index] ?? "");
         hasContent = true;
+      } else if (char === "#" && !hasContent) {
+        while (index + 1 < text.length && text[index + 1] !== "\n") index += 1;
       } else if (char === "&" && (text[index - 1] === ">" || text[index - 1] === "<" || text[index + 1] === ">")) {
         current += char;
         hasContent = true;
