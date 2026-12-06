@@ -24,6 +24,8 @@ const makeMockHost = (
   commentOnPullRequest: vi.fn().mockResolvedValue(comment),
   listOpenPullRequestsForTickets: vi.fn().mockResolvedValue([]),
   defaultBranch: vi.fn().mockResolvedValue('main'),
+  pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),
+  pullRequestSignals: vi.fn(),
   requestReviewers: vi.fn().mockResolvedValue({ number: 7, requested: [], failed: [] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),

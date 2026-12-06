@@ -561,3 +561,289 @@ describe('GhPullRequestHost.replyToReviewThread', () => {
     await expect(host.replyToReviewThread('PRRT_abc', 'x')).rejects.toThrow()
   })
 })
+
+const sha = 'a'.repeat(40)
+const staleSha = 'b'.repeat(40)
+
+const stateMarker = (headSha: string, outcome = 'APPROVED'): string =>
+  new JsonReviewCodec().state({
+    v: 1,
+    schema_revision: 1,
+    sha: headSha,
+    outcome,
+    records: [],
+  } as never)
+
+const signalNode = (number: number, overrides: Record<string, unknown> = {}) => ({
+  number,
+  url: `https://github.com/o/r/pull/${number}`,
+  title: `feat(42): thing ${number}`,
+  state: 'OPEN',
+  isDraft: false,
+  headRefOid: sha,
+  headRefName: `feat/42-thing-${number}`,
+  baseRefName: 'main',
+  mergeable: 'MERGEABLE',
+  mergeStateStatus: 'CLEAN',
+  labels: { nodes: [{ name: 'hold' }] },
+  commits: {
+    nodes: [
+      {
+        commit: {
+          statusCheckRollup: {
+            contexts: {
+              pageInfo: { hasNextPage: false },
+              nodes: [
+                { type: 'CheckRun', name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS' },
+                { type: 'CheckRun', name: 'lint', status: 'IN_PROGRESS', conclusion: null },
+                { type: 'StatusContext', context: 'ci/legacy', state: 'FAILURE' },
+                { type: 'StatusContext', context: 'ci/wait', state: 'PENDING' },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  },
+  reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ isResolved: false }, { isResolved: true }] },
+  reviews: { nodes: [] },
+  comments: { nodes: [] },
+  ...overrides,
+})
+
+const signalsHost = (list: unknown[], nodes: Record<number, unknown>, extra: unknown[] = []) => {
+  const calls: [string, readonly string[]][] = []
+  const execFileFn = vi.fn(async (file: string, args: readonly string[]) => {
+    calls.push([file, args])
+    if (args[0] === 'pr') {
+      const wanted = { open: 'OPEN', merged: 'MERGED' }[args[args.indexOf('--state') + 1] ?? '']
+      const rows = (list as { state: string }[]).filter((row) => wanted === undefined || row.state === wanted)
+      return { stdout: JSON.stringify(rows), stderr: '' }
+    }
+    const next = extra.shift()
+    if (next !== undefined) return { stdout: JSON.stringify(next), stderr: '' }
+    const repository: Record<string, unknown> = { defaultBranchRef: { name: 'main' } }
+    for (const [number, node] of Object.entries(nodes)) repository[`pr${number}`] = node
+    return { stdout: JSON.stringify({ data: { repository } }), stderr: '' }
+  })
+  return { host: new GhPullRequestHost({ repo: 'o/r', execFileFn }), calls }
+}
+
+const listed = (number: number, state = 'OPEN', base = 'main') => ({
+  number,
+  headRefName: `feat/42-thing-${number}`,
+  baseRefName: base,
+  title: 'x',
+  state,
+})
+
+const author = (login: string, type = 'User') => ({ login, type })
+
+describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
+  it('maps the GraphQL node into signals with an open and a merged pr list and one query', async () => {
+    const { host, calls } = signalsHost([listed(1)], { 1: signalNode(1) })
+    const result = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+
+    expect(calls.map(([, args]) => args.slice(0, 2))).toEqual([['pr', 'list'], ['pr', 'list'], ['api', 'graphql']])
+    expect(calls.slice(0, 2).map(([, args]) => args[args.indexOf('--state') + 1])).toEqual(['open', 'merged'])
+    expect(result).toEqual([
+      {
+        ticket: '42',
+        number: 1,
+        url: 'https://github.com/o/r/pull/1',
+        title: 'feat(42): thing 1',
+        state: 'open',
+        isDraft: false,
+        headSha: sha,
+        headRefName: 'feat/42-thing-1',
+        baseRefName: 'main',
+        labels: ['hold'],
+        mergeable: 'MERGEABLE',
+        mergeStateStatus: 'CLEAN',
+        checks: [
+          { name: 'build', status: 'completed', conclusion: 'success' },
+          { name: 'lint', status: 'in_progress', conclusion: null },
+          { name: 'ci/legacy', status: 'completed', conclusion: 'failure' },
+          { name: 'ci/wait', status: 'pending', conclusion: null },
+        ],
+        checksTruncated: false,
+        unresolvedThreads: 1,
+        reviewerVerdict: null,
+      },
+    ])
+  })
+
+  it('returns a PR merged into the default branch and drops closed and off-default merged PRs', async () => {
+    const { host } = signalsHost(
+      [listed(1, 'MERGED'), listed(2, 'CLOSED'), listed(3, 'MERGED', 'release')],
+      { 1: signalNode(1, { state: 'MERGED' }), 3: signalNode(3, { state: 'MERGED', baseRefName: 'release' }) },
+    )
+    const result = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(result.map((r) => [r.number, r.state])).toEqual([[1, 'merged']])
+  })
+
+  it('makes no GraphQL call when no PR matches', async () => {
+    const { host, calls } = signalsHost([listed(1)], {})
+    expect(await host.pullRequestSignalsForTickets(['99'], { reviewer: 'rev' })).toEqual([])
+    expect(calls).toHaveLength(2)
+  })
+
+  it('returns an open PR however many merged PRs exist', async () => {
+    const merged = Array.from({ length: 300 }, (_, i) => listed(100 + i, 'MERGED'))
+    const { host } = signalsHost([listed(1), ...merged], { 1: signalNode(1) })
+    const result = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(result.some((r) => r.number === 1 && r.state === 'open')).toBe(true)
+  })
+
+  it('flags truncated checks', async () => {
+    const node = signalNode(1, {
+      commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: true }, nodes: [] } } } }] },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.checksTruncated).toBe(true)
+  })
+
+  it('counts outdated unresolved threads across further pages', async () => {
+    const node = signalNode(1, {
+      reviewThreads: { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [{ isResolved: false }] },
+    })
+    const page = {
+      data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ isResolved: false }, { isResolved: true }] } } } },
+    }
+    const { host, calls } = signalsHost([listed(1)], { 1: node }, [undefined, page])
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.unresolvedThreads).toBe(2)
+    expect(calls.at(-1)?.[1]).toContain('endCursor=c1')
+  })
+
+  it('takes the newest verdict from the configured reviewer across reviews and comments', async () => {
+    const node = signalNode(1, {
+      reviews: { nodes: [{ body: stateMarker(staleSha, 'CHANGES_NEEDED'), createdAt: '2026-01-01T00:00:00Z', author: author('rev') }] },
+      comments: { nodes: [{ body: stateMarker(sha), createdAt: '2026-01-02T00:00:00Z', author: author('rev') }] },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+  })
+
+  it('orders markers by last edit time, so an edited older comment wins', async () => {
+    const node = signalNode(1, {
+      comments: {
+        nodes: [
+          { body: stateMarker(staleSha, 'CHANGES_NEEDED'), createdAt: '2026-01-05T00:00:00Z', author: author('rev') },
+          { body: stateMarker(sha), createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-09T00:00:00Z', author: author('rev') },
+        ],
+      },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+  })
+
+  it('finds the verdict when the state comment is older than 50 newer comments and asks for 100', async () => {
+    const newer = Array.from({ length: 60 }, (_, i) => ({
+      body: 'chatter',
+      createdAt: `2026-02-01T00:00:${String(i).padStart(2, '0')}Z`,
+      author: author('someone'),
+    }))
+    const node = signalNode(1, {
+      comments: { nodes: [{ body: stateMarker(sha), createdAt: '2026-01-01T00:00:00Z', author: author('rev') }, ...newer] },
+    })
+    const { host, calls } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+    const query = calls.at(-1)?.[1].find((arg) => arg.startsWith('query=')) ?? ''
+    expect(query).toContain('comments(last: 100)')
+    expect(query).toContain('reviews(last: 100)')
+  })
+
+  it('follows earlier comment pages to find a marker older than the first window', async () => {
+    const chatter = Array.from({ length: 100 }, (_, i) => ({
+      body: 'chatter',
+      createdAt: `2026-02-01T00:00:${String(i % 60).padStart(2, '0')}Z`,
+      author: author('someone'),
+    }))
+    const node = signalNode(1, {
+      comments: { pageInfo: { hasPreviousPage: true, startCursor: 's1' }, nodes: chatter },
+    })
+    const earlier = {
+      data: {
+        repository: {
+          pullRequest: {
+            comments: {
+              pageInfo: { hasPreviousPage: false, startCursor: null },
+              nodes: [{ body: stateMarker(sha), createdAt: '2026-01-01T00:00:00Z', author: author('rev') }],
+            },
+          },
+        },
+      },
+    }
+    const { host, calls } = signalsHost([listed(1)], { 1: node }, [undefined, earlier])
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+    const last = calls.at(-1)?.[1] ?? []
+    expect(last).toContain('startCursor=s1')
+    expect(last.find((arg) => arg.startsWith('query='))).toContain('comments(last: 100, before: $startCursor)')
+  })
+
+  it('ignores a marker from any other author, including a user sharing a bot login', async () => {
+    const node = signalNode(1, {
+      comments: {
+        nodes: [
+          { body: stateMarker(sha), createdAt: '2026-01-02T00:00:00Z', author: author('intruder') },
+          { body: stateMarker(sha), createdAt: '2026-01-03T00:00:00Z', author: author('rev', 'User') },
+        ],
+      },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev[bot]' })
+    expect(signals?.reviewerVerdict).toBeNull()
+  })
+
+  it('trusts a Bot author for a [bot] reviewer entry', async () => {
+    const node = signalNode(1, {
+      comments: { nodes: [{ body: stateMarker(sha), createdAt: '2026-01-03T00:00:00Z', author: author('rev', 'Bot') }] },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev[bot]' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+  })
+
+  it('trusts a Bot author whose login already carries the [bot] suffix', async () => {
+    const node = signalNode(1, {
+      comments: { nodes: [{ body: stateMarker(sha), createdAt: '2026-01-03T00:00:00Z', author: author('coderabbit[bot]', 'Bot') }] },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'coderabbit[bot]' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+  })
+
+  it('gives a null verdict when the newest trusted marker is malformed', async () => {
+    const node = signalNode(1, {
+      comments: {
+        nodes: [
+          { body: stateMarker(sha), createdAt: '2026-01-01T00:00:00Z', author: author('rev') },
+          { body: '<!-- code-review:state {not json} -->', createdAt: '2026-01-02T00:00:00Z', author: author('rev') },
+        ],
+      },
+    })
+    const { host } = signalsHost([listed(1)], { 1: node })
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.reviewerVerdict).toBeNull()
+  })
+})
+
+describe('GhPullRequestHost.pullRequestSignals', () => {
+  it('reads one PR by number without a ticket', async () => {
+    const { host } = signalsHost([], { 7: signalNode(7) })
+    const status = await host.pullRequestSignals(7, { reviewer: 'rev' })
+    expect(status.number).toBe(7)
+    expect(status).not.toHaveProperty('ticket')
+  })
+
+  it('throws when the PR does not exist', async () => {
+    const { host } = signalsHost([], { 7: null })
+    await expect(host.pullRequestSignals(7, { reviewer: 'rev' })).rejects.toThrow('pull request #7 was not found')
+  })
+})
