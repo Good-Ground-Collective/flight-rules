@@ -5,6 +5,7 @@ import type { PullRequestStatus } from '../../pull-request-host/pull-request-sig
 
 const sha = 'a'.repeat(40)
 const policy = MergePolicySchema.parse({ v: 1, mode: 'when-ready', reviewer: 'example-review-bot[bot]' })
+const gatekeeperPolicy = MergePolicySchema.parse({ v: 1, mode: 'when-ready', reviewer: 'gatekeeper[bot]' })
 
 const clean: PullRequestStatus = {
   number: 1,
@@ -42,6 +43,7 @@ const cases: Array<[string, typeof policy, Partial<PullRequestStatus>, string, '
   ['checks-pending', policy, { checks: [{ name: 'build', status: 'pending', conclusion: null }] }, 'checks-pending', 'agent'],
   ['checks-failed', policy, { checks: [{ name: 'build', status: 'completed', conclusion: 'failure' }] }, 'checks-failed', 'agent'],
   ['skipped review check', policy, { checks: [{ name: 'review', status: 'completed', conclusion: 'skipped' }] }, 'checks-failed', 'agent'],
+  ['skipped check named for the reviewer login', gatekeeperPolicy, { checks: [{ name: 'Gatekeeper / verdict', status: 'completed', conclusion: 'skipped' }] }, 'checks-failed', 'agent'],
   ['checks-truncated', policy, { checksTruncated: true }, 'checks-truncated', 'agent'],
   ['unresolved-threads', policy, { unresolvedThreads: 2 }, 'unresolved-threads', 'agent'],
   ['conflicting', policy, { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }, 'conflicting', 'agent'],

@@ -53,7 +53,6 @@ export const MergeDecisionSchema = z.discriminatedUnion('status', [
   }),
 ])
 
-
 export type MergePolicy = z.infer<typeof MergePolicySchema>
 export type MergeBlockerCode = z.infer<typeof MergeBlockerCodeSchema>
 export type MergeBlocker = z.infer<typeof MergeBlockerSchema>
