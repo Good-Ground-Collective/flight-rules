@@ -156,9 +156,25 @@ Work the items in this order on each pass, because merging first unblocks the mo
    Do not retry a `MergeBlocked` exit blindly. Re-read `mission status`, and
    treat the PR as the item it now reports. A `queued` or `auto-merge-enabled` result
    settles the PR head: GitHub finishes the merge, so never call `pr merge` on it again.
-3. **`remediate`**: read the item's `reasons` first. They name what blocks the PR. Then
-   invoke `remediate-review` as a sibling skill on the PR with human questions disabled.
-   Run it at most once per PR head.
+3. **`remediate`**: read the item's `reasons` first. They name what blocks the PR, and
+   each reason has its own route:
+
+   - `unresolved-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
+     skill on the PR with human questions disabled. Run it at most once per PR head.
+   - `behind` alone: check out the PR branch, bring it up to date, push, and return to the
+     base branch. A new head reruns CI and review.
+
+     ```bash
+     flight-rules git merge origin/<base>
+     flight-rules git push
+     ```
+
+     If the merge conflicts, abort it with
+     `flight-rules git raw --reason "abort a conflicted base merge" -- merge --abort`,
+     return to the base branch, and settle the item.
+   - `conflicting`, `checks-failed` or `draft` with no review threads: `remediate-review`
+     only works review threads, so it cannot clear these. Settle the item, and queue a
+     question naming the PR and the reason.
 4. **`start`**: first bring the base branch up to date, because merges this run land
    only on the remote. On the base branch, fetch it (read-only `git fetch origin <base>`),
    then fast-forward it:
@@ -276,6 +292,7 @@ Give the user, in this order:
 - **`repo` missing from config**: settle it before the first ticket.
 - **`mission status` warns that PR signals were unavailable**: items wait on `merge-state-unknown`. Wait and re-read, then report the warning.
 - **`pr merge` exits with `MergeBlocked`**: re-read `mission status`; do not retry in a loop.
+- **A `remediate` item has no route that can clear it**: settle it and queue a question naming the PR and its reasons.
 - **A sibling returns `QUESTIONS_DISABLED`**: queue its question and continue with other work.
 - **A ticket parks**: record it, free the tree per `execute-wave` step 7, continue.
 
