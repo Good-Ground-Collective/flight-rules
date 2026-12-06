@@ -72,12 +72,14 @@ export class MissionCommandDetector {
     let current = "";
     let quote: string | undefined;
     let hasContent = false;
+    let quotedWord = false;
     const heredocs: { terminator: string; stripTabs: boolean }[] = [];
 
     const flushWord = (): void => {
       if (hasContent) words.push(current);
       current = "";
       hasContent = false;
+      quotedWord = false;
     };
     const endSegment = (operator: string): void => {
       flushWord();
@@ -95,6 +97,7 @@ export class MissionCommandDetector {
       } else if (char === "'" || char === '"') {
         quote = char;
         hasContent = true;
+        quotedWord = true;
       } else if (char === "\\" && text[index + 1] === "\n") {
         index += 1;
       } else if (char === "\\" && index + 1 < text.length) {
@@ -105,6 +108,10 @@ export class MissionCommandDetector {
       } else if (char === "<" && text[index + 1] === "<" && text[index + 2] !== "<" && text[index - 1] !== "<") {
         flushWord();
         index = this.readHeredocDelimiter(text, index + 2, heredocs) - 1;
+      } else if ((char === ">" || char === "<") && hasContent && (quotedWord || !/^\d+$/.test(current)) && !/[<>]$/.test(current)) {
+        flushWord();
+        current = char;
+        hasContent = true;
       } else if (char === "&" && (text[index - 1] === ">" || text[index - 1] === "<" || text[index + 1] === ">")) {
         current += char;
         hasContent = true;

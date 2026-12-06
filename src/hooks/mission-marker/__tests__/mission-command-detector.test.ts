@@ -14,6 +14,8 @@ describe("MissionCommandDetector", () => {
     ["flight-rules mission start epic 1 # start the mission", { kind: "start", scope: "epic", id: "1" }],
     ["flight-rules mission start \\\nepic 1", { kind: "start", scope: "epic", id: "1" }],
     ["flight-rules mission start epic 1 &&\nprintf ok", { kind: "start", scope: "epic", id: "1" }],
+    ["flight-rules mission stop>/dev/null", { kind: "stop" }],
+    ['flight-rules mission start epic "352">/dev/null 2>&1', { kind: "start", scope: "epic", id: "352" }],
     ["flight-rules mission start epic 1 && cat <<EOF\nbody; flight-rules mission stop\nEOF", { kind: "start", scope: "epic", id: "1" }],
     ["printf '%s\\n' '<<EOF'\nflight-rules mission stop", { kind: "stop" }],
     ["echo hi # <<EOF\nflight-rules mission stop", { kind: "stop" }],
