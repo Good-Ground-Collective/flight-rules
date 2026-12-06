@@ -85,7 +85,7 @@ The marker stores a fingerprint of the next items (every ticket and action that 
 
 ## Failing open
 
-The hook allows the stop, printing nothing and exiting 0, on any error: a malformed or non-Stop payload, invalid JSON, a missing config or credentials, a tracker or git failure, a marker it cannot update, or mission status taking longer than its 20 second in-process deadline. A failed status leaves the marker's loop guard as it was. The deadline answers early, but a tracker or `gh` call still in flight can keep the process alive until the host's 30 second timeout ends it; either way the stop is allowed.
+The hook allows the stop, printing nothing and exiting 0, on any error: a malformed or non-Stop payload, invalid JSON, a missing config or credentials, a tracker or git failure, a marker it cannot update, or mission status taking longer than its 20 second in-process deadline. A failed status leaves the marker's loop guard as it was. The command ends its process as soon as it has written its answer, so a tracker or `gh` call still in flight at the deadline never holds the session until the host's 30 second timeout. `--deadline-ms <ms>` overrides the 20 second deadline (default 20000); a value that is not a positive integer allows the stop.
 
 ## Host limits
 

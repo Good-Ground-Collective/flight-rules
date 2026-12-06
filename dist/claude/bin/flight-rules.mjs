@@ -56202,10 +56202,11 @@ var OperationMissionStatusReader = class {
 };
 
 // src/hooks/commands/hook/command.ts
-function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () => text5(process.stdin), getStatusRecorder = () => new SubagentStatusRecorder(), getMarkerHook = () => new MissionMarkerHook(), getStopHook = () => {
+var DeadlineMsSchema = external_exports.string().regex(/^[1-9]\d*$/).transform(Number).pipe(external_exports.number().int().positive());
+function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () => text5(process.stdin), getStatusRecorder = () => new SubagentStatusRecorder(), getMarkerHook = () => new MissionMarkerHook(), getStopHook = (deadlineMs) => {
   const reader = new OperationMissionStatusReader();
-  return new MissionStopHook({ status: (scope, id, cwd) => reader.read(scope, id, cwd) });
-}) {
+  return new MissionStopHook({ status: (scope, id, cwd) => reader.read(scope, id, cwd), deadlineMs });
+}, endProcess = (exitCode) => process.exit(exitCode)) {
   const hook2 = new Command("hook").description("handlers for the plugin's Claude Code hooks");
   hook2.command("pre-bash").alias("guard-commit").description(
     "PreToolUse(Bash): block a hand-written `git commit` in a flight-rules repo, and strip Claude's attribution trailers from commit and PR commands"
@@ -56240,16 +56241,24 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
     }
   });
   hook2.command("mission-stop").description(
-    "Stop: keep a session that started a mission going while mission status has work an agent can move; Claude Code and Codex; does nothing in sessions without a mission marker, allows the stop on any error"
-  ).option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code").exitOverride().action(async (opts) => {
+    "Stop: keep a session that started a mission going while mission status has work an agent can move; Claude Code and Codex; does nothing in sessions without a mission marker, allows the stop on any error; ends the process once it has answered, even if a status call is still in flight"
+  ).option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code").option("--deadline-ms <ms>", "how long mission status may take before the stop is allowed, in milliseconds; an invalid value allows the stop", "20000").exitOverride().action(async (opts) => {
+    let answer;
     try {
       const harness = SubagentHarnessSchema.safeParse(opts.harness);
-      if (!harness.success) return;
-      const output2 = await getStopHook().handle(harness.data, JSON.parse(await readStdin()));
-      if (output2 !== void 0) process.stdout.write(JSON.stringify(output2) + "\n");
+      const deadlineMs = DeadlineMsSchema.safeParse(opts.deadlineMs);
+      if (harness.success && deadlineMs.success) {
+        const output2 = await getStopHook(deadlineMs.data).handle(harness.data, JSON.parse(await readStdin()));
+        if (output2 !== void 0) answer = JSON.stringify(output2) + "\n";
+      }
     } catch {
+      answer = void 0;
+    }
+    if (answer === void 0) {
+      endProcess(0);
       return;
     }
+    process.stdout.write(answer, () => endProcess(0));
   });
   return hook2;
 }
@@ -56767,7 +56776,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.20.1";
+var appVersion = false ? "0.0.0-dev" : "3.20.2";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
