@@ -5,12 +5,8 @@ import { PullRequestTemplateSchema } from "../git/pr-template/pr-template.js";
 import { SemanticTypeSchema } from "../git/semantic-types.js";
 import { FindingRecordSchema } from "../code-review/review.schema.js";
 import { MergePolicyEvaluator } from "../pr/merge-policy/merge-policy-evaluator.js";
-import { MergeDecisionSchema, type MergeDecision, type MergePolicy } from "../pr/merge-policy/merge-policy.schema.js";
-import {
-  RepositoryMergePolicySource,
-  type LoadedMergePolicy,
-  type ReadMergePolicyOptions,
-} from "../pr/merge-policy/repository-merge-policy-source.js";
+import { MergeDecisionSchema, MergePolicySchema, type MergeDecision, type MergePolicy } from "../pr/merge-policy/merge-policy.schema.js";
+import { RepositoryMergePolicySource, type LoadedMergePolicy, type MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
@@ -22,11 +18,6 @@ const propsSchema = z.strictObject({
     .custom<(defaultBranch: string) => MergePolicySource>((value) => typeof value === "function")
     .optional(),
 });
-
-/** Reads the merge policy pinned to the default branch. */
-export interface MergePolicySource {
-  read(options?: ReadMergePolicyOptions): Promise<LoadedMergePolicy>;
-}
 const createInput = z.strictObject({
   type: SemanticTypeSchema,
   scope: z.string().min(1),
@@ -238,12 +229,25 @@ export class DefaultPrOperations implements PrOperations {
   ): Promise<{ decision: MergeDecision; policy: { mode: MergePolicy["mode"]; method: MergePolicy["method"]; reviewer: string | null }; warning: string | null }> {
     const host = this.getHost();
     const defaultBranch = await host.defaultBranch();
-    const { policy, warning } = await this.getMergePolicySource(defaultBranch).read({ refresh });
-    const signals = await host.pullRequestSignals(number, { reviewer: policy.reviewer ?? noReviewer });
+    const source = this.getMergePolicySource(defaultBranch);
+    const loaded = await source.read({ refresh });
+    const signals = await host.pullRequestSignals(number, { reviewer: loaded.policy.reviewer ?? noReviewer });
+    const { policy, warning } = await this.pinToPullRequestRepository(source, signals.url, loaded);
     return {
       decision: this.evaluator.evaluate(policy, signals),
       policy: { mode: policy.mode, method: policy.method, reviewer: policy.reviewer ?? null },
       warning,
+    };
+  }
+
+  /** A policy read from a different repository than the PR's (a fork as `origin`, say) cannot authorize the merge. */
+  private async pinToPullRequestRepository(source: MergePolicySource, pullRequestUrl: string, loaded: LoadedMergePolicy): Promise<LoadedMergePolicy> {
+    const target = /^https:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+/.exec(pullRequestUrl)?.[1] ?? null;
+    const origin = await source.originRepository();
+    if (target !== null && origin !== null && origin.toLowerCase() === target.toLowerCase()) return loaded;
+    return {
+      policy: MergePolicySchema.parse({ v: 1 }),
+      warning: `the origin remote (${origin ?? "unknown"}) is not the pull request's repository (${target ?? "unknown"}); merging is disabled`,
     };
   }
 

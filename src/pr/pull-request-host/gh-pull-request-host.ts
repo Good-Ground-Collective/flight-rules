@@ -28,6 +28,7 @@ import type {
 } from './pull-request-host.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
+import { MergeNotConfirmedError } from './pull-request-host-errors.js'
 
 type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
 
@@ -112,15 +113,6 @@ const GhMergeOutcomeSchema = z.object({
     }),
   }),
 })
-
-/** gh accepted the merge call but the pull request shows neither as merged, queued nor with auto-merge on. */
-export class MergeNotConfirmedError extends Error {
-  override name = 'MergeNotConfirmedError'
-
-  constructor(props: { number: number; state: string }) {
-    super(`pull request #${props.number} is ${props.state} after the merge call; it is not merged, queued or set to auto-merge`)
-  }
-}
 
 const GhReplyToReviewThreadSchema = z.object({
   data: z.object({

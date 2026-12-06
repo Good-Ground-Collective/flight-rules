@@ -457,7 +457,7 @@ describe('pr request-review command', () => {
 
 describe('pr merge-status and pr merge commands', () => {
   const signals = {
-    number: 5, url: 'u', title: 't', state: 'open' as const, isDraft: false, headSha: 'abc', headRefName: 'h', baseRefName: 'main',
+    number: 5, url: 'https://github.com/o/r/pull/5', title: 't', state: 'open' as const, isDraft: false, headSha: 'abc', headRefName: 'h', baseRefName: 'main',
     labels: [], mergeable: 'MERGEABLE' as const, mergeStateStatus: 'CLEAN' as const, checks: [], checksTruncated: false,
     unresolvedThreads: 0, reviewerVerdict: { sha: 'abc', outcome: 'APPROVED' as const },
   }
@@ -469,7 +469,7 @@ describe('pr merge-status and pr merge commands', () => {
       operations: new DefaultPrOperations({
         cwd: testCwd,
         getHost: () => host,
-        getMergePolicySource: () => ({ read: async () => ({ policy: MergePolicySchema.parse(policy), warning }) }),
+        getMergePolicySource: () => ({ read: async () => ({ policy: MergePolicySchema.parse(policy), warning }), originRepository: async () => 'o/r' }),
       }).operations(),
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ['read', 'write', 'network', 'process'] }),
     })

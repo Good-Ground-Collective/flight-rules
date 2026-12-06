@@ -1,10 +1,18 @@
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { RepositoryMergePolicySource, type MergePolicyGit } from '../repository-merge-policy-source.js'
+
+const git = promisify(execFile)
 
 class FakeGit implements MergePolicyGit {
   readonly refs: string[] = []
   readonly fetched: string[] = []
   fetchError: Error | null = null
+  origin: string | Error = 'git@github.com:o/r.git'
   private readonly tree: string
   private readonly contents: string | Error
 
@@ -19,6 +27,10 @@ class FakeGit implements MergePolicyGit {
   async fetch({ branch }: { branch: string }): Promise<void> {
     this.fetched.push(branch)
     if (this.fetchError) throw this.fetchError
+  }
+  async originUrl(): Promise<string> {
+    if (this.origin instanceof Error) throw this.origin
+    return this.origin
   }
   async show(): Promise<string> {
     if (this.contents instanceof Error) throw this.contents
@@ -70,5 +82,45 @@ describe('RepositoryMergePolicySource', () => {
     const { policy, warning } = await source(git).read({ refresh: true })
     expect(policy.mode).toBe('never')
     expect(warning).toContain('offline')
+  })
+
+  it.each([
+    ['git@github.com:o/r.git', 'o/r'],
+    ['https://github.com/o/r', 'o/r'],
+    ['https://github.com/o/r.git/', 'o/r'],
+    ['ssh://git@github.com/o/r.git', 'o/r'],
+    ['not a url', null],
+  ])('reads the origin repository from %s', async (url, expected) => {
+    const git = new FakeGit({ tree: blob })
+    git.origin = url
+    expect(await source(git).originRepository()).toBe(expected)
+  })
+
+  it('returns a null origin repository when the remote cannot be read', async () => {
+    const git = new FakeGit({ tree: blob })
+    git.origin = new Error('no such remote')
+    expect(await source(git).originRepository()).toBeNull()
+  })
+
+  it('refreshes origin/<default branch> even when remote.origin.fetch does not cover it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'merge-policy-'))
+    try {
+      const run = (cwd: string, ...args: string[]) => git('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd })
+      const upstream = join(root, 'upstream')
+      const clone = join(root, 'clone')
+      await mkdir(join(upstream, '.github'), { recursive: true })
+      await run(upstream, 'init', '-q', '-b', 'main')
+      await writeFile(join(upstream, '.github/agent-merge-policy.json'), JSON.stringify({ v: 1 }))
+      await run(upstream, 'add', '.')
+      await run(upstream, 'commit', '-qm', 'never')
+      await run(root, 'clone', '-q', upstream, clone)
+      await run(clone, 'config', 'remote.origin.fetch', '+refs/heads/other:refs/remotes/origin/other')
+      await writeFile(join(upstream, '.github/agent-merge-policy.json'), JSON.stringify({ v: 1, mode: 'when-ready', reviewer: 'x' }))
+      await run(upstream, 'commit', '-qam', 'when-ready')
+      const { policy } = await new RepositoryMergePolicySource({ cwd: clone, defaultBranch: 'main' }).read({ refresh: true })
+      expect(policy.mode).toBe('when-ready')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

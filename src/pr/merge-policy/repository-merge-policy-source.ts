@@ -13,8 +13,10 @@ export interface MergePolicyGit {
   lsTree(input: { cwd: string; ref: string; path: string }): Promise<string>
   /** Contents of `git show <ref>:<path>`. */
   show(input: { cwd: string; ref: string; path: string }): Promise<string>
-  /** Runs `git fetch origin <branch>` so `origin/<branch>` is current. */
+  /** Fetches `<branch>` into `refs/remotes/origin/<branch>` with an explicit refspec, so the ref moves whatever `remote.origin.fetch` covers. */
   fetch(input: { cwd: string; branch: string }): Promise<void>
+  /** Output of `git remote get-url origin`. */
+  originUrl(input: { cwd: string }): Promise<string>
 }
 
 export class ExecMergePolicyGit implements MergePolicyGit {
@@ -27,7 +29,11 @@ export class ExecMergePolicyGit implements MergePolicyGit {
   }
 
   async fetch({ cwd, branch }: { cwd: string; branch: string }): Promise<void> {
-    await run('git', ['fetch', 'origin', branch], { cwd })
+    await run('git', ['fetch', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd })
+  }
+
+  async originUrl({ cwd }: { cwd: string }): Promise<string> {
+    return (await run('git', ['remote', 'get-url', 'origin'], { cwd })).stdout.trim()
   }
 }
 
@@ -50,12 +56,29 @@ export interface ReadMergePolicyOptions {
   refresh?: boolean
 }
 
+/** Reads the merge policy pinned to the default branch. */
+export interface MergePolicySource {
+  read(options?: ReadMergePolicyOptions): Promise<LoadedMergePolicy>
+  /** The `owner/name` the `origin` remote points at, or null when it cannot be read or parsed. */
+  originRepository(): Promise<string | null>
+}
+
 /** Reads the merge policy from `origin/<default branch>`, so a PR branch or local edit cannot loosen it. */
-export class RepositoryMergePolicySource {
+export class RepositoryMergePolicySource implements MergePolicySource {
   private readonly props: z.output<typeof PropsSchema>
 
   constructor(props: RepositoryMergePolicySourceProps) {
     this.props = PropsSchema.parse(props)
+  }
+
+  async originRepository(): Promise<string | null> {
+    try {
+      const url = await this.props.git.originUrl({ cwd: this.props.cwd })
+      const match = /[:/]([^/:\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url)
+      return match ? `${match[1]}/${match[2]}` : null
+    } catch {
+      return null
+    }
   }
 
   async read(options: ReadMergePolicyOptions = {}): Promise<LoadedMergePolicy> {

@@ -64,10 +64,12 @@ A merge that branch protection blocks becomes a human question, never a bypass. 
 { "number": 12, "decision": { "status": "ready", "headSha": "abc123", "method": "squash", "deleteBranch": true }, "policy": { "mode": "when-ready", "method": "squash", "reviewer": "example-review-bot[bot]" }, "warning": null }
 ```
 
-`flight-rules pr merge <number>` first runs `git fetch origin <default branch>`, so a stale local ref cannot authorize a merge, then re-reads the signals and evaluates again. When the decision is `ready` it runs `gh pr merge <number> --repo <repo> --<method> --match-head-commit <headSha>`, adding `--delete-branch` when the policy says so. It never passes `--admin`, so branch protection still applies, and the head pin makes GitHub refuse the merge if the branch moved after the evaluation. GitHub composes the merge message; the verb sets no subject or body.
+`flight-rules pr merge <number>` first fetches the default branch into `origin/<default branch>` with an explicit refspec, so a stale local ref cannot authorize a merge, then re-reads the signals and evaluates again. When the decision is `ready` it runs `gh pr merge <number> --repo <repo> --<method> --match-head-commit <headSha>`, adding `--delete-branch` when the policy says so. It never passes `--admin`, so branch protection still applies, and the head pin makes GitHub refuse the merge if the branch moved after the evaluation. GitHub composes the merge message; the verb sets no subject or body.
 
 The result adds `"result"`, read from the pull request after the call: `merged`, `queued` (merge queue) or `auto-merge-enabled`. If the pull request is none of these the command fails rather than reporting a merge.
 
 When the decision is `blocked`, no merge call is made. The decision is printed with `"result": null` and the command exits non-zero with a `MergeBlocked` error naming the codes, for example `merge blocked: draft, unresolved-threads`.
 
-A policy warning (an unreadable policy file, or a failed refresh fetch, both of which disable merging) is in the `warning` field and is also written to stderr by the CLI.
+Both verbs also check that the `origin` remote is the pull request's repository. When it is not (a fork checked out as `origin`, say) or cannot be read, the policy falls back to `mode: "never"`, so another repository's policy cannot authorize the merge.
+
+A policy warning (an unreadable policy file, a failed refresh fetch or an `origin` that is not the pull request's repository, each of which disables merging) is in the `warning` field and is also written to stderr by the CLI.

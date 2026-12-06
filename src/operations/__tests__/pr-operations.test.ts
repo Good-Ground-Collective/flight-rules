@@ -190,14 +190,14 @@ const readySignals = {
   unresolvedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const },
 };
 
-const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null) => {
+const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "O/R") => {
   const cwd = await makeRoot();
   const host = hostFixture();
   vi.mocked(host.pullRequestSignals).mockResolvedValue(signals as never);
   vi.mocked(host.mergePullRequest).mockResolvedValue("merged");
   const read = vi.fn().mockResolvedValue({ policy: MergePolicySchema.parse(policy), warning });
   const registry = new MapOperationRegistry({
-    operations: new DefaultPrOperations({ cwd, getHost: () => host, getMergePolicySource: () => ({ read }) }).operations(),
+    operations: new DefaultPrOperations({ cwd, getHost: () => host, getMergePolicySource: () => ({ read, originRepository: async () => origin }) }).operations(),
     policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
   });
   return { host, read, registry };
@@ -229,6 +229,17 @@ describe("pr merge-status and pr merge", () => {
     expect(result).toMatchObject({ status: "success", data: { number: 12, result: "merged", decision: { status: "ready" } } });
     expect(read).toHaveBeenCalledWith({ refresh: true });
     expect(host.mergePullRequest).toHaveBeenCalledWith(12, { method: "rebase", expectedHeadOid: "abc123", deleteBranch: false });
+  });
+
+  it.each([["x/fork"], [null]])("merge is blocked when origin (%s) is not the pull request's repository", async (origin) => {
+    const { host, registry } = await mergeRegistry(whenReady, readySignals, null, origin);
+    const result = await registry.invoke("pr-merge", { number: 12 });
+    expect(result).toMatchObject({
+      status: "partial",
+      data: { policy: { mode: "never" }, warning: expect.stringContaining("is not the pull request's repository"), result: null },
+      error: { name: "MergeBlocked" },
+    });
+    expect(host.mergePullRequest).not.toHaveBeenCalled();
   });
 
   it("merge reports queued and auto-merge-enabled outcomes as returned by the host", async () => {
