@@ -9,11 +9,24 @@ import {
 export const WorkflowSchema = z.enum([
   "execute-work",
   "execute-wave",
+  "orchestrate",
   "break-down-work",
   "reproduce-bug",
   "verify-ticket",
   "remediate-review",
 ]);
+/** The workflows that edit code, and so need checkout, push and worker-agent checks. */
+export const CodeWorkflowSchema = WorkflowSchema.extract([
+  "execute-work",
+  "execute-wave",
+  "orchestrate",
+]);
+/** Answers whether a workflow edits code. */
+export class CodeWorkflows {
+  static includes(workflow: z.infer<typeof WorkflowSchema> | undefined): boolean {
+    return CodeWorkflowSchema.safeParse(workflow).success;
+  }
+}
 /** Optional programmatic host diagnostics; native skills do not need a runtime manifest. */
 export const WorkflowEvidenceSchema = z.strictObject({
   context: CallerContextSchema,

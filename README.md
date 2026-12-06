@@ -7,14 +7,14 @@ Every stage writes to your tracker (GitHub Issues or Jira) through one CLI, so t
 ## The workflow
 
 ```text
-/new ──► /break-down-work ──► /execute-work  (or /execute-wave) ──► review ──► /verify-ticket
+/new ──► /break-down-work ──► /execute-work  (or /execute-wave, /orchestrate) ──► review ──► /verify-ticket
  agree on      one level down,       build, verify, open         guided or       check it in the
  the work      grounded in code      the PR, self-review         autonomous      running product
 ```
 
 1. **`/new`** interviews you about what you want to build. It asks one question at a time, each with a recommended answer, until you both agree on the problem, the must-haves, what can wait, what's out of scope, and the traps. When there's a lot to settle, it opens an interactive page with diagrams, mocks and questions you can answer with a toggle or free text. It sizes the work as a ticket, epic or initiative and writes it to the tracker. Point it at an existing initiative, epic or ticket to add to it instead.
 2. **`/break-down-work <type> <id>`** (e.g. `epic 31`) takes a node one level down (initiative → epics, epic → tickets), researches the code for each piece, and writes tickets that another engineer could build with nothing but the ticket.
-3. **`/execute-work <id>`** builds one ticket: branch, implement, verify each acceptance criterion with a separate agent, open the PR, then review and fix it. **`/execute-wave <id>`** does that for every ticket in an epic that nothing is blocking, then stops so you can merge.
+3. **`/execute-work <id>`** builds one ticket: branch, implement, verify each acceptance criterion with a separate agent, open the PR, then review and fix it. **`/execute-wave <id>`** does that for every ticket in an epic that nothing is blocking, then stops so you can merge. **`/orchestrate <epic|initiative> <id>`** runs a whole mission to the end: it builds, remediates and merges (only where the repository's merge policy allows it), and asks you questions in one batch when nothing else can move.
 4. **`/guided-code-review`** walks a human reviewer through a PR. **`/remediate-review`** works the open review threads.
 5. **`/reproduce-bug`** and **`/verify-ticket`** reproduce a bug or confirm a fix in the running product, with screenshots and a recording.
 
@@ -125,6 +125,7 @@ When you're ready to try it on real work, run `/flight-rules:new` with an idea, 
 | `break-down-work` | Takes a node one level down into code-grounded epics or tickets. |
 | `execute-work` | Builds one ticket into a verified, self-reviewed PR. |
 | `execute-wave` | Runs `execute-work` on every unblocked ticket in an epic or initiative. |
+| `orchestrate` | Runs an epic or initiative to the end: builds, remediates, merges under the merge policy and closes tickets. |
 | `guided-code-review` | Walks a human through a PR and leaves a pending review. |
 | `autonomous-code-review` | Unattended PR review for CI and remediation loops. |
 | `remediate-review` | Fixes and replies to open review threads on a PR. |

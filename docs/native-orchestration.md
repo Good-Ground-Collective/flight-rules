@@ -40,4 +40,6 @@ The verifier needs a fresh context on every attempt. On Codex’s spawn surface,
 
 Invoke `execute-work` inside `execute-wave` as a sibling skill in the same caller session. Each ticket has its own run/task identity, active checkout and fixed base. Tickets run sequentially. Implementation attempts 1/2 stay standard; only the third after two verifier FAILs escalates. Retry attempts do not imply concurrent workers or additional nesting.
 
+`orchestrate` drives `execute-work` and `remediate-review` the same way, as sibling skills in its own caller session with questions disabled, and it alone asks the human.
+
 For `execute-work` review remediation, first dispatch a fresh `code-verifier` in `triage` mode with the review snapshot and findings. This is separate from criteria/path-only verification. Follow the private-review protocol in `orchestration-interface`: accepted findings become additional fixed criteria in one bounded follow-up run, and each subsequent verification uses a fresh context. No native binding posts the author's private review.

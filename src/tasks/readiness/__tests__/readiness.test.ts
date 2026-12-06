@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileAgentRegistry } from "../../../agents/agent-registry/agent-registry.js";
 import { buildProgram } from "../../../cli/cli.js";
-import { WorkflowSchema } from "../readiness.schema.js";
+import { CodeWorkflows, WorkflowSchema } from "../readiness.schema.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
 import { QaInstructionsFinder } from "../../qa-instructions/qa-instructions.js";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
@@ -638,5 +638,23 @@ describe("read-only workflow probes", () => {
     expect(
       scoped.filter((check) => check.name.startsWith("tools:gh")).every((check) => check.ok),
     ).toBe(true);
+  });
+});
+
+describe("CodeWorkflows", () => {
+  it.each(["execute-work", "execute-wave", "orchestrate"] as const)(
+    "treats %s as code",
+    (workflow) => {
+      expect(CodeWorkflows.includes(workflow)).toBe(true);
+    },
+  );
+  it.each(["break-down-work", "reproduce-bug", "verify-ticket", "remediate-review"] as const)(
+    "does not treat %s as code",
+    (workflow) => {
+      expect(CodeWorkflows.includes(workflow)).toBe(false);
+    },
+  );
+  it("does not treat an absent workflow as code", () => {
+    expect(CodeWorkflows.includes(undefined)).toBe(false);
   });
 });
