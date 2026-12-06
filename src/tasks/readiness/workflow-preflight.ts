@@ -7,6 +7,7 @@ import { z } from "zod";
 import { RegistryOrchestrationPolicy } from "../../orchestration/orchestration-policy.js";
 import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
 import {
+  CodeWorkflows,
   WorkflowEvidenceSchema,
   WorkflowSchema,
   type ReadinessCheck,
@@ -43,7 +44,7 @@ export class NodeWorkflowPreflight implements WorkflowPreflight {
     const selected = WorkflowSchema.parse(workflow);
     const parsed = evidence === undefined ? undefined : WorkflowEvidenceSchema.parse(evidence);
     const diagnostics = new RedactedProbeDiagnostics({ env: this.env });
-    const codeWorkflow = selected === "execute-work" || selected === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(selected);
     const checks = parsed === undefined ? [] : this.hostChecks(selected, parsed, diagnostics);
 
     if (codeWorkflow) {
@@ -60,7 +61,7 @@ export class NodeWorkflowPreflight implements WorkflowPreflight {
     parsed: WorkflowEvidence,
     diagnostics: RedactedProbeDiagnostics,
   ): ReadinessCheck[] {
-    const codeWorkflow = selected === "execute-work" || selected === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(selected);
     const requiredAgents = codeWorkflow
       ? ["code-implementation", "code-implementation-escalated", "code-verifier", "tech-writer"]
       : selected === "remediate-review"

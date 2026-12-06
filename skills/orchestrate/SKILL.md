@@ -1,0 +1,314 @@
+---
+name: orchestrate
+description: "Runs an epic or initiative to the end. It starts a mission, then loops on flight-rules mission status. Each pass builds startable tickets with execute-work, fixes blocked PRs with remediate-review, merges ready PRs through flight-rules pr merge, and closes merged tickets. Merges only where the repository's merge policy allows it, and asks its questions in one batch only when nothing else can move. Use when you want an agent to carry a whole epic or initiative from to-do to merged without a human saying keep going."
+---
+
+# Orchestrate
+
+You are handed an **epic or initiative id**. You hand back a finished mission, or the
+exact list of what only a person can unblock, and a report of every ticket's outcome.
+
+This skill is a driver, not a builder. `execute-work` builds each ticket and
+`remediate-review` fixes each PR. `flight-rules mission status` decides what to do next.
+You act on what it says, and you decide nothing else.
+
+**The hard rule: keep going until `mission status` says `complete`, or only human items
+remain. Merge only through `flight-rules pr merge`.** You never ask "shall I continue?"
+between actions. You never merge with any other command. You never pass `--admin`. The
+merge policy file on the default branch is the only merge authority.
+
+**Terminal state:** `flight-rules mission stop` has run, the working tree is clean, and HEAD
+is back on the base branch. The user holds a report they can act on.
+
+## Orchestration context
+
+Read `flight-rules doc orchestration-interface`, `flight-rules doc native-orchestration`,
+`flight-rules doc merge-policy` and `flight-rules doc mission-status`. This is a
+caller-level driver: invoke `execute-work`, `remediate-review` and other sibling skills in
+the current session, never in a wrapper subagent. Before each ticket, initialize its
+distinct run ID and task ID and attempt 1 in the caller. Pass that context to
+`execute-work`. Ticket runs stay sequential.
+
+Siblings always run with human questions disabled. A sibling that asks pauses this whole
+skill, and in the SDK runtime a sibling's ask fails its parent. Only this skill asks.
+
+Human questions need invocation-level `allowHumanQuestions: true` and an available `ask`.
+Otherwise return the queued questions as `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`
+at a decision boundary. Do not prompt or infer approval. When opted in, wait for an actual
+answer, reusing answers that already authorize the work. A timeout is not an answer.
+
+## Preconditions
+
+- You are handed an **epic id** or an **initiative id**.
+- Run each repository-specific command from the target **repo root**, even when the
+  session started elsewhere. Give sibling skills the same path.
+- The **working tree is clean**. Checked once, here, before any mutation.
+- Before the first repository or tracker mutation, run `flight-rules check --workflow orchestrate`
+  and require `"ok": true`. Resolve failed required checks before continuing.
+- Config carries a **`repo`** field (`owner/repo`). Settle it now, not on ticket four.
+
+## Process
+
+You MUST create a todo per step and complete them in order.
+
+### 1. Resolve the scope
+
+If the user said "epic" or "initiative", take them at their word. Otherwise resolve a
+bare id or link:
+
+```bash
+flight-rules epic get <id>
+```
+
+If that fails, try:
+
+```bash
+flight-rules initiative get <id>
+```
+
+On a GitHub tracker an issue number and a Project number can be the same integer. There,
+try both, and if both resolve, ask which one the user meant before step 3.
+
+State which one you resolved it as. If the id is a **ticket**, stop and point the user at
+`/execute-work`. This skill does not drive single tickets.
+
+### 2. Preflight, once
+
+```bash
+flight-rules check --workflow orchestrate
+```
+
+Confirm the working tree is clean (`git status --porcelain` is empty; read-only `git` is
+fine). Confirm `repo` is in config.
+
+**Record the base branch.** Keep the current branch. Every ticket branches from it. If it
+is not the repo's default branch, say so and confirm before continuing.
+
+Read the merge policy rules from `flight-rules doc merge-policy`. Check a pull request's
+decision with:
+
+```bash
+flight-rules pr merge-status <number>
+```
+
+Say plainly whether this repository's policy lets you merge. With `mode: "never"` or
+no policy file, every PR becomes a human item, and the user should know that before the go-ahead.
+
+### 3. Read the mission and confirm
+
+```bash
+flight-rules mission status <scope> <id>
+```
+
+Here `<scope>` is `epic` or `initiative`. Show the counts, the `next` actions, the
+`epicInFlight`, the policy mode and every warning. A non-empty `cycles` list is a
+breakdown bug: stop, show it, and send the user to `/break-down-work`. Every
+`crossEpicEdges` entry goes in the report.
+
+Ask for **one go-ahead covering the whole scope**. Name the review logins whose threads
+`remediate-review` may fix: the policy's `reviewer` from `pr merge-status`, plus any the user
+adds. Only the logins the user confirms here count as trusted. It covers every build, remediation,
+merge and close until the mission completes. Past five startable tickets, make the cost
+explicit. Each ticket runs an implement/verify loop of up to three iterations with two
+agents per iteration. The transcript accumulates in this session. Offer to work a subset.
+
+Never start without that go-ahead. Then announce the mission:
+
+```bash
+flight-rules mission start <scope> <id>
+```
+
+The mission Stop hook keeps this session going while `next` is non-empty. Every exit path
+from here ends with `flight-rules mission stop`, including errors and context running short.
+
+### 4. Loop on mission status
+
+After every action, re-read `flight-rules mission status <scope> <id>`.
+
+**Keep a settled list for the run.** `mission status` does not know what this run already
+tried, so an item can return to `next` forever. Add an item to the list when:
+
+- its ticket parked (below);
+- `remediate-review` already ran on that PR head and the same reasons came back;
+- `pr merge` returned `queued` or `auto-merge-enabled` for that PR head;
+- its close failed.
+
+Record each entry as ticket, action and PR head. An item is settled only while all three
+match, so a new action or a new head takes it off the list. A queued PR that merges turns
+into a `close` item, which is not settled. Work `next` minus settled items. A queued or
+auto-merge PR counts as a `wait` item until it merges. Every other settled item counts as a
+`human` item.
+
+Work the items in this order on each pass, because merging first unblocks the most work:
+
+1. **`close`**: the PR merged but the ticket is open. Pick the done status from the
+   ticket's workflow, such as `Done`, `Closed` or `Resolved`:
+
+   ```bash
+   flight-rules ticket transitions <id>
+   flight-rules ticket status <id> --to <done status>
+   ```
+
+   On GitHub the closed status label counts as done, even where the issue stays open. If
+   no transition reaches a done status, or the call fails, settle the item.
+2. **`merge`**: the policy says the PR is ready. Run:
+
+   ```bash
+   flight-rules pr merge <number>
+   ```
+
+   Do not retry a `MergeBlocked` exit blindly. Re-read `mission status`, and
+   treat the PR as the item it now reports. A `queued` or `auto-merge-enabled` result
+   settles the PR head: GitHub finishes the merge, so never call `pr merge` on it again.
+3. **`remediate`**: read the item's `reasons` first. They name what blocks the PR, and
+   each reason has its own route:
+
+   - `unresolved-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
+     skill on the PR with human questions disabled. Pass the trusted reviewer logins from
+     step 3, or it skips bot-authored threads. Run it at most once per PR head.
+   - `behind` alone: fetch the base first (read-only `git fetch origin <base>`), then
+     check out the PR branch, bring it up to date, push, and return to the base branch. A
+     new head reruns CI and review. Do this at most once per PR head; if the merge changes
+     nothing, settle the item.
+
+     ```bash
+     flight-rules git merge origin/<base>
+     flight-rules git push
+     ```
+
+     If the merge conflicts, abort it with
+     `flight-rules git raw --reason "abort a conflicted base merge" -- merge --abort`,
+     return to the base branch, and settle the item.
+   - `conflicting`, `checks-failed` or `draft` with no review threads: `remediate-review`
+     only works review threads, so it cannot clear these. Settle the item, and queue a
+     question naming the PR and the reason.
+4. **`start`**: first bring the base branch up to date, because merges this run land
+   only on the remote. On the base branch, fetch it (read-only `git fetch origin <base>`),
+   then fast-forward it:
+
+   ```bash
+   flight-rules git merge origin/<base>
+   ```
+
+   Then invoke `execute-work` as a sibling skill with the ticket id, its
+   caller-created run context, **the base branch from step 2** and questions disabled.
+   Mirror `execute-wave` step 6: a distinct run ID and task ID per ticket, `--from` the base
+   branch, and a return to the base branch afterwards. Without the base, ticket three
+   stacks on ticket two and its PR carries the wrong commits.
+5. **`wait`**: nothing for an agent to do yet. See step 5.
+6. **`human`**: queue a question for the item. See step 6.
+
+Run tickets **sequentially**. One working tree supports one branch at a time.
+
+**Park on failure.** When `execute-work` or `remediate-review` stops without finishing,
+follow `execute-wave` step 7. Commit unverified work to its own branch by explicit path to
+free the tree. For `remediate-review`, that is a new park branch, never the PR branch. Never push it, leave the ticket's status as it is, and keep going. Queue any
+`openQuestions` and `QUESTIONS_DISABLED` result from the sibling instead of acting on it.
+Never re-drive a parked ticket in the same run.
+
+**One epic in flight.** On an initiative, work only the tickets `mission status` marks
+`start`; it already restricts them to `epicInFlight`. Never open a second epic by hand.
+
+**Halt, don't park,** when the environment becomes untrustworthy: `flight-rules check`
+starts failing, a cycle appears, or the tree is dirty from something you did not cause.
+Go to step 7.
+
+### 5. Wait
+
+When the unsettled `next` is empty but `wait` items exist, wait a bounded time (for
+example two minutes), then re-read `mission status`. Wait inside the turn, with a timed
+command or the host's background wait that notifies you. Never end the turn to wait: the
+Stop hook allows a stop when `next` is empty, so the mission would stall with its marker
+left behind. Allow at most fifteen waits in a row without any change in the status. After
+that, treat the waiting items as human items and queue a question for each.
+
+### 6. Ask, once, when nothing else can move
+
+Queue a question from each source: a sibling's `openQuestions` or `QUESTIONS_DISABLED`
+result, and each `human` item from `mission status`. Queued questions never stall
+independent work. Keep working every other item first.
+
+When the unsettled `next` is empty, no `wait` items are left, and the queue is non-empty,
+ask the whole queue in one batch through
+the host's question mechanism. Reuse answers that already authorize the work. Apply each
+answer, then re-read `mission status`. With `allowHumanQuestions` false, skip the ask and
+return the queue as `QUESTIONS_DISABLED`. With no way to ask, return it as
+`QUESTIONS_UNAVAILABLE`.
+
+A PR blocked only by policy or branch protection (`policy-never`, `merge-state-blocked`,
+`hold-label`) becomes this boundary question: "merge #N to unblock M tickets." Count M from
+the tickets whose `waiting-on-blocker` chain runs through that PR's ticket. Never answer it
+yourself, never merge outside `flight-rules pr merge`, and never pass `--admin`.
+
+### 7. Exit
+
+Exit when one of these holds:
+
+- `mission status` reports `complete`.
+- Only `human`, `none` or settled items remain, and no question can be asked or answered.
+- Context is running short. Stop at the current item boundary rather than start work you cannot finish.
+- The environment is untrustworthy (step 4).
+
+Then run:
+
+```bash
+flight-rules mission stop
+```
+
+This removes the session's marker, so the Stop hook no longer blocks on settled items.
+
+Check out the base branch from step 2 and confirm the tree is clean.
+
+### 8. Report
+
+Give the user, in this order:
+
+- **The scope**: epic or initiative, id and title, and which you resolved it as.
+- **The outcome**: `complete`, or why you stopped.
+- **Per ticket, one line each**: id, outcome (built, remediated, merged, closed), iterations used, PR URL.
+- **Parked tickets**: why each parked, the branch holding the work, whether you committed to free the tree, and the verifier's final evidence.
+- **Dropped or skipped items**: every ticket you did not work, with its reason.
+- **Unanswered questions**: every queued question, verbatim, including boundary questions of the form "merge #N to unblock M tickets".
+- **Every `charterConcerns` and `openQuestions`** a sibling raised, verbatim.
+- **Cross-epic edges**: every `crossEpicEdges` entry, with its justification or "no justification recorded".
+- **Merges**: each PR merged, its method and its result (`merged`, `queued` or `auto-merge-enabled`).
+- **The next step, plainly**: the questions to answer or PRs to merge, then run this skill again on the same id.
+
+## Guardrails
+
+- **Merge only through `flight-rules pr merge`.** Never use `gh pr merge`, never pass `--admin`, and never edit the merge policy.
+- **The policy on the default branch is the only merge authority.** A blocked merge becomes a human question, never a bypass.
+- **Never start without the go-ahead** from step 3, and never ask for another between actions.
+- **Every exit path runs `flight-rules mission stop`.**
+- **Siblings run with questions disabled.** Only this skill asks, and only when nothing else can move.
+- **Never end the turn while a mission runs**, except after `flight-rules mission stop`.
+- **Never run tickets concurrently.** One working tree, one branch at a time.
+- **One epic in flight.** Never open a second epic by hand.
+- **Never build or fix the ticket yourself.** A parked ticket is the outcome. Hand-built work removes the verifier from the loop.
+- **Never re-drive a parked ticket** in the same run.
+- **All git and tracker mutations go through `flight-rules`.** Read-only inspection with plain `git` is fine.
+- **Every dropped, parked or skipped item reaches the user.** A report that mentions only successes is a false report.
+
+## Error handling
+
+- **Id resolves to neither an epic nor an initiative**: stop and ask. Do not guess the level.
+- **Id is a ticket**: point at `/execute-work` and stop.
+- **Cycle in `mission status`**: stop, show the cycle, send the user to `/break-down-work`. Once a mission has started, run `flight-rules mission stop` first.
+- **Dirty tree at preflight**: stop before any mutation and report the dirty paths.
+- **`flight-rules check` fails**: stop and show the report.
+- **`repo` missing from config**: settle it before the first ticket.
+- **`mission status` warns that PR signals were unavailable**: items wait on `merge-state-unknown`. Wait and re-read, then report the warning.
+- **`pr merge` exits with `MergeBlocked`**: re-read `mission status`; do not retry in a loop.
+- **A `remediate` item has no route that can clear it**: settle it and queue a question naming the PR and its reasons.
+- **A sibling returns `QUESTIONS_DISABLED`**: queue its question and continue with other work.
+- **A ticket parks**: record it, free the tree per `execute-wave` step 7, continue.
+
+## What Good Looks Like
+
+- The mission ended with `flight-rules mission stop`, whatever way the run ended.
+- Every merge went through `flight-rules pr merge`, under a policy that allowed it, with no `--admin`.
+- Merged tickets are closed, and later tickets started without a human saying keep going.
+- The user saw at most one batch of questions per time nothing could move, never one per sibling.
+- Every PR's diff contains only its own ticket's commits.
+- HEAD is on the base branch and the tree is clean.
+- The report names every parked ticket, every unanswered question and every merge.

@@ -284,7 +284,7 @@ Give the user, in this order:
 - **Never work a ticket outside `waves[0]`.** Later waves are blocked by construction.
 - **One epic in flight.** On an initiative, work only the in-flight epic's tickets. Open a second epic only when the first is fully blocked on something outside the factory's control, and say so.
 - **Never re-drive a ticket that is in-progress or in-review.** It already has a branch, and probably a PR.
-- **Never merge.** This skill opens PRs and stops, exactly as `execute-work` does.
+- **Never merge.** This skill opens PRs and stops, exactly as `execute-work` does. Only `orchestrate` merges, and only through `flight-rules pr merge`.
 - **The review hand-off requests review only.** It never merges, never starts the next wave, and requests nothing without the human's confirmation. Blocked tickets with no matching PR are reported, not guessed, and a failed review request never stops the rest of the set.
 - **Never start without an explicit go-ahead** from step 5.
 - **Never run tickets concurrently.** One working tree, one branch at a time.

@@ -7,6 +7,7 @@ import type { QaDiscoverInput, QaInstructions } from "../qa-instructions/qa-inst
 import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
 import { NodeWorkflowPreflight } from "./workflow-preflight.js";
 import {
+  CodeWorkflows,
   ReadinessOptionsSchema,
   type ReadinessOptions,
   type ReadinessReport,
@@ -166,7 +167,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     } catch (error) {
       checks.push(diagnostics.failure("qa-instructions", error, qaWorkflow));
     }
-    const codeWorkflow = options.workflow === "execute-work" || options.workflow === "execute-wave";
+    const codeWorkflow = CodeWorkflows.includes(options.workflow);
     checks.push(
       ...(await input.probe.probe({
         repo: config.repo,
