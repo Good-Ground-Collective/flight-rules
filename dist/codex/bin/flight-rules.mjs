@@ -9619,8 +9619,8 @@ Expecting one of '${allowedValues.join("', '")}'`);
   /**
    * @private
    */
-  _dispatchSubcommand(commandName, operands, unknown2) {
-    const subCommand = this._findCommand(commandName);
+  _dispatchSubcommand(commandName2, operands, unknown2) {
+    const subCommand = this._findCommand(commandName2);
     if (!subCommand) this.help({ error: true });
     subCommand._prepareForParse();
     let promiseChain;
@@ -53440,10 +53440,507 @@ function createReviewCommand(props) {
   return new CommanderReviewCommand(props).create();
 }
 
+// src/hooks/subagent-status/subagent-status.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { closeSync, mkdirSync as mkdirSync5, openSync, readFileSync as readFileSync12, readSync, readdirSync as readdirSync3, renameSync, rmSync, statSync as statSync6, writeFileSync as writeFileSync5 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { basename as basename4, dirname as dirname13, isAbsolute as isAbsolute6, join as join12, resolve as resolve11 } from "node:path";
+
+// src/shared/ticket-key-extractor.ts
+var TicketKeySchema = external_exports.string().transform((value) => value.trim().toUpperCase()).pipe(external_exports.string().regex(/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$/));
+var keyPattern = /(?<![A-Za-z0-9_])(?<![A-Z0-9]-)[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}(?![A-Za-z0-9_])/g;
+var phrasePattern = /\b(?:ticket|building)\s*:?\s+([A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8})(?![A-Za-z0-9_])/gi;
+var urlPattern = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+var notProjectKeys = /* @__PURE__ */ new Set([
+  "AES",
+  "CVE",
+  "ES",
+  "GPT",
+  "HTTP",
+  "ISO",
+  "MD",
+  "PEP",
+  "RFC",
+  "SHA",
+  "TLS",
+  "SSL",
+  "UTF",
+  "WCAG"
+]);
+var TicketKeyExtractor = class {
+  /**
+   * The ticket an Agent dispatch is about: a key in the description, then a
+   * "ticket <KEY>" or "building <KEY>" phrase in the prompt, then the first
+   * key in the prompt.
+   */
+  fromDispatch(description, prompt) {
+    return this.firstKey(description) ?? this.fromPrompt(prompt);
+  }
+  /** A "ticket <KEY>" or "building <KEY>" phrase, then the first key. */
+  fromPrompt(prompt) {
+    if (prompt === void 0) return void 0;
+    const text6 = this.withoutUrls(prompt);
+    for (const match of text6.matchAll(phrasePattern)) {
+      const key = this.valid(match[1]);
+      if (key !== void 0) return key;
+    }
+    return this.firstKey(text6);
+  }
+  /** The first key in a description, a branch name or a directory name. */
+  firstKey(text6) {
+    if (text6 === void 0) return void 0;
+    for (const match of this.withoutUrls(text6).matchAll(keyPattern)) {
+      const key = this.valid(match[0]);
+      if (key !== void 0) return key;
+    }
+    return void 0;
+  }
+  withoutUrls(text6) {
+    return text6.replace(urlPattern, " ");
+  }
+  valid(candidate) {
+    if (candidate === void 0) return void 0;
+    const parsed = TicketKeySchema.safeParse(candidate);
+    if (!parsed.success) return void 0;
+    const project = parsed.data.slice(0, parsed.data.indexOf("-"));
+    return notProjectKeys.has(project) ? void 0 : parsed.data;
+  }
+};
+
+// src/hooks/subagent-status/subagent-status.ts
+var SubagentHarnessSchema = external_exports.enum(["claude-code", "codex"]);
+var SubagentStatusSchema = external_exports.enum(["working", "done", "error"]);
+var SubagentStatusRecordSchema = external_exports.looseObject({
+  v: external_exports.literal(1),
+  harness: SubagentHarnessSchema,
+  hc_terminal: external_exports.string().nullable(),
+  session_id: external_exports.string(),
+  agent_id: external_exports.string(),
+  agent_type: external_exports.string(),
+  description: external_exports.string(),
+  ticket: external_exports.string().nullable(),
+  status: SubagentStatusSchema,
+  cwd: external_exports.string(),
+  started_at: external_exports.string(),
+  updated_at: external_exports.string(),
+  ended_at: external_exports.string().nullable()
+});
+var subagentStatusMaxAgeMs = 24 * 60 * 6e4;
+var subagentTouchIntervalMs = 3e4;
+var maxDescriptionLength = 120;
+var transcriptHeadBytes = 64 * 1024;
+var failedTaskStatuses = /* @__PURE__ */ new Set(["failed", "error", "errored"]);
+var HookPayloadSchema = external_exports.looseObject({
+  hook_event_name: external_exports.string().optional(),
+  session_id: external_exports.string().min(1),
+  agent_id: external_exports.string().optional(),
+  agent_type: external_exports.string().optional(),
+  cwd: external_exports.string().optional(),
+  transcript_path: external_exports.string().nullable().optional(),
+  agent_transcript_path: external_exports.string().nullable().optional(),
+  description: external_exports.string().optional(),
+  prompt: external_exports.string().optional(),
+  status: external_exports.string().optional(),
+  error: external_exports.unknown().optional(),
+  background_tasks: external_exports.array(external_exports.looseObject({ id: external_exports.string().optional(), status: external_exports.string().optional(), description: external_exports.string().optional() })).optional()
+});
+var ClaudeSubagentMetaSchema = external_exports.looseObject({ agentType: external_exports.string().optional(), description: external_exports.string().optional() });
+var TranscriptLineSchema = external_exports.looseObject({
+  type: external_exports.string().optional(),
+  message: external_exports.looseObject({ role: external_exports.string().optional(), content: external_exports.unknown() }).optional()
+});
+var SubagentFileNameSchema = external_exports.string().transform((value) => value.replaceAll(/[^A-Za-z0-9._-]/g, "_"));
+var SubagentStatusRecorder = class {
+  env;
+  home;
+  now;
+  extractor;
+  readBranch;
+  constructor(props = {}) {
+    this.env = props.env ?? process.env;
+    this.home = props.home ?? homedir4();
+    this.now = props.now ?? Date.now;
+    this.extractor = props.extractor ?? new TicketKeyExtractor();
+    this.readBranch = props.readBranch ?? ((cwd) => new GitHeadReader().branch(cwd));
+  }
+  folder() {
+    const stateHome = this.env["XDG_STATE_HOME"];
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join12(this.home, ".local", "state");
+    return join12(base, "flight-rules", "agents");
+  }
+  /** Routes a hook payload by its `hook_event_name`. */
+  handle(harness, payload) {
+    const parsed = HookPayloadSchema.safeParse(payload);
+    if (parsed.success) {
+      const input2 = parsed.data;
+      switch (input2.hook_event_name) {
+        case "SubagentStart":
+          this.start(harness, input2);
+          break;
+        case "SubagentStop":
+          this.stop(harness, input2, this.failed(input2) ? "error" : "done");
+          break;
+        case "StopFailure":
+          this.stop(harness, input2, "error");
+          break;
+        case "PostToolUse":
+        case "PostToolUseFailure":
+          this.touch(harness, input2);
+          break;
+        case "SessionEnd":
+          this.endSession(harness, input2.session_id);
+          break;
+      }
+    }
+    this.prune();
+  }
+  read(harness, session, agent) {
+    return this.readPath(this.pathFor(harness, session, agent));
+  }
+  list() {
+    const records = [];
+    for (const name of this.entries()) {
+      if (!this.isRecordName(name)) continue;
+      const record2 = this.readPath(join12(this.folder(), name));
+      if (record2 !== void 0) records.push(record2);
+    }
+    return records;
+  }
+  prune() {
+    const cutoff = this.now() - subagentStatusMaxAgeMs;
+    for (const name of this.entries()) {
+      const path3 = join12(this.folder(), name);
+      if (this.isRecordName(name)) {
+        if (!this.expired(path3, cutoff)) continue;
+        for (const marker of this.markers(path3)) rmSync(marker, { force: true });
+        rmSync(path3, { force: true });
+      } else if (this.mtime(path3) < cutoff) {
+        rmSync(path3, { force: true });
+      }
+    }
+  }
+  start(harness, input2) {
+    const agent = input2.agent_id;
+    if (agent === void 0) return;
+    const path3 = this.pathFor(harness, input2.session_id, agent);
+    for (const marker of this.markers(path3)) rmSync(marker, { force: true });
+    const at = this.timestamp();
+    const base = this.readPath(path3) ?? this.fresh(harness, input2, agent, at);
+    this.commit(path3, this.enrich({ ...base, status: "working", updated_at: at, ended_at: null }, input2));
+  }
+  stop(harness, input2, status) {
+    const agent = input2.agent_id;
+    if (agent === void 0) return;
+    const path3 = this.pathFor(harness, input2.session_id, agent);
+    const at = this.timestamp();
+    const ended = this.end(path3, status, at);
+    const base = this.readPath(path3) ?? this.fresh(harness, input2, agent, at);
+    this.commit(path3, this.enrich({ ...base, ...ended, updated_at: at }, input2));
+  }
+  touch(harness, input2) {
+    const agent = input2.agent_id;
+    if (agent === void 0) return;
+    const path3 = this.pathFor(harness, input2.session_id, agent);
+    if (this.terminal(path3) !== void 0) return;
+    const existing = this.readPath(path3);
+    if (existing !== void 0 && (existing.status !== "working" || this.recent(existing) && this.resolved(existing))) return;
+    const at = this.timestamp();
+    const next = this.enrich({ ...existing ?? this.fresh(harness, input2, agent, at), updated_at: at }, input2);
+    if (existing !== void 0 && this.recent(existing) && next.description === existing.description && next.ticket === existing.ticket) return;
+    this.commit(path3, next);
+  }
+  endSession(harness, session) {
+    const at = this.timestamp();
+    for (const name of this.entries()) {
+      if (!this.isRecordName(name)) continue;
+      const path3 = join12(this.folder(), name);
+      const record2 = this.readPath(path3);
+      if (record2 === void 0 || record2.harness !== harness || record2.session_id !== session || record2.status !== "working") continue;
+      this.commit(path3, { ...record2, ...this.end(path3, "done", at), updated_at: at });
+    }
+  }
+  /**
+   * Hook processes can run at once (a sub-agent's last tool call beside its
+   * stop, SessionEnd beside a failure), so a finished state is never left to
+   * the last rename. Each end creates `.<record>.done` or `.<record>.error`
+   * with an exclusive create before it writes, and every writer re-reads the
+   * markers after its rename and rewrites the record if they disagree. Error
+   * outranks done, and the first marker of each kind keeps its time.
+   */
+  end(path3, status, at) {
+    try {
+      mkdirSync5(dirname13(path3), { recursive: true, mode: 448 });
+      writeFileSync5(this.markerPath(path3, status), at, { flag: "wx", mode: 384 });
+    } catch {
+    }
+    return this.terminal(path3) ?? { status, ended_at: at };
+  }
+  terminal(path3) {
+    for (const status of ["error", "done"]) {
+      try {
+        const ended = readFileSync12(this.markerPath(path3, status), "utf-8").trim();
+        if (ended !== "") return { status, ended_at: ended };
+      } catch {
+        continue;
+      }
+    }
+    return void 0;
+  }
+  commit(path3, record2) {
+    let next = record2;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      this.write(path3, next);
+      const ended = this.terminal(path3);
+      if (ended === void 0 || next.status === ended.status && next.ended_at === ended.ended_at) return;
+      next = { ...this.readPath(path3) ?? next, ...ended, updated_at: ended.ended_at > next.updated_at ? ended.ended_at : next.updated_at };
+    }
+  }
+  markerPath(path3, status) {
+    return join12(dirname13(path3), `.${basename4(path3)}.${status}`);
+  }
+  markers(path3) {
+    return [this.markerPath(path3, "done"), this.markerPath(path3, "error")];
+  }
+  expired(path3, cutoff) {
+    const record2 = this.readPath(path3);
+    const last = record2 === void 0 ? this.mtime(path3) : Date.parse(record2.ended_at ?? record2.updated_at);
+    const marked = Math.max(...this.markers(path3).map((marker) => Date.parse(this.readText(marker) ?? "")).filter(Number.isFinite), -Infinity);
+    return (!Number.isFinite(last) || last < cutoff) && marked < cutoff;
+  }
+  readText(path3) {
+    try {
+      return readFileSync12(path3, "utf-8").trim();
+    } catch {
+      return void 0;
+    }
+  }
+  recent(record2) {
+    return this.now() - Date.parse(record2.updated_at) < subagentTouchIntervalMs;
+  }
+  /** Nothing can outrank a key in the description, so only then is there nothing left to look up. */
+  resolved(record2) {
+    return record2.description !== "" && this.extractor.firstKey(record2.description) !== void 0;
+  }
+  fresh(harness, input2, agent, at) {
+    const terminal = this.env["HC_TERMINAL_ID"];
+    return {
+      v: 1,
+      harness,
+      hc_terminal: terminal !== void 0 && terminal !== "" ? terminal : null,
+      session_id: input2.session_id,
+      agent_id: agent,
+      agent_type: input2.agent_type !== void 0 && input2.agent_type !== "" ? input2.agent_type : "subagent",
+      description: "",
+      ticket: null,
+      status: "working",
+      cwd: input2.cwd !== void 0 && isAbsolute6(input2.cwd) ? input2.cwd : process.cwd(),
+      started_at: at,
+      updated_at: at,
+      ended_at: null
+    };
+  }
+  /**
+   * Fills the description and ticket once the harness has written something
+   * to read them from. A key in the description, then the first prompt, wins
+   * over one in the branch, so a branch ticket found early is replaced later.
+   */
+  enrich(record2, input2) {
+    const next = { ...record2 };
+    if (next.agent_type === "subagent" && input2.agent_type !== void 0 && input2.agent_type !== "") next.agent_type = input2.agent_type;
+    if (this.resolved(next)) return next;
+    const meta3 = this.claudeMeta(input2, record2.agent_id);
+    if (next.agent_type === "subagent" && meta3?.agentType !== void 0) next.agent_type = meta3.agentType;
+    if (next.description === "") {
+      next.description = this.clip(
+        input2.description ?? meta3?.description ?? input2.background_tasks?.find((task) => task.id === record2.agent_id)?.description ?? ""
+      );
+    }
+    const fromText = this.extractor.fromDispatch(next.description, input2.prompt ?? this.firstPrompt(input2, record2.agent_id));
+    next.ticket = fromText ?? next.ticket ?? this.extractor.firstKey(this.readBranch(next.cwd)) ?? null;
+    return next;
+  }
+  failed(input2) {
+    if (input2.status !== void 0 && failedTaskStatuses.has(input2.status.toLowerCase())) return true;
+    if (input2.error !== void 0 && input2.error !== null && input2.error !== false && input2.error !== "") return true;
+    const task = input2.background_tasks?.find((entry) => entry.id === input2.agent_id);
+    return task?.status !== void 0 && failedTaskStatuses.has(task.status.toLowerCase());
+  }
+  /** Claude Code keeps each sub-agent's sidecar beside the session transcript: `<transcript>/subagents/agent-<id>.meta.json`. */
+  claudeMeta(input2, agent) {
+    const dir = this.claudeSubagentsDir(input2);
+    if (dir === void 0) return void 0;
+    try {
+      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync12(join12(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  firstPrompt(input2, agent) {
+    const dir = this.claudeSubagentsDir(input2);
+    const path3 = input2.agent_transcript_path ?? (dir !== void 0 ? join12(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
+    if (path3 === void 0 || path3 === null) return void 0;
+    const head = this.readHead(path3);
+    if (head === void 0) return void 0;
+    for (const line of head.split("\n")) {
+      try {
+        const parsed = TranscriptLineSchema.safeParse(JSON.parse(line));
+        if (!parsed.success || parsed.data.message?.role !== "user") continue;
+        const text6 = this.contentText(parsed.data.message.content);
+        if (text6 !== void 0) return text6;
+      } catch {
+        continue;
+      }
+    }
+    return void 0;
+  }
+  claudeSubagentsDir(input2) {
+    if (input2.agent_transcript_path !== void 0 && input2.agent_transcript_path !== null) return dirname13(input2.agent_transcript_path);
+    const transcript = input2.transcript_path;
+    if (transcript === void 0 || transcript === null || !transcript.endsWith(".jsonl")) return void 0;
+    return join12(transcript.slice(0, -".jsonl".length), "subagents");
+  }
+  pathFor(harness, session, agent) {
+    return join12(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
+  }
+  readPath(path3) {
+    try {
+      const parsed = SubagentStatusRecordSchema.safeParse(JSON.parse(readFileSync12(path3, "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  write(path3, record2) {
+    const folder = this.folder();
+    mkdirSync5(folder, { recursive: true, mode: 448 });
+    const temp = join12(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
+    try {
+      writeFileSync5(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
+      renameSync(temp, path3);
+    } catch (error62) {
+      rmSync(temp, { force: true });
+      throw error62;
+    }
+  }
+  isRecordName(name) {
+    return name.endsWith(".json") && !name.startsWith(".");
+  }
+  mtime(path3) {
+    try {
+      return statSync6(path3).mtimeMs;
+    } catch {
+      return Number.NaN;
+    }
+  }
+  entries() {
+    try {
+      return readdirSync3(this.folder());
+    } catch {
+      return [];
+    }
+  }
+  timestamp() {
+    return new Date(this.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+  clip(text6) {
+    const flat = text6.replaceAll(/\s+/g, " ").trim();
+    return flat.length > maxDescriptionLength ? flat.slice(0, maxDescriptionLength) : flat;
+  }
+  contentText(content3) {
+    if (typeof content3 === "string") return content3;
+    if (!Array.isArray(content3)) return void 0;
+    const parts = content3.flatMap(
+      (part) => typeof part === "object" && part !== null && "text" in part && typeof part.text === "string" ? [part.text] : []
+    );
+    return parts.length > 0 ? parts.join("\n") : void 0;
+  }
+  /** The transcript's first bytes only, so the read never grows with the transcript. */
+  readHead(path3) {
+    let fd;
+    try {
+      fd = openSync(path3, "r");
+      const buffer = Buffer.alloc(transcriptHeadBytes);
+      const read = readSync(fd, buffer, 0, transcriptHeadBytes, 0);
+      return buffer.subarray(0, read).toString("utf-8");
+    } catch {
+      return void 0;
+    } finally {
+      if (fd !== void 0) closeSync(fd);
+    }
+  }
+};
+var GitHeadReader = class {
+  branch(cwd) {
+    let dir = resolve11(cwd);
+    for (; ; ) {
+      const dotGit = join12(dir, ".git");
+      const isDirectory = this.isDirectory(dotGit);
+      if (isDirectory !== void 0) return this.headBranch(dir, dotGit, isDirectory);
+      const parent = dirname13(dir);
+      if (parent === dir) return void 0;
+      dir = parent;
+    }
+  }
+  isDirectory(path3) {
+    try {
+      return statSync6(path3).isDirectory();
+    } catch {
+      return void 0;
+    }
+  }
+  headBranch(dir, dotGit, isDirectory) {
+    try {
+      const pointer = isDirectory ? void 0 : /^gitdir:\s*(.+)$/m.exec(readFileSync12(dotGit, "utf-8"))?.[1]?.trim();
+      const gitDir = isDirectory ? dotGit : pointer !== void 0 ? resolve11(dir, pointer) : void 0;
+      if (gitDir === void 0) return void 0;
+      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync12(join12(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
+    } catch {
+      return void 0;
+    }
+  }
+};
+
+// src/hooks/mission-marker/mission-marker.schema.ts
+var MissionScopeSchema = external_exports.enum(["epic", "initiative"]);
+var MissionIdSchema = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+var MissionMarkerSchema = external_exports.looseObject({
+  v: external_exports.literal(1),
+  harness: SubagentHarnessSchema,
+  sessionId: external_exports.string().min(1),
+  scope: MissionScopeSchema,
+  id: MissionIdSchema,
+  repositoryRoot: external_exports.string().min(1),
+  startedAt: external_exports.string(),
+  consecutiveBlocks: external_exports.number().int().nonnegative(),
+  lastFingerprint: external_exports.string().nullable()
+});
+var MissionMarkerPatchSchema = MissionMarkerSchema.pick({
+  consecutiveBlocks: true,
+  lastFingerprint: true
+}).partial();
+
+// src/tasks/commands/mission/command.ts
+var InvalidMissionIdError = class extends Error {
+  name = "InvalidMissionIdError";
+};
+function createMissionCommand() {
+  const mission = new Command("mission").description("mark the start and end of a mission for this session");
+  mission.command("start").description("announce that this session is running a mission over an epic or an initiative").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").exitOverride().action((scope, id) => {
+    const parsed = MissionIdSchema.safeParse(id);
+    if (!parsed.success) throw new InvalidMissionIdError(`Invalid mission id "${id}": use letters, digits, ".", "_" and "-"`);
+    process.stdout.write(JSON.stringify({ mission: "started", scope, id: parsed.data }) + "\n");
+  });
+  mission.command("stop").description("announce that this session's mission has ended").exitOverride().action(() => {
+    process.stdout.write(JSON.stringify({ mission: "stopped" }) + "\n");
+  });
+  return mission;
+}
+
 // src/tasks/commands/resolve-body.ts
-import { readFileSync as readFileSync12 } from "node:fs";
+import { readFileSync as readFileSync13 } from "node:fs";
 function resolveBody(opts) {
-  if (opts.bodyFile !== void 0) return readFileSync12(opts.bodyFile, "utf8");
+  if (opts.bodyFile !== void 0) return readFileSync13(opts.bodyFile, "utf8");
   if (opts.body !== void 0) return opts.body;
   throw new Error("one of --body or --body-file is required");
 }
@@ -53857,10 +54354,10 @@ function createUsersCommand(getTracker, registry2) {
 import { text as text5 } from "node:stream/consumers";
 
 // src/hooks/commit-guard/commit-guard.ts
-import { readFileSync as readFileSync13 } from "node:fs";
+import { readFileSync as readFileSync14 } from "node:fs";
 
 // src/shared/shell-git-argv/git-argv.ts
-import { isAbsolute as isAbsolute6, resolve as resolve11 } from "node:path";
+import { isAbsolute as isAbsolute7, resolve as resolve12 } from "node:path";
 var optionsWithValue = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
 var assignmentToken = /^[A-Za-z_][A-Za-z0-9_]*=/;
 var gitProgram = /(^|\/)git$/;
@@ -53906,9 +54403,9 @@ var GitArgv = class _GitArgv {
   }
   /** The absolute location of a message file named relative to the effective directory, or undefined when it cannot be known. */
   resolveMessagePath(value) {
-    if (isAbsolute6(value)) return value;
+    if (isAbsolute7(value)) return value;
     if (this.dir === void 0) return void 0;
-    return resolve11(this.dir, value);
+    return resolve12(this.dir, value);
   }
   messageFlagAt(arg, next, start) {
     const long = /^--(message|file)(?:=([\s\S]*))?$/.exec(arg);
@@ -53959,8 +54456,8 @@ var GitArgv = class _GitArgv {
   }
   static applyDirectory(base, value, unresolved) {
     if (value === void 0 || unresolved) return void 0;
-    if (isAbsolute6(value)) return value;
-    return base === void 0 ? void 0 : resolve11(base, value);
+    if (isAbsolute7(value)) return value;
+    return base === void 0 ? void 0 : resolve12(base, value);
   }
 };
 
@@ -54287,7 +54784,7 @@ var CommitGuard = class {
   isCliMessage(file2) {
     if (!file2.resolved) return false;
     try {
-      return /^Flight-Rules-Version: /m.test(readFileSync13(file2.path, "utf8"));
+      return /^Flight-Rules-Version: /m.test(readFileSync14(file2.path, "utf8"));
     } catch {
       return false;
     }
@@ -54296,8 +54793,8 @@ var CommitGuard = class {
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync14, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
-import { dirname as dirname13, join as join12 } from "node:path";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync15, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { dirname as dirname14, join as join13 } from "node:path";
 
 // src/git/force-grant/force-grant-errors.ts
 var ForceGrantRepositoryError = class extends Error {
@@ -54335,7 +54832,7 @@ var GitDirForceGrantStore = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join12(commonDir, "flight-rules", "force-grant.json");
+      return join13(commonDir, "flight-rules", "force-grant.json");
     } catch (cause) {
       throw new ForceGrantRepositoryError({ cwd: this.cwd, cause });
     }
@@ -54344,19 +54841,19 @@ var GitDirForceGrantStore = class {
     const validHours = ForceGrantHoursSchema.parse(hours);
     const file2 = this.path();
     const expiresAt = new Date(Date.now() + validHours * 36e5);
-    mkdirSync5(dirname13(file2), { recursive: true });
-    writeFileSync5(file2, JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
+    mkdirSync6(dirname14(file2), { recursive: true });
+    writeFileSync6(file2, JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
     return expiresAt;
   }
   revoke() {
     const file2 = this.path();
     const existed = this.isLive();
-    rmSync(file2, { force: true });
+    rmSync2(file2, { force: true });
     return existed;
   }
   isLive() {
     try {
-      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync14(this.path(), "utf8")));
+      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync15(this.path(), "utf8")));
       const now = Date.now();
       return stored.expiresAt > now && stored.expiresAt - now <= maxGrantLifetimeMs;
     } catch {
@@ -54552,469 +55049,343 @@ var PreBashHook = class {
   }
 };
 
-// src/hooks/subagent-status/subagent-status.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
-import { closeSync, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync15, readSync, readdirSync as readdirSync3, renameSync, rmSync as rmSync2, statSync as statSync6, writeFileSync as writeFileSync6 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
-import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute7, join as join13, resolve as resolve12 } from "node:path";
+// src/hooks/mission-marker/mission-marker-hook.ts
+import { isAbsolute as isAbsolute9 } from "node:path";
 
-// src/shared/ticket-key-extractor.ts
-var TicketKeySchema = external_exports.string().transform((value) => value.trim().toUpperCase()).pipe(external_exports.string().regex(/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$/));
-var keyPattern = /(?<![A-Za-z0-9_])(?<![A-Z0-9]-)[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}(?![A-Za-z0-9_])/g;
-var phrasePattern = /\b(?:ticket|building)\s*:?\s+([A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8})(?![A-Za-z0-9_])/gi;
-var urlPattern = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
-var notProjectKeys = /* @__PURE__ */ new Set([
-  "AES",
-  "CVE",
-  "ES",
-  "GPT",
-  "HTTP",
-  "ISO",
-  "MD",
-  "PEP",
-  "RFC",
-  "SHA",
-  "TLS",
-  "SSL",
-  "UTF",
-  "WCAG"
-]);
-var TicketKeyExtractor = class {
+// src/hooks/mission-marker/mission-command-detector.ts
+var commandName = /(^|\/)flight-rules$/;
+var environmentAssignment = /^[A-Za-z_][A-Za-z0-9_]*=/;
+var redirectWithTarget = /^\d*(?:>>?|<)&?\S+$/;
+var redirectAwaitingTarget = /^\d*(?:>>?|<)$/;
+var MissionCommandDetector = class {
+  detect(commandLine) {
+    const segments = this.tokenize(commandLine.trimEnd());
+    if (segments.some((segment) => segment.operator === "||")) return [];
+    const commands = [];
+    segments.forEach((segment, index2) => {
+      const command = this.match(segment.words);
+      if (command === void 0) return;
+      if (segments[index2 - 1]?.operator === "|") return;
+      const reachedOnlyThroughAnd = segments.slice(index2).every((later) => later.operator === void 0 || later.operator === "&&");
+      if (reachedOnlyThroughAnd) commands.push(command);
+    });
+    return commands;
+  }
+  match(words) {
+    const [binary, noun, verb, ...rest] = this.withoutRedirects(this.withoutLeadingAssignments(words));
+    if (binary === void 0 || !commandName.test(binary) || noun !== "mission") return void 0;
+    if (verb === "stop" && rest.length === 0) return { kind: "stop" };
+    if (verb !== "start" || rest.length !== 2) return void 0;
+    const scope = MissionScopeSchema.safeParse(rest[0]);
+    const id = MissionIdSchema.safeParse(rest[1]);
+    return scope.success && id.success ? { kind: "start", scope: scope.data, id: id.data } : void 0;
+  }
+  withoutLeadingAssignments(words) {
+    let index2 = 0;
+    while (index2 < words.length && environmentAssignment.test(words[index2] ?? "")) index2 += 1;
+    return words.slice(index2);
+  }
+  withoutRedirects(words) {
+    const kept = [];
+    for (let index2 = 0; index2 < words.length; index2 += 1) {
+      const word = words[index2] ?? "";
+      if (redirectAwaitingTarget.test(word)) index2 += 1;
+      else if (!redirectWithTarget.test(word)) kept.push(word);
+    }
+    return kept;
+  }
   /**
-   * The ticket an Agent dispatch is about: a key in the description, then a
-   * "ticket <KEY>" or "building <KEY>" phrase in the prompt, then the first
-   * key in the prompt.
+   * One quote-, comment- and heredoc-aware pass that yields every command
+   * segment with its words and the operator that ends it. Quote characters are
+   * removed from words, so a quoted phrase stays a single word. A heredoc body
+   * belongs to the segment that opened it, and a newline that ends nothing,
+   * such as one after `&&`, is a continuation.
    */
-  fromDispatch(description, prompt) {
-    return this.firstKey(description) ?? this.fromPrompt(prompt);
-  }
-  /** A "ticket <KEY>" or "building <KEY>" phrase, then the first key. */
-  fromPrompt(prompt) {
-    if (prompt === void 0) return void 0;
-    const text6 = this.withoutUrls(prompt);
-    for (const match of text6.matchAll(phrasePattern)) {
-      const key = this.valid(match[1]);
-      if (key !== void 0) return key;
+  tokenize(text6) {
+    const segments = [];
+    let words = [];
+    let current = "";
+    let quote;
+    let hasContent = false;
+    let quotedWord = false;
+    const heredocs = [];
+    const flushWord = () => {
+      if (hasContent) words.push(current);
+      current = "";
+      hasContent = false;
+      quotedWord = false;
+    };
+    const endSegment = (operator) => {
+      flushWord();
+      segments.push({ words, operator });
+      words = [];
+    };
+    for (let index2 = 0; index2 < text6.length; index2 += 1) {
+      const char = text6[index2] ?? "";
+      if (quote !== void 0) {
+        if (char === quote) quote = void 0;
+        else if (char === "\\" && quote === '"' && index2 + 1 < text6.length) current += text6[++index2] ?? "";
+        else current += char;
+        hasContent = true;
+      } else if (char === "'" || char === '"') {
+        quote = char;
+        hasContent = true;
+        quotedWord = true;
+      } else if (char === "\\" && text6[index2 + 1] === "\n") {
+        index2 += 1;
+      } else if (char === "\\" && index2 + 1 < text6.length) {
+        current += char + (text6[++index2] ?? "");
+        hasContent = true;
+      } else if (char === "#" && !hasContent) {
+        while (index2 + 1 < text6.length && text6[index2 + 1] !== "\n") index2 += 1;
+      } else if (char === "<" && text6[index2 + 1] === "<" && text6[index2 + 2] !== "<" && text6[index2 - 1] !== "<") {
+        flushWord();
+        index2 = this.readHeredocDelimiter(text6, index2 + 2, heredocs) - 1;
+      } else if ((char === ">" || char === "<") && hasContent && (quotedWord || !/^\d+$/.test(current)) && !/[<>]$/.test(current)) {
+        flushWord();
+        current = char;
+        hasContent = true;
+      } else if (char === "&" && (text6[index2 - 1] === ">" || text6[index2 - 1] === "<" || text6[index2 + 1] === ">")) {
+        current += char;
+        hasContent = true;
+      } else if (char === "&" || char === "|") {
+        if (text6[index2 + 1] === char) {
+          index2 += 1;
+          endSegment(char + char);
+        } else {
+          if (char === "|" && text6[index2 + 1] === "&") index2 += 1;
+          endSegment(char);
+        }
+      } else if (char === "\n") {
+        index2 = this.skipHeredocBodies(text6, index2, heredocs.splice(0));
+        if (index2 < text6.length && (hasContent || words.length > 0)) endSegment(char);
+      } else if (char === ";") {
+        endSegment(char);
+      } else if (/\s/.test(char)) {
+        flushWord();
+      } else {
+        current += char;
+        hasContent = true;
+      }
     }
-    return this.firstKey(text6);
+    flushWord();
+    segments.push({ words, operator: void 0 });
+    return segments;
   }
-  /** The first key in a description, a branch name or a directory name. */
-  firstKey(text6) {
-    if (text6 === void 0) return void 0;
-    for (const match of this.withoutUrls(text6).matchAll(keyPattern)) {
-      const key = this.valid(match[0]);
-      if (key !== void 0) return key;
+  /** Reads the delimiter after `<<` or `<<-`, queues it, and returns the index just past it. */
+  readHeredocDelimiter(text6, from, heredocs) {
+    let index2 = from;
+    const stripTabs = text6[index2] === "-";
+    if (stripTabs) index2 += 1;
+    while (text6[index2] === " " || text6[index2] === "	") index2 += 1;
+    let terminator = "";
+    while (index2 < text6.length && !/[\s;&|<>]/.test(text6[index2] ?? "")) {
+      const char = text6[index2] ?? "";
+      if (char !== "'" && char !== '"' && char !== "\\") terminator += char;
+      index2 += 1;
     }
-    return void 0;
+    if (terminator !== "") heredocs.push({ terminator, stripTabs });
+    return index2;
   }
-  withoutUrls(text6) {
-    return text6.replace(urlPattern, " ");
-  }
-  valid(candidate) {
-    if (candidate === void 0) return void 0;
-    const parsed = TicketKeySchema.safeParse(candidate);
-    if (!parsed.success) return void 0;
-    const project = parsed.data.slice(0, parsed.data.indexOf("-"));
-    return notProjectKeys.has(project) ? void 0 : parsed.data;
+  /** Skips each queued heredoc body after the newline at `index`, returning the index of the newline that ends the last terminator line, or the text's end. */
+  skipHeredocBodies(text6, index2, heredocs) {
+    let position2 = index2;
+    for (const heredoc of heredocs) {
+      for (; ; ) {
+        if (position2 >= text6.length) return text6.length;
+        const lineEnd2 = text6.indexOf("\n", position2 + 1);
+        const line = text6.slice(position2 + 1, lineEnd2 === -1 ? text6.length : lineEnd2);
+        position2 = lineEnd2 === -1 ? text6.length : lineEnd2;
+        if ((heredoc.stripTabs ? line.replace(/^\t+/, "") : line) === heredoc.terminator) break;
+      }
+    }
+    return position2;
   }
 };
 
-// src/hooks/subagent-status/subagent-status.ts
-var SubagentHarnessSchema = external_exports.enum(["claude-code", "codex"]);
-var SubagentStatusSchema = external_exports.enum(["working", "done", "error"]);
-var SubagentStatusRecordSchema = external_exports.looseObject({
-  v: external_exports.literal(1),
-  harness: SubagentHarnessSchema,
-  hc_terminal: external_exports.string().nullable(),
-  session_id: external_exports.string(),
-  agent_id: external_exports.string(),
-  agent_type: external_exports.string(),
-  description: external_exports.string(),
-  ticket: external_exports.string().nullable(),
-  status: SubagentStatusSchema,
-  cwd: external_exports.string(),
-  started_at: external_exports.string(),
-  updated_at: external_exports.string(),
-  ended_at: external_exports.string().nullable()
+// src/hooks/mission-marker/mission-marker-store.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync16, renameSync as renameSync2, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { homedir as homedir5 } from "node:os";
+import { join as join14 } from "node:path";
+var MissionMarkerStorePropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
+  home: external_exports.string().default(() => homedir5())
 });
-var subagentStatusMaxAgeMs = 24 * 60 * 6e4;
-var subagentTouchIntervalMs = 3e4;
-var maxDescriptionLength = 120;
-var transcriptHeadBytes = 64 * 1024;
-var failedTaskStatuses = /* @__PURE__ */ new Set(["failed", "error", "errored"]);
-var HookPayloadSchema = external_exports.looseObject({
-  hook_event_name: external_exports.string().optional(),
-  session_id: external_exports.string().min(1),
-  agent_id: external_exports.string().optional(),
-  agent_type: external_exports.string().optional(),
-  cwd: external_exports.string().optional(),
-  transcript_path: external_exports.string().nullable().optional(),
-  agent_transcript_path: external_exports.string().nullable().optional(),
-  description: external_exports.string().optional(),
-  prompt: external_exports.string().optional(),
-  status: external_exports.string().optional(),
-  error: external_exports.unknown().optional(),
-  background_tasks: external_exports.array(external_exports.looseObject({ id: external_exports.string().optional(), status: external_exports.string().optional(), description: external_exports.string().optional() })).optional()
-});
-var ClaudeSubagentMetaSchema = external_exports.looseObject({ agentType: external_exports.string().optional(), description: external_exports.string().optional() });
-var TranscriptLineSchema = external_exports.looseObject({
-  type: external_exports.string().optional(),
-  message: external_exports.looseObject({ role: external_exports.string().optional(), content: external_exports.unknown() }).optional()
-});
-var SubagentFileNameSchema = external_exports.string().transform((value) => value.replaceAll(/[^A-Za-z0-9._-]/g, "_"));
-var SubagentStatusRecorder = class {
+var MissionMarkerStore = class {
   env;
   home;
-  now;
-  extractor;
-  readBranch;
   constructor(props = {}) {
-    this.env = props.env ?? process.env;
-    this.home = props.home ?? homedir4();
-    this.now = props.now ?? Date.now;
-    this.extractor = props.extractor ?? new TicketKeyExtractor();
-    this.readBranch = props.readBranch ?? ((cwd) => new GitHeadReader().branch(cwd));
+    const parsed = MissionMarkerStorePropsSchema.parse(props);
+    this.env = parsed.env;
+    this.home = parsed.home;
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join13(this.home, ".local", "state");
-    return join13(base, "flight-rules", "agents");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join14(this.home, ".local", "state");
+    return join14(base, "flight-rules", "missions");
   }
-  /** Routes a hook payload by its `hook_event_name`. */
-  handle(harness, payload) {
-    const parsed = HookPayloadSchema.safeParse(payload);
-    if (parsed.success) {
-      const input2 = parsed.data;
-      switch (input2.hook_event_name) {
-        case "SubagentStart":
-          this.start(harness, input2);
-          break;
-        case "SubagentStop":
-          this.stop(harness, input2, this.failed(input2) ? "error" : "done");
-          break;
-        case "StopFailure":
-          this.stop(harness, input2, "error");
-          break;
-        case "PostToolUse":
-        case "PostToolUseFailure":
-          this.touch(harness, input2);
-          break;
-        case "SessionEnd":
-          this.endSession(harness, input2.session_id);
-          break;
-      }
-    }
-    this.prune();
-  }
-  read(harness, session, agent) {
-    return this.readPath(this.pathFor(harness, session, agent));
-  }
-  list() {
-    const records = [];
-    for (const name of this.entries()) {
-      if (!this.isRecordName(name)) continue;
-      const record2 = this.readPath(join13(this.folder(), name));
-      if (record2 !== void 0) records.push(record2);
-    }
-    return records;
-  }
-  prune() {
-    const cutoff = this.now() - subagentStatusMaxAgeMs;
-    for (const name of this.entries()) {
-      const path3 = join13(this.folder(), name);
-      if (this.isRecordName(name)) {
-        if (!this.expired(path3, cutoff)) continue;
-        for (const marker of this.markers(path3)) rmSync2(marker, { force: true });
-        rmSync2(path3, { force: true });
-      } else if (this.mtime(path3) < cutoff) {
-        rmSync2(path3, { force: true });
-      }
-    }
-  }
-  start(harness, input2) {
-    const agent = input2.agent_id;
-    if (agent === void 0) return;
-    const path3 = this.pathFor(harness, input2.session_id, agent);
-    for (const marker of this.markers(path3)) rmSync2(marker, { force: true });
-    const at = this.timestamp();
-    const base = this.readPath(path3) ?? this.fresh(harness, input2, agent, at);
-    this.commit(path3, this.enrich({ ...base, status: "working", updated_at: at, ended_at: null }, input2));
-  }
-  stop(harness, input2, status) {
-    const agent = input2.agent_id;
-    if (agent === void 0) return;
-    const path3 = this.pathFor(harness, input2.session_id, agent);
-    const at = this.timestamp();
-    const ended = this.end(path3, status, at);
-    const base = this.readPath(path3) ?? this.fresh(harness, input2, agent, at);
-    this.commit(path3, this.enrich({ ...base, ...ended, updated_at: at }, input2));
-  }
-  touch(harness, input2) {
-    const agent = input2.agent_id;
-    if (agent === void 0) return;
-    const path3 = this.pathFor(harness, input2.session_id, agent);
-    if (this.terminal(path3) !== void 0) return;
-    const existing = this.readPath(path3);
-    if (existing !== void 0 && (existing.status !== "working" || this.recent(existing) && this.resolved(existing))) return;
-    const at = this.timestamp();
-    const next = this.enrich({ ...existing ?? this.fresh(harness, input2, agent, at), updated_at: at }, input2);
-    if (existing !== void 0 && this.recent(existing) && next.description === existing.description && next.ticket === existing.ticket) return;
-    this.commit(path3, next);
-  }
-  endSession(harness, session) {
-    const at = this.timestamp();
-    for (const name of this.entries()) {
-      if (!this.isRecordName(name)) continue;
-      const path3 = join13(this.folder(), name);
-      const record2 = this.readPath(path3);
-      if (record2 === void 0 || record2.harness !== harness || record2.session_id !== session || record2.status !== "working") continue;
-      this.commit(path3, { ...record2, ...this.end(path3, "done", at), updated_at: at });
-    }
-  }
-  /**
-   * Hook processes can run at once (a sub-agent's last tool call beside its
-   * stop, SessionEnd beside a failure), so a finished state is never left to
-   * the last rename. Each end creates `.<record>.done` or `.<record>.error`
-   * with an exclusive create before it writes, and every writer re-reads the
-   * markers after its rename and rewrites the record if they disagree. Error
-   * outranks done, and the first marker of each kind keeps its time.
-   */
-  end(path3, status, at) {
+  read(harness, sessionId) {
     try {
-      mkdirSync6(dirname14(path3), { recursive: true, mode: 448 });
-      writeFileSync6(this.markerPath(path3, status), at, { flag: "wx", mode: 384 });
-    } catch {
-    }
-    return this.terminal(path3) ?? { status, ended_at: at };
-  }
-  terminal(path3) {
-    for (const status of ["error", "done"]) {
-      try {
-        const ended = readFileSync15(this.markerPath(path3, status), "utf-8").trim();
-        if (ended !== "") return { status, ended_at: ended };
-      } catch {
-        continue;
-      }
-    }
-    return void 0;
-  }
-  commit(path3, record2) {
-    let next = record2;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      this.write(path3, next);
-      const ended = this.terminal(path3);
-      if (ended === void 0 || next.status === ended.status && next.ended_at === ended.ended_at) return;
-      next = { ...this.readPath(path3) ?? next, ...ended, updated_at: ended.ended_at > next.updated_at ? ended.ended_at : next.updated_at };
-    }
-  }
-  markerPath(path3, status) {
-    return join13(dirname14(path3), `.${basename4(path3)}.${status}`);
-  }
-  markers(path3) {
-    return [this.markerPath(path3, "done"), this.markerPath(path3, "error")];
-  }
-  expired(path3, cutoff) {
-    const record2 = this.readPath(path3);
-    const last = record2 === void 0 ? this.mtime(path3) : Date.parse(record2.ended_at ?? record2.updated_at);
-    const marked = Math.max(...this.markers(path3).map((marker) => Date.parse(this.readText(marker) ?? "")).filter(Number.isFinite), -Infinity);
-    return (!Number.isFinite(last) || last < cutoff) && marked < cutoff;
-  }
-  readText(path3) {
-    try {
-      return readFileSync15(path3, "utf-8").trim();
-    } catch {
-      return void 0;
-    }
-  }
-  recent(record2) {
-    return this.now() - Date.parse(record2.updated_at) < subagentTouchIntervalMs;
-  }
-  /** Nothing can outrank a key in the description, so only then is there nothing left to look up. */
-  resolved(record2) {
-    return record2.description !== "" && this.extractor.firstKey(record2.description) !== void 0;
-  }
-  fresh(harness, input2, agent, at) {
-    const terminal = this.env["HC_TERMINAL_ID"];
-    return {
-      v: 1,
-      harness,
-      hc_terminal: terminal !== void 0 && terminal !== "" ? terminal : null,
-      session_id: input2.session_id,
-      agent_id: agent,
-      agent_type: input2.agent_type !== void 0 && input2.agent_type !== "" ? input2.agent_type : "subagent",
-      description: "",
-      ticket: null,
-      status: "working",
-      cwd: input2.cwd !== void 0 && isAbsolute7(input2.cwd) ? input2.cwd : process.cwd(),
-      started_at: at,
-      updated_at: at,
-      ended_at: null
-    };
-  }
-  /**
-   * Fills the description and ticket once the harness has written something
-   * to read them from. A key in the description, then the first prompt, wins
-   * over one in the branch, so a branch ticket found early is replaced later.
-   */
-  enrich(record2, input2) {
-    const next = { ...record2 };
-    if (next.agent_type === "subagent" && input2.agent_type !== void 0 && input2.agent_type !== "") next.agent_type = input2.agent_type;
-    if (this.resolved(next)) return next;
-    const meta3 = this.claudeMeta(input2, record2.agent_id);
-    if (next.agent_type === "subagent" && meta3?.agentType !== void 0) next.agent_type = meta3.agentType;
-    if (next.description === "") {
-      next.description = this.clip(
-        input2.description ?? meta3?.description ?? input2.background_tasks?.find((task) => task.id === record2.agent_id)?.description ?? ""
-      );
-    }
-    const fromText = this.extractor.fromDispatch(next.description, input2.prompt ?? this.firstPrompt(input2, record2.agent_id));
-    next.ticket = fromText ?? next.ticket ?? this.extractor.firstKey(this.readBranch(next.cwd)) ?? null;
-    return next;
-  }
-  failed(input2) {
-    if (input2.status !== void 0 && failedTaskStatuses.has(input2.status.toLowerCase())) return true;
-    if (input2.error !== void 0 && input2.error !== null && input2.error !== false && input2.error !== "") return true;
-    const task = input2.background_tasks?.find((entry) => entry.id === input2.agent_id);
-    return task?.status !== void 0 && failedTaskStatuses.has(task.status.toLowerCase());
-  }
-  /** Claude Code keeps each sub-agent's sidecar beside the session transcript: `<transcript>/subagents/agent-<id>.meta.json`. */
-  claudeMeta(input2, agent) {
-    const dir = this.claudeSubagentsDir(input2);
-    if (dir === void 0) return void 0;
-    try {
-      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync15(join13(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
+      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync16(this.pathFor(harness, sessionId), "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
     }
   }
-  firstPrompt(input2, agent) {
-    const dir = this.claudeSubagentsDir(input2);
-    const path3 = input2.agent_transcript_path ?? (dir !== void 0 ? join13(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
-    if (path3 === void 0 || path3 === null) return void 0;
-    const head = this.readHead(path3);
-    if (head === void 0) return void 0;
-    for (const line of head.split("\n")) {
-      try {
-        const parsed = TranscriptLineSchema.safeParse(JSON.parse(line));
-        if (!parsed.success || parsed.data.message?.role !== "user") continue;
-        const text6 = this.contentText(parsed.data.message.content);
-        if (text6 !== void 0) return text6;
-      } catch {
-        continue;
-      }
-    }
-    return void 0;
-  }
-  claudeSubagentsDir(input2) {
-    if (input2.agent_transcript_path !== void 0 && input2.agent_transcript_path !== null) return dirname14(input2.agent_transcript_path);
-    const transcript = input2.transcript_path;
-    if (transcript === void 0 || transcript === null || !transcript.endsWith(".jsonl")) return void 0;
-    return join13(transcript.slice(0, -".jsonl".length), "subagents");
-  }
-  pathFor(harness, session, agent) {
-    return join13(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
-  }
-  readPath(path3) {
-    try {
-      const parsed = SubagentStatusRecordSchema.safeParse(JSON.parse(readFileSync15(path3, "utf-8")));
-      return parsed.success ? parsed.data : void 0;
-    } catch {
-      return void 0;
-    }
-  }
-  write(path3, record2) {
+  write(marker) {
+    const valid = MissionMarkerSchema.parse(marker);
     const folder = this.folder();
-    mkdirSync6(folder, { recursive: true, mode: 448 });
-    const temp = join13(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
+    mkdirSync7(folder, { recursive: true, mode: 448 });
+    const temp = join14(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
     try {
-      writeFileSync6(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
-      renameSync(temp, path3);
+      writeFileSync7(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
+      renameSync2(temp, this.pathFor(valid.harness, valid.sessionId));
     } catch (error62) {
-      rmSync2(temp, { force: true });
+      rmSync3(temp, { force: true });
       throw error62;
     }
   }
-  isRecordName(name) {
-    return name.endsWith(".json") && !name.startsWith(".");
+  /** Merges the loop guard fields into an existing marker; returns undefined when the session has none. */
+  update(harness, sessionId, patch) {
+    const existing = this.read(harness, sessionId);
+    if (existing === void 0) return void 0;
+    const changes = MissionMarkerPatchSchema.parse(patch);
+    const next = {
+      ...existing,
+      consecutiveBlocks: changes.consecutiveBlocks ?? existing.consecutiveBlocks,
+      lastFingerprint: changes.lastFingerprint === void 0 ? existing.lastFingerprint : changes.lastFingerprint
+    };
+    this.write(next);
+    return next;
   }
-  mtime(path3) {
+  remove(harness, sessionId) {
+    rmSync3(this.pathFor(harness, sessionId), { force: true });
+  }
+  pathFor(harness, sessionId) {
+    return join14(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`);
+  }
+};
+
+// src/hooks/mission-marker/repository-root-finder.ts
+import { execFileSync as execFileSync5 } from "node:child_process";
+import { isAbsolute as isAbsolute8 } from "node:path";
+var GitRepositoryRootFinder = class {
+  find(cwd) {
+    if (!isAbsolute8(cwd)) return void 0;
     try {
-      return statSync6(path3).mtimeMs;
-    } catch {
-      return Number.NaN;
-    }
-  }
-  entries() {
-    try {
-      return readdirSync3(this.folder());
-    } catch {
-      return [];
-    }
-  }
-  timestamp() {
-    return new Date(this.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
-  }
-  clip(text6) {
-    const flat = text6.replaceAll(/\s+/g, " ").trim();
-    return flat.length > maxDescriptionLength ? flat.slice(0, maxDescriptionLength) : flat;
-  }
-  contentText(content3) {
-    if (typeof content3 === "string") return content3;
-    if (!Array.isArray(content3)) return void 0;
-    const parts = content3.flatMap(
-      (part) => typeof part === "object" && part !== null && "text" in part && typeof part.text === "string" ? [part.text] : []
-    );
-    return parts.length > 0 ? parts.join("\n") : void 0;
-  }
-  /** The transcript's first bytes only, so the read never grows with the transcript. */
-  readHead(path3) {
-    let fd;
-    try {
-      fd = openSync(path3, "r");
-      const buffer = Buffer.alloc(transcriptHeadBytes);
-      const read = readSync(fd, buffer, 0, transcriptHeadBytes, 0);
-      return buffer.subarray(0, read).toString("utf-8");
+      const root = execFileSync5("git", ["rev-parse", "--show-toplevel"], {
+        cwd,
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 3e3
+      }).trim();
+      return root === "" ? void 0 : root;
     } catch {
       return void 0;
-    } finally {
-      if (fd !== void 0) closeSync(fd);
     }
   }
 };
-var GitHeadReader = class {
-  branch(cwd) {
-    let dir = resolve12(cwd);
-    for (; ; ) {
-      const dotGit = join13(dir, ".git");
-      const isDirectory = this.isDirectory(dotGit);
-      if (isDirectory !== void 0) return this.headBranch(dir, dotGit, isDirectory);
-      const parent = dirname14(dir);
-      if (parent === dir) return void 0;
-      dir = parent;
+
+// src/hooks/mission-marker/mission-marker-hook.ts
+var shellToolNames = /* @__PURE__ */ new Set(["bash", "shell", "local_shell", "exec_command"]);
+var commandText = external_exports.union([
+  external_exports.string(),
+  external_exports.array(external_exports.string()).transform((parts) => parts.length >= 3 && /^-\w*c$/.test(parts[1] ?? "") ? parts[2] ?? "" : parts.join(" "))
+]);
+var PostToolUsePayloadSchema = external_exports.looseObject({
+  hook_event_name: external_exports.string().optional(),
+  session_id: external_exports.string().min(1),
+  agent_id: external_exports.string().optional(),
+  cwd: external_exports.string().optional(),
+  tool_name: external_exports.string(),
+  tool_input: external_exports.looseObject({ command: commandText.optional(), cmd: commandText.optional() }),
+  tool_response: external_exports.unknown().optional()
+});
+var FailedResponseSchema = external_exports.looseObject({
+  exit_code: external_exports.number().optional(),
+  exitCode: external_exports.number().optional(),
+  returncode: external_exports.number().optional(),
+  is_error: external_exports.boolean().optional(),
+  isError: external_exports.boolean().optional(),
+  success: external_exports.boolean().optional(),
+  error: external_exports.unknown().optional()
+});
+var exitCodeInText = /exit(?:ed with)? code:?\s*(-?\d+)/i;
+var MissionMarkerHookPropsSchema = external_exports.object({
+  store: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder())
+});
+var MissionMarkerHook = class {
+  store;
+  repositoryRoots;
+  detector = new MissionCommandDetector();
+  constructor(props = {}) {
+    const parsed = MissionMarkerHookPropsSchema.parse(props);
+    this.store = parsed.store;
+    this.repositoryRoots = parsed.repositoryRoots;
+  }
+  handle(harness, payload) {
+    try {
+      this.apply(harness, payload);
+    } catch {
+      return;
     }
   }
-  isDirectory(path3) {
-    try {
-      return statSync6(path3).isDirectory();
-    } catch {
-      return void 0;
-    }
+  apply(harness, payload) {
+    const parsed = PostToolUsePayloadSchema.safeParse(payload);
+    if (!parsed.success) return;
+    const input2 = parsed.data;
+    if (input2.agent_id !== void 0) return;
+    if (input2.hook_event_name !== void 0 && input2.hook_event_name !== "PostToolUse") return;
+    if (!shellToolNames.has(input2.tool_name.toLowerCase())) return;
+    if (this.failed(input2.tool_response)) return;
+    const line = input2.tool_input.command ?? input2.tool_input.cmd;
+    const commands = line === void 0 ? [] : this.detector.detect(line);
+    for (const command of commands) this.applyCommand(harness, input2.session_id, input2.cwd, command);
   }
-  headBranch(dir, dotGit, isDirectory) {
+  applyCommand(harness, sessionId, cwd, command) {
+    if (command.kind === "stop") {
+      this.store.remove(harness, sessionId);
+      return;
+    }
+    const repositoryRoot = cwd === void 0 || !isAbsolute9(cwd) ? void 0 : this.repositoryRoots.find(cwd);
+    if (repositoryRoot === void 0) return;
+    this.store.write({
+      v: 1,
+      harness,
+      sessionId,
+      scope: command.scope,
+      id: command.id,
+      repositoryRoot,
+      startedAt: (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      consecutiveBlocks: 0,
+      lastFingerprint: null
+    });
+  }
+  failed(response) {
+    if (typeof response === "string") return this.failedText(response);
+    const parsed = FailedResponseSchema.safeParse(response);
+    if (!parsed.success) return false;
+    const body = parsed.data;
+    const code2 = body.exit_code ?? body.exitCode ?? body.returncode;
+    if (code2 !== void 0 && code2 !== 0) return true;
+    if (body.is_error === true || body.isError === true || body.success === false) return true;
+    return body.error !== void 0 && body.error !== null && body.error !== false && body.error !== "";
+  }
+  failedText(text6) {
+    const code2 = exitCodeInText.exec(text6)?.[1];
+    if (code2 !== void 0) return Number(code2) !== 0;
     try {
-      const pointer = isDirectory ? void 0 : /^gitdir:\s*(.+)$/m.exec(readFileSync15(dotGit, "utf-8"))?.[1]?.trim();
-      const gitDir = isDirectory ? dotGit : pointer !== void 0 ? resolve12(dir, pointer) : void 0;
-      if (gitDir === void 0) return void 0;
-      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync15(join13(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
+      return this.failed(JSON.parse(text6));
     } catch {
-      return void 0;
+      return false;
     }
   }
 };
 
 // src/hooks/commands/hook/command.ts
-function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () => text5(process.stdin), getStatusRecorder = () => new SubagentStatusRecorder()) {
+function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () => text5(process.stdin), getStatusRecorder = () => new SubagentStatusRecorder(), getMarkerHook = () => new MissionMarkerHook()) {
   const hook2 = new Command("hook").description("handlers for the plugin's Claude Code hooks");
   hook2.command("pre-bash").alias("guard-commit").description(
     "PreToolUse(Bash): block a hand-written `git commit` in a flight-rules repo, and strip Claude's attribution trailers from commit and PR commands"
@@ -55037,11 +55408,22 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
       return;
     }
   });
+  hook2.command("mission-marker").description(
+    "PostToolUse(shell): record which session started a mission, from `flight-rules mission start` and `mission stop`, under $XDG_STATE_HOME/flight-rules/missions; Claude Code and Codex; local only, no output, never blocks"
+  ).option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code").exitOverride().action(async (opts) => {
+    try {
+      const harness = SubagentHarnessSchema.safeParse(opts.harness);
+      if (!harness.success) return;
+      getMarkerHook().handle(harness.data, JSON.parse(await readStdin()));
+    } catch {
+      return;
+    }
+  });
   return hook2;
 }
 
 // src/git/commands/commit/command.ts
-import { readFileSync as readFileSync17 } from "node:fs";
+import { readFileSync as readFileSync18 } from "node:fs";
 
 // src/git/git-passthrough/git-passthrough.ts
 import { spawn } from "node:child_process";
@@ -55076,9 +55458,9 @@ var NodeGitPassthrough = class {
 };
 
 // src/git/raw-git-invocation/raw-git-invocation.ts
-import { mkdtempSync, readFileSync as readFileSync16, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { mkdtempSync, readFileSync as readFileSync17, rmSync as rmSync4, writeFileSync as writeFileSync8 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 
 // src/git/raw-git-invocation/raw-git-errors.ts
 var RawGitMessageFileError = class extends Error {
@@ -55110,7 +55492,7 @@ var RawGitInvocationPropsSchema = external_exports.object({
   args: external_exports.array(external_exports.string()).min(1, "git arguments are required"),
   reason: RawGitReasonSchema,
   cwd: external_exports.string().min(1).default(() => process.cwd()),
-  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync16(0, "utf8"))
+  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync17(0, "utf8"))
 });
 var trailerKey = "Flight-Rules-Raw";
 var RawGitInvocation = class {
@@ -55186,9 +55568,9 @@ var RawGitInvocation = class {
 ${this.trailer()}
 ` : `${stripped}
 `;
-    this.tempDirectory ??= mkdtempSync(join14(tmpdir2(), "flight-rules-raw-"));
-    const target = join14(this.tempDirectory, `message-${this.copyCount++}.txt`);
-    writeFileSync7(target, text6);
+    this.tempDirectory ??= mkdtempSync(join15(tmpdir2(), "flight-rules-raw-"));
+    const target = join15(this.tempDirectory, `message-${this.copyCount++}.txt`);
+    writeFileSync8(target, text6);
     return target;
   }
   readStandardInput() {
@@ -55203,7 +55585,7 @@ ${this.trailer()}
   readMessageFile(argv, value) {
     const path3 = argv.resolveMessagePath(value) ?? value;
     try {
-      return readFileSync16(path3, "utf8");
+      return readFileSync17(path3, "utf8");
     } catch (cause) {
       throw new RawGitMessageFileError({ messageFile: path3, cause });
     }
@@ -55213,7 +55595,7 @@ ${this.trailer()}
   }
   cleanup() {
     if (this.tempDirectory === void 0) return;
-    rmSync3(this.tempDirectory, { recursive: true, force: true });
+    rmSync4(this.tempDirectory, { recursive: true, force: true });
     this.tempDirectory = void 0;
   }
 };
@@ -55264,7 +55646,7 @@ function createGitCommand(registry2, getGitExecutor) {
             type: opts.type,
             scope: opts.scope,
             description: opts.description,
-            body: opts.bodyFile !== void 0 ? readFileSync17(opts.bodyFile, "utf8") : opts.body,
+            body: opts.bodyFile !== void 0 ? readFileSync18(opts.bodyFile, "utf8") : opts.body,
             footers: opts.footer,
             model: opts.model
           },
@@ -55287,7 +55669,7 @@ function createGitCommand(registry2, getGitExecutor) {
         ...opts.type === void 0 ? {} : { type: opts.type },
         ...opts.scope === void 0 ? {} : { scope: opts.scope },
         ...opts.description === void 0 ? {} : { description: opts.description },
-        body: opts.bodyFile !== void 0 ? readFileSync17(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync18(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model,
         files: opts.file,
@@ -55392,9 +55774,9 @@ function createGitCommand(registry2, getGitExecutor) {
 }
 
 // src/git/commands/message/command.ts
-import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync18, writeFileSync as writeFileSync8 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync19, writeFileSync as writeFileSync9 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join15 } from "node:path";
+import { join as join16 } from "node:path";
 function createCommitMessageCommand(registry2) {
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   return new Command("commit-message").description(
@@ -55414,14 +55796,14 @@ function createCommitMessageCommand(registry2) {
         type: opts.type,
         scope: opts.scope,
         description: opts.description,
-        body: opts.bodyFile !== void 0 ? readFileSync18(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync19(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model
       },
       external_exports.object({ message: external_exports.string() })
     );
-    const path3 = opts.out ?? join15(mkdtempSync2(join15(tmpdir3(), "flight-rules-commit-")), "message.txt");
-    writeFileSync8(path3, `${message}
+    const path3 = opts.out ?? join16(mkdtempSync2(join16(tmpdir3(), "flight-rules-commit-")), "message.txt");
+    writeFileSync9(path3, `${message}
 `);
     process.stdout.write(JSON.stringify({ path: path3, message }) + "\n");
   });
@@ -55543,7 +55925,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.13.0";
+var appVersion = false ? "0.0.0-dev" : "3.14.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -55717,6 +56099,21 @@ var excludedRoutes = [
     reason: "Consumes Claude Code and Codex sub-agent lifecycle payloads and writes local status files."
   },
   {
+    path: ["hook", "mission-marker"],
+    aliases: [],
+    reason: "Consumes Claude Code and Codex PostToolUse payloads and writes local mission marker files."
+  },
+  {
+    path: ["mission", "start"],
+    aliases: [],
+    reason: "Announces a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never arm a marker."
+  },
+  {
+    path: ["mission", "stop"],
+    aliases: [],
+    reason: "Announces the end of a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never clear a marker."
+  },
+  {
     path: ["agents", "status"],
     aliases: [],
     reason: "Inspects native Codex registration files on the local host."
@@ -55799,7 +56196,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
 });
 
 // src/mcp/command.ts
-import { readFileSync as readFileSync22 } from "node:fs";
+import { readFileSync as readFileSync23 } from "node:fs";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create2 = Object.create;
@@ -70568,15 +70965,15 @@ function toError(value) {
 }
 
 // src/mcp/mcp-server.ts
-import { existsSync as existsSync12, readFileSync as readFileSync21, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
-import { dirname as dirname16, isAbsolute as isAbsolute10, relative as relative8, resolve as resolve15, sep as sep6 } from "node:path";
+import { existsSync as existsSync12, readFileSync as readFileSync22, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
+import { dirname as dirname16, isAbsolute as isAbsolute12, relative as relative8, resolve as resolve15, sep as sep6 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
-import { isAbsolute as isAbsolute8, relative as relative6, resolve as resolve13 } from "node:path";
+import { isAbsolute as isAbsolute10, relative as relative6, resolve as resolve13 } from "node:path";
 var propsSchema6 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
   getHost: external_exports.custom((value) => typeof value === "function")
@@ -70736,7 +71133,7 @@ var DefaultPrOperations = class {
       if (pathname.length === 0 || split >= 0 && spec.slice(split + 1).length === 0) {
         throw new PullRequestAttachmentPathError(`Invalid attachment spec: ${spec}`);
       }
-      const candidate = isAbsolute8(pathname) ? pathname : resolve13(this.cwd, pathname);
+      const candidate = isAbsolute10(pathname) ? pathname : resolve13(this.cwd, pathname);
       let canonical;
       try {
         canonical = realpathSync8(candidate);
@@ -70745,7 +71142,7 @@ var DefaultPrOperations = class {
         throw new PullRequestAttachmentPathError(`Attachment is not a readable file: ${pathname}`);
       }
       const fromRoot = relative6(this.launchRoot, canonical);
-      if (fromRoot === ".." || fromRoot.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) || isAbsolute8(fromRoot)) {
+      if (fromRoot === ".." || fromRoot.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) || isAbsolute10(fromRoot)) {
         throw new PullRequestAttachmentPathError(`Attachment must be inside the launch checkout: ${pathname}`);
       }
     }
@@ -70765,13 +71162,13 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync11, readFileSync as readFileSync20, readdirSync as readdirSync5, realpathSync as realpathSync9, statSync as statSync8 } from "node:fs";
-import { basename as basename6, dirname as dirname15, isAbsolute as isAbsolute9, join as join17, relative as relative7, resolve as resolve14, sep as sep5 } from "node:path";
+import { existsSync as existsSync11, readFileSync as readFileSync21, readdirSync as readdirSync5, realpathSync as realpathSync9, statSync as statSync8 } from "node:fs";
+import { basename as basename6, dirname as dirname15, isAbsolute as isAbsolute11, join as join18, relative as relative7, resolve as resolve14, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync19, readdirSync as readdirSync4 } from "node:fs";
-import { basename as basename5, join as join16 } from "node:path";
+import { readFileSync as readFileSync20, readdirSync as readdirSync4 } from "node:fs";
+import { basename as basename5, join as join17 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 var import_yaml4 = __toESM(require_dist(), 1);
@@ -70809,7 +71206,7 @@ var InvalidAgentDefinitionError = class extends Error {
 var FileAgentRegistry = class {
   load(directory) {
     const agents = readdirSync4(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync19(join16(directory, entry.name), "utf8");
+      const markdown = readFileSync20(join17(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename5(entry.name, ".md") || body.trim() === "") {
@@ -70819,7 +71216,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync19(join16(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync20(join17(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -70883,22 +71280,22 @@ var FileInstructionCatalog = class {
       "agents",
       "resources/agents"
     ]);
-    this.safePath(join17(this.agentDir, "variants.json"), this.agentDir);
+    this.safePath(join18(this.agentDir, "variants.json"), this.agentDir);
     this.agents = new Map(
       new FileAgentRegistry().load(this.agentDir).map((agent) => [agent.frontmatter.name, agent])
     );
   }
   listSkills() {
-    return readdirSync5(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join17(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync5(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join18(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
     if (!parsed.success) throw new UnsafeInstructionPathError(`Invalid skill name: ${name}`);
-    const path3 = join17(this.skillDir, parsed.data, "SKILL.md");
+    const path3 = join18(this.skillDir, parsed.data, "SKILL.md");
     return {
       name: parsed.data,
       path: this.safePath(path3, this.skillDir),
-      contents: readFileSync20(this.safePath(path3, this.skillDir), "utf8")
+      contents: readFileSync21(this.safePath(path3, this.skillDir), "utf8")
     };
   }
   listAgents() {
@@ -70923,7 +71320,7 @@ var FileInstructionCatalog = class {
       if (!existsSync11(path3) || !statSync8(path3).isDirectory()) continue;
       const realPath = realpathSync9(path3);
       const relativePath = relative7(installationRoot, realPath);
-      if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute9(relativePath)) {
+      if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute11(relativePath)) {
         throw new UnsafeInstructionPathError(
           `Instruction directory escapes its installation home: ${path3}`
         );
@@ -70933,11 +71330,11 @@ var FileInstructionCatalog = class {
     throw new InstructionsUnavailableError(`Canonical resources are unavailable under ${home}`);
   }
   safePath(path3, root) {
-    if (!isAbsolute9(path3) || !existsSync11(path3) || !statSync8(path3).isFile())
+    if (!isAbsolute11(path3) || !existsSync11(path3) || !statSync8(path3).isFile())
       throw new UnknownInstructionError(`Unknown instruction resource: ${path3}`);
     const realPath = realpathSync9(path3);
     const relativePath = relative7(root, realPath);
-    if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute9(relativePath)) {
+    if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute11(relativePath)) {
       throw new UnsafeInstructionPathError(
         `Instruction resource escapes its installation directory: ${path3}`
       );
@@ -70983,7 +71380,7 @@ var LaunchBoundQaFileSystem = class {
   }
   readFile(path3) {
     this.requireInsideLaunch(path3);
-    return readFileSync21(path3, "utf8");
+    return readFileSync22(path3, "utf8");
   }
   isInsideLaunch(path3) {
     const absolute = resolve15(path3);
@@ -70995,7 +71392,7 @@ var LaunchBoundQaFileSystem = class {
     }
     const realPath = realpathSync10(existing);
     const relativePath = relative8(this.root, realPath);
-    return relativePath === "" || relativePath !== ".." && !relativePath.startsWith(`..${sep6}`) && !isAbsolute10(relativePath);
+    return relativePath === "" || relativePath !== ".." && !relativePath.startsWith(`..${sep6}`) && !isAbsolute12(relativePath);
   }
   requireInsideLaunch(path3) {
     if (!this.isInsideLaunch(path3)) {
@@ -71192,11 +71589,11 @@ var FlightRulesMcpServer = class {
     if (!parsedInput.success) return;
     const from = parsedInput.data.from;
     if (typeof from !== "string") return;
-    const candidate = isAbsolute10(from) ? from : resolve15(this.cwd, from);
+    const candidate = isAbsolute12(from) ? from : resolve15(this.cwd, from);
     if (!existsSync12(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
     const realPath = realpathSync10(candidate);
     const relativePath = relative8(this.cwd, realPath);
-    if (relativePath === ".." || relativePath.startsWith(`..${sep6}`) || isAbsolute10(relativePath)) {
+    if (relativePath === ".." || relativePath.startsWith(`..${sep6}`) || isAbsolute12(relativePath)) {
       throw new UnsafeQaInstructionsPathError(
         `QA instructions path escapes the launch checkout: ${from}`
       );
@@ -71240,7 +71637,7 @@ function createMcpCommand() {
   ).action(async (options) => {
     const parsed = CommandOptionsSchema.parse(options);
     const owners = parsed.reviewOwnersFile === void 0 ? {} : ReviewOperationsLaunchPropsSchema.shape.owners.parse(
-      JSON.parse(readFileSync22(parsed.reviewOwnersFile, "utf8"))
+      JSON.parse(readFileSync23(parsed.reviewOwnersFile, "utf8"))
     );
     await new StdioFlightRulesMcpTransport({
       cwd: process.cwd(),
@@ -71313,6 +71710,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   });
   program2.addCommand(createPrCommand(operationRegistry));
   program2.addCommand(createEpicCommand(tracker, prHost, config2, operationRegistry));
+  program2.addCommand(createMissionCommand());
   program2.addCommand(createInitiativeCommand(tracker, prHost, config2, operationRegistry));
   program2.addCommand(createTicketCommand(tracker, operationRegistry));
   program2.addCommand(createTddCommand(tracker, operationRegistry));

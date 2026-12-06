@@ -2057,6 +2057,21 @@ var excludedRoutes = [
     reason: "Consumes Claude Code and Codex sub-agent lifecycle payloads and writes local status files."
   },
   {
+    path: ["hook", "mission-marker"],
+    aliases: [],
+    reason: "Consumes Claude Code and Codex PostToolUse payloads and writes local mission marker files."
+  },
+  {
+    path: ["mission", "start"],
+    aliases: [],
+    reason: "Announces a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never arm a marker."
+  },
+  {
+    path: ["mission", "stop"],
+    aliases: [],
+    reason: "Announces the end of a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never clear a marker."
+  },
+  {
     path: ["agents", "status"],
     aliases: [],
     reason: "Inspects native Codex registration files on the local host."
