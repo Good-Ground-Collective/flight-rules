@@ -1,20 +1,24 @@
 import { text } from "node:stream/consumers";
 import { Command } from "commander";
+import { z } from "zod";
 import { PreBashHook } from "../../pre-bash/pre-bash.js";
 import { MissionMarkerHook } from "../../mission-marker/mission-marker-hook.js";
 import { MissionStopHook } from "../../mission-stop/mission-stop-hook.js";
 import { OperationMissionStatusReader } from "../../mission-stop/operation-mission-status-reader.js";
 import { SubagentHarnessSchema, SubagentStatusRecorder } from "../../subagent-status/subagent-status.js";
 
+const DeadlineMsSchema = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive());
+
 export function createHookCommand(
   getHandler: () => PreBashHook = () => new PreBashHook(),
   readStdin: () => Promise<string> = () => text(process.stdin),
   getStatusRecorder: () => SubagentStatusRecorder = () => new SubagentStatusRecorder(),
   getMarkerHook: () => MissionMarkerHook = () => new MissionMarkerHook(),
-  getStopHook: () => MissionStopHook = () => {
+  getStopHook: (deadlineMs: number) => MissionStopHook = (deadlineMs) => {
     const reader = new OperationMissionStatusReader();
-    return new MissionStopHook({ status: (scope, id, cwd) => reader.read(scope, id, cwd) });
+    return new MissionStopHook({ status: (scope, id, cwd) => reader.read(scope, id, cwd), deadlineMs });
   },
+  endProcess: (exitCode: number) => void = (exitCode) => process.exit(exitCode),
 ): Command {
   const hook = new Command("hook").description("handlers for the plugin's Claude Code hooks");
 
@@ -73,19 +77,28 @@ export function createHookCommand(
   hook
     .command("mission-stop")
     .description(
-      "Stop: keep a session that started a mission going while mission status has work an agent can move; Claude Code and Codex; does nothing in sessions without a mission marker, allows the stop on any error",
+      "Stop: keep a session that started a mission going while mission status has work an agent can move; Claude Code and Codex; does nothing in sessions without a mission marker, allows the stop on any error; ends the process once it has answered, even if a status call is still in flight",
     )
     .option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code")
+    .option("--deadline-ms <ms>", "how long mission status may take before the stop is allowed, in milliseconds; an invalid value allows the stop", "20000")
     .exitOverride()
-    .action(async (opts: { harness: string }) => {
+    .action(async (opts: { harness: string; deadlineMs: string }) => {
+      let answer: string | undefined;
       try {
         const harness = SubagentHarnessSchema.safeParse(opts.harness);
-        if (!harness.success) return;
-        const output = await getStopHook().handle(harness.data, JSON.parse(await readStdin()));
-        if (output !== undefined) process.stdout.write(JSON.stringify(output) + "\n");
+        const deadlineMs = DeadlineMsSchema.safeParse(opts.deadlineMs);
+        if (harness.success && deadlineMs.success) {
+          const output = await getStopHook(deadlineMs.data).handle(harness.data, JSON.parse(await readStdin()));
+          if (output !== undefined) answer = JSON.stringify(output) + "\n";
+        }
       } catch {
+        answer = undefined;
+      }
+      if (answer === undefined) {
+        endProcess(0);
         return;
       }
+      process.stdout.write(answer, () => endProcess(0));
     });
 
   return hook;
