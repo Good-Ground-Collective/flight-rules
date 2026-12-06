@@ -758,6 +758,35 @@ describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
     expect(query).toContain('reviews(last: 100)')
   })
 
+  it('follows earlier comment pages to find a marker older than the first window', async () => {
+    const chatter = Array.from({ length: 100 }, (_, i) => ({
+      body: 'chatter',
+      createdAt: `2026-02-01T00:00:${String(i % 60).padStart(2, '0')}Z`,
+      author: author('someone'),
+    }))
+    const node = signalNode(1, {
+      comments: { pageInfo: { hasPreviousPage: true, startCursor: 's1' }, nodes: chatter },
+    })
+    const earlier = {
+      data: {
+        repository: {
+          pullRequest: {
+            comments: {
+              pageInfo: { hasPreviousPage: false, startCursor: null },
+              nodes: [{ body: stateMarker(sha), createdAt: '2026-01-01T00:00:00Z', author: author('rev') }],
+            },
+          },
+        },
+      },
+    }
+    const { host, calls } = signalsHost([listed(1)], { 1: node }, [undefined, earlier])
+    const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
+    expect(signals?.reviewerVerdict).toEqual({ sha, outcome: 'APPROVED' })
+    const last = calls.at(-1)?.[1] ?? []
+    expect(last).toContain('startCursor=s1')
+    expect(last.find((arg) => arg.startsWith('query='))).toContain('comments(last: 100, before: $startCursor)')
+  })
+
   it('ignores a marker from any other author, including a user sharing a bot login', async () => {
     const node = signalNode(1, {
       comments: {

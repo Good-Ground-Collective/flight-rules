@@ -152,6 +152,9 @@ export class GhOutputParseError extends Error {
   }
 }
 
+/** Large enough for a batch of discussion-heavy pull requests; execFile's 1 MiB default overflows. */
+export const defaultMaxBuffer = 64 * 1024 * 1024
+
 /**
  * Opens pull requests and posts comments by shelling out to the `gh` CLI, so
  * screenshots and video reach a PR through `--attach` — an upload path
@@ -174,7 +177,7 @@ export class GhPullRequestHost implements PullRequestHost {
     const promisified = promisify(execFile)
     const cwd = parsed.cwd ?? process.cwd()
     const env = { ...(props.env ?? process.env) }
-    this.execFile = props.execFileFn ?? ((file, args) => promisified(file, [...args], { cwd, env }))
+    this.execFile = props.execFileFn ?? ((file, args) => promisified(file, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }))
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
   }
 

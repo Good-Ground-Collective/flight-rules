@@ -35,8 +35,25 @@ const pullRequestFragment = `fragment PullRequestSignals on PullRequest {
     pageInfo { hasNextPage endCursor }
     nodes { isResolved }
   }
-  reviews(last: 100) { nodes { body createdAt updatedAt author { type: __typename login } } }
-  comments(last: 100) { nodes { body createdAt updatedAt author { type: __typename login } } }
+  reviews(last: 100) {
+    pageInfo { hasPreviousPage startCursor }
+    nodes { body createdAt updatedAt author { type: __typename login } }
+  }
+  comments(last: 100) {
+    pageInfo { hasPreviousPage startCursor }
+    nodes { body createdAt updatedAt author { type: __typename login } }
+  }
+}`
+
+const earlierBodiesQueryTemplate = `query($owner: String!, $name: String!, $number: Int!, $startCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      __CONNECTION__(last: 100, before: $startCursor) {
+        pageInfo { hasPreviousPage startCursor }
+        nodes { body createdAt updatedAt author { type: __typename login } }
+      }
+    }
+  }
 }`
 
 const remainingThreadsQuery = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
@@ -52,6 +69,10 @@ const remainingThreadsQuery = `query($owner: String!, $name: String!, $number: I
 
 const AuthorSchema = z.object({ type: z.string(), login: z.string() }).nullable()
 const AuthoredBodySchema = z.object({ body: z.string(), createdAt: z.string(), updatedAt: z.string().optional(), author: AuthorSchema })
+const BodyPageSchema = z.object({
+  pageInfo: z.object({ hasPreviousPage: z.boolean(), startCursor: z.string().nullable() }).default({ hasPreviousPage: false, startCursor: null }),
+  nodes: z.array(AuthoredBodySchema),
+})
 const ThreadPageSchema = z.object({
   pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
   nodes: z.array(z.object({ isResolved: z.boolean() })),
@@ -91,8 +112,8 @@ const GhPullRequestNodeSchema = z.object({
     ),
   }),
   reviewThreads: ThreadPageSchema,
-  reviews: z.object({ nodes: z.array(AuthoredBodySchema) }),
-  comments: z.object({ nodes: z.array(AuthoredBodySchema) }),
+  reviews: BodyPageSchema,
+  comments: BodyPageSchema,
 })
 
 const DefaultBranchRefSchema = z.object({ name: z.string() }).nullable()
@@ -107,6 +128,12 @@ const GhRemainingThreadsSchema = z.object({
   data: z.object({ repository: z.object({ pullRequest: z.object({ reviewThreads: ThreadPageSchema }) }) }),
 })
 
+const GhEarlierBodiesSchema = z.object({
+  data: z.object({ repository: z.object({ pullRequest: z.record(z.string(), BodyPageSchema) }) }),
+})
+
+type BodyConnection = 'reviews' | 'comments'
+type GhBodyPage = z.infer<typeof BodyPageSchema>
 type GhPullRequestNode = z.infer<typeof GhPullRequestNodeSchema>
 type GhAuthoredBody = z.infer<typeof AuthoredBodySchema>
 
@@ -198,6 +225,7 @@ ${pullRequestFragment}`
   private async toStatus(node: GhPullRequestNode, options: PullRequestSignalsOptions): Promise<PullRequestStatus> {
     const contexts = node.commits.nodes[0]?.commit.statusCheckRollup?.contexts
     const unresolvedThreads = await this.countUnresolvedThreads(node)
+    const bodies = [...(await this.readAllBodies(node, 'reviews')), ...(await this.readAllBodies(node, 'comments'))]
 
     return {
       number: node.number,
@@ -214,7 +242,7 @@ ${pullRequestFragment}`
       checks: (contexts?.nodes ?? []).map((context) => this.toCheck(context)),
       checksTruncated: contexts?.pageInfo.hasNextPage ?? false,
       unresolvedThreads,
-      reviewerVerdict: this.readVerdict([...node.reviews.nodes, ...node.comments.nodes], options.reviewer),
+      reviewerVerdict: this.readVerdict(bodies, options.reviewer),
     }
   }
 
@@ -253,6 +281,35 @@ ${pullRequestFragment}`
     }
 
     return unresolved
+  }
+
+  private async readAllBodies(node: GhPullRequestNode, connection: BodyConnection): Promise<GhAuthoredBody[]> {
+    const first: GhBodyPage = node[connection]
+    const bodies = [...first.nodes]
+    let page = first.pageInfo
+
+    while (page.hasPreviousPage && page.startCursor !== null) {
+      const { stdout } = await this.execFile('gh', [
+        'api',
+        'graphql',
+        '-f',
+        `query=${earlierBodiesQueryTemplate.replace('__CONNECTION__', connection)}`,
+        '-f',
+        `owner=${this.owner}`,
+        '-f',
+        `name=${this.name}`,
+        '-F',
+        `number=${node.number}`,
+        '-f',
+        `startCursor=${page.startCursor}`,
+      ])
+      const earlier = GhEarlierBodiesSchema.parse(JSON.parse(stdout)).data.repository.pullRequest[connection]
+      if (earlier === undefined) break
+      bodies.push(...earlier.nodes)
+      page = earlier.pageInfo
+    }
+
+    return bodies
   }
 
   private readVerdict(entries: readonly GhAuthoredBody[], reviewer: string): PullRequestStatus['reviewerVerdict'] {
