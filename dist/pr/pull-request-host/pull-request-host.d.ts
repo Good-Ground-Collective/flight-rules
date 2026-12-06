@@ -1,5 +1,6 @@
 import type { FindingRecord } from '../../code-review/review.schema.js';
 import type { PullRequestTemplate } from '../../git/pr-template/pr-template.js';
+import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js';
 export interface CreatedPullRequest {
     number: number;
     url: string;
@@ -91,6 +92,13 @@ export interface PullRequestHost {
     commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment>;
     /** Returns every open PR matched to each ticket id, so a ticket with several PRs shows all of them. */
     listOpenPullRequestsForTickets(ticketIds: readonly string[]): Promise<OpenPullRequest[]>;
+    /**
+     * Signals for the open PRs and the PRs merged into the default branch matched to each ticket, read in one batch.
+     * Each state is searched within its 200 most recent PRs, so a ticket whose PR merged before that window reads as having no PR.
+     */
+    pullRequestSignalsForTickets(ticketIds: readonly string[], options: PullRequestSignalsOptions): Promise<PullRequestSignals[]>;
+    /** Signals for one PR by number, whatever its state. */
+    pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus>;
     /** Name of the repository's default branch, the base a non-stacked PR targets. */
     defaultBranch(): Promise<string>;
     /** Attempts every login and reports each outcome rather than stopping at the first failure. */

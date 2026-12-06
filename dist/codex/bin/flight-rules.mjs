@@ -31079,6 +31079,11 @@ var JsonReviewCodec = class {
     if (markers.length > 1) throw new InvalidReviewError("multiple finding markers in one comment");
     return markers.length === 0 ? null : reviewContract.record(markers[0]);
   }
+  parseState(body) {
+    const markers = this.readMarkers(body, "state");
+    if (markers.length > 1) throw new InvalidReviewError("multiple review state markers in one comment");
+    return markers.length === 0 ? null : reviewContract.state(markers[0]);
+  }
   render(record2) {
     const validated = reviewContract.record(record2);
     const finding = validated.finding;
@@ -31190,6 +31195,291 @@ var DefaultPullRequestBuilder = class {
 };
 var pullRequestBuilder = new DefaultPullRequestBuilder();
 
+// src/pr/pull-request-host/pull-request-host-errors.ts
+var PullRequestNotFoundError = class extends Error {
+  name = "PullRequestNotFoundError";
+  constructor(props) {
+    super(`pull request #${props.number} was not found in ${props.repo}`);
+  }
+};
+
+// src/pr/pull-request-host/gh-pull-request-signals-reader.ts
+var GhPullRequestSignalsReaderPropsSchema = external_exports.object({
+  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  execFile: external_exports.custom((value) => typeof value === "function")
+});
+var pullRequestFragment = `fragment PullRequestSignals on PullRequest {
+  number url title state isDraft headRefOid headRefName baseRefName mergeable mergeStateStatus
+  labels(first: 100) { nodes { name } }
+  commits(last: 1) {
+    nodes {
+      commit {
+        statusCheckRollup {
+          contexts(first: 100) {
+            pageInfo { hasNextPage }
+            nodes {
+              type: __typename
+              ... on CheckRun { name status conclusion }
+              ... on StatusContext { context state }
+            }
+          }
+        }
+      }
+    }
+  }
+  reviewThreads(first: 100) {
+    pageInfo { hasNextPage endCursor }
+    nodes { isResolved }
+  }
+  reviews(last: 100) {
+    pageInfo { hasPreviousPage startCursor }
+    nodes { body createdAt updatedAt author { type: __typename login } }
+  }
+  comments(last: 100) {
+    pageInfo { hasPreviousPage startCursor }
+    nodes { body createdAt updatedAt author { type: __typename login } }
+  }
+}`;
+var earlierBodiesQueryTemplate = `query($owner: String!, $name: String!, $number: Int!, $startCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      __CONNECTION__(last: 100, before: $startCursor) {
+        pageInfo { hasPreviousPage startCursor }
+        nodes { body createdAt updatedAt author { type: __typename login } }
+      }
+    }
+  }
+}`;
+var remainingThreadsQuery = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { isResolved }
+      }
+    }
+  }
+}`;
+var AuthorSchema = external_exports.object({ type: external_exports.string(), login: external_exports.string() }).nullable();
+var AuthoredBodySchema = external_exports.object({ body: external_exports.string(), createdAt: external_exports.string(), updatedAt: external_exports.string().optional(), author: AuthorSchema });
+var BodyPageSchema = external_exports.object({
+  pageInfo: external_exports.object({ hasPreviousPage: external_exports.boolean(), startCursor: external_exports.string().nullable() }).default({ hasPreviousPage: false, startCursor: null }),
+  nodes: external_exports.array(AuthoredBodySchema)
+});
+var ThreadPageSchema = external_exports.object({
+  pageInfo: external_exports.object({ hasNextPage: external_exports.boolean(), endCursor: external_exports.string().nullable() }),
+  nodes: external_exports.array(external_exports.object({ isResolved: external_exports.boolean() }))
+});
+var CheckContextSchema = external_exports.discriminatedUnion("type", [
+  external_exports.object({ type: external_exports.literal("CheckRun"), name: external_exports.string(), status: external_exports.string(), conclusion: external_exports.string().nullable() }),
+  external_exports.object({ type: external_exports.literal("StatusContext"), context: external_exports.string(), state: external_exports.string() })
+]);
+var GhPullRequestNodeSchema = external_exports.object({
+  number: external_exports.number(),
+  url: external_exports.string(),
+  title: external_exports.string(),
+  state: external_exports.enum(["OPEN", "MERGED", "CLOSED"]),
+  isDraft: external_exports.boolean(),
+  headRefOid: external_exports.string(),
+  headRefName: external_exports.string(),
+  baseRefName: external_exports.string(),
+  mergeable: external_exports.enum(["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
+  mergeStateStatus: external_exports.enum(["BEHIND", "BLOCKED", "CLEAN", "DIRTY", "DRAFT", "HAS_HOOKS", "UNKNOWN", "UNSTABLE"]),
+  labels: external_exports.object({ nodes: external_exports.array(external_exports.object({ name: external_exports.string() })) }),
+  commits: external_exports.object({
+    nodes: external_exports.array(
+      external_exports.object({
+        commit: external_exports.object({
+          statusCheckRollup: external_exports.object({
+            contexts: external_exports.object({
+              pageInfo: external_exports.object({ hasNextPage: external_exports.boolean() }),
+              nodes: external_exports.array(CheckContextSchema)
+            })
+          }).nullable()
+        })
+      })
+    )
+  }),
+  reviewThreads: ThreadPageSchema,
+  reviews: BodyPageSchema,
+  comments: BodyPageSchema
+});
+var DefaultBranchRefSchema = external_exports.object({ name: external_exports.string() }).nullable();
+var GhSignalsResponseSchema = external_exports.object({
+  data: external_exports.object({
+    repository: external_exports.record(external_exports.string(), external_exports.unknown())
+  })
+});
+var GhRemainingThreadsSchema = external_exports.object({
+  data: external_exports.object({ repository: external_exports.object({ pullRequest: external_exports.object({ reviewThreads: ThreadPageSchema }) }) })
+});
+var GhEarlierBodiesSchema = external_exports.object({
+  data: external_exports.object({ repository: external_exports.object({ pullRequest: external_exports.record(external_exports.string(), BodyPageSchema) }) })
+});
+var batchSize = 25;
+var stateMarkerPrefix = "<!-- code-review:state ";
+var GhPullRequestSignalsReader = class {
+  repo;
+  owner;
+  name;
+  execFile;
+  codec;
+  constructor(props) {
+    const parsed = GhPullRequestSignalsReaderPropsSchema.parse(props);
+    this.repo = parsed.repo;
+    [this.owner = "", this.name = ""] = parsed.repo.split("/");
+    this.execFile = parsed.execFile;
+    this.codec = new JsonReviewCodec();
+  }
+  /** Signals keyed by pull request number, with the default branch name for callers that filter merged PRs by base. */
+  async readMany(numbers, options) {
+    const signals = /* @__PURE__ */ new Map();
+    let defaultBranch = null;
+    for (let start = 0; start < numbers.length; start += batchSize) {
+      const batch = numbers.slice(start, start + batchSize);
+      const repository = await this.queryBatch(batch);
+      defaultBranch ??= repository.defaultBranch;
+      for (const number4 of batch) {
+        const node3 = repository.nodes.get(number4);
+        if (node3 !== void 0) signals.set(number4, await this.toStatus(node3, options));
+      }
+    }
+    return { defaultBranch, signals };
+  }
+  async readOne(number4, options) {
+    const { signals } = await this.readMany([number4], options);
+    const status = signals.get(number4);
+    if (status === void 0) throw new PullRequestNotFoundError({ number: number4, repo: this.repo });
+    return status;
+  }
+  async queryBatch(numbers) {
+    const aliases = numbers.map((number4) => `pr${number4}: pullRequest(number: ${number4}) { ...PullRequestSignals }`);
+    const query = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    ${aliases.join("\n    ")}
+  }
+}
+${pullRequestFragment}`;
+    const { stdout } = await this.execFile("gh", [
+      "api",
+      "graphql",
+      "-f",
+      `query=${query}`,
+      "-f",
+      `owner=${this.owner}`,
+      "-f",
+      `name=${this.name}`
+    ]);
+    const repository = GhSignalsResponseSchema.parse(JSON.parse(stdout)).data.repository;
+    const nodes = /* @__PURE__ */ new Map();
+    for (const number4 of numbers) {
+      const node3 = GhPullRequestNodeSchema.nullable().parse(repository[`pr${number4}`] ?? null);
+      if (node3 !== null) nodes.set(number4, node3);
+    }
+    const defaultBranchRef = DefaultBranchRefSchema.parse(repository.defaultBranchRef ?? null);
+    return { defaultBranch: defaultBranchRef?.name ?? null, nodes };
+  }
+  async toStatus(node3, options) {
+    const contexts = node3.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+    const unresolvedThreads = await this.countUnresolvedThreads(node3);
+    const bodies = [...await this.readAllBodies(node3, "reviews"), ...await this.readAllBodies(node3, "comments")];
+    return {
+      number: node3.number,
+      url: node3.url,
+      title: node3.title,
+      state: node3.state === "OPEN" ? "open" : node3.state === "MERGED" ? "merged" : "closed",
+      isDraft: node3.isDraft,
+      headSha: node3.headRefOid,
+      headRefName: node3.headRefName,
+      baseRefName: node3.baseRefName,
+      labels: node3.labels.nodes.map((label) => label.name),
+      mergeable: node3.mergeable,
+      mergeStateStatus: node3.mergeStateStatus,
+      checks: (contexts?.nodes ?? []).map((context) => this.toCheck(context)),
+      checksTruncated: contexts?.pageInfo.hasNextPage ?? false,
+      unresolvedThreads,
+      reviewerVerdict: this.readVerdict(bodies, options.reviewer)
+    };
+  }
+  toCheck(context) {
+    if (context.type === "CheckRun") {
+      return { name: context.name, status: context.status.toLowerCase(), conclusion: context.conclusion?.toLowerCase() ?? null };
+    }
+    const pending = context.state === "PENDING" || context.state === "EXPECTED";
+    if (pending) return { name: context.context, status: "pending", conclusion: null };
+    const conclusion = context.state === "SUCCESS" ? "success" : "failure";
+    return { name: context.context, status: "completed", conclusion };
+  }
+  async countUnresolvedThreads(node3) {
+    let unresolved = node3.reviewThreads.nodes.filter((thread) => !thread.isResolved).length;
+    let page = node3.reviewThreads.pageInfo;
+    while (page.hasNextPage && page.endCursor !== null) {
+      const { stdout } = await this.execFile("gh", [
+        "api",
+        "graphql",
+        "-f",
+        `query=${remainingThreadsQuery}`,
+        "-f",
+        `owner=${this.owner}`,
+        "-f",
+        `name=${this.name}`,
+        "-F",
+        `number=${node3.number}`,
+        "-f",
+        `endCursor=${page.endCursor}`
+      ]);
+      const threads = GhRemainingThreadsSchema.parse(JSON.parse(stdout)).data.repository.pullRequest.reviewThreads;
+      unresolved += threads.nodes.filter((thread) => !thread.isResolved).length;
+      page = threads.pageInfo;
+    }
+    return unresolved;
+  }
+  async readAllBodies(node3, connection) {
+    const first = node3[connection];
+    const bodies = [...first.nodes];
+    let page = first.pageInfo;
+    while (page.hasPreviousPage && page.startCursor !== null) {
+      const { stdout } = await this.execFile("gh", [
+        "api",
+        "graphql",
+        "-f",
+        `query=${earlierBodiesQueryTemplate.replace("__CONNECTION__", connection)}`,
+        "-f",
+        `owner=${this.owner}`,
+        "-f",
+        `name=${this.name}`,
+        "-F",
+        `number=${node3.number}`,
+        "-f",
+        `startCursor=${page.startCursor}`
+      ]);
+      const earlier = GhEarlierBodiesSchema.parse(JSON.parse(stdout)).data.repository.pullRequest[connection];
+      if (earlier === void 0) break;
+      bodies.push(...earlier.nodes);
+      page = earlier.pageInfo;
+    }
+    return bodies;
+  }
+  readVerdict(entries, reviewer) {
+    const newestFirst = entries.filter((entry) => this.isReviewer(entry.author, reviewer) && entry.body.includes(stateMarkerPrefix)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
+    for (const entry of newestFirst) {
+      try {
+        const state = this.codec.parseState(entry.body);
+        if (state !== null) return { sha: state.sha, outcome: state.outcome };
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+  isReviewer(author, reviewer) {
+    if (author === null) return false;
+    if (reviewer.endsWith("[bot]")) return author.type === "Bot" && `${author.login.replace(/\[bot\]$/, "")}[bot]` === reviewer;
+    return author.type === "User" && author.login === reviewer;
+  }
+};
+
 // src/pr/pull-request-host/gh-pull-request-host.ts
 var GhPullRequestHostPropsSchema = external_exports.object({
   repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
@@ -31205,6 +31495,15 @@ var GhPullRequestListSchema = external_exports.array(
     headRefName: external_exports.string(),
     baseRefName: external_exports.string(),
     title: external_exports.string()
+  })
+);
+var GhPullRequestStateListSchema = external_exports.array(
+  external_exports.object({
+    number: external_exports.number(),
+    headRefName: external_exports.string(),
+    baseRefName: external_exports.string(),
+    title: external_exports.string(),
+    state: external_exports.enum(["OPEN", "MERGED", "CLOSED"])
   })
 );
 var reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
@@ -31285,11 +31584,13 @@ var GhOutputParseError = class extends Error {
     super(`gh did not print a pull request URL on stdout: ${JSON.stringify(stdout)}`);
   }
 };
+var defaultMaxBuffer = 64 * 1024 * 1024;
 var GhPullRequestHost = class {
   repo;
   builder;
   codec;
   execFile;
+  signalReader;
   constructor(props) {
     const parsed = GhPullRequestHostPropsSchema.parse(props);
     this.repo = parsed.repo;
@@ -31298,7 +31599,8 @@ var GhPullRequestHost = class {
     const promisified = promisify2(execFile2);
     const cwd = parsed.cwd ?? process.cwd();
     const env = { ...props.env ?? process.env };
-    this.execFile = props.execFileFn ?? ((file2, args) => promisified(file2, [...args], { cwd, env }));
+    this.execFile = props.execFileFn ?? ((file2, args) => promisified(file2, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }));
+    this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile });
   }
   async createPullRequest(input2, options) {
     const template = PullRequestTemplateSchema.parse(input2);
@@ -31347,12 +31649,27 @@ var GhPullRequestHost = class {
       "number,url,headRefName,baseRefName,title"
     ]);
     const open2 = GhPullRequestListSchema.parse(JSON.parse(stdout));
-    return ticketIds.flatMap((ticket) => {
-      const id = this.escapeRegExp(ticket);
-      const branch = new RegExp(`^[a-z]+/${id}(-|$)`);
-      const titleScope = new RegExp(`^[a-z]+\\(${id}\\)!?:`);
-      return open2.filter((candidate) => branch.test(candidate.headRefName) || titleScope.test(candidate.title)).map((candidate) => ({ ticket, ...candidate }));
+    return this.matchTickets(open2, ticketIds);
+  }
+  async pullRequestSignalsForTickets(ticketIds, options) {
+    const open2 = await this.listPullRequestsByState("open");
+    const merged = await this.listPullRequestsByState("merged");
+    const byNumber = new Map([...open2, ...merged].map((candidate) => [candidate.number, candidate]));
+    const candidates = [...byNumber.values()].filter((candidate) => candidate.state !== "CLOSED");
+    const matches = this.matchTickets(candidates, ticketIds);
+    if (matches.length === 0) return [];
+    const numbers = [...new Set(matches.map((match) => match.number))];
+    const { defaultBranch, signals } = await this.signalReader.readMany(numbers, options);
+    return matches.flatMap((match) => {
+      const status = signals.get(match.number);
+      if (status === void 0) return [];
+      if (status.state === "closed") return [];
+      if (status.state === "merged" && status.baseRefName !== defaultBranch) return [];
+      return [{ ticket: match.ticket, ...status }];
     });
+  }
+  async pullRequestSignals(number4, options) {
+    return this.signalReader.readOne(number4, options);
   }
   async defaultBranch() {
     const { stdout } = await this.execFile("gh", [
@@ -31470,6 +31787,29 @@ var GhPullRequestHost = class {
     const stderr = this.readStringProperty(err, "stderr")?.trim();
     const text6 = stderr !== void 0 && stderr.length > 0 ? stderr : err instanceof Error ? err.message : String(err);
     return text6.split("\n")[0]?.trim() ?? text6;
+  }
+  async listPullRequestsByState(state) {
+    const { stdout } = await this.execFile("gh", [
+      "pr",
+      "list",
+      "--repo",
+      this.repo,
+      "--state",
+      state,
+      "--limit",
+      "200",
+      "--json",
+      "number,headRefName,baseRefName,title,state"
+    ]);
+    return GhPullRequestStateListSchema.parse(JSON.parse(stdout));
+  }
+  matchTickets(candidates, ticketIds) {
+    return ticketIds.flatMap((ticket) => {
+      const id = this.escapeRegExp(ticket);
+      const branch = new RegExp(`^[a-z]+/${id}(-|$)`);
+      const titleScope = new RegExp(`^[a-z]+\\(${id}\\)!?:`);
+      return candidates.filter((candidate) => branch.test(candidate.headRefName) || titleScope.test(candidate.title)).map((candidate) => ({ ticket, ...candidate }));
+    });
   }
   escapeRegExp(text6) {
     return text6.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -55203,7 +55543,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.12.0";
+var appVersion = false ? "0.0.0-dev" : "3.13.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {

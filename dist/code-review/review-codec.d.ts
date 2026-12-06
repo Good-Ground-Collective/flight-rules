@@ -14,6 +14,8 @@ export interface ReviewCodec {
     }): ReviewState | undefined;
     /** Returns the single finding marker in `body`, or null when it has none; throws InvalidReviewError on a malformed or repeated marker. */
     parseFinding(body: string): FindingRecord | null;
+    /** Returns the single state marker in `body`, or null when it has none; throws InvalidReviewError on a malformed or repeated marker. */
+    parseState(body: string): ReviewState | null;
     render(record: FindingRecord): string;
     fingerprint(finding: StoredFinding): string;
 }
@@ -32,6 +34,7 @@ export declare class JsonReviewCodec implements ReviewCodec {
         trustedAuthorIds: number[];
     }): ReviewState | undefined;
     parseFinding(body: string): FindingRecord | null;
+    parseState(body: string): ReviewState | null;
     render(record: FindingRecord): string;
     fingerprint(finding: StoredFinding): string;
     private marker;

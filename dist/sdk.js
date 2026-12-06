@@ -5597,6 +5597,11 @@ var JsonReviewCodec = class {
     if (markers.length > 1) throw new InvalidReviewError("multiple finding markers in one comment");
     return markers.length === 0 ? null : reviewContract.record(markers[0]);
   }
+  parseState(body) {
+    const markers = this.readMarkers(body, "state");
+    if (markers.length > 1) throw new InvalidReviewError("multiple review state markers in one comment");
+    return markers.length === 0 ? null : reviewContract.state(markers[0]);
+  }
   render(record) {
     const validated = reviewContract.record(record);
     const finding = validated.finding;
