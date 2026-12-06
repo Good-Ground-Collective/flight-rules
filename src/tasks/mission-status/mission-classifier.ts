@@ -1,4 +1,3 @@
-import { z } from 'zod'
 import type { MergeBlocker, MergeBlockerCode, MergeDecision } from '../../pr/merge-policy/merge-policy.schema.js'
 import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request-signals.schema.js'
 import { TicketStatusClassifier, type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js'
@@ -7,6 +6,8 @@ import {
   MissionStatusSchema,
   missionAgentActions,
   missionBucketLimit,
+  missionCycleLimit,
+  MissionCrossEpicEdgeSchema,
   missionBuckets,
   missionDetailLimit,
   missionReasonLimit,
@@ -45,15 +46,17 @@ export interface MissionClassifierInput {
   decisions: Record<number, MergeDecision>
 }
 
-const propsSchema = z.object({ inProgressStatus: z.string().optional(), inReviewStatus: z.string().optional() }).default({})
-
 const remediableCodes: ReadonlySet<MergeBlockerCode> = new Set([
   'unresolved-threads',
   'verdict-not-approved',
   'conflicting',
   'behind',
   'checks-failed',
+  'draft',
 ])
+
+/** Codes neither an agent nor waiting clears, so a person decides even though the policy marks them agent-cleared. */
+const humanCodes: ReadonlySet<MergeBlockerCode> = new Set(['checks-truncated'])
 
 const bucketOf: Record<Exclude<MissionAction, 'none'>, MissionBucket> = {
   start: 'startable',
@@ -72,11 +75,11 @@ export class MissionClassifier {
   private readonly statuses: TicketStatusClassifier
 
   constructor(props: TicketStatusClassifierProps = {}) {
-    this.statuses = new TicketStatusClassifier(propsSchema.parse(props))
+    this.statuses = new TicketStatusClassifier(props)
   }
 
   classify(input: MissionClassifierInput): MissionStatus {
-    const warnings = [...input.plan.warnings]
+    const warnings: string[] = []
     const statusOf = new Map(input.tickets.map((ticket) => [ticket.id, this.statuses.classify(ticket.status)]))
     const inScope = new Set(input.tickets.map((ticket) => ticket.id))
     const isOpen = (id: string): boolean => statusOf.get(id) !== 'done'
@@ -120,10 +123,17 @@ export class MissionClassifier {
       }
     }
 
-    const edges = input.plan.crossEpicEdges.slice(0, missionBucketLimit).map((edge) => ({ ...edge, justification: edge.justification === null ? null : edge.justification.slice(0, 1000) }))
-    if (input.plan.crossEpicEdges.length > edges.length) warnings.push(`${input.plan.crossEpicEdges.length} cross-epic edges found; only the first ${missionBucketLimit} are listed`)
-    const limitedCycles = cycles.slice(0, missionWarningLimit)
-    if (cycles.length > limitedCycles.length) warnings.push(`${cycles.length} dependency cycles found; only the first ${missionWarningLimit} are listed`)
+    const validEdges = input.plan.crossEpicEdges.filter((edge) => MissionCrossEpicEdgeSchema.safeParse({ ...edge, justification: null }).success)
+    if (validEdges.length < input.plan.crossEpicEdges.length) {
+      warnings.push(`${input.plan.crossEpicEdges.length - validEdges.length} cross-epic edges have an empty or over-long id and are not listed`)
+    }
+    const edges = validEdges.slice(0, missionBucketLimit).map((edge) => ({ ...edge, justification: edge.justification === null ? null : edge.justification.slice(0, 1000) }))
+    if (validEdges.length > edges.length) warnings.push(`${validEdges.length} cross-epic edges found; only the first ${missionBucketLimit} are listed`)
+    const limitedCycles = cycles.slice(0, missionCycleLimit).map((cycle) => {
+      if (cycle.length > missionBucketLimit) warnings.push(`a dependency cycle has ${cycle.length} tickets; only the first ${missionBucketLimit} are listed`)
+      return cycle.slice(0, missionBucketLimit)
+    })
+    if (cycles.length > limitedCycles.length) warnings.push(`${cycles.length} dependency cycles found; only the first ${missionCycleLimit} are listed`)
 
     return MissionStatusSchema.parse({
       v: 1,
@@ -140,9 +150,9 @@ export class MissionClassifier {
         done: grouped.done.length,
       },
       ...grouped,
-      cycles: limitedCycles.map((cycle) => cycle.slice(0, missionBucketLimit)),
+      cycles: limitedCycles,
       crossEpicEdges: edges,
-      warnings: this.limitWarnings(warnings),
+      warnings: this.limitWarnings([...warnings, ...input.plan.warnings]),
     })
   }
 
@@ -159,7 +169,7 @@ export class MissionClassifier {
     const { ticket, status, wave, pr, input } = context
     if (status === 'done') return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
 
-    if (status === 'todo') {
+    if (status === 'todo' && pr === null) {
       const reasons: MissionReason[] = []
       const external = ticket.blockedBy.filter((id) => !context.inScope.has(id) && input.externalBlockerStatus[id] !== 'done')
       if (external.length > 0) reasons.push({ code: 'external-blocker', detail: `open blocker outside the mission: ${external.join(', ')}` })
@@ -189,7 +199,7 @@ export class MissionClassifier {
 
   /** Any human-cleared reason means a person decides; else any fixable reason means remediate; else waiting will clear it. */
   private actionFor(reasons: MergeBlocker[]): MissionAction {
-    if (reasons.some((reason) => reason.clearedBy === 'human')) return 'human'
+    if (reasons.some((reason) => reason.clearedBy === 'human' || humanCodes.has(reason.code))) return 'human'
     const fixable = reasons.some(
       (reason) => remediableCodes.has(reason.code) && (reason.code !== 'verdict-not-approved' || reason.detail.includes('CHANGES_NEEDED')),
     )

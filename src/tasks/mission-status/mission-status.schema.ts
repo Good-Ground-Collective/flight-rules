@@ -16,6 +16,8 @@ export const missionDetailLimit = 200
 export const missionWarningLimit = 50
 /** Longest warning, in characters. */
 export const missionWarningLength = 500
+/** Most dependency cycles a status lists. */
+export const missionCycleLimit = 50
 /** Highest wave an item reports. */
 export const missionWaveLimit = 1000
 
@@ -52,7 +54,7 @@ export const MissionItemSchema = z.object({
   action: MissionActionSchema,
   pr: z
     .object({
-      number: z.number().int().min(1),
+      number: z.number().int().min(1).max(2147483647),
       url: z.string().min(1).max(512),
       state: z.enum(['open', 'merged', 'closed']),
       isDraft: z.boolean(),
@@ -68,7 +70,11 @@ export const MissionItemSchema = z.object({
 })
 
 const bucket = z.array(MissionItemSchema).max(missionBucketLimit)
-const crossEpicEdge = TrackerDependencyPlanSchema.shape.crossEpicEdges.element.extend({
+export const MissionCrossEpicEdgeSchema = TrackerDependencyPlanSchema.shape.crossEpicEdges.element.extend({
+  ticket: TicketIdSchema,
+  ticketEpic: TicketIdSchema,
+  blockedBy: TicketIdSchema,
+  blockerEpic: TicketIdSchema.nullable(),
   justification: z.string().max(1000).nullable(),
 })
 
@@ -94,9 +100,9 @@ export const MissionStatusSchema = z.object({
   done: bucket,
   cycles: z
     .array(z.array(TicketIdSchema).max(missionBucketLimit))
-    .max(missionWarningLimit)
+    .max(missionCycleLimit)
     .describe('One sorted id list per strongly connected component of the blocked-by graph among open tickets, ordered by first id.'),
-  crossEpicEdges: z.array(crossEpicEdge).max(missionBucketLimit),
+  crossEpicEdges: z.array(MissionCrossEpicEdgeSchema).max(missionBucketLimit),
   warnings: z.array(z.string().max(missionWarningLength)).max(missionWarningLimit),
 })
 

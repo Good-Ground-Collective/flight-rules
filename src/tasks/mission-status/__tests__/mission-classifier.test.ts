@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { MissionClassifier, type MissionClassifierInput, type MissionTicket } from '../mission-classifier.js'
 import { MissionStatusSchema, type MissionStatus } from '../mission-status.schema.js'
 import type { PullRequestSignals } from '../../../pr/pull-request-host/pull-request-signals.schema.js'
-import type { MergeBlocker, MergeBlockerCode, MergeDecision } from '../../../pr/merge-policy/merge-policy.schema.js'
+import { MergePolicySchema, type MergeBlocker, type MergeBlockerCode, type MergeDecision } from '../../../pr/merge-policy/merge-policy.schema.js'
+import { MergePolicyEvaluator } from '../../../pr/merge-policy/merge-policy-evaluator.js'
 
 const ticket = (id: string, status = 'open', blockedBy: string[] = [], epicId = 'E1'): MissionTicket => ({
   id,
@@ -75,6 +76,10 @@ describe('MissionClassifier rules', () => {
     ['checks failed', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-failed')) } }, 'inFlight', 'remediate', 'checks-failed'],
     ['checks pending', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-pending')) } }, 'inFlight', 'wait', 'checks-pending'],
     ['unknown merge state', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('merge-state-unknown')) } }, 'inFlight', 'wait', 'merge-state-unknown'],
+    ['draft', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('draft')) } }, 'inFlight', 'remediate', 'draft'],
+    ['checks truncated', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-truncated')) } }, 'awaitingHuman', 'human', 'checks-truncated'],
+    ['todo with a merged pr', ticket('1'), { prs: [pr('1', 5, 'merged')] }, 'inFlight', 'close', 'merged-pending-close'],
+    ['todo with an open pr', ticket('1'), { prs: [pr('1', 5)], decisions: { 5: ready() } }, 'mergeable', 'merge', 'policy-ready'],
     ['hold label', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('hold-label', 'human')) } }, 'awaitingHuman', 'human', 'hold-label'],
     ['human beats fixable', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-failed'), blocker('policy-never', 'human')) } }, 'awaitingHuman', 'human', 'checks-failed'],
     ['no decision supplied', ticket('1', 'in-review'), { prs: [pr('1', 5)] }, 'inFlight', 'wait', 'merge-state-unknown'],
@@ -164,6 +169,29 @@ describe('MissionClassifier shape', () => {
     expect(big.done).toHaveLength(200)
     expect(big.counts.done).toBe(200)
     expect(big.warnings).toHaveLength(50)
+    expect(big.warnings[0]).toMatch(/^bucket done has 205 tickets/)
     expect(big.complete).toBe(true)
+  })
+
+  it('drops cross-epic edges whose ids the v1 schema rejects, with a warning', () => {
+    const edge = { ticket: '1', ticketEpic: 'E1', blockedBy: 'X-1', blockerEpic: 'E2', justification: null }
+    const status = run([ticket('1')], [['1']], {
+      plan: { waves: [], crossEpicEdges: [edge, { ...edge, blockedBy: 'y'.repeat(65) }, { ...edge, ticket: '' }], warnings: [] },
+    })
+    expect(status.crossEpicEdges).toEqual([edge])
+    expect(status.warnings).toContain('2 cross-epic edges have an empty or over-long id and are not listed')
+  })
+})
+
+describe('MissionClassifier with real merge decisions', () => {
+  it.each([
+    ['CHANGES_NEEDED', 'remediate'],
+    ['INCOMPLETE', 'wait'],
+  ] as const)('a %s verdict from MergePolicyEvaluator maps to %s', (outcome, action) => {
+    const signals = { ...pr('1', 5), checks: [{ name: 'ci', status: 'completed', conclusion: 'success' }], reviewerVerdict: { sha: 'a'.repeat(40), outcome } }
+    const policy = MergePolicySchema.parse({ v: 1, mode: 'when-ready', reviewer: 'review-bot' })
+    const decision = new MergePolicyEvaluator().evaluate(policy, signals)
+    const status = run([ticket('1', 'in-review')], [['1']], { prs: [signals], decisions: { 5: decision } })
+    expect(only(status)?.action).toBe(action)
   })
 })
