@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { MergeBlockerCodeSchema } from '../../pr/merge-policy/merge-policy.schema.js'
-import { TrackerDependencyPlanSchema } from '../../operations/tracker-read-operations.js'
+import { TrackerDependencyPlanSchema } from '../../operations/tracker-dependency-plan.schema.js'
 
 export const missionActions = ['start', 'merge', 'remediate', 'close', 'wait', 'human', 'none'] as const
 export const missionAgentActions = ['start', 'merge', 'remediate', 'close'] as const

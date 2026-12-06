@@ -16,6 +16,9 @@ import {
   type TaskTracker,
   type Ticket,
 } from "../tasks/task-tracker/task-tracker.js";
+import { edgeResult, TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
+import { TrackerMissionStatusReader } from "../tasks/mission-status/mission-status-reader.js";
+import { MissionStatusSchema } from "../tasks/mission-status/mission-status.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import {
   LaunchOperationAccessPolicy,
@@ -28,8 +31,11 @@ const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === "function").optional(),
   getConfig: z
-    .custom<() => Pick<Config, "inReviewStatus">>((value) => typeof value === "function")
+    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus">>(
+      (value) => typeof value === "function",
+    )
     .optional(),
+  cwd: z.string().min(1).default(() => process.cwd()),
 });
 
 const sectionNames = [
@@ -58,6 +64,10 @@ const entityInput = z.strictObject({ id: z.string().min(1) });
 const ticketInput = entityInput.extend({
   section: sectionName.optional(),
 });
+const missionStatusInput = z.strictObject({
+  scope: z.enum(["epic", "initiative"]),
+  id: z.string().min(1),
+});
 const ticketResult = TicketSchema.passthrough();
 const epicResult = EpicSchema.extend({ childIssues: z.array(ticketResult) }).passthrough();
 const initiativeResult = InitiativeSchema.extend({
@@ -70,27 +80,6 @@ const sectionResult = z.object({
   format: z.enum(["layered-body", "bug-report"]),
   markdown: z.string().nullable(),
   items: z.array(z.object({ text: z.string(), done: z.boolean() })).optional(),
-});
-const edgeResult = z.object({
-  ticket: z.string(),
-  ticketEpic: z.string(),
-  blockedBy: z.string(),
-  blockerEpic: z.string().nullable(),
-  justification: z.string().nullable(),
-});
-const planTicket = z.object({
-  id: z.string(),
-  status: z.string(),
-  blockedBy: z.array(z.string()),
-  epicId: z.string().optional(),
-});
-const dependencyPlan = z.object({
-  waves: z.array(z.array(planTicket)),
-  cycles: z.array(z.string()),
-});
-export const TrackerDependencyPlanSchema = dependencyPlan.extend({
-  crossEpicEdges: z.array(edgeResult),
-  warnings: z.array(z.string()),
 });
 export const TrackerReviewPlanSchema = z.object({
   epic: z.object({ id: z.string(), title: z.string() }).optional(),
@@ -120,6 +109,8 @@ export const TrackerReviewPlanSchema = z.object({
   warnings: z.array(z.string()),
   cycles: z.array(z.string()),
 });
+
+export { TrackerDependencyPlanSchema };
 
 export interface TrackerReadOperations {
   operations(): OperationDescriptor[];
@@ -225,6 +216,15 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         TrackerReviewPlanSchema,
         ({ id }) => this.reviewInitiative(id),
       ),
+      this.descriptor(
+        "mission-status",
+        "Classify every ticket of an epic or initiative into the next action for a mission.",
+        ["read", "network", "process"],
+        ["mission", "status"],
+        missionStatusInput,
+        MissionStatusSchema,
+        (input) => this.missionStatus(input),
+      ),
     ];
   }
 
@@ -271,32 +271,73 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
   }
 
   private async planEpic(id: string) {
-    const tracker = this.props.getTracker();
-    const epic = await tracker.getEpic(id);
-    const plan = new DependencyPlannerService().plan(this.plannerTickets(epic.childIssues));
-    const edges = new CrossEpicEdgeFinder(tracker);
-    const crossEpicEdges = await edges.find([epic]);
-    return { ...plan, crossEpicEdges, warnings: edges.warnings(crossEpicEdges) };
+    const { plan, crossEpicEdges, warnings } = await this.loadScope({ scope: "epic", id });
+    return { ...plan, crossEpicEdges, warnings };
   }
 
   private async planInitiative(id: string) {
+    const { plan, crossEpicEdges, warnings } = await this.loadScope({ scope: "initiative", id });
+    return { ...plan, crossEpicEdges, warnings };
+  }
+
+  private async missionStatus(input: z.infer<typeof missionStatusInput>) {
+    const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input);
+    return new TrackerMissionStatusReader({
+      getTracker: this.props.getTracker,
+      ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+      ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
+      cwd: this.props.cwd,
+    }).read({ ...loaded, kind: input.scope, plan: { waves: plan.waves, crossEpicEdges, warnings } });
+  }
+
+  private async loadScope(input: z.infer<typeof missionStatusInput>) {
     const tracker = this.props.getTracker();
-    const initiative = await tracker.getInitiative(id);
-    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpic(epic.id)));
-    const tickets = epics.flatMap((epic) =>
-      epic.childIssues.map((ticket) => ({ ticket, epicId: epic.id })),
-    );
+    const scoped =
+      input.scope === "epic"
+        ? await this.loadEpicScope(tracker, input.id)
+        : await this.loadInitiativeScope(tracker, input.id);
     const plan = new DependencyPlannerService().plan(
-      tickets.map(({ ticket, epicId }) => ({
+      scoped.tickets.map((ticket) => ({
         id: ticket.id,
         status: ticket.status,
         blockedBy: ticket.blockedBy,
-        epicId,
+        ...(input.scope === "initiative" ? { epicId: ticket.epicId } : {}),
       })),
     );
     const edges = new CrossEpicEdgeFinder(tracker);
-    const crossEpicEdges = await edges.find(epics);
-    return { ...plan, crossEpicEdges, warnings: edges.warnings(crossEpicEdges) };
+    const crossEpicEdges = await edges.find(scoped.epics);
+    return {
+      id: input.id,
+      title: scoped.title,
+      epicOrder: scoped.epics.map((epic) => epic.id),
+      tickets: scoped.tickets,
+      plan,
+      crossEpicEdges,
+      warnings: edges.warnings(crossEpicEdges),
+    };
+  }
+
+  private async loadEpicScope(tracker: TaskTracker, id: string) {
+    const epic = await tracker.getEpic(id);
+    return { title: epic.title, epics: [epic], tickets: this.missionTickets([epic]) };
+  }
+
+  private async loadInitiativeScope(tracker: TaskTracker, id: string) {
+    const initiative = await tracker.getInitiative(id);
+    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpic(epic.id)));
+    return { title: initiative.title, epics, tickets: this.missionTickets(epics) };
+  }
+
+  private missionTickets(epics: readonly Epic[]) {
+    return epics.flatMap((epic) =>
+      epic.childIssues.map((ticket) => ({
+        id: ticket.id,
+        title: ticket.title,
+        status: ticket.status,
+        epicId: epic.id,
+        blockedBy: ticket.blockedBy,
+      })),
+    );
   }
 
   private async reviewEpic(id: string) {

@@ -115,7 +115,7 @@ export function buildProgram(
   });
   program.addCommand(createPrCommand(operationRegistry));
   program.addCommand(createEpicCommand(tracker, prHost, config, operationRegistry));
-  program.addCommand(createMissionCommand());
+  program.addCommand(createMissionCommand(tracker, prHost, config, operationRegistry));
   program.addCommand(createInitiativeCommand(tracker, prHost, config, operationRegistry));
   program.addCommand(createTicketCommand(tracker, operationRegistry));
   program.addCommand(createTddCommand(tracker, operationRegistry));

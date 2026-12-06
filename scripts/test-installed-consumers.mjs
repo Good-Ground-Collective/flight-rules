@@ -437,7 +437,7 @@ try {
       try {
         await client.connect(transport);
         const { tools } = await client.listTools();
-        assert.equal(tools.length, 57, binary + ' (' + mode + ')');
+        assert.equal(tools.length, 58, binary + ' (' + mode + ')');
         assert.ok(tools.some(({ name }) => name === 'ticket-create'));
         for (const tool of tools) {
           const validInput = sampleValue(tool.inputSchema);
@@ -547,7 +547,7 @@ console.log(JSON.stringify({ routeContractCalls, eofResults }));
     },
     claudeAgentWorker: JSON.parse(claudeAgentProof),
     mcpClients: {
-      toolsPerBinary: 57,
+      toolsPerBinary: 58,
       packedAndRelocatedClis: relocatedArgs.length,
       validAndInvalidInputsPerRoute: true,
       ...mcpMetrics,

@@ -265,6 +265,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["initiative get", "initiative-get"],
       ["initiative plan", "initiative-plan"],
       ["initiative review-plan", "initiative-review-plan"],
+      ["mission status", "mission-status"],
       ["charter", "charter"],
       ["rfc dir", "rfc-dir"],
       ["rfc next-id", "rfc-next-id"],

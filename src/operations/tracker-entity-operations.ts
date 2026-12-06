@@ -110,7 +110,9 @@ const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === "function").optional(),
   getConfig: z
-    .custom<() => Pick<Config, "inReviewStatus">>((value) => typeof value === "function")
+    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus">>(
+      (value) => typeof value === "function",
+    )
     .optional(),
   cwd: z.string().min(1),
   trustedRoots: z.array(z.string().min(1)).default([]),
@@ -138,6 +140,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         getTracker: this.props.getTracker,
         ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
         ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
+        cwd: this.props.cwd,
       }).operations(),
       ...new DefaultTicketLifecycleOperations({
         getTracker: this.props.getTracker,
