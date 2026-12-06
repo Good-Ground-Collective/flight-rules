@@ -174,7 +174,7 @@ export class MissionClassifier {
       const external = ticket.blockedBy.filter((id) => !context.inScope.has(id) && input.externalBlockerStatus[id] !== 'done')
       if (external.length > 0) reasons.push({ code: 'external-blocker', detail: `open blocker outside the mission: ${external.join(', ')}` })
       const internal = ticket.blockedBy.filter((id) => context.inScope.has(id) && context.isOpen(id))
-      if (wave > 0 && internal.length > 0) reasons.push({ code: 'waiting-on-blocker', detail: `waiting on open ticket(s): ${internal.join(', ')}` })
+      if (internal.length > 0) reasons.push({ code: 'waiting-on-blocker', detail: `waiting on open ticket(s): ${internal.join(', ')}` })
       else if (wave > 0) reasons.push({ code: 'waiting-on-blocker', detail: 'waiting on a ticket that is itself blocked or in a dependency cycle' })
       if (wave === 0 && context.epicInFlight !== ticket.epicId) {
         reasons.push({ code: 'epic-not-in-flight', detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight ?? 'none'})` })

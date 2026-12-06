@@ -173,6 +173,13 @@ describe('MissionClassifier shape', () => {
     expect(big.complete).toBe(true)
   })
 
+  it('blocks tickets in a cycle even when the plan has no waves', () => {
+    const status = run([ticket('1', 'open', ['2']), ticket('2', 'open', ['1'])], [])
+    expect(status.startable).toEqual([])
+    expect(status.blocked.map((i) => [i.ticket.id, i.reasons[0]?.code])).toEqual([['1', 'waiting-on-blocker'], ['2', 'waiting-on-blocker']])
+    expect(status.cycles).toEqual([['1', '2']])
+  })
+
   it('drops cross-epic edges whose ids the v1 schema rejects, with a warning', () => {
     const edge = { ticket: '1', ticketEpic: 'E1', blockedBy: 'X-1', blockerEpic: 'E2', justification: null }
     const status = run([ticket('1')], [['1']], {
