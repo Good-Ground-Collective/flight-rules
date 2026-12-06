@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PullRequestHost } from "../../pr/pull-request-host/pull-request-host.js";
 import { createEpicCommand } from "../../tasks/commands/epic/command.js";
+import { createMissionCommand } from "../../tasks/commands/mission/command.js";
 import { createInitiativeCommand } from "../../tasks/commands/initiative/command.js";
 import { createTddCommand } from "../../tasks/commands/tdd/command.js";
 import { createTicketCommand } from "../../tasks/commands/ticket/command.js";
@@ -15,6 +16,7 @@ import type {
   Ticket,
   TrackerUser,
 } from "../../tasks/task-tracker/task-tracker.js";
+import type { MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import type { OperationCliError, OperationRegistry } from "../operation-registry.js";
 import { DefaultTrackerReadOperations } from "../tracker-read-operations.js";
 
@@ -156,6 +158,14 @@ const makeProgram = (
       registry,
     ),
   );
+  program.addCommand(
+    createMissionCommand(
+      () => tracker,
+      () => host,
+      () => ({ inReviewStatus: "In Review" }),
+      registry,
+    ),
+  );
   program.addCommand(createTicketCommand(() => tracker, registry));
   program.addCommand(createTddCommand(() => tracker, registry));
   program.addCommand(createUsersCommand(() => tracker, registry));
@@ -235,6 +245,16 @@ describe("tracker read Commander parity", () => {
       input: { id: "DISC-1" },
       project: reviewOutput,
     },
+    {
+      id: "mission-status",
+      args: ["mission", "status", "epic", "PROJ-10"],
+      input: { scope: "epic", id: "PROJ-10" },
+    },
+    {
+      id: "mission-status",
+      args: ["mission", "status", "initiative", "DISC-1"],
+      input: { scope: "initiative", id: "DISC-1" },
+    },
   ])("matches operation $id with its Commander route", async ({ id, args, input, project }) => {
     const tracker = makeTracker();
     const host = makeHost();
@@ -270,6 +290,11 @@ describe("tracker read Commander parity", () => {
     { id: "epic-review-plan", args: ["epic", "review-plan", ""], input: { id: "" } },
     { id: "initiative-plan", args: ["initiative", "plan", ""], input: { id: "" } },
     { id: "initiative-review-plan", args: ["initiative", "review-plan", ""], input: { id: "" } },
+    {
+      id: "mission-status",
+      args: ["mission", "status", "epic", ""],
+      input: { scope: "epic", id: "" },
+    },
   ])(
     "rejects malformed input for $id through the operation and Commander",
     async ({ id, args, input }) => {
@@ -369,6 +394,137 @@ describe("tracker read Commander parity", () => {
       expect(JSON.parse(String(output.mock.calls.at(-1)?.[0]))).toMatchObject({
         cycles: ["A", "B"],
       });
+    } finally {
+      output.mockRestore();
+      errors.mockRestore();
+    }
+  });
+});
+
+describe("mission status", () => {
+  const readStatus = async (tracker: TaskTracker, host: PullRequestHost | undefined) => {
+    const registry = new DefaultTrackerReadOperations({
+      getTracker: () => tracker,
+      ...(host === undefined
+        ? {
+            getPrHost: () => {
+              throw new Error("repo (owner/repo) is required in config");
+            },
+          }
+        : { getPrHost: () => host }),
+      getConfig: () => ({ inReviewStatus: "In Review" }),
+    }).registry();
+    const result = await registry.invoke("mission-status", { scope: "epic", id: "PROJ-10" });
+    if (result.status !== "success") throw new Error(result.error.message);
+    return result.data as MissionStatus;
+  };
+
+  it("runs without a pull request host, leaving every pull request null and the reason in warnings", async () => {
+    const status = await readStatus(makeTracker(), undefined);
+
+    const items = [...status.startable, ...status.inFlight, ...status.awaitingHuman, ...status.blocked];
+    expect(items.every((item) => item.pr === null)).toBe(true);
+    expect(status.warnings.some((warning) => warning.startsWith("PR signals were unavailable"))).toBe(true);
+    expect(status.warnings.join("\n")).toContain("repo (owner/repo) is required in config");
+  });
+
+  it("degrades to a warning when the host fails", async () => {
+    const host = makeHost();
+    host.pullRequestSignalsForTickets = vi.fn().mockRejectedValue(new Error("rate limited"));
+
+    const status = await readStatus(makeTracker(), host);
+
+    expect(status.warnings.join("\n")).toContain("PR signals were unavailable: rate limited");
+  });
+
+  it("keeps a dependent blocked while its blocker outside the mission is open", async () => {
+    const outsider = ticket("OTHER-1", "In Progress");
+    const inside = epic("PROJ-10", [ticket("PROJ-12", "open", ["OTHER-1"])]);
+    const tracker = makeTracker({
+      getEpic: vi.fn().mockResolvedValue(inside),
+      getTicket: vi.fn().mockResolvedValue(outsider),
+      getTicketEpicId: vi.fn().mockResolvedValue("PROJ-90"),
+    });
+
+    const status = await readStatus(tracker, makeHost());
+
+    expect(tracker.getTicket).toHaveBeenCalledWith("OTHER-1");
+    expect(status.blocked.map((item) => item.ticket.id)).toEqual(["PROJ-12"]);
+    expect(status.blocked[0]?.reasons.map((reason) => reason.code)).toContain("external-blocker");
+    expect(status.crossEpicEdges).toHaveLength(1);
+  });
+
+  it("starts the dependent once the outside blocker is done", async () => {
+    const inside = epic("PROJ-10", [ticket("PROJ-12", "open", ["OTHER-1"])]);
+    const tracker = makeTracker({
+      getEpic: vi.fn().mockResolvedValue(inside),
+      getTicket: vi.fn().mockResolvedValue(ticket("OTHER-1", "Done")),
+      getTicketEpicId: vi.fn().mockResolvedValue("PROJ-90"),
+    });
+
+    const status = await readStatus(tracker, makeHost());
+
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(["PROJ-12"]);
+  });
+
+  it("reads signals for open tickets only, with a placeholder reviewer when the policy names none", async () => {
+    const host = makeHost();
+
+    await readStatus(makeTracker(), host);
+
+    expect(host.pullRequestSignalsForTickets).toHaveBeenCalledWith(["PROJ-11", "PROJ-12"], {
+      reviewer: "<none>",
+    });
+  });
+
+  it("prints a cyclic status before failing", async () => {
+    const cyclicEpic = epic("PROJ-10", [ticket("A", "open", ["B"]), ticket("B", "open", ["A"])]);
+    const tracker = makeTracker({ getEpic: vi.fn().mockResolvedValue(cyclicEpic) });
+    const host = makeHost();
+    const registry = new DefaultTrackerReadOperations({
+      getTracker: () => tracker,
+      getPrHost: () => host,
+      getConfig: () => ({ inReviewStatus: "In Review" }),
+    }).registry();
+
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const errors = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await expect(
+        makeProgram(registry, tracker, host).parseAsync(["mission", "status", "epic", "PROJ-10"], {
+          from: "user",
+        }),
+      ).rejects.toThrow(/dependency cycle/);
+      expect(JSON.parse(String(output.mock.calls.at(-1)?.[0]))).toMatchObject({
+        cycles: [["A", "B"]],
+      });
+    } finally {
+      output.mockRestore();
+      errors.mockRestore();
+    }
+  });
+
+  it("sends warnings to stderr and keeps stdout to the JSON", async () => {
+    const tracker = makeTracker();
+    const registry = new DefaultTrackerReadOperations({
+      getTracker: () => tracker,
+      getPrHost: () => {
+        throw new Error("no host");
+      },
+      getConfig: () => ({ inReviewStatus: "In Review" }),
+    }).registry();
+
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const errors = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await makeProgram(registry, tracker, makeHost()).parseAsync(
+        ["mission", "status", "epic", "PROJ-10"],
+        { from: "user" },
+      );
+      expect(output).toHaveBeenCalledTimes(1);
+      expect(errors.mock.calls.map(([chunk]) => String(chunk)).join("")).toContain(
+        "PR signals were unavailable: no host",
+      );
     } finally {
       output.mockRestore();
       errors.mockRestore();

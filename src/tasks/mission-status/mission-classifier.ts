@@ -44,6 +44,8 @@ export interface MissionClassifierInput {
   prs: PullRequestSignals[]
   /** Merge decision per pull request number. */
   decisions: Record<number, MergeDecision>
+  /** False when PR signals could not be read, so a ticket without a matched PR waits instead of being judged by its absence. */
+  prSignalsAvailable?: boolean
 }
 
 const remediableCodes: ReadonlySet<MergeBlockerCode> = new Set([
@@ -184,6 +186,7 @@ export class MissionClassifier {
     }
 
     if (pr === null) {
+      if (input.prSignalsAvailable === false) return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: 'pull request signals were unavailable' }] }
       if (status === 'in-review') return { action: 'human', reasons: [{ code: 'in-review-without-pr', detail: 'ticket is in review but no pull request matches it' }] }
       return { action: 'wait', reasons: [{ code: 'no-open-pr', detail: 'ticket is in progress and has no open pull request' }] }
     }

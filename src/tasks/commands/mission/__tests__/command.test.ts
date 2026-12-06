@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMissionCommand } from "../command.js";
 
+const unused = (): never => {
+  throw new Error("not used by start and stop");
+};
+
 const run = async (args: string[]): Promise<string> => {
   const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   try {
-    await createMissionCommand().parseAsync(args, { from: "user" });
+    await createMissionCommand(unused, unused).parseAsync(args, { from: "user" });
     return write.mock.calls.map(([chunk]) => String(chunk)).join("");
   } finally {
     write.mockRestore();

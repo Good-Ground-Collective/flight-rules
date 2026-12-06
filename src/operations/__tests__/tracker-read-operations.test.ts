@@ -127,7 +127,7 @@ const makeRegistry = (tracker: TaskTracker, host = makeHost()) =>
   });
 
 describe("tracker read operations", () => {
-  it("registers the six reads and four plans with executable handlers", async () => {
+  it("registers the six reads, four plans and the mission status with executable handlers", async () => {
     const tracker = makeTracker();
     const registry = makeRegistry(tracker);
     const ids = [
@@ -141,6 +141,7 @@ describe("tracker read operations", () => {
       "epic-review-plan",
       "initiative-plan",
       "initiative-review-plan",
+      "mission-status",
     ];
 
     expect(registry.list().map(({ id }) => id)).toEqual(ids);

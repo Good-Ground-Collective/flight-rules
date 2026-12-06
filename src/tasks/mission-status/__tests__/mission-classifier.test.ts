@@ -80,6 +80,7 @@ describe('MissionClassifier rules', () => {
     ['checks truncated', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-truncated')) } }, 'awaitingHuman', 'human', 'checks-truncated'],
     ['todo with a merged pr', ticket('1'), { prs: [pr('1', 5, 'merged')] }, 'inFlight', 'close', 'merged-pending-close'],
     ['todo with an open pr', ticket('1'), { prs: [pr('1', 5)], decisions: { 5: ready() } }, 'mergeable', 'merge', 'policy-ready'],
+    ['in review, pr signals unavailable', ticket('1', 'in-review'), { prSignalsAvailable: false }, 'inFlight', 'wait', 'merge-state-unknown'],
     ['hold label', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('hold-label', 'human')) } }, 'awaitingHuman', 'human', 'hold-label'],
     ['human beats fixable', ticket('1', 'in-review'), { prs: [pr('1', 5)], decisions: { 5: blocked(blocker('checks-failed'), blocker('policy-never', 'human')) } }, 'awaitingHuman', 'human', 'checks-failed'],
     ['no decision supplied', ticket('1', 'in-review'), { prs: [pr('1', 5)] }, 'inFlight', 'wait', 'merge-state-unknown'],
