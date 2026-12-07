@@ -216,6 +216,7 @@ describe("local discovery operations", () => {
       docs: () => core.docs(),
       configStore: () => core.configStore(),
       installation: () => core.installation(),
+      host: () => core.host(),
       evidence: () => core.evidence(),
       reviewOperations: () => core.reviewOperations(),
     };
@@ -311,6 +312,7 @@ describe("local discovery operations", () => {
       docs: () => core.docs(),
       configStore: () => core.configStore(),
       installation: () => core.installation(),
+      host: () => core.host(),
       evidence: () => core.evidence(),
       reviewOperations: () => core.reviewOperations(),
     };
@@ -425,6 +427,7 @@ describe("local discovery operations", () => {
       reviewOperations: (props: Parameters<typeof parityCore.reviewOperations>[0]) =>
         parityCore.reviewOperations(props),
       installation: () => parityCore.installation(),
+      host: () => parityCore.host(),
       evidence: () => parityCore.evidence(),
     };
     const program = buildProgram(
@@ -577,6 +580,7 @@ describe("local discovery operations", () => {
       docs: () => linkedCore.docs(),
       configStore: () => linkedCore.configStore(),
       installation: () => linkedCore.installation(),
+      host: () => linkedCore.host(),
       evidence: () => linkedCore.evidence(),
       reviewOperations: () => linkedCore.reviewOperations(),
     };

@@ -24,6 +24,7 @@ const skillFiles = [
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(skillsDir, entry.name, 'SKILL.md')),
   join(docsDir, 'review-remediation.md'),
+  join(docsDir, 'session-mailbox.md'),
 ]
 
 /**

@@ -45,6 +45,30 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+describe("host resolution", () => {
+  const withInstallation = (props: ConstructorParameters<typeof DefaultFlightRules>[0], host: "claude" | "codex" | undefined): DefaultFlightRules => {
+    const core = new DefaultFlightRules({ cwd, ...props });
+    vi.spyOn(core, "installation").mockReturnValue({ host: () => host } as ReturnType<DefaultFlightRules["installation"]>);
+    return core;
+  };
+
+  it("prefers the explicit host prop over FLIGHT_RULES_HOST, the session host and the installation", () => {
+    const core = withInstallation({ host: "codex", env: { FLIGHT_RULES_HOST: "claude" } }, "claude");
+    expect(core.host({ sessionHost: "claude" })).toBe("codex");
+  });
+
+  it("prefers FLIGHT_RULES_HOST over the session host and the installation", () => {
+    const core = withInstallation({ env: { FLIGHT_RULES_HOST: "codex" } }, "claude");
+    expect(core.host({ sessionHost: "claude" })).toBe("codex");
+  });
+
+  it("prefers the session host over the installation, then the installation, then claude", () => {
+    expect(withInstallation({ env: {} }, "claude").host({ sessionHost: "codex" })).toBe("codex");
+    expect(withInstallation({ env: {} }, "codex").host()).toBe("codex");
+    expect(withInstallation({ env: {} }, undefined).host()).toBe("claude");
+  });
+});
+
 describe("createFlightRules", () => {
   it("constructs without accessing config or credentials", () => {
     // An empty user settings dir keeps the developer's own settings out of the merge.

@@ -194,6 +194,7 @@ describe("injected core", () => {
       trackerEntityOperations: vi.fn(),
       configStore: vi.fn(),
       installation: vi.fn(),
+      host: vi.fn(),
       mainCheckout: vi.fn(),
       evidence: vi.fn(),
     };
