@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export interface MailboxFiles {
@@ -7,8 +7,8 @@ export interface MailboxFiles {
   exists(path: string): boolean;
   read(path: string): string | undefined;
   remove(path: string): void;
-  /** Creates an empty file only when none exists; false when someone else holds it. */
-  createExclusive(path: string): boolean;
+  /** Creates the file (empty unless contents are given) only when none exists; false when someone else holds it. */
+  createExclusive(path: string, contents?: string): boolean;
   /** Milliseconds since the file was last modified, or undefined when it does not exist. */
   ageMs(path: string): number | undefined;
 }
@@ -49,10 +49,10 @@ export class AtomicMailboxFiles implements MailboxFiles {
     rmSync(path, { force: true });
   }
 
-  createExclusive(path: string): boolean {
+  createExclusive(path: string, contents = ""): boolean {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     try {
-      closeSync(openSync(path, "wx", 0o600));
+      writeFileSync(path, contents, { flag: "wx", mode: 0o600 });
       return true;
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "EEXIST") return false;

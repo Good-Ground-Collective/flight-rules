@@ -1,5 +1,6 @@
 import { SessionMailbox } from "@good-ground-collective/agentic-communication-standards/mailbox";
 import { agentArtifactKinds } from "@good-ground-collective/agentic-communication-standards";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import { ArtifactIndexError } from "../errors.js";
@@ -66,11 +67,12 @@ export class FileArtifactIndex implements ArtifactIndex {
 
   exclusive<T>(location: ArtifactIndexLocation, action: () => T): T {
     const lock = `${this.file(IndexLocationSchema.parse(location))}.lock`;
+    const token = randomUUID();
     let waited = 0;
-    while (!this.files.createExclusive(lock)) {
+    while (!this.files.createExclusive(lock, token)) {
       const age = this.files.ageMs(lock);
       if (age !== undefined && age > this.staleMs) {
-        this.files.remove(lock);
+        this.breakStale(lock);
         continue;
       }
       if (waited >= this.timeoutMs) {
@@ -82,7 +84,7 @@ export class FileArtifactIndex implements ArtifactIndex {
     try {
       return action();
     } finally {
-      this.files.remove(lock);
+      if (this.files.read(lock) === token) this.files.remove(lock);
     }
   }
 
@@ -95,6 +97,28 @@ export class FileArtifactIndex implements ArtifactIndex {
     const parsed = ArtifactIndexTargetSchema.extend({ entry: ArtifactIndexEntrySchema }).parse(target);
     const entries = { ...this.read(parsed), [parsed.artifactId]: parsed.entry };
     this.files.write(this.file(parsed), JSON.stringify(entries, null, 2) + "\n");
+  }
+
+  /**
+   * Removes a stale lock only while holding a short-lived guard and only if it
+   * is still the lock that was seen stale, so a lock another process has since
+   * acquired is never removed.
+   */
+  private breakStale(lock: string): void {
+    const observed = this.files.read(lock);
+    const guard = `${lock}.break`;
+    if (!this.files.createExclusive(guard)) {
+      const guardAge = this.files.ageMs(guard);
+      if (guardAge !== undefined && guardAge > this.staleMs) this.files.remove(guard);
+      else this.sleep(this.retryMs);
+      return;
+    }
+    try {
+      const age = this.files.ageMs(lock);
+      if (observed !== undefined && this.files.read(lock) === observed && age !== undefined && age > this.staleMs) this.files.remove(lock);
+    } finally {
+      this.files.remove(guard);
+    }
   }
 
   private file(target: { root: string; sessionId: string }): string {

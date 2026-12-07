@@ -24,6 +24,7 @@ const lockName = ".flight-rules-artifacts.json.lock";
 class HookedFiles extends AtomicMailboxFiles {
   onFirstIndexRead: () => void = noWait;
   readonly locks: string[] = [];
+  onLockRead: () => void = noWait;
 
   override read(path: string): string | undefined {
     if (path.endsWith(".flight-rules-artifacts.json")) {
@@ -31,11 +32,17 @@ class HookedFiles extends AtomicMailboxFiles {
       this.onFirstIndexRead = noWait;
       hook();
     }
-    return super.read(path);
+    const value = super.read(path);
+    if (path.endsWith(lockName)) {
+      const hook = this.onLockRead;
+      this.onLockRead = noWait;
+      hook();
+    }
+    return value;
   }
 
-  override createExclusive(path: string): boolean {
-    const created = super.createExclusive(path);
+  override createExclusive(path: string, contents?: string): boolean {
+    const created = super.createExclusive(path, contents);
     if (created) this.locks.push(path);
     return created;
   }
@@ -79,6 +86,61 @@ describe("FileArtifactIndex.exclusive", () => {
     utimesSync(lock, old, old);
     expect(index.exclusive(location, () => "recovered")).toBe("recovered");
     expect(existsSync(lock)).toBe(false);
+  });
+});
+
+describe("FileArtifactIndex stale-lock recovery", () => {
+  const staleLock = (files: HookedFiles, lock: string): void => {
+    files.write(lock, "dead-holder");
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+  };
+  const lockPath = (root: string): string => join(root, "s1", ".flight-rules-artifacts.json.lock");
+
+  it("does not remove a lock another contender freshly acquired after both saw the stale one", () => {
+    const files = new HookedFiles();
+    const root = temporaryRoot();
+    const lock = lockPath(root);
+    const events: string[] = [];
+    const index = new FileArtifactIndex({
+      files,
+      staleMs: 1_000,
+      sleep: () => {
+        events.push(`sleep sees ${files.read(lock)}`);
+        files.remove(lock);
+      },
+    });
+    staleLock(files, lock);
+    files.onLockRead = () => {
+      files.remove(lock);
+      files.createExclusive(lock, "contender");
+    };
+    expect(index.exclusive({ root, sessionId: "s1" }, () => { events.push("ran"); return 1; })).toBe(1);
+    expect(events).toEqual(["sleep sees contender", "ran"]);
+    expect(files.exists(lock)).toBe(false);
+    expect(files.exists(`${lock}.break`)).toBe(false);
+  });
+
+  it("does not delete a newer holder's lock on release", () => {
+    const files = new HookedFiles();
+    const root = temporaryRoot();
+    const lock = lockPath(root);
+    const index = new FileArtifactIndex({ files, sleep: noWait });
+    index.exclusive({ root, sessionId: "s1" }, () => {
+      files.remove(lock);
+      files.createExclusive(lock, "next-holder");
+    });
+    expect(files.read(lock)).toBe("next-holder");
+  });
+
+  it("removes a guard left stale by a dead process", () => {
+    const files = new HookedFiles();
+    const root = temporaryRoot();
+    const lock = lockPath(root);
+    const index = new FileArtifactIndex({ files, staleMs: 1_000, sleep: noWait });
+    staleLock(files, lock);
+    staleLock(files, `${lock}.break`);
+    expect(index.exclusive({ root, sessionId: "s1" }, () => "ok")).toBe("ok");
   });
 });
 
