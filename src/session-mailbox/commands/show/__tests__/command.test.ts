@@ -70,6 +70,9 @@ const envelopeOf = (root: string, name: string) => {
   return agentArtifact.schema.parse(JSON.parse(readFileSync(join(mailboxOf(root).outboxDirectory, file ?? ""), "utf-8")));
 };
 
+const questionFile = (root: string, header = "Store"): string =>
+  fileIn(root, `question-${header}.json`, JSON.stringify({ context: "Choosing.", questions: [{ question: `Which ${header}?`, header, options: [{ label: "A" }, { label: "B" }] }] }));
+
 describe("show --file", () => {
   it("writes the content before a valid envelope and prints the artifact id", async () => {
     const root = temporaryRoot();
@@ -179,8 +182,6 @@ describe("show --file", () => {
 });
 
 describe("ask --artifact", () => {
-  const questionFile = (root: string, header = "Store"): string =>
-    fileIn(root, `question-${header}.json`, JSON.stringify({ context: "Choosing.", questions: [{ question: `Which ${header}?`, header, options: [{ label: "A" }, { label: "B" }] }] }));
   const questionsIn = (root: string) =>
     outboxOf(root)
       .map((name) => JSON.parse(readFileSync(join(mailboxOf(root).outboxDirectory, name), "utf-8")))
@@ -214,5 +215,41 @@ describe("ask --artifact", () => {
     expect(code).toBe(3);
     expect(message).toContain("Unknown artifact");
     expect(outboxOf(root)).toEqual([]);
+  });
+});
+
+describe("a corrupt artifact index", () => {
+  const indexOf = (root: string): string => join(mailboxOf(root).sessionDirectory, ".flight-rules-artifacts.json");
+  const corrupt = (root: string, text: string): void => {
+    mkdirSync(mailboxOf(root).sessionDirectory, { recursive: true });
+    writeFileSync(indexOf(root), text);
+  };
+
+  it.each([
+    ["not JSON", "{not json"],
+    ["schema-invalid", JSON.stringify({ "6f1f7d5e-2d4c-4b0e-9a1a-3b6c1f0e8a11": { version: "one" } })],
+  ])("fails show and ask with a named error and leaves a %s index untouched", async (_name, text) => {
+    const root = temporaryRoot();
+    freshLease(root);
+    corrupt(root, text);
+    const id = "6f1f7d5e-2d4c-4b0e-9a1a-3b6c1f0e8a11";
+    const shown = await show(root, ["--file", fileIn(root, "a.md"), "--title", "A", "--artifact", id]);
+    expect(shown.code).toBe(3);
+    expect(shown.message).toContain(indexOf(root));
+    const asked = await ask(root, ["--file", questionFile(root), "--artifact", id]);
+    expect(asked.code).toBe(3);
+    expect(asked.message).toContain(indexOf(root));
+    expect(readFileSync(indexOf(root), "utf-8")).toBe(text);
+    expect(outboxOf(root)).toEqual([]);
+  });
+
+  it("also refuses a first version rather than overwrite a corrupt index", async () => {
+    const root = temporaryRoot();
+    freshLease(root);
+    corrupt(root, "{not json");
+    const { code, message } = await show(root, ["--file", fileIn(root, "a.md"), "--title", "A"]);
+    expect(code).toBe(3);
+    expect(message).toContain(indexOf(root));
+    expect(readFileSync(indexOf(root), "utf-8")).toBe("{not json");
   });
 });

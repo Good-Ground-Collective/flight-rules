@@ -120,7 +120,7 @@ The file extension names the kind and media type:
 
 Any other extension fails with exit code 3. Send a dependency graph as Mermaid, not as an image.
 
-`show` follows the same route and session id order as `ask`. On the mailbox route it writes the content to `artifacts/<sha256>` first, then the envelope to the outbox, and records the artifact in `.flight-rules-artifacts.json` in the session folder, which readers ignore.
+`show` follows the same route and session id order as `ask`. On the mailbox route it writes the content to `artifacts/<sha256>` first, then the envelope to the outbox, and records the artifact in `.flight-rules-artifacts.json` in the session folder, which readers ignore. Concurrent `show` calls in one session take turns through a `.flight-rules-artifacts.json.lock` file, so no version is lost or reused; a lock held for 10 seconds fails with exit code 3 and a lock older than 30 seconds is treated as stale. An index that is not valid JSON, or does not match its schema, fails `show` and `ask --artifact` with exit code 3 naming the file, and is never overwritten; fix or remove it.
 
 | Option | Meaning |
 | --- | --- |

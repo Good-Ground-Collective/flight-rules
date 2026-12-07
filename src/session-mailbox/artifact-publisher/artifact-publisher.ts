@@ -41,6 +41,10 @@ export class MailboxArtifactPublisher implements ArtifactPublisher {
 
   publish(props: PublishArtifactProps): PublishedArtifact {
     const parsed = PublishPropsSchema.parse(props);
+    return this.index.exclusive({ root: parsed.root, sessionId: parsed.sessionId }, () => this.publishLocked(parsed));
+  }
+
+  private publishLocked(parsed: z.output<typeof PublishPropsSchema>): PublishedArtifact {
     const { kind, mediaType } = this.kinds.of(parsed.path);
     const previous = parsed.artifactId === undefined ? undefined : this.index.find({ root: parsed.root, sessionId: parsed.sessionId, artifactId: parsed.artifactId });
     if (parsed.artifactId !== undefined && previous === undefined) {

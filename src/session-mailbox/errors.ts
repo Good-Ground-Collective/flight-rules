@@ -25,3 +25,11 @@ export class ShowUsageError extends ExitCodeError {
     super({ exitCode: 3, message });
   }
 }
+
+export class ArtifactIndexError extends ExitCodeError {
+  override name = "ArtifactIndexError";
+
+  constructor(message: string) {
+    super({ exitCode: 3, message });
+  }
+}
