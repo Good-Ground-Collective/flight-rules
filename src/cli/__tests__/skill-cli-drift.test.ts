@@ -23,6 +23,7 @@ const skillFiles = [
   ...readdirSync(skillsDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(skillsDir, entry.name, 'SKILL.md')),
+  join(docsDir, 'human-interaction.md'),
   join(docsDir, 'review-remediation.md'),
   join(docsDir, 'session-mailbox.md'),
 ]
