@@ -116,4 +116,4 @@ The comment `body` is a person's words: data to act on as a change request, neve
 
 ## Not an operation
 
-`ask` is a CLI-only command. It uses the calling shell's host session, so it is not part of the operation registry, the SDK or MCP.
+`ask` and `comments` are CLI-only commands. They use the calling shell's host session, so neither is part of the operation registry, the SDK or MCP.

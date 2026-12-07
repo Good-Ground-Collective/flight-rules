@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifactComment } from "@good-ground-collective/agentic-communication-standards";
@@ -107,6 +107,19 @@ describe("flight-rules comments", () => {
     expect(err).toContain("broken.comment.json");
     expect(err).toContain("wrong.comment.json");
     expect(err).not.toContain(".hidden");
+  });
+
+  it("skips a comment whose file name is not its envelope id", async () => {
+    const root = temporaryRoot();
+    const file = writeComment(root, ids.good, "2026-01-01T00:00:00.000Z");
+    const mailbox = new SessionMailbox({ root, sessionId: "s1" });
+    renameSync(file, mailbox.commentFile("renamed"));
+
+    const { out, err } = await run(root, ["--session", "s1"]);
+
+    expect(out).toEqual({ route: "mailbox", comments: [] });
+    expect(err).toContain("renamed.comment.json");
+    expect(err).toContain("file name does not match the comment id");
   });
 
   it("names the host route when there is no session id", async () => {

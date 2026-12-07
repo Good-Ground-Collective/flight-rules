@@ -1,4 +1,5 @@
 import { readdirSync } from "node:fs";
+import { basename, join } from "node:path";
 import { artifactComment, type ArtifactComment } from "@good-ground-collective/agentic-communication-standards";
 import { SessionMailbox } from "@good-ground-collective/agentic-communication-standards/mailbox";
 import { z } from "zod";
@@ -66,12 +67,17 @@ export class MailboxCommentInbox implements CommentInbox {
     const skipped: SkippedComment[] = [];
 
     for (const name of this.commentFileNames(mailbox.inboxDirectory)) {
-      const path = `${mailbox.inboxDirectory}/${name}`;
+      const path = join(mailbox.inboxDirectory, name);
       const raw = this.files.read(path);
       if (raw === undefined) continue;
       const envelope = CommentFileSchema.safeParse(raw);
-      if (envelope.success) comments.push(envelope.data);
-      else skipped.push({ file: path, reason: envelope.error.issues.map((issue) => issue.message).join("; ") });
+      if (!envelope.success) {
+        skipped.push({ file: path, reason: envelope.error.issues.map((issue) => issue.message).join("; ") });
+      } else if (basename(mailbox.commentFile(envelope.data.id)) !== name) {
+        skipped.push({ file: path, reason: `file name does not match the comment id ${envelope.data.id}` });
+      } else {
+        comments.push(envelope.data);
+      }
     }
 
     comments.sort((first, second) => first.emittedAt.localeCompare(second.emittedAt));
@@ -93,5 +99,3 @@ export class MailboxCommentInbox implements CommentInbox {
     }
   }
 }
-
-export const commentInbox: CommentInbox = new MailboxCommentInbox();
