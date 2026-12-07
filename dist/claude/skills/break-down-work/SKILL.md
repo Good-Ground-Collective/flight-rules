@@ -58,7 +58,7 @@ Two entry modes:
   flight-rules ticket get <id>
   ```
 
-  The type decides the getter, and the getter decides the returned `size`; `epic get` reports `epic` for any id, and on GitHub an initiative (a Project, numbered per owner) and an issue can share a number. So never infer the type from a getter's result. When you are given a bare id, ask which type it is. Read the sections from the body. **An emitted node's layered body is the RFC for the next hop** — that is what makes the recursion clean.
+  The type decides the getter, and the getter decides the returned `size`; `epic get` reports `epic` for any id, and on GitHub an initiative (a Project, numbered per owner) and an issue can share a number. So never infer the type from a getter's result. When you are given a bare id, ask which type it is with `flight-rules ask`. Read the sections from the body. **An emitted node's layered body is the RFC for the next hop** — that is what makes the recursion clean.
 
 If the input is ambiguous, resolve a real file path as an RFC file; otherwise treat it as a tracker node and settle its type first.
 
@@ -69,7 +69,7 @@ A tracker node may already have children, for example an epic that `/new` refine
 - **Matched and done:** leave the child alone. If the sketch item now asks for more than the child delivered, propose a new follow-up child for the difference.
 - **Matched and open:** propose an update with `ticket edit` or `epic edit` only when the sketch changed what it must do.
 - **Unmatched sketch item:** a candidate new child.
-- **Child with no sketch item:** flag it to the human; never close or delete it.
+- **Child with no sketch item:** flag it to the human with `flight-rules ask`; never close or delete it.
 
 Research only the new and changed items. The preview in step 6 shows the matching, and only new children the human approves get created.
 
@@ -81,7 +81,7 @@ Each invocation moves the work **exactly one altitude down**. Tickets come out o
 
 Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration`. Establish one caller context for the input node/RFC, active checkout, fixed base and run ID; use attempt 1 for independent research briefs. Give each brief its own dispatch ID. Research `depth` means survey/deep analysis, not worker nesting depth. Invoke any sibling skill in this caller context, without consuming another worker level.
 
-Human questions and the creation go-ahead require invocation-level `allowHumanQuestions: true` and supported `ask`. Without that opt-in, return `QUESTIONS_DISABLED` with the unresolved decision; unavailable host questions return `QUESTIONS_UNAVAILABLE`. Do not publish a question or mutate the tracker to bypass this boundary. When opted in, wait for an actual answer and honor already supplied answers/authorization.
+Human questions and the creation go-ahead require invocation-level `allowHumanQuestions: true` and supported `ask`. Without that opt-in, return `QUESTIONS_DISABLED` with the unresolved decision; unavailable host questions return `QUESTIONS_UNAVAILABLE`. Do not publish a question or mutate the tracker to bypass this boundary; a mailbox question is still a question. When opted in, wait for an actual answer and honor already supplied answers/authorization. Run `flight-rules doc human-interaction` and read the full output: it sets the route order (mailbox, then the host's question mechanism, then terminal text), return-now/collect-later, and the pinned-comment loop that every `ask` below follows.
 
 ## Working with the human
 
@@ -93,7 +93,7 @@ You are a staff engineer working **with** a PM — not a batch job. Decompose co
 - **A real decomposition fork** — there are materially different, reasonable ways to slice or order the work. Present the options and your recommendation; let the human choose.
 - **Size mismatch** — the declared `size` looks wrong (e.g. an "epic" that is really an initiative). Flag it before proceeding.
 
-When you ask, be specific: state what's unclear, show what you found, and offer your recommendation. Wait for the human's direction before continuing; never guess your way past a genuine unknown.
+Ask with `flight-rules ask`, and after every `ask --wait` check `flight-rules comments`. When you ask, be specific: state what's unclear, show what you found, and offer your recommendation. Wait for the human's direction before continuing; never guess your way past a genuine unknown.
 
 **Always preview before creating anything** (step 6). Creating tracker nodes is irreversible, so never create until the human has seen the proposed breakdown and given the go-ahead.
 
@@ -160,7 +160,7 @@ Every child ties back to the parent's Problem Statement. If the findings **contr
 - Any **assumptions or open judgment calls** you made during synthesis.
 - **Where the context will live** — the decisions list, and whether a technical artifact will be published, with its title.
 
-Ask plainly and wait for an answer: *"Here's the proposed breakdown — good to create these, or adjust?"* Revise on feedback and re-preview. Only proceed once the human says go.
+Write the preview as markdown, with the dependency ordering also as a Mermaid `flowchart` block (or a separate `.mmd` file), and publish it with `flight-rules show --file breakdown.md --title "Proposed breakdown"`. Then ask plainly with `flight-rules ask --file <question json> --artifact <breakdown id>` and wait with `ask --wait`: *"Here's the proposed breakdown — good to create these, or adjust?"* Check `flight-rules comments` before acting on the answer; each pinned comment is a change request, so revise, republish with `show --artifact`, and mark it handled. Revise on feedback and re-preview. Only proceed once the human says go. Never put the artifact's link into a node body; the decisions go in as text.
 
 ### 7. Author each child as a layered-body artifact
 
@@ -255,7 +255,7 @@ Report the created node ids and their links. **Stop — one altitude only.** Do 
 - **One altitude-hop per invocation.** Never recurse within a single run.
 - **Never implement.** This skill produces deliverables, not code.
 - **Never create nodes without the go-ahead.** Preview first (step 6); creating is irreversible.
-- **Check in when unsure, don't guess.** Ambiguity, RFC/code contradiction, real forks, and size mismatches are all stop-and-wait triggers (see "Working with the human").
+- **Check in when unsure, don't guess.** Ask with `flight-rules ask` only inside the question opt-in. Ambiguity, RFC/code contradiction, real forks, and size mismatches are all stop-and-wait triggers (see "Working with the human").
 - **Everything through `flight-rules`.** The skill stays tracker-agnostic; the CLI resolves GitHub/Jira.
 - **Epics are self-contained.** Every blocked-by edge stays inside one epic. A cross-epic edge needs to be absolutely necessary and carry a one-line justification; an unjustified one fails step 9.
 - **Portable context only.** No body references a local path, an unmerged file, or an unwritten decision. Never pass `--allow-local-paths` to get a context pointer past the CLI; publish the context instead.

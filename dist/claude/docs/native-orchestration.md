@@ -16,7 +16,7 @@ Run repository-specific commands in that target directory using the tool’s wor
 | `dispatchMany` | Use separate Agent calls for separate briefs | Use separate spawn calls for separate briefs |
 | Collect/release | Wait for the native completion/failure | Wait for completion/failure and close/release the thread when required |
 | Sibling skill | Invoke/read the skill in the existing caller session | Invoke/read the skill in the existing caller session |
-| `ask` | Available question mechanism, only for an opted-in invocation | Available question mechanism in the current mode, only for an opted-in invocation |
+| `ask` | Per [human-interaction](./human-interaction.md): mailbox, then the available question mechanism, only for an opted-in invocation | Per [human-interaction](./human-interaction.md): mailbox, then the available question mechanism in the current mode, only for an opted-in invocation |
 
 Use the tools and signatures exposed by the running client. Carry the dispatch ID and caller context alongside the returned native handle. Give each worker the complete brief and correct working directory. Validate identity and the role’s report before consuming it. Missing named-agent discovery is `UNKNOWN_AGENT`; missing dispatch is `DISPATCH_UNAVAILABLE`, with no inline replacement.
 
@@ -34,7 +34,7 @@ Validate every report and restore input order. Partial output is not a completed
 
 ## Questions and independence
 
-`allowHumanQuestions` is an invocation choice, inherited by sibling skills. In unattended reproduction/verification it is always false. Return unresolved `needs`/`openQuestions` instead of asking. In an opted-in invocation, use the current host’s question mechanism and wait for an actual reply before dependent work. Reuse existing applicable decisions and authorizations; a timeout or default selection is not an answer.
+`allowHumanQuestions` is an invocation choice, inherited by sibling skills. In unattended reproduction/verification it is always false. Return unresolved `needs`/`openQuestions` instead of asking. In an opted-in invocation, ask by the route order in [human-interaction](./human-interaction.md) (mailbox, then the current host’s question mechanism, then terminal text) and wait for an actual reply before dependent work. Reuse existing applicable decisions and authorizations; a timeout or default selection is not an answer.
 
 The verifier needs a fresh context on every attempt. On Codex’s spawn surface, select the installed `code-verifier` role and use `fork_turns: "none"` when exposed. On Claude, start a new named Agent call instead of resuming an implementer or prior verifier. If the surface cannot provide this separation, return `DISPATCH_UNAVAILABLE`. Give the verifier only the criteria and changed paths, preserving the dispatch options with its brief.
 

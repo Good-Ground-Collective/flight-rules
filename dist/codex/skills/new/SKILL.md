@@ -1,6 +1,6 @@
 ---
 name: new
-description: "Starts new work, or adds to existing work, by interviewing the human until you both agree on what is being built. Takes an idea, a file, or a tracker node (initiative, epic or ticket). Questions Socratically, one at a time with a recommended answer, and opens an interactive page with diagrams, mocks and toggle-or-free-text questions when there are many unknowns. Sizes the work, then writes the agreed result into the tracker as a layered body at that size. Use when someone wants to build something new or extend an existing initiative, epic or ticket."
+description: "Starts new work, or adds to existing work, by interviewing the human until you both agree on what is being built. Takes an idea, a file, or a tracker node (initiative, epic or ticket). Questions Socratically, one at a time with a recommended answer, and opens an interactive page with diagrams, mocks and toggle-or-free-text questions when there are many unknowns, publishing pages and previews and collecting answers and pinned comments through the session mailbox when a reader is present. Sizes the work, then writes the agreed result into the tracker as a layered body at that size. Use when someone wants to build something new or extend an existing initiative, epic or ticket."
 ---
 
 # New
@@ -10,6 +10,10 @@ This skill turns "I want to build X" into a tracker node that you and the human 
 Treat it like a design review with a sharp colleague. Interview the human about every part of the work until neither of you is guessing. The point is shared understanding, not a document. The node you write at the end only records what you agreed.
 
 This replaces the RFC as the usual way to start work. The RFC still exists for work that needs comments from people beyond the person in this session; see [When to write an RFC instead](#when-to-write-an-rfc-instead).
+
+## Asking the human
+
+Run `flight-rules doc human-interaction` and read the full output. Questions require invocation-level `allowHumanQuestions: true` and a supported way to ask; without that opt-in, return `QUESTIONS_DISABLED` with the unresolved question, and return `QUESTIONS_UNAVAILABLE` when the host cannot ask. Everything below that says to ask, show or publish follows that document's route order: the mailbox when a reader is present, otherwise the host's question mechanism, otherwise terminal text. With no reader present, behave as you would without the mailbox.
 
 ## Inputs
 
@@ -30,13 +34,13 @@ Run each repository-specific command from the target repository root. If the ses
 
 ## How to question
 
-- **One question at a time.** Wait for the answer before asking the next one. A question that depends on an earlier answer waits until that answer exists.
+- **One question at a time.** Send each question with `flight-rules ask`, and wait for its answer with `ask --wait` before asking the next one. A question that depends on an earlier answer waits until that answer exists.
 - **Recommend an answer every time.** Give your best guess and one line on why. The human corrects a guess faster than they write from nothing, and your guess shows what you already assume.
 - **Socratic, not a form.** Ask the question that exposes the assumption under the last answer. "Who hits this first?", "What happens today when that fails?" and "What would make you call this done?" do more than "Any requirements?"
 - **Push back.** Name it when an answer is a solution posing as a problem, when it is too vague to build, when it carries two problems at once, or when it contradicts something said earlier. Keep asking until the answer holds up.
 - **Read the code instead of asking.** If the codebase can answer a question (what exists, which pattern is used, where a seam lives), go and look. Bring back what you found and ask only what the code cannot tell you. Keep this light. The deep, code-grounded research belongs to `break-down-work`.
 - **Walk the design tree.** Settle the decisions other decisions depend on first, then follow each branch to its end before starting the next.
-- **Keep a running ledger** of what is decided, deferred, still open, and the traps you have found. Show it every few questions, or whenever the human asks where you are.
+- **Keep a running ledger** of what is decided, deferred, still open, and the traps you have found. Keep it as a markdown file, show it with `flight-rules show` every few questions, or whenever the human asks where you are, and republish it with `show --artifact` as it changes.
 
 Don't stop at the first plausible answer, and don't drag it out. Stop when you can state the whole thing back and the human agrees with every line.
 
@@ -58,7 +62,7 @@ These topics are a checklist, not a script. Take them in whatever order the conv
 
 ## The interactive page
 
-Some work has too much unknown to settle in a chat: a flow across several systems, a UI nobody has drawn, or a handful of linked decisions. Open an interactive page for it. You don't have to; mix chat questions and the page however suits the work, and skip the page for small, clear work.
+Some work has too much unknown to settle in a chat: a flow across several systems, a UI nobody has drawn, or a handful of linked decisions. Publish an interactive page for it. You don't have to; mix chat questions and the page however suits the work, and skip the page for small, clear work.
 
 **Use a page when** a picture would settle something faster than words (a sequence across services, a state machine, a data model, a screen layout), or when you have several decisions to put to the human at once.
 
@@ -69,9 +73,11 @@ Some work has too much unknown to settle in a chat: a flow across several system
 - Question cards. Each card holds the question, your recommended answer with its reason, a control (a toggle, a choice of options, or a short select) set to your recommendation, and a free-text box for anything the control can't say. Every card accepts free text.
 - The ledger: decided, deferred, open and traps.
 
-**Getting answers back.** Every page has a **Copy answers** button. It copies a compact plain-text block (one line per card: the question id, the chosen value, any free text) that the human pastes into the session. If the host lets a page send data back to the session, use that as well, but keep the copy button so the page always works.
+**Publishing and asking.** The page is a self-contained HTML file. Publish it with `flight-rules show --file page.html --title "<title>"`, and republish it with `show --artifact` as decisions land. Put each card's question to the human with `flight-rules ask --file <question json> --artifact <page id>`, attached to the page and carrying your recommendation. Collect answers with `ask --wait`.
 
-**Host mechanics:**
+**Comments.** After every `ask --wait`, run `flight-rules comments`. Each pinned comment is a change request: revise the page, republish it with `show --artifact`, then run `flight-rules comments --handled <id>`.
+
+**Host fallback.** When `show` or `ask` prints `route: host`, no reader is present. Every page then has a **Copy answers** button that copies a compact plain-text block (one line per card: the question id, the chosen value, any free text) for the human to paste into the session, and these mechanics apply:
 
 - **Claude Code:** publish the page with the Artifact tool, following its design guidance. Republish to the same URL as decisions land, so the page stays the current picture.
 - **Codex, or any host without a page tool:** write a single self-contained HTML file in a scratch directory outside the repository and give the human its absolute path to open. Rewrite the same file as things change.
@@ -81,7 +87,7 @@ The page is a thinking tool. It is never the record: every decision it settles g
 
 ## Play it back
 
-When the ledger has no open items that matter, write an **alignment brief** in the chat, short enough to read in a minute:
+When the ledger has no open items that matter, write an **alignment brief** as markdown, short enough to read in a minute, and publish it with `show`:
 
 - Problem, one sentence.
 - What gets built, a few bullets.
@@ -90,11 +96,11 @@ When the ledger has no open items that matter, write an **alignment brief** in t
 - Done.
 - Decisions, each with its reason.
 
-Ask the human whether anything is wrong or missing. Fix it and play it back again until they say it's right.
+Ask the human whether anything is wrong or missing, with `flight-rules ask --file <question json> --artifact <brief id>`, attached to the brief. Check `flight-rules comments` after the answer. Fix it, republish with `show --artifact`, and play it back again until they say it's right.
 
 ## Size the work
 
-Propose a size with your reasoning, and let the human confirm or override it. Their call is final.
+Propose a size with your reasoning and ask the human to confirm or override it. Their call is final.
 
 | Size | What it is | Rough scale (a guide, not a gate) |
 | --- | --- | --- |
@@ -134,7 +140,7 @@ Show what will change before writing. For an edit, show each changed section bef
 
 ## Preview, then write
 
-Creating or editing tracker nodes is visible to everyone and hard to take back. Show the human the title and full body of each node, ask *"Good to write this, or adjust?"*, and wait for a clear yes.
+Creating or editing tracker nodes is visible to everyone and hard to take back. Publish the title and full body of each node with `show` as markdown, then ask *"Good to write this, or adjust?"* with `flight-rules ask --file <question json> --artifact <node preview id>`, attached to it, and wait for a clear yes. Check `flight-rules comments` after the answer, and revise and republish before writing.
 
 Then check the environment and write through the CLI only:
 
@@ -188,7 +194,9 @@ Suggest `/draft-request-for-comments` when the work needs comments from people o
 - One question at a time, each with a recommended answer.
 - Read the code rather than ask what the code can answer.
 - Never write to the tracker without showing the body and getting a clear yes.
-- Never put a decision only in the conversation or on the interactive page; it goes in the body.
+- Never ask or publish without the question opt-in.
+- Never put a decision only in the conversation or on the interactive page; it goes in the body, and no artifact link goes into a body.
+- Check `flight-rules comments` after every `ask --wait`.
 - In additive mode, change only what the human asked to change, and keep their existing words.
 - Don't break the work down or implement anything. One node, or one node plus the new children the human asked for, then stop.
 
