@@ -7,7 +7,7 @@ description: "Verifies a ticket in the running product once its fix or feature h
 
 This is the skill that confirms the thing. You are handed a **ticket id**; you hand back a verdict comment, backed by evidence captured in the running product, and exactly one outcome label — or, when an item could not be tested, no label and a stated reason. A fixed bug and a finished story both reach the QA column with nothing yet proving them in the app. This skill produces that proof for either one: it re-runs a bug's recorded reproduction and confirms the symptom is gone, or it exercises a story's acceptance criteria and confirms each held.
 
-**The hard rule: this skill never fixes code or data, never changes workflow status, and never prompts in its happy path.** It reads the contract, dispatches a tester, and records what the tester saw. If you catch yourself editing a file to make an item pass, moving the ticket's board column, or asking the user a question to get past a gate, stop — none of those is this skill's job, and each one destroys the value of an independent after-the-fact check.
+**The hard rule: this skill never fixes code or data, never changes workflow status, and never prompts in its happy path. It may `show` its evidence with `flight-rules show`; it never `ask`s and never reads `comments`.** It reads the contract, dispatches a tester, and records what the tester saw. If you catch yourself editing a file to make an item pass, moving the ticket's board column, or asking the user a question to get past a gate, stop — none of those is this skill's job, and each one destroys the value of an independent after-the-fact check.
 
 **Terminal state:** the ticket carries a verdict comment with a per-item verdict and after evidence, plus exactly one of `Agentic-Verification-Success` or `Agentic-Verification-Failure` — or, when an item was UNVERIFIABLE, no outcome label and a comment stating what blocked verification.
 
@@ -15,7 +15,7 @@ This is the skill that confirms the thing. You are handed a **ticket id**; you h
 
 Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration`. Preserve or initialize the ticket's caller context (run/task IDs, active checkout, working directory, fixed base and attempt 1). Use `dispatch` with `qa-engineer-verify`; validate its role report against the original request identity and context. Confirm the named worker is exposed before the first ticket mutation. The harness enforces permissions and depth; report actual dispatch failures with their cause. Invoke sibling skills in the same caller context, without an extra worker level.
 
-This invocation is unattended: `allowHumanQuestions` is always false. Return `needs`/`openQuestions` with the named failure, without invoking `ask`, publishing a question or inferring an answer. A failed or malformed worker outcome is not a product FAIL verdict. Preserve the existing per-item QA verdict and label rules below.
+This invocation is unattended: `allowHumanQuestions` is always false. Return `needs`/`openQuestions` with the named failure, without invoking `ask`, running `flight-rules comments`, publishing a question or inferring an answer. Showing evidence with `flight-rules show` is allowed (step 6); see `flight-rules doc human-interaction` for the routes, and treat `route: host` as nothing shown. A failed or malformed worker outcome is not a product FAIL verdict. Preserve the existing per-item QA verdict and label rules below.
 
 ## Preconditions
 
@@ -142,9 +142,21 @@ Read the single trailing `yaml` block it returns: `items[].{item, verdict, evide
 
 Check FAIL before the UNVERIFIABLE branch: an observed failure is a real signal about the deployed change and belongs on the ticket as `Agentic-Verification-Failure`, whereas UNVERIFIABLE only applies when nothing failed. Never collapse `verified: false` into FAIL without inspecting the items — an item that could not be tested is not an item that failed.
 
+**Show the verdict.** This applies to whichever comment was posted, for every verdict: verified, FAIL, and UNVERIFIABLE. After the comment is posted, publish the same evidence for anyone watching the session, beside the comment and never linked from it. A mailbox artifact cannot load an image from a disk path, so publish each `.png`, `.jpg`, `.webp` or `.svg` manifest item as its own artifact, and the verdict as markdown:
+
+```bash
+flight-rules show --file <image path> --title "<caption>"
+```
+
+```bash
+flight-rules show --file <verdict summary path> --title "Verification: <id>"
+```
+
+Write the verdict summary file inside the evidence directory printed by `flight-rules qa evidence-dir <id>`. It repeats the comment's verdict lines (and the `Details/evidence` lines on a FAIL), names after frames by caption instead of path, and lists any video by caption without showing it. When `show` prints `route: host`, nothing was published; carry on exactly as before. Never run `flight-rules ask` or `flight-rules comments`.
+
 ### 7. Report
 
-Give the user, in order: the detected format, the gate result, the per-item verdicts, the final label (or that none was applied), the evidence paths, the ticket URL, and every `openQuestions` entry verbatim.
+Give the user, in order: the detected format, the gate result, the per-item verdicts, the final label (or that none was applied), the evidence paths, the ticket URL, the artifact id of each shown item (or `not shown: <route reason>`), and every `openQuestions` entry verbatim. The artifact ids go only in this report, never in the ticket comment.
 
 ## Guardrails
 
@@ -153,6 +165,7 @@ Give the user, in order: the detected format, the gate result, the per-item verd
 - **Never re-discover a bug's steps.** The tester replays the recorded reproduction (Q-6). If the steps no longer match the UI, that is a FAIL item with that evidence — you post it, you do not go hunting for a different symptom.
 - **Every tracker write goes through `flight-rules`** — `ticket label` and `ticket comment`, never the Jira REST API or `gh`. Read-only inspection with plain `flight-rules ticket get` is fine.
 - **The tester never writes; you do.** The `qa-engineer-verify` agent hands back a verdict and files under the evidence directory and nothing else. Comments and labels are yours.
+- **`show` is allowed; `ask` and `comments` are not.** Publishing evidence is one-way. Never ask, never read pinned comments, and never put an artifact link in a ticket comment.
 - **No human questions in the happy path.** Missing QA instructions or a missing credential is a stop with a named reason, not a question.
 - **Success and failure are each exactly one `ticket label` call** that removes the lock and adds the outcome in the same invocation.
 
