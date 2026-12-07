@@ -16,7 +16,6 @@ import { createReviewCommand } from "../code-review/commands/command.js";
 import type { Config } from "../shared/config.js";
 import { createMissionCommand } from "../tasks/commands/mission/command.js";
 import { createAskCommand } from "../session-mailbox/commands/ask/command.js";
-import { NativeHostSchema } from "../plugins/native-installation/native-installation.js";
 import { createEpicCommand } from "../tasks/commands/epic/command.js";
 import { createInitiativeCommand } from "../tasks/commands/initiative/command.js";
 import { createTicketCommand } from "../tasks/commands/ticket/command.js";
@@ -54,6 +53,7 @@ export function buildProgram(
     | "configStore"
     | "reviewOperations"
     | "installation"
+    | "host"
     | "evidence"
   > = createFlightRules(),
 ): Command {
@@ -119,7 +119,7 @@ export function buildProgram(
   program.addCommand(createEpicCommand(tracker, prHost, config, operationRegistry));
   program.addCommand(
     createAskCommand({
-      getHost: () => NativeHostSchema.parse(process.env["FLIGHT_RULES_HOST"] ?? services.installation().host() ?? "claude"),
+      getHost: (resolution) => services.host(resolution),
     }),
   );
   program.addCommand(createMissionCommand(tracker, prHost, config, operationRegistry));

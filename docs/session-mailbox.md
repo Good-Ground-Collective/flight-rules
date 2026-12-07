@@ -40,7 +40,11 @@ The file holds the question payload of the mailbox standard's `agent.question` m
 }
 ```
 
-`blocking` defaults to `true`. Set `terminalOnly` to `true` when the host has no question mechanism.
+`blocking` defaults to `true`.
+
+`terminalOnly` defaults to `false`. Set it to `true` when the host has no question mechanism. It does not change the mailbox route; it turns the fallback when nothing reads the mailbox from `route: host` into `route: terminal`, so the skill asks in plain terminal text.
+
+`ask` fills `harness` on the envelope with the first of these that applies: the explicit host (`FLIGHT_RULES_HOST`), the host whose environment variable supplied the session id (`CLAUDE_CODE_SESSION_ID` gives `claude-code`, `CODEX_SESSION_ID` gives `codex`), the installation's host, then `claude-code`. A session id passed with `--session` names no host, so that step is skipped.
 
 ### Output
 

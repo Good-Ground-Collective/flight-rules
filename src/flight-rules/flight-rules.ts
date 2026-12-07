@@ -44,8 +44,15 @@ import {
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 import type { TrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 
+export interface HostResolution {
+  /** The host whose environment supplied the session id; ranks below an explicit host. */
+  sessionHost?: NativeHost | undefined;
+}
+
 export interface FlightRules {
   installation(): NativeInstallation;
+  /** The explicit host, then the session's host, then the installation's host, then claude. */
+  host(resolution?: HostResolution): NativeHost;
   configPath(): string;
   configStore(): ConfigStore;
   /** The main checkout when the working directory is a linked git worktree. */
@@ -72,7 +79,7 @@ export class DefaultFlightRules implements FlightRules {
   private readonly gitEnv: Record<string, string | undefined>;
   private readonly explicitConfigPath: string | undefined;
   private readonly hostSettings: HostSettingsSource | undefined;
-  private readonly host: NativeHost | undefined;
+  private readonly explicitHost: NativeHost | undefined;
   private readonly configWritePolicy: FlightRulesProps["configWritePolicy"];
   private untrackedRoot: { value: string | undefined } | undefined;
 
@@ -89,7 +96,7 @@ export class DefaultFlightRules implements FlightRules {
     this.gitEnv = { ...(props.env ?? process.env) };
     this.explicitConfigPath = parsed.configPath;
     this.hostSettings = props.hostSettings;
-    this.host = parsed.host;
+    this.explicitHost = parsed.host;
     this.configWritePolicy = parsed.configWritePolicy;
   }
 
@@ -107,12 +114,20 @@ export class DefaultFlightRules implements FlightRules {
     return new ConfigStore({
       cwd: this.cwd,
       env,
-      host: NativeHostSchema.parse(
-        this.host ?? env["FLIGHT_RULES_HOST"] ?? this.installation().host() ?? "claude",
-      ),
+      host: this.host(),
       ...(this.hostSettings !== undefined ? { hostSettings: this.hostSettings } : {}),
       ...(untrackedRoot !== undefined ? { untrackedRoot } : {}),
     });
+  }
+
+  host(resolution: HostResolution = {}): NativeHost {
+    return NativeHostSchema.parse(
+      this.explicitHost ??
+        this.env["FLIGHT_RULES_HOST"] ??
+        resolution.sessionHost ??
+        this.installation().host() ??
+        "claude",
+    );
   }
 
   installation(): NativeInstallation {

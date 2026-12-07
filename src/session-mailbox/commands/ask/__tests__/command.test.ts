@@ -6,7 +6,7 @@ import { SessionMailbox } from "@good-ground-collective/agentic-communication-st
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExitCodeError } from "../../../errors.js";
 import { PollingAnswerWaiter } from "../../../answer-waiter/answer-waiter.js";
-import { createAskCommand } from "../command.js";
+import { createAskCommand, type AskCommandProps } from "../command.js";
 
 const roots: string[] = [];
 const temporaryRoot = (): string => {
@@ -63,10 +63,15 @@ const answer = (root: string, outcome: string, extra: Record<string, unknown> = 
   );
 };
 
-const run = async (root: string, args: string[], env: Record<string, string> = { CLAUDE_CODE_SESSION_ID: "s1" }): Promise<{ out: unknown; code: number }> => {
+const run = async (
+  root: string,
+  args: string[],
+  env: Record<string, string> = { CLAUDE_CODE_SESSION_ID: "s1" },
+  getHost: AskCommandProps["getHost"] = ({ sessionHost } = {}) => sessionHost ?? "claude",
+): Promise<{ out: unknown; code: number }> => {
   const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   const command = createAskCommand({
-    getHost: () => "claude",
+    getHost,
     env: { ...env, AGENTIC_STATE_DIR: root },
     home: root,
     waiter: new PollingAnswerWaiter({ intervalMs: 5 }),
@@ -94,6 +99,38 @@ describe("ask --file", () => {
     const file = new SessionMailbox({ root, sessionId: "s1" }).outboxFile(id);
     const envelope = agentQuestion.schema.parse(JSON.parse(readFileSync(file, "utf-8")));
     expect(envelope.payload).toMatchObject({ sessionId: "s1", harness: "claude-code" });
+  });
+
+  it.each([
+    ["CLAUDE_CODE_SESSION_ID", "claude-code"],
+    ["CODEX_SESSION_ID", "codex"],
+  ])("names the harness for the host whose %s supplied the session", async (variable, harness) => {
+    const root = temporaryRoot();
+    freshLease(root);
+    const { out } = await run(root, ["--file", questionFile(root)], { [variable]: "s1" });
+    const file = new SessionMailbox({ root, sessionId: "s1" }).outboxFile((out as { id: string }).id);
+    expect(agentQuestion.schema.parse(JSON.parse(readFileSync(file, "utf-8"))).payload.harness).toBe(harness);
+  });
+
+  it("lets the resolver's host win over the session's host", async () => {
+    const root = temporaryRoot();
+    freshLease(root);
+    const { out } = await run(root, ["--file", questionFile(root)], { CLAUDE_CODE_SESSION_ID: "s1" }, () => "codex");
+    const file = new SessionMailbox({ root, sessionId: "s1" }).outboxFile((out as { id: string }).id);
+    expect(agentQuestion.schema.parse(JSON.parse(readFileSync(file, "utf-8"))).payload.harness).toBe("codex");
+  });
+
+  it("falls to the resolver's own default when the session came from --session", async () => {
+    const root = temporaryRoot();
+    freshLease(root);
+    const seen: unknown[] = [];
+    const { out } = await run(root, ["--file", questionFile(root), "--session", "s1"], {}, (resolution) => {
+      seen.push(resolution);
+      return "codex";
+    });
+    expect(seen).toEqual([{ sessionHost: undefined }]);
+    const file = new SessionMailbox({ root, sessionId: "s1" }).outboxFile((out as { id: string }).id);
+    expect(agentQuestion.schema.parse(JSON.parse(readFileSync(file, "utf-8"))).payload.harness).toBe("codex");
   });
 
   it("writes nothing and names no-reader with no lease or an expired one", async () => {

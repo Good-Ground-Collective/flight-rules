@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { SessionMailbox } from "@good-ground-collective/agentic-communication-standards/mailbox";
 import { Command } from "commander";
 import { z } from "zod";
+import type { HostResolution } from "../../../flight-rules/flight-rules.js";
 import type { NativeHost } from "../../../plugins/native-installation/native-installation.js";
 import { PollingAnswerWaiter, type AnswerWaiter } from "../../answer-waiter/answer-waiter.js";
 import { AskUsageError, ExitCodeError } from "../../errors.js";
@@ -19,7 +20,7 @@ const AskOptionsSchema = z.object({
 });
 
 const AskCommandPropsSchema = z.object({
-  getHost: z.custom<() => NativeHost>((value) => typeof value === "function").describe("The resolved host, which names the harness on the envelope"),
+  getHost: z.custom<(resolution: HostResolution) => NativeHost>((value) => typeof value === "function").describe("The services' host resolver, which names the harness on the envelope"),
   env: z.record(z.string(), z.string().optional()).default(() => process.env),
   home: z.string().default(() => homedir()),
   hostSession: z.custom<HostSession>().default(() => new EnvHostSession()),
@@ -59,7 +60,8 @@ export function createAskCommand(props: AskCommandProps): Command {
       const modes = [options.file, options.wait, options.withdraw].filter((value) => value !== undefined);
       if (modes.length !== 1) throw new AskUsageError("Use exactly one of --file, --wait or --withdraw");
 
-      const sessionId = hostSession.resolve({ flag: options.session, env });
+      const session = hostSession.resolve({ flag: options.session, env });
+      const sessionId = session?.sessionId;
       const root = SessionMailbox.root(env, home);
 
       if (options.wait !== undefined || options.withdraw !== undefined) {
@@ -99,7 +101,7 @@ export function createAskCommand(props: AskCommandProps): Command {
         process.stdout.write(JSON.stringify({ route: fallback, reason: decision.reason }) + "\n");
         return;
       }
-      const id = sender.send({ root, sessionId: sessionId ?? "", harness: harnessByHost[getHost()], question });
+      const id = sender.send({ root, sessionId: sessionId ?? "", harness: harnessByHost[getHost({ sessionHost: session?.host })], question });
       process.stdout.write(JSON.stringify({ route: "mailbox", id }) + "\n");
     });
 }
