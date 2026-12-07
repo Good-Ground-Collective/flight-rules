@@ -1,6 +1,6 @@
 # Human interaction
 
-How a skill asks a person a question, shows them something, and collects what they say. `new` and `break-down-work` follow this document; any skill that talks to a person can.
+How a skill asks a person a question, shows them something, and collects what they say. `new`, `break-down-work`, `execute-work` and `verify-ticket` follow this document; any skill that talks to a person can. `verify-ticket` only shows and never asks or reads comments.
 
 ## The opt-in gate
 
