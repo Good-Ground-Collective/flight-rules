@@ -300,9 +300,7 @@ describe("ReviewEvalScorer", () => {
       "alpha",
       "beta",
     ]);
-    expect(report.cases.map((entry) => entry.union_recall)).toEqual([
-      0.5, 0.5,
-    ]);
+    expect(report.cases.map((entry) => entry.union_recall)).toEqual([0.5, 0.5]);
     expect(report.overall.union_recall).toBe(0.5);
   });
 
@@ -359,6 +357,57 @@ describe("ReviewEvalScorer", () => {
 
     expect(judge.calls).toEqual(["file:200", "file:90"]);
     expect(score.matches.map((match) => match.finding_index)).toEqual([1]);
+  });
+
+  it("offers findings near an also_at anchor, nearest anchor first", async () => {
+    const judge = new SubjectJudge();
+    const scorer = new ReviewEvalScorer({ judge, lineWindow: 3 });
+    const evalCase = makeCase({
+      issues: [
+        {
+          id: "untested",
+          path: "src/a.ts",
+          line: 10,
+          description: "The new branch has no test.",
+          also_at: [{ path: "src/a.test.ts", line: 40 }],
+        },
+      ],
+    });
+
+    const score = await scorer.score(
+      evalCase,
+      makeReview([
+        action("untested", 12),
+        action("x", 41, "src/a.test.ts"),
+        action("x", 90, "src/a.test.ts"),
+        action("x", 40, "src/b.ts"),
+      ]),
+      meta,
+    );
+
+    expect(judge.calls).toEqual(["untested:41", "untested:12"]);
+    expect(score.matches.map((match) => match.finding_index)).toEqual([0]);
+    expect(score.recall).toBe(1);
+  });
+
+  it("offers a finding once when it is near two anchors on one path", async () => {
+    const judge = new SubjectJudge();
+    const scorer = new ReviewEvalScorer({ judge, lineWindow: 3 });
+    const evalCase = makeCase({
+      issues: [
+        {
+          id: "i1",
+          path: "src/a.ts",
+          line: 10,
+          description: "Two places.",
+          also_at: [{ path: "src/a.ts", line: 12 }],
+        },
+      ],
+    });
+
+    await scorer.score(evalCase, makeReview([action("x", 11)]), meta);
+
+    expect(judge.calls).toEqual(["i1:11"]);
   });
 
   it("rejects an empty list instead of returning a NaN mean", () => {

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { EvalCaseSchema } from "./eval-case.schema.js";
-import type { EvalCaseInput, EvalIssue } from "./eval-case.schema.js";
+import type {
+  EvalAnchor,
+  EvalCaseInput,
+  EvalIssue,
+} from "./eval-case.schema.js";
 import type { Judge } from "./judge.js";
 import { ReviewSchema } from "../review.schema.js";
 import type { NewFinding, Review } from "../review.schema.js";
@@ -251,8 +255,7 @@ export class ReviewEvalScorer {
 
   private summary(values: number[]): MetricSummary {
     const parsed = ScoreListSchema.parse(values);
-    const mean =
-      parsed.reduce((sum, value) => sum + value, 0) / parsed.length;
+    const mean = parsed.reduce((sum, value) => sum + value, 0) / parsed.length;
 
     if (parsed.length < 2) {
       return { mean, stddev: 0 };
@@ -303,16 +306,18 @@ export class ReviewEvalScorer {
     const actionable = new Set(this.actionableIndexes(findings));
     const candidates: Candidate[] = [];
 
+    const anchors: EvalAnchor[] = [issue, ...(issue.also_at ?? [])];
+
     findings.forEach((finding, index) => {
-      if (
-        !actionable.has(index) ||
-        claimed.has(index) ||
-        finding.path !== issue.path
-      ) {
+      const onPath = anchors.filter((anchor) => anchor.path === finding.path);
+
+      if (!actionable.has(index) || claimed.has(index) || onPath.length === 0) {
         return;
       }
 
-      const distance = this.distance(issue, finding);
+      const distance = Math.min(
+        ...onPath.map((anchor) => this.distance(anchor, finding)),
+      );
 
       if (distance <= this.lineWindow || finding.line === 0) {
         candidates.push({ index, finding, distance });
@@ -324,8 +329,8 @@ export class ReviewEvalScorer {
     );
   }
 
-  private distance(issue: EvalIssue, finding: NewFinding): number {
-    if (issue.line === 0) {
+  private distance(anchor: EvalAnchor, finding: NewFinding): number {
+    if (anchor.line === 0) {
       return 0;
     }
 
@@ -333,9 +338,9 @@ export class ReviewEvalScorer {
       return Number.MAX_SAFE_INTEGER;
     }
 
-    const issueStart = issue.start_line ?? issue.line;
+    const anchorStart = anchor.start_line ?? anchor.line;
     const findingStart = finding.start_line ?? finding.line;
 
-    return Math.max(0, findingStart - issue.line, issueStart - finding.line);
+    return Math.max(0, findingStart - anchor.line, anchorStart - finding.line);
   }
 }
