@@ -3,7 +3,7 @@ import { type GitExecutor } from "../git/git-executor/git-executor.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
 import { ConfigStore } from "../shared/config-store.js";
-import { type NativeInstallation } from "../plugins/native-installation/native-installation.js";
+import { type NativeHost, type NativeInstallation } from "../plugins/native-installation/native-installation.js";
 import { EvidenceLocation } from "../tasks/evidence/evidence-location.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { type ToolProbe } from "../tasks/tool-probe/tool-probe.js";
@@ -13,8 +13,14 @@ import { type LocalDiscoveryOperations } from "../operations/local-discovery-ope
 import { type ConfigOperationPolicy, type GitConfigOperations } from "../operations/git-config-operations.js";
 import { type ReviewOperations, type ReviewOperationsLaunchProps } from "../operations/review-operations.js";
 import type { TrackerEntityOperations } from "../operations/tracker-entity-operations.js";
+export interface HostResolution {
+    /** The host whose environment supplied the session id; ranks below an explicit host. */
+    sessionHost?: NativeHost | undefined;
+}
 export interface FlightRules {
     installation(): NativeInstallation;
+    /** The explicit host, then the session's host, then the installation's host, then claude. */
+    host(resolution?: HostResolution): NativeHost;
     configPath(): string;
     configStore(): ConfigStore;
     /** The main checkout when the working directory is a linked git worktree. */
@@ -40,12 +46,13 @@ export declare class DefaultFlightRules implements FlightRules {
     private readonly gitEnv;
     private readonly explicitConfigPath;
     private readonly hostSettings;
-    private readonly host;
+    private readonly explicitHost;
     private readonly configWritePolicy;
     private untrackedRoot;
     constructor(props?: FlightRulesProps);
     configPath(): string;
     configStore(): ConfigStore;
+    host(resolution?: HostResolution): NativeHost;
     installation(): NativeInstallation;
     /** Looked up once per instance. */
     mainCheckout(): string | undefined;

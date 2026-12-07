@@ -117,17 +117,17 @@ var require_visit = __commonJS({
     visit2.BREAK = BREAK;
     visit2.SKIP = SKIP2;
     visit2.REMOVE = REMOVE;
-    function visit_(key, node3, visitor, path3) {
-      const ctrl = callVisitor(key, node3, visitor, path3);
+    function visit_(key, node3, visitor, path5) {
+      const ctrl = callVisitor(key, node3, visitor, path5);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path3, ctrl);
-        return visit_(key, ctrl, visitor, path3);
+        replaceNode(key, path5, ctrl);
+        return visit_(key, ctrl, visitor, path5);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node3)) {
-          path3 = Object.freeze(path3.concat(node3));
+          path5 = Object.freeze(path5.concat(node3));
           for (let i = 0; i < node3.items.length; ++i) {
-            const ci = visit_(i, node3.items[i], visitor, path3);
+            const ci = visit_(i, node3.items[i], visitor, path5);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -138,13 +138,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node3)) {
-          path3 = Object.freeze(path3.concat(node3));
-          const ck = visit_("key", node3.key, visitor, path3);
+          path5 = Object.freeze(path5.concat(node3));
+          const ck = visit_("key", node3.key, visitor, path5);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node3.key = null;
-          const cv = visit_("value", node3.value, visitor, path3);
+          const cv = visit_("value", node3.value, visitor, path5);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -165,17 +165,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP2;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node3, visitor, path3) {
-      const ctrl = await callVisitor(key, node3, visitor, path3);
+    async function visitAsync_(key, node3, visitor, path5) {
+      const ctrl = await callVisitor(key, node3, visitor, path5);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path3, ctrl);
-        return visitAsync_(key, ctrl, visitor, path3);
+        replaceNode(key, path5, ctrl);
+        return visitAsync_(key, ctrl, visitor, path5);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node3)) {
-          path3 = Object.freeze(path3.concat(node3));
+          path5 = Object.freeze(path5.concat(node3));
           for (let i = 0; i < node3.items.length; ++i) {
-            const ci = await visitAsync_(i, node3.items[i], visitor, path3);
+            const ci = await visitAsync_(i, node3.items[i], visitor, path5);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -186,13 +186,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node3)) {
-          path3 = Object.freeze(path3.concat(node3));
-          const ck = await visitAsync_("key", node3.key, visitor, path3);
+          path5 = Object.freeze(path5.concat(node3));
+          const ck = await visitAsync_("key", node3.key, visitor, path5);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node3.key = null;
-          const cv = await visitAsync_("value", node3.value, visitor, path3);
+          const cv = await visitAsync_("value", node3.value, visitor, path5);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -219,23 +219,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node3, visitor, path3) {
+    function callVisitor(key, node3, visitor, path5) {
       if (typeof visitor === "function")
-        return visitor(key, node3, path3);
+        return visitor(key, node3, path5);
       if (identity.isMap(node3))
-        return visitor.Map?.(key, node3, path3);
+        return visitor.Map?.(key, node3, path5);
       if (identity.isSeq(node3))
-        return visitor.Seq?.(key, node3, path3);
+        return visitor.Seq?.(key, node3, path5);
       if (identity.isPair(node3))
-        return visitor.Pair?.(key, node3, path3);
+        return visitor.Pair?.(key, node3, path5);
       if (identity.isScalar(node3))
-        return visitor.Scalar?.(key, node3, path3);
+        return visitor.Scalar?.(key, node3, path5);
       if (identity.isAlias(node3))
-        return visitor.Alias?.(key, node3, path3);
+        return visitor.Alias?.(key, node3, path5);
       return void 0;
     }
-    function replaceNode(key, path3, node3) {
-      const parent = path3[path3.length - 1];
+    function replaceNode(key, path5, node3) {
+      const parent = path5[path5.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node3;
       } else if (identity.isPair(parent)) {
@@ -608,8 +608,8 @@ var require_Node = __commonJS({
         };
         const res = toJS.toJS(this, "", ctx);
         if (typeof onAnchor === "function")
-          for (const { count, res: res2 } of ctx.anchors.values())
-            onAnchor(res2, count);
+          for (const { count: count2, res: res2 } of ctx.anchors.values())
+            onAnchor(res2, count2);
         return typeof reviver === "function" ? applyReviver.applyReviver(reviver, { "": res }, "", res) : res;
       }
     };
@@ -715,13 +715,13 @@ var require_Alias = __commonJS({
         const anchor2 = anchors2 && source && anchors2.get(source);
         return anchor2 ? anchor2.count * anchor2.aliasCount : 0;
       } else if (identity.isCollection(node3)) {
-        let count = 0;
+        let count2 = 0;
         for (const item of node3.items) {
           const c = getAliasCount(doc, item, anchors2);
-          if (c > count)
-            count = c;
+          if (c > count2)
+            count2 = c;
         }
-        return count;
+        return count2;
       } else if (identity.isPair(node3)) {
         const kc = getAliasCount(doc, node3.key, anchors2);
         const vc = getAliasCount(doc, node3.value, anchors2);
@@ -845,10 +845,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path3, value) {
+    function collectionFromPath(schema, path5, value) {
       let v = value;
-      for (let i = path3.length - 1; i >= 0; --i) {
-        const k = path3[i];
+      for (let i = path5.length - 1; i >= 0; --i) {
+        const k = path5[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -867,7 +867,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path3) => path3 == null || typeof path3 === "object" && !!path3[Symbol.iterator]().next().done;
+    var isEmptyPath = (path5) => path5 == null || typeof path5 === "object" && !!path5[Symbol.iterator]().next().done;
     var Collection2 = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -897,11 +897,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path3, value) {
-        if (isEmptyPath(path3))
+      addIn(path5, value) {
+        if (isEmptyPath(path5))
           this.add(value);
         else {
-          const [key, ...rest] = path3;
+          const [key, ...rest] = path5;
           const node3 = this.get(key, true);
           if (identity.isCollection(node3))
             node3.addIn(rest, value);
@@ -915,8 +915,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path3) {
-        const [key, ...rest] = path3;
+      deleteIn(path5) {
+        const [key, ...rest] = path5;
         if (rest.length === 0)
           return this.delete(key);
         const node3 = this.get(key, true);
@@ -930,8 +930,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path3, keepScalar) {
-        const [key, ...rest] = path3;
+      getIn(path5, keepScalar) {
+        const [key, ...rest] = path5;
         const node3 = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node3) ? node3.value : node3;
@@ -949,8 +949,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path3) {
-        const [key, ...rest] = path3;
+      hasIn(path5) {
+        const [key, ...rest] = path5;
         if (rest.length === 0)
           return this.has(key);
         const node3 = this.get(key, true);
@@ -960,8 +960,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path3, value) {
-        const [key, ...rest] = path3;
+      setIn(path5, value) {
+        const [key, ...rest] = path5;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3476,9 +3476,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path3, value) {
+      addIn(path5, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path3, value);
+          this.contents.addIn(path5, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3553,14 +3553,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path3) {
-        if (Collection2.isEmptyPath(path3)) {
+      deleteIn(path5) {
+        if (Collection2.isEmptyPath(path5)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path3) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path5) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3575,10 +3575,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path3, keepScalar) {
-        if (Collection2.isEmptyPath(path3))
+      getIn(path5, keepScalar) {
+        if (Collection2.isEmptyPath(path5))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path3, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path5, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3589,10 +3589,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path3) {
-        if (Collection2.isEmptyPath(path3))
+      hasIn(path5) {
+        if (Collection2.isEmptyPath(path5))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path3) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path5) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3609,13 +3609,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path3, value) {
-        if (Collection2.isEmptyPath(path3)) {
+      setIn(path5, value) {
+        if (Collection2.isEmptyPath(path5)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection2.collectionFromPath(this.schema, Array.from(path3), value);
+          this.contents = Collection2.collectionFromPath(this.schema, Array.from(path5), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path3, value);
+          this.contents.setIn(path5, value);
         }
       }
       /**
@@ -3674,8 +3674,8 @@ var require_Document = __commonJS({
         };
         const res = toJS.toJS(this.contents, jsonArg ?? "", ctx);
         if (typeof onAnchor === "function")
-          for (const { count, res: res2 } of ctx.anchors.values())
-            onAnchor(res2, count);
+          for (const { count: count2, res: res2 } of ctx.anchors.values())
+            onAnchor(res2, count2);
         return typeof reviver === "function" ? applyReviver.applyReviver(reviver, { "": res }, "", res) : res;
       }
       /**
@@ -3752,12 +3752,12 @@ var require_errors = __commonJS({
         lineStr = prev + lineStr;
       }
       if (/[^ ]/.test(lineStr)) {
-        let count = 1;
+        let count2 = 1;
         const end = error62.linePos[1];
         if (end?.line === line && end.col > col) {
-          count = Math.max(1, Math.min(end.col - col, 80 - ci));
+          count2 = Math.max(1, Math.min(end.col - col, 80 - ci));
         }
-        const pointer = " ".repeat(ci) + "^".repeat(count);
+        const pointer = " ".repeat(ci) + "^".repeat(count2);
         error62.message += `:
 
 ${lineStr}
@@ -5575,9 +5575,9 @@ var require_cst_visit = __commonJS({
     visit2.BREAK = BREAK;
     visit2.SKIP = SKIP2;
     visit2.REMOVE = REMOVE;
-    visit2.itemAtPath = (cst, path3) => {
+    visit2.itemAtPath = (cst, path5) => {
       let item = cst;
-      for (const [field, index2] of path3) {
+      for (const [field, index2] of path5) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index2];
@@ -5586,23 +5586,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit2.parentCollection = (cst, path3) => {
-      const parent = visit2.itemAtPath(cst, path3.slice(0, -1));
-      const field = path3[path3.length - 1][0];
+    visit2.parentCollection = (cst, path5) => {
+      const parent = visit2.itemAtPath(cst, path5.slice(0, -1));
+      const field = path5[path5.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path3, item, visitor) {
-      let ctrl = visitor(item, path3);
+    function _visit(path5, item, visitor) {
+      let ctrl = visitor(item, path5);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path3.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path5.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5613,10 +5613,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path3);
+            ctrl = ctrl(item, path5);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path3) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path5) : ctrl;
     }
     exports.visit = visit2;
   }
@@ -10478,9 +10478,9 @@ Expecting one of '${allowedValues.join("', '")}'`);
    * @param {string} [path]
    * @return {(string|null|Command)}
    */
-  executableDir(path3) {
-    if (path3 === void 0) return this._executableDir;
-    this._executableDir = path3;
+  executableDir(path5) {
+    if (path5 === void 0) return this._executableDir;
+    this._executableDir = path5;
     return this;
   }
   /**
@@ -11555,10 +11555,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path3) {
-  if (!path3)
+function getElementAtPath(obj, path5) {
+  if (!path5)
     return obj;
-  return path3.reduce((acc, key) => acc?.[key], obj);
+  return path5.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -11898,11 +11898,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path3, issues) {
+function prefixIssues(path5, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path3);
+    iss.path.unshift(path5);
     return iss;
   });
 }
@@ -11953,14 +11953,14 @@ function codePointLength(str) {
   const units = str.length;
   if (!highSurrogate.test(str))
     return units;
-  let count = units;
+  let count2 = units;
   for (let i = 0; i < units - 1; i++) {
     if ((str.charCodeAt(i) & 64512) === 55296 && (str.charCodeAt(i + 1) & 64512) === 56320) {
-      count--;
+      count2--;
       i++;
     }
   }
-  return count;
+  return count2;
 }
 function getLengthableOrigin(input2) {
   if (Array.isArray(input2))
@@ -12356,16 +12356,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path3 = []) => {
+  const processError = (error63, path5 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path3, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path3, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12404,17 +12404,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path3 = []) => {
+  const processError = (error63, path5 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path3, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path3, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12453,8 +12453,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path3 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path3) {
+  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path5) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -15916,23 +15916,23 @@ function isRecursiveSchema(inst) {
   return isRecursive(inst, /* @__PURE__ */ new Set(), true) !== NONE;
 }
 function bucketFor(state, inst) {
-  let bucket2 = state.buckets.get(inst);
-  if (!bucket2) {
-    bucket2 = /* @__PURE__ */ new WeakMap();
-    state.buckets.set(inst, bucket2);
+  let bucket3 = state.buckets.get(inst);
+  if (!bucket3) {
+    bucket3 = /* @__PURE__ */ new WeakMap();
+    state.buckets.set(inst, bucket3);
   }
-  return bucket2;
+  return bucket3;
 }
 var handoff;
 var open = [];
 var memo = {
   alloc(_inst, payload, empty2) {
-    const bucket2 = handoff;
-    if (!bucket2)
+    const bucket3 = handoff;
+    if (!bucket3)
       return empty2;
     handoff = void 0;
     const entry = { value: empty2, issues: null };
-    bucket2.set(payload.value, entry);
+    bucket3.set(payload.value, entry);
     open.push(entry);
     return empty2;
   },
@@ -15982,15 +15982,15 @@ var memo = {
           state = { buckets: /* @__PURE__ */ new WeakMap(), backEdges: void 0 };
           ctx[STATE] = state;
         }
-        let bucket2;
+        let bucket3;
         if (lastCtx === ctx) {
-          bucket2 = lastBucket;
+          bucket3 = lastBucket;
         } else {
-          bucket2 = bucketFor(state, inst);
+          bucket3 = bucketFor(state, inst);
           lastCtx = ctx;
-          lastBucket = bucket2;
+          lastBucket = bucket3;
         }
-        const hit = bucket2.get(input2);
+        const hit = bucket3.get(input2);
         if (hit) {
           payload.value = hit.value;
           if (hit.issues) {
@@ -16003,7 +16003,7 @@ var memo = {
           }
           return payload;
         }
-        handoff = bucket2;
+        handoff = bucket3;
         const depth = open.length;
         const result = base(payload, ctx);
         handoff = void 0;
@@ -16323,8 +16323,8 @@ function az_default() {
 }
 
 // node_modules/zod/v4/locales/be.js
-function getBelarusianPlural(count, one2, few, many) {
-  const absCount = Math.abs(count);
+function getBelarusianPlural(count2, one2, few, many) {
+  const absCount = Math.abs(count2);
   const lastDigit = absCount % 10;
   const lastTwoDigits = absCount % 100;
   if (lastTwoDigits >= 11 && lastTwoDigits <= 19) {
@@ -18950,8 +18950,8 @@ function hu_default() {
 }
 
 // node_modules/zod/v4/locales/hy.js
-function getArmenianPlural(count, one2, many) {
-  return Math.abs(count) === 1 ? one2 : many;
+function getArmenianPlural(count2, one2, many) {
+  return Math.abs(count2) === 1 ? one2 : many;
 }
 function withDefiniteArticle(word) {
   if (!word)
@@ -21667,8 +21667,8 @@ function ro_default() {
 }
 
 // node_modules/zod/v4/locales/ru.js
-function getRussianPlural(count, one2, few, many) {
-  const absCount = Math.abs(count);
+function getRussianPlural(count2, one2, few, many) {
+  const absCount = Math.abs(count2);
   const lastDigit = absCount % 10;
   const lastTwoDigits = absCount % 100;
   if (lastTwoDigits >= 11 && lastTwoDigits <= 19) {
@@ -29548,13 +29548,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path3 = ref.slice(1).split("/").filter(Boolean);
-  if (path3.length === 0) {
+  const path5 = ref.slice(1).split("/").filter(Boolean);
+  if (path5.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path3[0] === defsKey) {
-    const key = path3[1] === void 0 ? void 0 : decodeJSONPointerSegment(path3[1]);
+  if (path5[0] === defsKey) {
+    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -30450,11 +30450,11 @@ var FileDocResolver = class _FileDocResolver {
     if (!DocIdSchema.safeParse(id).success) {
       throw new InvalidDocIdError("Invalid doc id \u2014 use lowercase letters, digits, and single hyphens");
     }
-    const path3 = join(this.docsDir, `${id}.md`);
-    if (!existsSync(path3) || !statSync(path3).isFile()) {
+    const path5 = join(this.docsDir, `${id}.md`);
+    if (!existsSync(path5) || !statSync(path5).isFile()) {
       throw new DocNotFoundError({ id, available: this.list() });
     }
-    const realPath = realpathSync(path3);
+    const realPath = realpathSync(path5);
     if (!realPath.startsWith(`${realpathSync(this.docsDir)}${sep}`)) {
       throw new DocNotFoundError({ id, available: this.list() });
     }
@@ -30670,7 +30670,7 @@ var NodeGitExecutor = class {
   }
   async unmergedPaths() {
     const { stdout } = await this.run(["diff", "--name-only", "--diff-filter=U"]);
-    return stdout.split("\n").filter((path3) => path3 !== "");
+    return stdout.split("\n").filter((path5) => path5 !== "");
   }
   async conflictMessage(ref) {
     const unmerged = await this.unmergedPaths();
@@ -31186,9 +31186,9 @@ var DefaultPullRequestBuilder = class {
    * bare URL when only a URL is, and nothing when neither is — so the section
    * is omitted rather than rendered empty.
    */
-  renderTicketLink(ticketId, ticketUrl) {
-    if (ticketId !== void 0 && ticketUrl !== void 0) return `[${ticketId}](${ticketUrl})`;
-    if (ticketId !== void 0) return ticketId;
+  renderTicketLink(ticketId2, ticketUrl) {
+    if (ticketId2 !== void 0 && ticketUrl !== void 0) return `[${ticketId2}](${ticketUrl})`;
+    if (ticketId2 !== void 0) return ticketId2;
     if (ticketUrl !== void 0) return ticketUrl;
     return void 0;
   }
@@ -32058,11 +32058,11 @@ function getRfcDir(config2, cwd) {
   return join3(cwd, "rfcs");
 }
 var NodePathProbe = class {
-  isFile(path3) {
-    return existsSync2(path3) && statSync2(path3, { throwIfNoEntry: false })?.isFile() === true;
+  isFile(path5) {
+    return existsSync2(path5) && statSync2(path5, { throwIfNoEntry: false })?.isFile() === true;
   }
-  isDirectory(path3) {
-    return existsSync2(path3) && statSync2(path3, { throwIfNoEntry: false })?.isDirectory() === true;
+  isDirectory(path5) {
+    return existsSync2(path5) && statSync2(path5, { throwIfNoEntry: false })?.isDirectory() === true;
   }
 };
 var nodePathProbe = new NodePathProbe();
@@ -32073,10 +32073,10 @@ function resolveConfigPath(cwd, override, probe = nodePathProbe, host = "claude"
   const claudePath = resolve2(cwd, ".claude", "flight-rules.local.md");
   const agentsPath = resolve2(cwd, ".agents", "flight-rules.local.md");
   const candidates = [claudePath, agentsPath];
-  const existing = candidates.find((path3) => probe.isFile(path3));
+  const existing = candidates.find((path5) => probe.isFile(path5));
   if (existing !== void 0) return existing;
   if (host === "codex") return agentsPath;
-  return candidates.find((path3) => probe.isDirectory(dirname2(path3))) ?? claudePath;
+  return candidates.find((path5) => probe.isDirectory(dirname2(path5))) ?? claudePath;
 }
 function getQaRecipePath(config2, configPath) {
   const recipe = config2.qaRecipe ?? "flight-rules.qa.md";
@@ -32116,21 +32116,21 @@ var ClaudeSettingsSource = class {
     }
   }
   read(scope) {
-    const path3 = this.pathFor(scope);
-    if (!existsSync3(path3)) return void 0;
-    const settings = this.parse(path3, readFileSync3(path3, "utf-8"));
+    const path5 = this.pathFor(scope);
+    if (!existsSync3(path5)) return void 0;
+    const settings = this.parse(path5, readFileSync3(path5, "utf-8"));
     const key = this.pluginKey(settings);
     return key === void 0 ? void 0 : settings.pluginConfigs?.[key]?.options;
   }
   write(scope, update) {
-    const path3 = this.pathFor(scope);
-    const settings = existsSync3(path3) ? this.parse(path3, readFileSync3(path3, "utf-8")) : {};
+    const path5 = this.pathFor(scope);
+    const settings = existsSync3(path5) ? this.parse(path5, readFileSync3(path5, "utf-8")) : {};
     const key = this.pluginKey(settings) ?? pluginId;
     const pluginConfigs = { ...settings.pluginConfigs };
     const entry = pluginConfigs[key] ?? {};
     pluginConfigs[key] = { ...entry, options: update(entry.options ?? {}) };
-    mkdirSync(dirname3(path3), { recursive: true });
-    writeFileSync(path3, `${JSON.stringify({ ...settings, pluginConfigs }, null, 2)}
+    mkdirSync(dirname3(path5), { recursive: true });
+    writeFileSync(path5, `${JSON.stringify({ ...settings, pluginConfigs }, null, 2)}
 `);
   }
   hint() {
@@ -32142,12 +32142,12 @@ var ClaudeSettingsSource = class {
     if (this.untrackedCwd === void 0 || existsSync3(here)) return here;
     return join4(this.untrackedCwd, ".claude", "settings.local.json");
   }
-  parse(path3, contents) {
+  parse(path5, contents) {
     let json2;
     try {
       json2 = JSON.parse(contents);
     } catch (err) {
-      throw new Error(`${path3} is not valid JSON`, { cause: err });
+      throw new Error(`${path5} is not valid JSON`, { cause: err });
     }
     return SettingsSchema.parse(json2);
   }
@@ -32179,23 +32179,23 @@ var NeutralSettingsSource = class {
   pathFor(scope) {
     if (scope === "user") return join5(this.props.home, ".agents", "flight-rules.settings.json");
     if (scope === "project") return join5(this.props.cwd, ".agents", "flight-rules.settings.json");
-    const path3 = join5(this.props.cwd, ".agents", "flight-rules.settings.local.json");
-    return this.props.untrackedCwd === void 0 || existsSync4(path3) ? path3 : join5(this.props.untrackedCwd, ".agents", "flight-rules.settings.local.json");
+    const path5 = join5(this.props.cwd, ".agents", "flight-rules.settings.local.json");
+    return this.props.untrackedCwd === void 0 || existsSync4(path5) ? path5 : join5(this.props.untrackedCwd, ".agents", "flight-rules.settings.local.json");
   }
   read(scope) {
-    const path3 = this.pathFor(scope);
-    if (!existsSync4(path3)) return void 0;
+    const path5 = this.pathFor(scope);
+    if (!existsSync4(path5)) return void 0;
     try {
-      return SettingsSchema2.parse(JSON.parse(readFileSync4(path3, "utf8")));
+      return SettingsSchema2.parse(JSON.parse(readFileSync4(path5, "utf8")));
     } catch (cause) {
-      throw new InvalidSettingsError(`Invalid flight-rules settings object at ${path3}`, { cause });
+      throw new InvalidSettingsError(`Invalid flight-rules settings object at ${path5}`, { cause });
     }
   }
   write(scope, update) {
     const values = SettingsSchema2.parse(update(this.read(scope) ?? {}));
-    const path3 = this.pathFor(scope);
-    mkdirSync2(dirname4(path3), { recursive: true });
-    writeFileSync2(path3, `${JSON.stringify(values, null, 2)}
+    const path5 = this.pathFor(scope);
+    mkdirSync2(dirname4(path5), { recursive: true });
+    writeFileSync2(path5, `${JSON.stringify(values, null, 2)}
 `);
   }
   hint() {
@@ -32268,8 +32268,8 @@ var FileNativeInstallation = class _FileNativeInstallation {
     this.props = PropsSchema2.parse({ ...props, env: props.env === void 0 ? void 0 : { ...props.env } });
   }
   host() {
-    const path3 = join6(this.props.root, "flight-rules-install.json");
-    return existsSync5(path3) ? this.manifest(this.props.root).host : void 0;
+    const path5 = join6(this.props.root, "flight-rules-install.json");
+    return existsSync5(path5) ? this.manifest(this.props.root).host : void 0;
   }
   status(scope) {
     const selected = AgentInstallScopeSchema.parse(scope);
@@ -32283,10 +32283,10 @@ var FileNativeInstallation = class _FileNativeInstallation {
       if (!existsSync5(source) || !lstatSync(source).isFile() || this.hash(readFileSync5(source)) !== agent.sha256) {
         throw new NativeInstallationError(`Bundled registration is missing or changed: ${source}. Rebuild or reinstall the Codex plugin.`);
       }
-      const path3 = join6(directory, `${agent.name}.toml`);
-      this.assertRegularPath(path3);
-      const status = !existsSync5(path3) ? "missing" : lstatSync(path3).isFile() && this.hash(readFileSync5(path3)) === agent.sha256 ? "present" : "conflict";
-      return { name: agent.name, path: path3, status };
+      const path5 = join6(directory, `${agent.name}.toml`);
+      this.assertRegularPath(path5);
+      const status = !existsSync5(path5) ? "missing" : lstatSync(path5).isFile() && this.hash(readFileSync5(path5)) === agent.sha256 ? "present" : "conflict";
+      return { name: agent.name, path: path5, status };
     });
     return {
       host: "codex",
@@ -32329,8 +32329,8 @@ var FileNativeInstallation = class _FileNativeInstallation {
   hash(contents) {
     return createHash2("sha256").update(contents).digest("hex");
   }
-  assertRegularPath(path3) {
-    let current = resolve3(path3);
+  assertRegularPath(path5) {
+    let current = resolve3(path5);
     const anchors = [this.props.cwd, this.props.home, this.props.env["CODEX_HOME"], this.props.root].filter((anchor2) => anchor2 !== void 0).map((anchor2) => resolve3(anchor2));
     while (!anchors.includes(current) && dirname5(current) !== current) {
       try {
@@ -32454,7 +32454,7 @@ var ConfigStore = class {
     return {
       values,
       sources,
-      layers: layers.map(({ scope, path: path3, present }) => ({ scope, path: path3, present }))
+      layers: layers.map(({ scope, path: path5, present }) => ({ scope, path: path5, present }))
     };
   }
   layer(layers, scope) {
@@ -32463,25 +32463,25 @@ var ConfigStore = class {
     return found;
   }
   readLayer(scope) {
-    const path3 = this.pathFor(scope);
+    const path5 = this.pathFor(scope);
     if (scope === "file") {
-      if (!existsSync6(path3)) return { scope, path: path3, present: false, values: {} };
-      return { scope, path: path3, present: true, values: parseFrontmatter(readFileSync6(path3, "utf-8")) };
+      if (!existsSync6(path5)) return { scope, path: path5, present: false, values: {} };
+      return { scope, path: path5, present: true, values: parseFrontmatter(readFileSync6(path5, "utf-8")) };
     }
     const values = this.hostSettings.read(scope);
-    return { scope, path: path3, present: values !== void 0, values: values ?? {} };
+    return { scope, path: path5, present: values !== void 0, values: values ?? {} };
   }
   write(scope, update) {
     if (scope !== "file") {
       this.hostSettings.write(scope, update);
       return;
     }
-    const path3 = this.filePath();
-    const contents = existsSync6(path3) ? readFileSync6(path3, "utf-8") : void 0;
-    mkdirSync4(dirname6(path3), { recursive: true });
+    const path5 = this.filePath();
+    const contents = existsSync6(path5) ? readFileSync6(path5, "utf-8") : void 0;
+    mkdirSync4(dirname6(path5), { recursive: true });
     const values = update(contents === void 0 ? {} : parseFrontmatter(contents));
     const body = contents?.replace(/^---\n[\s\S]*?\n---\n?/, "") ?? "";
-    writeFileSync4(path3, `${this.toFrontmatter(values)}${body}`);
+    writeFileSync4(path5, `${this.toFrontmatter(values)}${body}`);
   }
   toFrontmatter(values) {
     const lines = Object.entries(values).flatMap(
@@ -32551,12 +32551,12 @@ var EvidenceLocation = class {
     if (ticket.trim() === "" || /[/\\]|\.\./.test(ticket)) {
       throw new Error(`invalid ticket id "${ticket}" for an evidence directory`);
     }
-    const path3 = join7(dirname8(resolveConfigPath(this.root, void 0)), "evidence", ticket);
-    return { path: path3, gitignored: this.isIgnored(path3) };
+    const path5 = join7(dirname8(resolveConfigPath(this.root, void 0)), "evidence", ticket);
+    return { path: path5, gitignored: this.isIgnored(path5) };
   }
-  isIgnored(path3) {
+  isIgnored(path5) {
     try {
-      this.execFileSync("git", ["check-ignore", "-q", "--no-index", path3], this.root);
+      this.execFileSync("git", ["check-ignore", "-q", "--no-index", path5], this.root);
       return true;
     } catch (err) {
       return typeof err === "object" && err !== null && "status" in err && err.status === 1 ? false : null;
@@ -34064,17 +34064,17 @@ function requestLog(octokit) {
     octokit.log.debug("request", options);
     const start = Date.now();
     const requestOptions = octokit.request.endpoint.parse(options);
-    const path3 = requestOptions.url.replace(options.baseUrl, "");
+    const path5 = requestOptions.url.replace(options.baseUrl, "");
     return request2(options).then((response) => {
       const requestId = response.headers["x-github-request-id"];
       octokit.log.info(
-        `${requestOptions.method} ${path3} - ${response.status} with id ${requestId} in ${Date.now() - start}ms`
+        `${requestOptions.method} ${path5} - ${response.status} with id ${requestId} in ${Date.now() - start}ms`
       );
       return response;
     }).catch((error62) => {
       const requestId = error62.response?.headers["x-github-request-id"] || "UNKNOWN";
       octokit.log.error(
-        `${requestOptions.method} ${path3} - ${error62.status} with id ${requestId} in ${Date.now() - start}ms`
+        `${requestOptions.method} ${path5} - ${error62.status} with id ${requestId} in ${Date.now() - start}ms`
       );
       throw error62;
     });
@@ -37102,9 +37102,9 @@ var GitHubTaskTracker = class {
     );
     return this.mapTicket(issueResponse.data, commentsResponse.data, blockedBy, blocking, metadata);
   }
-  async linkTicketToEpic(ticketId, epicId) {
+  async linkTicketToEpic(ticketId2, epicId) {
     const epicNumber = parseInt(epicId, 10);
-    const ticketNumber = parseInt(ticketId, 10);
+    const ticketNumber = parseInt(ticketId2, 10);
     const existing = await this.octokit.request(
       "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
       { owner: this.owner, repo: this.repo, issue_number: epicNumber }
@@ -37119,14 +37119,14 @@ var GitHubTaskTracker = class {
       sub_issue_id: subIssueId
     });
   }
-  async getTicketEpicId(ticketId) {
+  async getTicketEpicId(ticketId2) {
     try {
       const { data } = await this.octokit.request(
         "GET /repos/{owner}/{repo}/issues/{issue_number}/parent",
         {
           owner: this.owner,
           repo: this.repo,
-          issue_number: parseInt(ticketId, 10)
+          issue_number: parseInt(ticketId2, 10)
         }
       );
       return String(IssueRefSchema.parse(data).number);
@@ -37135,9 +37135,9 @@ var GitHubTaskTracker = class {
       throw error62;
     }
   }
-  async blockTicket(ticketId, blockedById) {
-    if (ticketId === blockedById) throw new Error("a ticket cannot block itself");
-    const ticketNumber = parseInt(ticketId, 10);
+  async blockTicket(ticketId2, blockedById) {
+    if (ticketId2 === blockedById) throw new Error("a ticket cannot block itself");
+    const ticketNumber = parseInt(ticketId2, 10);
     const blockerNumber = parseInt(blockedById, 10);
     const existing = await this.octokit.request(
       "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
@@ -37151,16 +37151,16 @@ var GitHubTaskTracker = class {
       { owner: this.owner, repo: this.repo, issue_number: ticketNumber, issue_id: issueId }
     );
   }
-  async unblockTicket(ticketId, blockedById) {
-    const ticketNumber = parseInt(ticketId, 10);
+  async unblockTicket(ticketId2, blockedById) {
+    const ticketNumber = parseInt(ticketId2, 10);
     const issueId = await this.resolveIssueId(parseInt(blockedById, 10));
     await this.octokit.request(
       "DELETE /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by/{issue_id}",
       { owner: this.owner, repo: this.repo, issue_number: ticketNumber, issue_id: issueId }
     );
   }
-  async transitionTicket(ticketId, status) {
-    const issueNumber = parseInt(ticketId, 10);
+  async transitionTicket(ticketId2, status) {
+    const issueNumber = parseInt(ticketId2, 10);
     const slug = `status:${status.trim().toLowerCase().replace(/\s+/g, "-")}`;
     const existing = await this.statusLabelNames();
     const label = existing.find((name) => name.toLowerCase() === slug) ?? slug;
@@ -37195,20 +37195,20 @@ var GitHubTaskTracker = class {
    * `status:<slug>` — so a generic label write could silently change a
    * ticket's size or status. Label lifecycle writes are Jira-only.
    */
-  addLabel(ticketId, label) {
+  addLabel(ticketId2, label) {
     return Promise.reject(
       new UnsupportedTrackerOperationError({
         tracker: "GitHub",
-        operation: `adding the label "${label}" to issue #${ticketId}`,
+        operation: `adding the label "${label}" to issue #${ticketId2}`,
         remedy: "GitHub labels encode issue size and status and are owned by the tracker; use --tracker jira"
       })
     );
   }
-  removeLabel(ticketId, label) {
+  removeLabel(ticketId2, label) {
     return Promise.reject(
       new UnsupportedTrackerOperationError({
         tracker: "GitHub",
-        operation: `removing the label "${label}" from issue #${ticketId}`,
+        operation: `removing the label "${label}" from issue #${ticketId2}`,
         remedy: "GitHub labels encode issue size and status and are owned by the tracker; use --tracker jira"
       })
     );
@@ -37227,8 +37227,8 @@ var GitHubTaskTracker = class {
       body: this.bodyMetadata.splice(data.body ?? "", patch)
     });
   }
-  async updateTicketMetadata(ticketId, patch) {
-    const issueNumber = parseInt(ticketId, 10);
+  async updateTicketMetadata(ticketId2, patch) {
+    const issueNumber = parseInt(ticketId2, 10);
     const { data } = await this.octokit.rest.issues.get({
       owner: this.owner,
       repo: this.repo,
@@ -37249,12 +37249,12 @@ var GitHubTaskTracker = class {
       throw new TaskTrackerPartialWriteError({ id: epicId, cause });
     }
   }
-  async updateTicketDescription(ticketId, input2) {
-    await this.replaceIssueBody(ticketId, "ticket", input2);
+  async updateTicketDescription(ticketId2, input2) {
+    await this.replaceIssueBody(ticketId2, "ticket", input2);
     try {
-      return await this.getTicket(ticketId);
+      return await this.getTicket(ticketId2);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: ticketId, cause });
+      throw new TaskTrackerPartialWriteError({ id: ticketId2, cause });
     }
   }
   async updateInitiativeDescription(initiativeId, input2) {
@@ -37455,10 +37455,10 @@ var GitHubTaskTracker = class {
     };
   }
   // eslint-disable-next-line preflight/no-throw-helpers -- a capability stub's whole body is the throw
-  async addAttachment(ticketId, filePath) {
+  async addAttachment(ticketId2, filePath) {
     throw new UnsupportedTrackerOperationError({
       tracker: "GitHub",
-      operation: `attaching ${filePath} to issue #${ticketId}`,
+      operation: `attaching ${filePath} to issue #${ticketId2}`,
       remedy: "GitHub issues have no attachment API; use --tracker jira, or gh --attach for pull requests"
     });
   }
@@ -37687,8 +37687,8 @@ var JiraClient = class {
     this.baseUrl = `https://${config2.host}/rest/api/3`;
     this.authHeader = `Basic ${Buffer.from(`${config2.email}:${config2.token}`).toString("base64")}`;
   }
-  async request(method, path3, body, params, signal) {
-    const url2 = new URL(`${this.baseUrl}${path3}`);
+  async request(method, path5, body, params, signal) {
+    const url2 = new URL(`${this.baseUrl}${path5}`);
     if (params) Object.entries(params).forEach(([k, v]) => url2.searchParams.set(k, String(v)));
     const res = await this.fetchWithRetry(url2.toString(), {
       method,
@@ -37706,10 +37706,10 @@ var JiraClient = class {
    * `X-Atlassian-Token: no-check` XSRF opt-out, and `Content-Type` is left unset so undici
    * writes the multipart boundary itself — setting it by hand would drop the boundary.
    */
-  async upload(path3, files) {
+  async upload(path5, files) {
     const form = new FormData();
     files.forEach((file2) => form.append("file", file2, file2.name));
-    const res = await this.fetchWithRetry(`${this.baseUrl}${path3}`, {
+    const res = await this.fetchWithRetry(`${this.baseUrl}${path5}`, {
       method: "POST",
       headers: {
         Authorization: this.authHeader,
@@ -37728,8 +37728,8 @@ var JiraClient = class {
    * real 3xx (not an opaque redirect) under `redirect: 'manual'`, so the status and header are
    * readable; a 3xx leaves `res.ok` false, hence the explicit redirect-status allowance.
    */
-  async locationFor(path3) {
-    const res = await this.fetchWithRetry(`${this.baseUrl}${path3}`, {
+  async locationFor(path5) {
+    const res = await this.fetchWithRetry(`${this.baseUrl}${path5}`, {
       method: "GET",
       headers: { Authorization: this.authHeader },
       redirect: "manual"
@@ -37738,7 +37738,7 @@ var JiraClient = class {
     const location = res.headers.get("location");
     await res.body?.cancel();
     if (location === null) {
-      throw new JiraApiError(res.status, [`Jira returned no Location header for ${path3}`], {});
+      throw new JiraApiError(res.status, [`Jira returned no Location header for ${path5}`], {});
     }
     return location;
   }
@@ -37784,8 +37784,8 @@ var ConfluenceClient = class {
     this.legacyBaseUrl = `${this.siteBaseUrl}/rest/api`;
     this.authHeader = `Basic ${Buffer.from(`${config2.email}:${config2.token}`).toString("base64")}`;
   }
-  async request(method, path3, body, params) {
-    const url2 = new URL(`${this.baseUrl}${path3}`);
+  async request(method, path5, body, params) {
+    const url2 = new URL(`${this.baseUrl}${path5}`);
     if (params) Object.entries(params).forEach(([k, v]) => url2.searchParams.set(k, String(v)));
     const res = await this.fetchWithRetry(url2.toString(), {
       method,
@@ -37802,10 +37802,10 @@ var ConfluenceClient = class {
    * `/rest/api` path, which demands the `X-Atlassian-Token: no-check` XSRF opt-out; `Content-Type`
    * is left unset so undici writes the multipart boundary itself.
    */
-  async upload(path3, files) {
+  async upload(path5, files) {
     const form = new FormData();
     files.forEach((file2) => form.append("file", file2, file2.name));
-    const res = await this.fetchWithRetry(`${this.legacyBaseUrl}${path3}`, {
+    const res = await this.fetchWithRetry(`${this.legacyBaseUrl}${path5}`, {
       method: "PUT",
       headers: {
         Authorization: this.authHeader,
@@ -41290,9 +41290,9 @@ var SpliceBuffer = class {
    *   Any removed items.
    */
   splice(start, deleteCount, items) {
-    const count = deleteCount || 0;
+    const count2 = deleteCount || 0;
     this.setCursor(Math.trunc(start));
-    const removed = this.right.splice(this.right.length - count, Number.POSITIVE_INFINITY);
+    const removed = this.right.splice(this.right.length - count2, Number.POSITIVE_INFINITY);
     if (items) chunkedPush(this.left, items);
     return removed.reverse();
   }
@@ -41864,7 +41864,7 @@ var titleBefore = {
 };
 function tokenizeDefinition(effects, ok3, nok) {
   const self = this;
-  let identifier;
+  let identifier2;
   return start;
   function start(code2) {
     effects.enter("definition");
@@ -41883,7 +41883,7 @@ function tokenizeDefinition(effects, ok3, nok) {
     )(code2);
   }
   function labelAfter(code2) {
-    identifier = normalizeIdentifier(self.sliceSerialize(self.events[self.events.length - 1][1]).slice(1, -1));
+    identifier2 = normalizeIdentifier(self.sliceSerialize(self.events[self.events.length - 1][1]).slice(1, -1));
     if (code2 === 58) {
       effects.enter("definitionMarker");
       effects.consume(code2);
@@ -41917,7 +41917,7 @@ function tokenizeDefinition(effects, ok3, nok) {
   function afterWhitespace(code2) {
     if (code2 === null || markdownLineEnding(code2)) {
       effects.exit("definition");
-      self.parser.defined.push(identifier);
+      self.parser.defined.push(identifier2);
       return ok3(code2);
     }
     return nok(code2);
@@ -44804,13 +44804,13 @@ function ccount(value, character) {
   if (typeof character !== "string") {
     throw new TypeError("Expected character");
   }
-  let count = 0;
+  let count2 = 0;
   let index2 = source.indexOf(character);
   while (index2 !== -1) {
-    count++;
+    count2++;
     index2 = source.indexOf(character, index2 + character.length);
   }
-  return count;
+  return count2;
 }
 
 // node_modules/devlop/lib/default.js
@@ -45160,7 +45160,7 @@ function transformGfmAutolinkLiterals(tree) {
     { ignore: ["link", "linkReference"] }
   );
 }
-function findUrl(_, protocol, domain3, path3, match) {
+function findUrl(_, protocol, domain3, path5, match) {
   let prefix = "";
   if (!previous2(match)) {
     return false;
@@ -45173,7 +45173,7 @@ function findUrl(_, protocol, domain3, path3, match) {
   if (!isCorrectDomain(domain3)) {
     return false;
   }
-  const parts = splitUrl(domain3 + path3);
+  const parts = splitUrl(domain3 + path5);
   if (!parts[0]) return false;
   const result = {
     type: "link",
@@ -45984,7 +45984,7 @@ function tokenizeGfmFootnoteCall(effects, ok3, nok) {
 function tokenizeDefinitionStart(effects, ok3, nok) {
   const self = this;
   const defined = self.parser.gfmFootnotes || (self.parser.gfmFootnotes = []);
-  let identifier;
+  let identifier2;
   let size = 0;
   let data;
   return start;
@@ -46020,7 +46020,7 @@ function tokenizeDefinitionStart(effects, ok3, nok) {
     if (code2 === 93) {
       effects.exit("chunkString");
       const token = effects.exit("gfmFootnoteDefinitionLabelString");
-      identifier = normalizeIdentifier(self.sliceSerialize(token));
+      identifier2 = normalizeIdentifier(self.sliceSerialize(token));
       effects.enter("gfmFootnoteDefinitionLabelMarker");
       effects.consume(code2);
       effects.exit("gfmFootnoteDefinitionLabelMarker");
@@ -46047,8 +46047,8 @@ function tokenizeDefinitionStart(effects, ok3, nok) {
       effects.enter("definitionMarker");
       effects.consume(code2);
       effects.exit("definitionMarker");
-      if (!defined.includes(identifier)) {
-        defined.push(identifier);
+      if (!defined.includes(identifier2)) {
+        defined.push(identifier2);
       }
       return factorySpace(effects, whitespaceAfter, "gfmFootnoteDefinitionWhitespace");
     }
@@ -46921,8 +46921,8 @@ var LayeredBodyAdfConverter = class {
   }
   /** Looks up a target's basename as an OWN entry, so inherited names (`constructor`, `__proto__`) never resolve. */
   mediaByName(target, media) {
-    const basename7 = target.slice(target.lastIndexOf("/") + 1);
-    return Object.hasOwn(media, basename7) ? media[basename7] : void 0;
+    const basename8 = target.slice(target.lastIndexOf("/") + 1);
+    return Object.hasOwn(media, basename8) ? media[basename8] : void 0;
   }
   /** The ADF block type an mdast node maps to, or `''` when it only degrades to literal text. */
   adfType(node3) {
@@ -47230,13 +47230,13 @@ var LayeredBodyAdfConverter = class {
   }
   /** Non-overlapping occurrences of `needle` in `haystack`. */
   countOccurrences(haystack, needle) {
-    let count = 0;
+    let count2 = 0;
     let from = 0;
     for (let at = haystack.indexOf(needle, from); at !== -1; at = haystack.indexOf(needle, from)) {
-      count++;
+      count2++;
       from = at + needle.length;
     }
-    return count;
+    return count2;
   }
   /**
    * The original source-space split, kept for the rare text node where the decoded
@@ -47896,23 +47896,23 @@ var JiraTaskTracker = class {
     ]);
     return this.mapTicket(issue2, blocksLinkType);
   }
-  async linkTicketToEpic(ticketId, epicId) {
-    const issue2 = await this.client.request("GET", `/issue/${ticketId}`, void 0, {
+  async linkTicketToEpic(ticketId2, epicId) {
+    const issue2 = await this.client.request("GET", `/issue/${ticketId2}`, void 0, {
       fields: "parent"
     });
     if (issue2.fields.parent?.key === epicId) return;
-    await this.client.request("PUT", `/issue/${ticketId}`, { fields: { parent: { key: epicId } } });
+    await this.client.request("PUT", `/issue/${ticketId2}`, { fields: { parent: { key: epicId } } });
   }
-  async getTicketEpicId(ticketId) {
-    const issue2 = await this.client.request("GET", `/issue/${ticketId}`, void 0, {
+  async getTicketEpicId(ticketId2) {
+    const issue2 = await this.client.request("GET", `/issue/${ticketId2}`, void 0, {
       fields: "parent"
     });
     return issue2.fields.parent?.key ?? null;
   }
-  async blockTicket(ticketId, blockedById) {
-    if (ticketId === blockedById) throw new Error("a ticket cannot block itself");
+  async blockTicket(ticketId2, blockedById) {
+    if (ticketId2 === blockedById) throw new Error("a ticket cannot block itself");
     const blocksLinkType = await this.resolveBlocksLinkType();
-    const links = await this.issueLinks(ticketId);
+    const links = await this.issueLinks(ticketId2);
     const alreadyBlocked = links.some(
       (link) => link.type.name === blocksLinkType && link.inwardIssue?.key === blockedById
     );
@@ -47920,56 +47920,56 @@ var JiraTaskTracker = class {
     await this.client.request("POST", "/issueLink", {
       type: { name: blocksLinkType },
       inwardIssue: { key: blockedById },
-      outwardIssue: { key: ticketId }
+      outwardIssue: { key: ticketId2 }
     });
   }
-  async unblockTicket(ticketId, blockedById) {
+  async unblockTicket(ticketId2, blockedById) {
     const blocksLinkType = await this.resolveBlocksLinkType();
-    const links = await this.issueLinks(ticketId);
+    const links = await this.issueLinks(ticketId2);
     const link = links.find(
       (candidate) => candidate.type.name === blocksLinkType && candidate.inwardIssue?.key === blockedById
     );
     if (link?.id === void 0) return;
     await this.client.request("DELETE", `/issueLink/${link.id}`);
   }
-  async transitionTicket(ticketId, status) {
-    const response = await this.fetchTransitions(ticketId);
+  async transitionTicket(ticketId2, status) {
+    const response = await this.fetchTransitions(ticketId2);
     const match = response.transitions.find(
       (transition) => transition.to.name.toLowerCase() === status.toLowerCase()
     );
     if (match === void 0) {
       const available = response.transitions.map((transition) => transition.to.name).join(", ");
       throw new Error(
-        `No transition to status "${status}" is available for ${ticketId} from its current status (available: ${available})`
+        `No transition to status "${status}" is available for ${ticketId2} from its current status (available: ${available})`
       );
     }
-    await this.client.request("POST", `/issue/${ticketId}/transitions`, {
+    await this.client.request("POST", `/issue/${ticketId2}/transitions`, {
       transition: { id: match.id }
     });
   }
-  async listTransitions(ticketId) {
-    const response = await this.fetchTransitions(ticketId);
+  async listTransitions(ticketId2) {
+    const response = await this.fetchTransitions(ticketId2);
     return response.transitions.map((transition) => transition.to.name);
   }
   /**
    * Jira's `add`/`remove` label verbs are set operations, so the write is
    * atomic against whatever labels the issue already has — no read first.
    */
-  async addLabel(ticketId, label) {
-    await this.client.request("PUT", `/issue/${ticketId}`, {
+  async addLabel(ticketId2, label) {
+    await this.client.request("PUT", `/issue/${ticketId2}`, {
       update: { labels: [{ add: label }] }
     });
   }
-  async removeLabel(ticketId, label) {
-    await this.client.request("PUT", `/issue/${ticketId}`, {
+  async removeLabel(ticketId2, label) {
+    await this.client.request("PUT", `/issue/${ticketId2}`, {
       update: { labels: [{ remove: label }] }
     });
   }
   async updateEpicMetadata(epicId, patch) {
     await this.spliceDescriptionMetadata(epicId, patch);
   }
-  async updateTicketMetadata(ticketId, patch) {
-    await this.spliceDescriptionMetadata(ticketId, patch);
+  async updateTicketMetadata(ticketId2, patch) {
+    await this.spliceDescriptionMetadata(ticketId2, patch);
   }
   async updateTddMetadata(tddId, patch) {
     const existing = await this.tddMetadataProperty(tddId);
@@ -47998,12 +47998,12 @@ var JiraTaskTracker = class {
       throw new TaskTrackerPartialWriteError({ id: epicId, cause });
     }
   }
-  async updateTicketDescription(ticketId, input2) {
-    await this.replaceIssueBody(ticketId, input2);
+  async updateTicketDescription(ticketId2, input2) {
+    await this.replaceIssueBody(ticketId2, input2);
     try {
-      return await this.getTicket(ticketId);
+      return await this.getTicket(ticketId2);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: ticketId, cause });
+      throw new TaskTrackerPartialWriteError({ id: ticketId2, cause });
     }
   }
   async updateInitiativeDescription(initiativeId, input2) {
@@ -48189,18 +48189,18 @@ var JiraTaskTracker = class {
    * inline ADF media nodes address it by; Jira only reveals that UUID in the
    * redirect it issues for the attachment's content URL.
    */
-  async addAttachment(ticketId, filePath) {
+  async addAttachment(ticketId2, filePath) {
     const filename = basename2(filePath);
     const file2 = new File([readFileSync7(filePath)], filename, {
       type: this.mimeTypes.forFilename(filename)
     });
     const uploaded = JiraUploadedAttachmentsSchema.parse(
-      await this.client.upload(`/issue/${ticketId}/attachments`, [file2])
+      await this.client.upload(`/issue/${ticketId2}/attachments`, [file2])
     );
     const attachment = uploaded[0];
     if (attachment === void 0) {
       throw new Error(
-        `Jira accepted the upload of ${filename} to ${ticketId} but returned no attachment`
+        `Jira accepted the upload of ${filename} to ${ticketId2} but returned no attachment`
       );
     }
     return this.mapAttachment(attachment, await this.resolveMediaUuid(attachment.id));
@@ -48332,14 +48332,14 @@ var JiraTaskTracker = class {
     }
     return this.jpdProject;
   }
-  async issueLinks(ticketId) {
-    const issue2 = await this.client.request("GET", `/issue/${ticketId}`, void 0, {
+  async issueLinks(ticketId2) {
+    const issue2 = await this.client.request("GET", `/issue/${ticketId2}`, void 0, {
       fields: "issuelinks"
     });
     return issue2.fields.issuelinks ?? [];
   }
-  async fetchTransitions(ticketId) {
-    return this.client.request("GET", `/issue/${ticketId}/transitions`);
+  async fetchTransitions(ticketId2) {
+    return this.client.request("GET", `/issue/${ticketId2}/transitions`);
   }
   /** Follows the v2 `_links.next` cursor so every attachment is read. */
   async pageAttachments(id) {
@@ -48508,9 +48508,9 @@ var JiraTaskTracker = class {
   async footerComments(pageId) {
     return this.footerCommentTree(`/pages/${pageId}/footer-comments`);
   }
-  async footerCommentTree(path3) {
+  async footerCommentTree(path5) {
     const subtrees = await Promise.all(
-      (await this.footerCommentPages(path3)).map(async (comment) => [
+      (await this.footerCommentPages(path5)).map(async (comment) => [
         this.mapFooterComment(comment),
         ...await this.footerCommentTree(`/footer-comments/${comment.id}/children`)
       ])
@@ -48533,12 +48533,12 @@ var JiraTaskTracker = class {
     }
   }
   /** Follows the v2 `_links.next` cursor so every page is read. */
-  async footerCommentPages(path3) {
+  async footerCommentPages(path5) {
     const results = [];
     let cursor;
     do {
       const response = await this.withFooterRequestSlot(
-        () => this.confluence.request("GET", path3, void 0, {
+        () => this.confluence.request("GET", path5, void 0, {
           "body-format": "atlas_doc_format",
           limit: 250,
           ...cursor !== void 0 ? { cursor } : {}
@@ -48827,8 +48827,8 @@ var RunContextObjectSchema = external_exports.strictObject({
   skill: OrchestrationTextSchema
 });
 var RunContextSchema = RunContextObjectSchema.refine((value) => {
-  const path3 = relative(value.repositoryRoot, value.cwd);
-  return path3 !== ".." && !path3.startsWith(`..${sep3}`) && !isAbsolute2(path3);
+  const path5 = relative(value.repositoryRoot, value.cwd);
+  return path5 !== ".." && !path5.startsWith(`..${sep3}`) && !isAbsolute2(path5);
 }, "working directory must be inside the active repository root");
 var CallerContextSchema = RunContextSchema.safeExtend({ attempt: external_exports.int().positive() });
 var CapabilityEvidenceSchema = external_exports.discriminatedUnion("state", [
@@ -49274,9 +49274,9 @@ var NodeWorkflowPreflight = class {
       return diagnostics.failure("git:context", error62, true);
     }
   }
-  async localWrite(name, path3, diagnostics) {
+  async localWrite(name, path5, diagnostics) {
     try {
-      await access(path3, constants.W_OK);
+      await access(path5, constants.W_OK);
       return {
         name,
         ok: true,
@@ -49291,7 +49291,7 @@ var NodeWorkflowPreflight = class {
   async gitWrite(diagnostics) {
     try {
       const paths = await this.command(["rev-parse", "--git-dir", "--git-common-dir"]);
-      const directories = paths.split("\n").map((path3) => resolve4(this.cwd, path3));
+      const directories = paths.split("\n").map((path5) => resolve4(this.cwd, path5));
       if (directories.length !== 2) {
         return {
           name: "local:git-write",
@@ -49785,12 +49785,12 @@ var DefaultGitConfigOperations = class {
       )
     ];
   }
-  descriptor(id, description, effects, path3, inputSchema, outputSchema, handler2) {
+  descriptor(id, description, effects, path5, inputSchema, outputSchema, handler2) {
     return {
       id,
       description,
       effects,
-      cli: { path: path3, aliases: [] },
+      cli: { path: path5, aliases: [] },
       inputSchema,
       outputSchema,
       handler: handler2
@@ -49798,13 +49798,13 @@ var DefaultGitConfigOperations = class {
   }
   setConfig(input2) {
     const scope = input2.scope ?? this.props.configStore.defaultScopeFor(input2.key);
-    const path3 = this.authorizeConfigWrite(scope);
+    const path5 = this.authorizeConfigWrite(scope);
     this.props.configStore.set(input2.key, input2.values, scope);
     const shadowedBy = this.props.configStore.shadowingScope(input2.key, scope);
     return {
       key: input2.key,
       scope,
-      path: path3,
+      path: path5,
       ...shadowedBy === void 0 ? {} : {
         warning: `${input2.key} is also set in ${shadowedBy} scope (${this.props.configStore.pathFor(shadowedBy)}), which takes precedence`
       }
@@ -49812,24 +49812,24 @@ var DefaultGitConfigOperations = class {
   }
   unsetConfig(input2) {
     const scope = input2.scope ?? this.props.configStore.defaultScopeFor(input2.key);
-    const path3 = this.authorizeConfigWrite(scope);
+    const path5 = this.authorizeConfigWrite(scope);
     this.props.configStore.unset(input2.key, scope);
-    return { key: input2.key, scope, path: path3 };
+    return { key: input2.key, scope, path: path5 };
   }
   authorizeConfigWrite(scope) {
     if (!this.allowedScopes.has(scope))
       throw new LaunchConfigOperationDeniedError(
         `Configuration scope "${scope}" is not allowed by launch policy`
       );
-    const path3 = this.props.configStore.pathFor(scope);
-    const absolutePath = isAbsolute3(path3) ? path3 : resolve5(this.props.cwd, path3);
+    const path5 = this.props.configStore.pathFor(scope);
+    const absolutePath = isAbsolute3(path5) ? path5 : resolve5(this.props.cwd, path5);
     this.rejectDanglingSymlinks(absolutePath);
     let existingPath = existsSync7(absolutePath) ? absolutePath : dirname10(absolutePath);
     while (!existsSync7(existingPath)) {
       const parent = dirname10(existingPath);
       if (parent === existingPath)
         throw new LaunchConfigOperationDeniedError(
-          `Configuration path has no existing parent: ${path3}`
+          `Configuration path has no existing parent: ${path5}`
         );
       existingPath = parent;
     }
@@ -49840,14 +49840,14 @@ var DefaultGitConfigOperations = class {
       return rel === "" || !rel.startsWith("..") && !isAbsolute3(rel);
     }))
       throw new LaunchConfigOperationDeniedError(
-        `Configuration path escapes launch roots: ${path3}`
+        `Configuration path escapes launch roots: ${path5}`
       );
-    return path3;
+    return path5;
   }
-  rejectDanglingSymlinks(path3) {
-    const root = parse6(path3).root;
+  rejectDanglingSymlinks(path5) {
+    const root = parse6(path5).root;
     let current = root;
-    for (const part of path3.slice(root.length).split(sep4).filter(Boolean)) {
+    for (const part of path5.slice(root.length).split(sep4).filter(Boolean)) {
       current = join9(current, part);
       try {
         if (!lstatSync2(current).isSymbolicLink()) continue;
@@ -49858,7 +49858,7 @@ var DefaultGitConfigOperations = class {
         realpathSync3(current);
       } catch {
         throw new LaunchConfigOperationDeniedError(
-          `Configuration path contains an unresolved symlink: ${path3}`
+          `Configuration path contains an unresolved symlink: ${path5}`
         );
       }
     }
@@ -49956,9 +49956,9 @@ var atxHeading = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 var fenceRun = /^ {0,3}(`{3,}|~{3,})/;
 var legacyHint = 'Legacy QA recipe in use. Move its content into a QA.md at the repo root (or a "QA" section of AGENTS.md); see docs/qa-instructions.md.';
 var nodeFileSystem = {
-  isFile: (path3) => existsSync8(path3) && statSync3(path3).isFile(),
-  exists: (path3) => existsSync8(path3),
-  readFile: (path3) => readFileSync9(path3, "utf8")
+  isFile: (path5) => existsSync8(path5) && statSync3(path5).isFile(),
+  exists: (path5) => existsSync8(path5),
+  readFile: (path5) => readFileSync9(path5, "utf8")
 };
 var QaInstructionsFinder = class {
   fs;
@@ -50028,14 +50028,14 @@ var QaInstructionsFinder = class {
     }
     return this.fileSource(join10(dir, "QA.md"), "qa-md", dir) ?? this.fileSource(join10(dir, ".agents", "QA.md"), "agents-dir-qa-md", dir);
   }
-  fileSource(path3, kind, dir) {
-    if (!this.fs.isFile(path3)) return void 0;
-    const content3 = this.fs.readFile(path3).trim();
-    return content3.length > 0 ? { path: path3, kind, dir, content: content3 } : void 0;
+  fileSource(path5, kind, dir) {
+    if (!this.fs.isFile(path5)) return void 0;
+    const content3 = this.fs.readFile(path5).trim();
+    return content3.length > 0 ? { path: path5, kind, dir, content: content3 } : void 0;
   }
-  legacySource(path3) {
-    if (path3 === void 0) return void 0;
-    const source = this.fileSource(path3, "legacy-recipe", dirname11(path3));
+  legacySource(path5) {
+    if (path5 === void 0) return void 0;
+    const source = this.fileSource(path5, "legacy-recipe", dirname11(path5));
     return source === void 0 ? void 0 : { ...source, legacy: true, hint: legacyHint };
   }
 };
@@ -50215,12 +50215,12 @@ var DefaultLocalDiscoveryOperations = class {
   configStore() {
     return this.props.getConfigStore();
   }
-  descriptor(id, description, effects, path3, inputSchema, outputSchema, handler2) {
+  descriptor(id, description, effects, path5, inputSchema, outputSchema, handler2) {
     return {
       id,
       description,
       effects,
-      cli: { path: path3, aliases: [] },
+      cli: { path: path5, aliases: [] },
       inputSchema,
       outputSchema,
       handler: handler2
@@ -50234,7 +50234,7 @@ var DefaultLocalDiscoveryOperations = class {
       paths = await this.props.getRepositoryPaths().inventory();
     const selected = this.props.getCharters().select(paths);
     return {
-      charters: selected.map(({ path: path3, contents, language }) => ({ path: path3, contents, language })),
+      charters: selected.map(({ path: path5, contents, language }) => ({ path: path5, contents, language })),
       unmatched: selected.every((charter) => charter.language === null)
     };
   }
@@ -50328,9 +50328,9 @@ var DocCharterCatalog = class {
     ];
   }
   select(paths) {
-    const normalized = paths.map((path3) => path3.trim().replace(/^\.\//, "")).filter((path3) => path3.length > 0);
+    const normalized = paths.map((path5) => path5.trim().replace(/^\.\//, "")).filter((path5) => path5.length > 0);
     return this.all().filter(
-      (charter) => charter.language === null || normalized.some((path3) => charter.appliesTo.some((glob) => matchesGlob(path3, glob)))
+      (charter) => charter.language === null || normalized.some((path5) => charter.appliesTo.some((glob) => matchesGlob(path5, glob)))
     );
   }
   languageCharter(doc) {
@@ -50384,7 +50384,7 @@ var GitRepositoryPaths = class {
   }
   // NUL-delimited output keeps paths verbatim; newline output quotes non-ASCII and special characters.
   async paths(root, args) {
-    return (await this.git(root, args)).split("\0").filter((path3) => path3.length > 0);
+    return (await this.git(root, args)).split("\0").filter((path5) => path5.length > 0);
   }
   async git(cwd, args) {
     try {
@@ -50428,10 +50428,10 @@ var FileReviewPolicy = class {
     const { paths } = LoadPolicyPropsSchema.parse(input2);
     const docs = realpathSync4(join11(this.home, "docs"));
     const read = (id) => {
-      const path3 = realpathSync4(join11(docs, `${id}.md`));
-      if (relative3(docs, path3).startsWith(".."))
+      const path5 = realpathSync4(join11(docs, `${id}.md`));
+      if (relative3(docs, path5).startsWith(".."))
         throw new ReviewPolicyError("review policy path leaves the installed docs directory");
-      return readFileSync10(path3, "utf8");
+      return readFileSync10(path5, "utf8");
     };
     const catalog = new DocCharterCatalog({ docs: new FileDocResolver({ docsDir: docs }) });
     const charters = (paths === void 0 ? catalog.all() : catalog.select(paths)).map(
@@ -50466,21 +50466,21 @@ var FileReviewPolicy = class {
     ];
     const sources = [];
     const missing = [];
-    for (const path3 of paths) {
-      const tree = execFileSync3("git", ["ls-tree", "-z", props.trustedRef, "--", path3], {
+    for (const path5 of paths) {
+      const tree = execFileSync3("git", ["ls-tree", "-z", props.trustedRef, "--", path5], {
         cwd: props.cwd,
         env: this.env,
         encoding: "utf8"
       });
       if (!tree) {
-        missing.push(path3);
+        missing.push(path5);
         continue;
       }
       if (!/^100(?:644|755) blob [a-f0-9]+\t/.test(tree))
-        throw new ReviewPolicyError(`review rules must be a regular file: ${path3}`);
+        throw new ReviewPolicyError(`review rules must be a regular file: ${path5}`);
       sources.push({
-        path: path3,
-        contents: execFileSync3("git", ["show", `${props.trustedRef}:${path3}`], {
+        path: path5,
+        contents: execFileSync3("git", ["show", `${props.trustedRef}:${path5}`], {
           cwd: props.cwd,
           env: this.env,
           encoding: "utf8",
@@ -50512,8 +50512,8 @@ var GhReviewGitHubApi = class {
     this.cwd = parsed.cwd ?? process.cwd();
     this.env = props.env ?? process.env;
   }
-  async get(path3) {
-    return this.run(["api", path3]);
+  async get(path5) {
+    return this.run(["api", path5]);
   }
   async graphql(query, variables) {
     return this.run([
@@ -50627,10 +50627,10 @@ var GitHubReviewVerifier = class {
     return ["ahead", "identical"].includes(comparison.status);
   }
   /** True when `ref` has `path` as a file with at least `line` lines. */
-  async hasLine(path3, line, ref) {
+  async hasLine(path5, line, ref) {
     const file2 = external_exports.looseObject({ type: external_exports.string(), encoding: external_exports.string(), content: external_exports.string() }).parse(
       await this.api.get(
-        `/repos/${this.props.repo}/contents/${path3.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`
+        `/repos/${this.props.repo}/contents/${path5.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`
       )
     );
     if (file2.type !== "file" || file2.encoding !== "base64") return false;
@@ -50995,12 +50995,12 @@ var DefaultReviewOperations = class {
       )
     ];
   }
-  descriptor(id, description, effects, path3, inputSchema, outputSchema, handler2) {
+  descriptor(id, description, effects, path5, inputSchema, outputSchema, handler2) {
     return {
       id,
       description,
       effects,
-      cli: { path: path3, aliases: [] },
+      cli: { path: path5, aliases: [] },
       inputSchema,
       outputSchema,
       handler: handler2
@@ -51021,9 +51021,9 @@ var localPrefix = /^(?:\.\/)+/;
 var fenceRun2 = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 var AttachmentSpecSchema = external_exports.string().min(1).transform((spec) => {
   const hash2 = spec.lastIndexOf("#");
-  const path3 = hash2 > 0 ? spec.slice(0, hash2) : spec;
+  const path5 = hash2 > 0 ? spec.slice(0, hash2) : spec;
   const caption = hash2 > 0 ? spec.slice(hash2 + 1).trim() : "";
-  return { path: path3, caption: caption.length > 0 ? caption : basename3(path3) };
+  return { path: path5, caption: caption.length > 0 ? caption : basename3(path5) };
 });
 var DuplicateEvidenceNameError = class extends Error {
   name = "DuplicateEvidenceNameError";
@@ -51533,18 +51533,18 @@ var EpicBoundaryGuard = class {
       throw new Error("--cross-epic-reason needs a one-line justification, not an empty string");
     return oneLine;
   }
-  async lookupParent(ticketId) {
+  async lookupParent(ticketId2) {
     try {
-      const epic = await this.tracker.getTicketEpicId(ticketId) ?? null;
+      const epic = await this.tracker.getTicketEpicId(ticketId2) ?? null;
       if (epic !== null) return { epic, warning: null };
       return {
         epic: null,
-        warning: `${refs.format(ticketId)} has no parent epic; the epic-boundary check was skipped`
+        warning: `${refs.format(ticketId2)} has no parent epic; the epic-boundary check was skipped`
       };
     } catch (error62) {
       return {
         epic: null,
-        warning: `could not resolve the parent epic of ${refs.format(ticketId)} (${error62 instanceof Error ? error62.message : String(error62)}); the epic-boundary check was skipped`
+        warning: `could not resolve the parent epic of ${refs.format(ticketId2)} (${error62 instanceof Error ? error62.message : String(error62)}); the epic-boundary check was skipped`
       };
     }
   }
@@ -51555,17 +51555,17 @@ var EpicBoundaryGuard = class {
    * is left alone, so re-running the same link does not repeat the comment.
    */
   async recordReason(request2, ticketEpic, blockerEpic, reason) {
-    const { ticketId, blockerId } = request2;
-    const existing = (await this.tracker.getTicket(ticketId)).metadata.crossEpicReasons ?? {};
+    const { ticketId: ticketId2, blockerId } = request2;
+    const existing = (await this.tracker.getTicket(ticketId2)).metadata.crossEpicReasons ?? {};
     if (existing[blockerId] === reason) return;
     const blocker = refs.format(blockerId);
     const blockerPart = blockerEpic === null ? blocker : `${blocker} (epic ${refs.format(blockerEpic)})`;
     const ticketPart = ticketEpic === null ? "" : `, while this ticket is in epic ${refs.format(ticketEpic)}`;
     await this.tracker.addComment(
-      ticketId,
+      ticketId2,
       `Cross-epic dependency: blocked by ${blockerPart}${ticketPart}. Reason: ${reason}`
     );
-    await this.tracker.updateTicketMetadata(ticketId, {
+    await this.tracker.updateTicketMetadata(ticketId2, {
       crossEpicReasons: { ...existing, [blockerId]: reason }
     });
   }
@@ -52065,11 +52065,11 @@ var MergeDecisionSchema = external_exports.discriminatedUnion("status", [
 var run2 = promisify7(execFile7);
 var mergePolicyPath = ".github/agent-merge-policy.json";
 var ExecMergePolicyGit = class {
-  async lsTree({ cwd, ref, path: path3 }) {
-    return (await run2("git", ["ls-tree", "-z", ref, "--", path3], { cwd })).stdout;
+  async lsTree({ cwd, ref, path: path5 }) {
+    return (await run2("git", ["ls-tree", "-z", ref, "--", path5], { cwd })).stdout;
   }
-  async show({ cwd, ref, path: path3 }) {
-    return (await run2("git", ["show", `${ref}:${path3}`], { cwd, maxBuffer: 1e6 })).stdout;
+  async show({ cwd, ref, path: path5 }) {
+    return (await run2("git", ["show", `${ref}:${path5}`], { cwd, maxBuffer: 1e6 })).stdout;
   }
   async fetch({ cwd, branch }) {
     await run2("git", ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd });
@@ -52344,11 +52344,11 @@ var MissionClassifier = class {
     return fixable ? "remediate" : "wait";
   }
   /** An open pull request beats a merged one, then the highest number wins; closed ones never count. */
-  pickPullRequest(ticketId, prs, warnings) {
-    const matches = prs.filter((pr) => pr.ticket === ticketId && pr.state !== "closed");
+  pickPullRequest(ticketId2, prs, warnings) {
+    const matches = prs.filter((pr) => pr.ticket === ticketId2 && pr.state !== "closed");
     const best = [...matches].sort((a, b) => Number(b.state === "open") - Number(a.state === "open") || b.number - a.number)[0];
     if (best === void 0) return null;
-    if (matches.length > 1) warnings.push(`ticket ${ticketId} matches ${matches.length} pull requests; using #${best.number}`);
+    if (matches.length > 1) warnings.push(`ticket ${ticketId2} matches ${matches.length} pull requests; using #${best.number}`);
     return best;
   }
   /** The earliest epic with a started-but-open ticket, else the first epic with an open ticket. */
@@ -52702,12 +52702,12 @@ var DefaultTrackerReadOperations = class {
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] })
     });
   }
-  descriptor(id, description, effects, path3, inputSchema, outputSchema, handler2) {
+  descriptor(id, description, effects, path5, inputSchema, outputSchema, handler2) {
     return {
       id,
       description,
       effects,
-      cli: { path: path3, aliases: [] },
+      cli: { path: path5, aliases: [] },
       inputSchema,
       outputSchema,
       handler: handler2
@@ -52956,12 +52956,12 @@ var DefaultTicketLifecycleOperations = class {
       )
     ];
   }
-  descriptor(id, description, effects, path3, inputSchema, outputSchema, handler2) {
+  descriptor(id, description, effects, path5, inputSchema, outputSchema, handler2) {
     return {
       id,
       description,
       effects,
-      cli: { path: path3, aliases: [] },
+      cli: { path: path5, aliases: [] },
       inputSchema,
       outputSchema,
       handler: handler2
@@ -52971,19 +52971,19 @@ var DefaultTicketLifecycleOperations = class {
     const completedSteps = [];
     const tracker = this.props.getTracker();
     const observed = {
-      getTicketEpicId: (ticketId) => tracker.getTicketEpicId(ticketId),
-      blockTicket: async (ticketId, blockerId) => {
-        await tracker.blockTicket(ticketId, blockerId);
+      getTicketEpicId: (ticketId2) => tracker.getTicketEpicId(ticketId2),
+      blockTicket: async (ticketId2, blockerId) => {
+        await tracker.blockTicket(ticketId2, blockerId);
         completedSteps.push("blocked-by-linked");
       },
-      getTicket: (ticketId) => tracker.getTicket(ticketId),
-      addComment: async (ticketId, body) => {
-        const result = await tracker.addComment(ticketId, body);
+      getTicket: (ticketId2) => tracker.getTicket(ticketId2),
+      addComment: async (ticketId2, body) => {
+        const result = await tracker.addComment(ticketId2, body);
         completedSteps.push("reason-commented");
         return result;
       },
-      updateTicketMetadata: async (ticketId, patch) => {
-        await tracker.updateTicketMetadata(ticketId, patch);
+      updateTicketMetadata: async (ticketId2, patch) => {
+        await tracker.updateTicketMetadata(ticketId2, patch);
         completedSteps.push("reason-recorded");
       }
     };
@@ -53114,9 +53114,9 @@ var DefaultTicketLifecycleOperations = class {
       };
     }
   }
-  trustedFilePath(path3) {
-    const absolute = isAbsolute4(path3) ? path3 : resolve8(this.props.cwd, path3);
-    if (!existsSync9(absolute)) throw new Error(`Attachment file does not exist: ${path3}`);
+  trustedFilePath(path5) {
+    const absolute = isAbsolute4(path5) ? path5 : resolve8(this.props.cwd, path5);
+    if (!existsSync9(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
     const realPath = realpathSync6(absolute);
     const stat = statSync4(realPath);
     const contained = this.roots.some((root) => {
@@ -53124,7 +53124,7 @@ var DefaultTicketLifecycleOperations = class {
       return fromRoot === "" || !fromRoot.startsWith("..") && !isAbsolute4(fromRoot);
     });
     if (!contained || !stat.isFile())
-      throw new Error(`Attachment file is outside trusted roots: ${path3}`);
+      throw new Error(`Attachment file is outside trusted roots: ${path5}`);
     return realPath;
   }
 };
@@ -53315,12 +53315,12 @@ var DefaultTrackerEntityOperations = class {
       policy: policy ?? new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] })
     });
   }
-  descriptor(id, description, effects, path3, inputSchema, outputSchema, handler2) {
+  descriptor(id, description, effects, path5, inputSchema, outputSchema, handler2) {
     return {
       id,
       description,
       effects,
-      cli: { path: path3, aliases: [] },
+      cli: { path: path5, aliases: [] },
       inputSchema,
       outputSchema,
       handler: handler2
@@ -53584,9 +53584,9 @@ var DefaultTrackerEntityOperations = class {
   assertPortable(body, allowLocalPaths = false) {
     portableContextGuard.assertPortable(body, { allowLocalPaths });
   }
-  trustedFilePath(path3) {
-    const absolute = isAbsolute5(path3) ? path3 : resolve9(this.props.cwd, path3);
-    if (!existsSync10(absolute)) throw new Error(`Attachment file does not exist: ${path3}`);
+  trustedFilePath(path5) {
+    const absolute = isAbsolute5(path5) ? path5 : resolve9(this.props.cwd, path5);
+    if (!existsSync10(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
     const realPath = realpathSync7(absolute);
     const stat = statSync5(realPath);
     const contained = this.roots.some((root) => {
@@ -53594,7 +53594,7 @@ var DefaultTrackerEntityOperations = class {
       return fromRoot === "" || !fromRoot.startsWith("..") && !isAbsolute5(fromRoot);
     });
     if (!contained || !stat.isFile())
-      throw new Error(`Attachment file is outside trusted roots: ${path3}`);
+      throw new Error(`Attachment file is outside trusted roots: ${path5}`);
     return realPath;
   }
 };
@@ -53607,7 +53607,7 @@ var DefaultFlightRules = class {
   gitEnv;
   explicitConfigPath;
   hostSettings;
-  host;
+  explicitHost;
   configWritePolicy;
   untrackedRoot;
   constructor(props = {}) {
@@ -53621,7 +53621,7 @@ var DefaultFlightRules = class {
     this.gitEnv = { ...props.env ?? process.env };
     this.explicitConfigPath = parsed.configPath;
     this.hostSettings = props.hostSettings;
-    this.host = parsed.host;
+    this.explicitHost = parsed.host;
     this.configWritePolicy = parsed.configWritePolicy;
   }
   configPath() {
@@ -53633,12 +53633,15 @@ var DefaultFlightRules = class {
     return new ConfigStore({
       cwd: this.cwd,
       env,
-      host: NativeHostSchema.parse(
-        this.host ?? env["FLIGHT_RULES_HOST"] ?? this.installation().host() ?? "claude"
-      ),
+      host: this.host(),
       ...this.hostSettings !== void 0 ? { hostSettings: this.hostSettings } : {},
       ...untrackedRoot !== void 0 ? { untrackedRoot } : {}
     });
+  }
+  host(resolution = {}) {
+    return NativeHostSchema.parse(
+      this.explicitHost ?? this.env["FLIGHT_RULES_HOST"] ?? resolution.sessionHost ?? this.installation().host() ?? "claude"
+    );
   }
   installation() {
     return FileNativeInstallation.fromInstall({
@@ -54320,54 +54323,54 @@ var SubagentStatusRecorder = class {
   prune() {
     const cutoff = this.now() - subagentStatusMaxAgeMs;
     for (const name of this.entries()) {
-      const path3 = join12(this.folder(), name);
+      const path5 = join12(this.folder(), name);
       if (this.isRecordName(name)) {
-        if (!this.expired(path3, cutoff)) continue;
-        for (const marker of this.markers(path3)) rmSync(marker, { force: true });
-        rmSync(path3, { force: true });
-      } else if (this.mtime(path3) < cutoff) {
-        rmSync(path3, { force: true });
+        if (!this.expired(path5, cutoff)) continue;
+        for (const marker of this.markers(path5)) rmSync(marker, { force: true });
+        rmSync(path5, { force: true });
+      } else if (this.mtime(path5) < cutoff) {
+        rmSync(path5, { force: true });
       }
     }
   }
   start(harness, input2) {
     const agent = input2.agent_id;
     if (agent === void 0) return;
-    const path3 = this.pathFor(harness, input2.session_id, agent);
-    for (const marker of this.markers(path3)) rmSync(marker, { force: true });
+    const path5 = this.pathFor(harness, input2.session_id, agent);
+    for (const marker of this.markers(path5)) rmSync(marker, { force: true });
     const at = this.timestamp();
-    const base = this.readPath(path3) ?? this.fresh(harness, input2, agent, at);
-    this.commit(path3, this.enrich({ ...base, status: "working", updated_at: at, ended_at: null }, input2));
+    const base = this.readPath(path5) ?? this.fresh(harness, input2, agent, at);
+    this.commit(path5, this.enrich({ ...base, status: "working", updated_at: at, ended_at: null }, input2));
   }
   stop(harness, input2, status) {
     const agent = input2.agent_id;
     if (agent === void 0) return;
-    const path3 = this.pathFor(harness, input2.session_id, agent);
+    const path5 = this.pathFor(harness, input2.session_id, agent);
     const at = this.timestamp();
-    const ended = this.end(path3, status, at);
-    const base = this.readPath(path3) ?? this.fresh(harness, input2, agent, at);
-    this.commit(path3, this.enrich({ ...base, ...ended, updated_at: at }, input2));
+    const ended = this.end(path5, status, at);
+    const base = this.readPath(path5) ?? this.fresh(harness, input2, agent, at);
+    this.commit(path5, this.enrich({ ...base, ...ended, updated_at: at }, input2));
   }
   touch(harness, input2) {
     const agent = input2.agent_id;
     if (agent === void 0) return;
-    const path3 = this.pathFor(harness, input2.session_id, agent);
-    if (this.terminal(path3) !== void 0) return;
-    const existing = this.readPath(path3);
+    const path5 = this.pathFor(harness, input2.session_id, agent);
+    if (this.terminal(path5) !== void 0) return;
+    const existing = this.readPath(path5);
     if (existing !== void 0 && (existing.status !== "working" || this.recent(existing) && this.resolved(existing))) return;
     const at = this.timestamp();
     const next = this.enrich({ ...existing ?? this.fresh(harness, input2, agent, at), updated_at: at }, input2);
     if (existing !== void 0 && this.recent(existing) && next.description === existing.description && next.ticket === existing.ticket) return;
-    this.commit(path3, next);
+    this.commit(path5, next);
   }
   endSession(harness, session) {
     const at = this.timestamp();
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const path3 = join12(this.folder(), name);
-      const record2 = this.readPath(path3);
+      const path5 = join12(this.folder(), name);
+      const record2 = this.readPath(path5);
       if (record2 === void 0 || record2.harness !== harness || record2.session_id !== session || record2.status !== "working") continue;
-      this.commit(path3, { ...record2, ...this.end(path3, "done", at), updated_at: at });
+      this.commit(path5, { ...record2, ...this.end(path5, "done", at), updated_at: at });
     }
   }
   /**
@@ -54378,18 +54381,18 @@ var SubagentStatusRecorder = class {
    * markers after its rename and rewrites the record if they disagree. Error
    * outranks done, and the first marker of each kind keeps its time.
    */
-  end(path3, status, at) {
+  end(path5, status, at) {
     try {
-      mkdirSync5(dirname13(path3), { recursive: true, mode: 448 });
-      writeFileSync5(this.markerPath(path3, status), at, { flag: "wx", mode: 384 });
+      mkdirSync5(dirname13(path5), { recursive: true, mode: 448 });
+      writeFileSync5(this.markerPath(path5, status), at, { flag: "wx", mode: 384 });
     } catch {
     }
-    return this.terminal(path3) ?? { status, ended_at: at };
+    return this.terminal(path5) ?? { status, ended_at: at };
   }
-  terminal(path3) {
+  terminal(path5) {
     for (const status of ["error", "done"]) {
       try {
-        const ended = readFileSync12(this.markerPath(path3, status), "utf-8").trim();
+        const ended = readFileSync12(this.markerPath(path5, status), "utf-8").trim();
         if (ended !== "") return { status, ended_at: ended };
       } catch {
         continue;
@@ -54397,30 +54400,30 @@ var SubagentStatusRecorder = class {
     }
     return void 0;
   }
-  commit(path3, record2) {
+  commit(path5, record2) {
     let next = record2;
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      this.write(path3, next);
-      const ended = this.terminal(path3);
+      this.write(path5, next);
+      const ended = this.terminal(path5);
       if (ended === void 0 || next.status === ended.status && next.ended_at === ended.ended_at) return;
-      next = { ...this.readPath(path3) ?? next, ...ended, updated_at: ended.ended_at > next.updated_at ? ended.ended_at : next.updated_at };
+      next = { ...this.readPath(path5) ?? next, ...ended, updated_at: ended.ended_at > next.updated_at ? ended.ended_at : next.updated_at };
     }
   }
-  markerPath(path3, status) {
-    return join12(dirname13(path3), `.${basename4(path3)}.${status}`);
+  markerPath(path5, status) {
+    return join12(dirname13(path5), `.${basename4(path5)}.${status}`);
   }
-  markers(path3) {
-    return [this.markerPath(path3, "done"), this.markerPath(path3, "error")];
+  markers(path5) {
+    return [this.markerPath(path5, "done"), this.markerPath(path5, "error")];
   }
-  expired(path3, cutoff) {
-    const record2 = this.readPath(path3);
-    const last = record2 === void 0 ? this.mtime(path3) : Date.parse(record2.ended_at ?? record2.updated_at);
-    const marked = Math.max(...this.markers(path3).map((marker) => Date.parse(this.readText(marker) ?? "")).filter(Number.isFinite), -Infinity);
+  expired(path5, cutoff) {
+    const record2 = this.readPath(path5);
+    const last = record2 === void 0 ? this.mtime(path5) : Date.parse(record2.ended_at ?? record2.updated_at);
+    const marked = Math.max(...this.markers(path5).map((marker) => Date.parse(this.readText(marker) ?? "")).filter(Number.isFinite), -Infinity);
     return (!Number.isFinite(last) || last < cutoff) && marked < cutoff;
   }
-  readText(path3) {
+  readText(path5) {
     try {
-      return readFileSync12(path3, "utf-8").trim();
+      return readFileSync12(path5, "utf-8").trim();
     } catch {
       return void 0;
     }
@@ -54489,9 +54492,9 @@ var SubagentStatusRecorder = class {
   }
   firstPrompt(input2, agent) {
     const dir = this.claudeSubagentsDir(input2);
-    const path3 = input2.agent_transcript_path ?? (dir !== void 0 ? join12(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
-    if (path3 === void 0 || path3 === null) return void 0;
-    const head = this.readHead(path3);
+    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join12(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
+    if (path5 === void 0 || path5 === null) return void 0;
+    const head = this.readHead(path5);
     if (head === void 0) return void 0;
     for (const line of head.split("\n")) {
       try {
@@ -54514,21 +54517,21 @@ var SubagentStatusRecorder = class {
   pathFor(harness, session, agent) {
     return join12(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
   }
-  readPath(path3) {
+  readPath(path5) {
     try {
-      const parsed = SubagentStatusRecordSchema.safeParse(JSON.parse(readFileSync12(path3, "utf-8")));
+      const parsed = SubagentStatusRecordSchema.safeParse(JSON.parse(readFileSync12(path5, "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
     }
   }
-  write(path3, record2) {
+  write(path5, record2) {
     const folder = this.folder();
     mkdirSync5(folder, { recursive: true, mode: 448 });
     const temp = join12(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
     try {
       writeFileSync5(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
-      renameSync(temp, path3);
+      renameSync(temp, path5);
     } catch (error62) {
       rmSync(temp, { force: true });
       throw error62;
@@ -54537,9 +54540,9 @@ var SubagentStatusRecorder = class {
   isRecordName(name) {
     return name.endsWith(".json") && !name.startsWith(".");
   }
-  mtime(path3) {
+  mtime(path5) {
     try {
-      return statSync6(path3).mtimeMs;
+      return statSync6(path5).mtimeMs;
     } catch {
       return Number.NaN;
     }
@@ -54567,10 +54570,10 @@ var SubagentStatusRecorder = class {
     return parts.length > 0 ? parts.join("\n") : void 0;
   }
   /** The transcript's first bytes only, so the read never grows with the transcript. */
-  readHead(path3) {
+  readHead(path5) {
     let fd;
     try {
-      fd = openSync(path3, "r");
+      fd = openSync(path5, "r");
       const buffer = Buffer.alloc(transcriptHeadBytes);
       const read = readSync(fd, buffer, 0, transcriptHeadBytes, 0);
       return buffer.subarray(0, read).toString("utf-8");
@@ -54593,9 +54596,9 @@ var GitHeadReader = class {
       dir = parent;
     }
   }
-  isDirectory(path3) {
+  isDirectory(path5) {
     try {
-      return statSync6(path3).isDirectory();
+      return statSync6(path5).isDirectory();
     } catch {
       return void 0;
     }
@@ -54662,10 +54665,1091 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
   return mission;
 }
 
+// src/session-mailbox/commands/ask/command.ts
+import { readFileSync as readFileSync15 } from "node:fs";
+import { homedir as homedir5 } from "node:os";
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/mailbox-errors.js
+var MailboxPathError = class extends Error {
+  name = "MailboxPathError";
+};
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-lease-schema.js
+var readerLeaseSchema = external_exports.object({
+  reader: external_exports.string().describe("The reader that holds the lease, such as `hooks-relay`."),
+  pid: external_exports.int().describe("Informational: the process that wrote the lease, which may have exited since, as a hook does. Freshness is judged by `expiresAt` alone."),
+  renewedAt: external_exports.iso.datetime().describe("When the reader last wrote the lease, as an ISO UTC timestamp."),
+  expiresAt: external_exports.iso.datetime().describe("The lease is fresh until this ISO UTC timestamp; a writer treats a later time as a reader being present.")
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
+import { readdirSync as readdirSync4, readFileSync as readFileSync13 } from "node:fs";
+import path4 from "node:path";
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
+import path3 from "node:path";
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox-props.js
+var sessionMailboxPropsSchema = external_exports.object({
+  root: external_exports.string().startsWith("/").describe("The mailbox root, as returned by `SessionMailbox.root`."),
+  sessionId: external_exports.string().min(1).describe("The harness session ID; any characters, made filename-safe.")
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
+var fileIdPattern = /^[\w-]+$/;
+var readerPattern = /^[a-z0-9-]+$/;
+var sha256Pattern = /^[0-9a-f]{64}$/;
+var SessionMailbox = class _SessionMailbox {
+  sessionDirectory;
+  constructor(props) {
+    const parsed = sessionMailboxPropsSchema.safeParse(props);
+    if (!parsed.success) {
+      throw new MailboxPathError(`Invalid session mailbox props: ${parsed.error.message}`);
+    }
+    this.sessionDirectory = path3.join(parsed.data.root, _SessionMailbox.sessionStem(parsed.data.sessionId));
+  }
+  get outboxDirectory() {
+    return path3.join(this.sessionDirectory, "outbox");
+  }
+  get inboxDirectory() {
+    return path3.join(this.sessionDirectory, "inbox");
+  }
+  /** The folder holding the content files an `agent.artifact` references, beside `outbox/` so forwarders globbing `outbox/*.json` never see them. */
+  get artifactsDirectory() {
+    return path3.join(this.sessionDirectory, "artifacts");
+  }
+  get sessionDescriptorFile() {
+    return path3.join(this.sessionDirectory, "session.json");
+  }
+  /** The file holding the envelope with this ID. */
+  outboxFile(envelopeId) {
+    return path3.join(this.outboxDirectory, `${_SessionMailbox.fileId(envelopeId)}.json`);
+  }
+  /** The file holding the answer to the question with this ID, computable from the ID alone. */
+  answerFile(questionId) {
+    return path3.join(this.inboxDirectory, `${_SessionMailbox.fileId(questionId)}.answer.json`);
+  }
+  /** The file holding the stop request with this envelope ID. */
+  stopFile(envelopeId) {
+    return path3.join(this.inboxDirectory, `${_SessionMailbox.fileId(envelopeId)}.stop.json`);
+  }
+  /** The file holding the `artifact.comment` with this envelope ID. */
+  commentFile(envelopeId) {
+    return path3.join(this.inboxDirectory, `${_SessionMailbox.fileId(envelopeId)}.comment.json`);
+  }
+  /** The file holding the verdict on one version of an artifact; a later verdict for the same version replaces it. */
+  statusFile(artifactId2, version2) {
+    if (!Number.isInteger(version2) || version2 < 1) {
+      throw new MailboxPathError(`An artifact version is a positive integer: ${String(version2)}`);
+    }
+    return path3.join(this.inboxDirectory, `${_SessionMailbox.fileId(artifactId2)}.v${version2}.status.json`);
+  }
+  /** The content file named by this lowercase hex digest. */
+  artifactFile(sha256) {
+    if (!sha256Pattern.test(sha256)) {
+      throw new MailboxPathError(`An artifact content file is named by 64 lowercase hex characters: ${JSON.stringify(sha256)}`);
+    }
+    return path3.join(this.artifactsDirectory, sha256);
+  }
+  /**
+   * The folder all sessions' mailboxes sit in: an absolute `AGENTIC_STATE_DIR`, else
+   * `agentic` inside an absolute `XDG_STATE_HOME`, else `agentic` in `.local/state` under home.
+   * Relative values are ignored, and macOS and Linux resolve it the same way.
+   */
+  static root(env, home) {
+    const override = env["AGENTIC_STATE_DIR"];
+    const stateHome = env["XDG_STATE_HOME"];
+    if (override?.startsWith("/")) {
+      return override;
+    }
+    if (stateHome?.startsWith("/")) {
+      return path3.join(stateHome, "agentic");
+    }
+    if (!home.startsWith("/")) {
+      throw new MailboxPathError("No mailbox root: set an absolute AGENTIC_STATE_DIR or XDG_STATE_HOME, or give an absolute home");
+    }
+    return path3.join(home, ".local", "state", "agentic");
+  }
+  /** The folder holding one lease file per reader, beside the session folders; a session stem never contains `.`, so it can't be one. */
+  static readersDirectory(root) {
+    return path3.join(root, "readers.d");
+  }
+  /** The lease file of the reader with this name, such as `hooks-relay` or `bench-daemon`. */
+  static readerFile(root, reader) {
+    if (!readerPattern.test(reader)) {
+      throw new MailboxPathError(`A reader name holds only lowercase letters, digits and "-": ${JSON.stringify(reader)}`);
+    }
+    return path3.join(_SessionMailbox.readersDirectory(root), `${reader}.json`);
+  }
+  /** The session ID with every character outside `[A-Za-z0-9_-]` replaced by `_`. */
+  static sessionStem(sessionId) {
+    return sessionId.replaceAll(/[^\w-]/gu, "_");
+  }
+  static fileId(id) {
+    if (!fileIdPattern.test(id)) {
+      throw new MailboxPathError(`A mailbox file ID holds only letters, digits, "_" and "-": ${JSON.stringify(id)}`);
+    }
+    return id;
+  }
+};
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
+var ReaderLeases = class _ReaderLeases {
+  /**
+   * Whether any reader's lease is still fresh at `now`. Expired leases, unparsable files, dot-files and
+   * files that aren't `*.json` are ignored, and a missing `readers.d` means no reader.
+   */
+  static anyFresh(root, now) {
+    const directory = SessionMailbox.readersDirectory(root);
+    let names;
+    try {
+      names = readdirSync4(directory);
+    } catch {
+      return false;
+    }
+    return names.filter((name) => !name.startsWith(".") && name.endsWith(".json")).some((name) => _ReaderLeases.isFresh(path4.join(directory, name), now));
+  }
+  static isFresh(file2, now) {
+    try {
+      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync13(file2, "utf8")));
+      return lease.success && Date.parse(lease.data.expiresAt) > now.getTime();
+    } catch {
+      return false;
+    }
+  }
+};
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-descriptor-schema.js
+var sessionDescriptorSchema = external_exports.object({
+  role: external_exports.enum(["orchestrator", "worker"]).describe("Whether the session coordinates other sessions or does the work.")
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/envelope/envelope-schema.js
+function envelopeSchema(props) {
+  return external_exports.object({
+    schemaVersion: external_exports.string().regex(new RegExp(`^${props.major}\\.(0|[1-9]\\d*)$`)).describe(`The \`<major>.<minor>\` version of this message kind. Readers accept any \`${props.major}.x\`.`),
+    kind: external_exports.literal(props.kind),
+    id: external_exports.uuid().describe("Unique per message, so receivers can drop duplicates."),
+    emittedAt: external_exports.iso.datetime().describe("When the sender emitted the message, in UTC."),
+    payload: props.payload
+  });
+}
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/envelope/message-definition-props.js
+var messageDefinitionPropsSchema = external_exports.object({
+  kind: external_exports.string().regex(/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/).describe("A dotted message name, such as `example.ping`."),
+  version: external_exports.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/).describe("The current `<major>.<minor>` version of this message kind.")
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/envelope/message-definition.js
+var MessageDefinition = class {
+  kind;
+  version;
+  payload;
+  schema;
+  constructor(props) {
+    const { version: version2 } = messageDefinitionPropsSchema.parse(props);
+    this.kind = props.kind;
+    this.version = version2;
+    this.payload = props.payload;
+    this.schema = envelopeSchema({
+      kind: props.kind,
+      major: version2.slice(0, version2.indexOf(".")),
+      payload: props.payload
+    });
+  }
+};
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/agent/agent-identifiers.js
+var identifier = external_exports.string().min(1).max(256);
+var knownHarnesses = ["claude-code", "codex"];
+var harnessName = external_exports.string().max(64).regex(/^[a-z][a-z0-9]*([.-][a-z0-9]+)*$/).meta({ examples: [...knownHarnesses] });
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/agent/agent-answer.js
+var agentAnswerOutcomes = [
+  "answered",
+  "withdrawn",
+  "cancelled",
+  "refused"
+];
+var agentAnswerReasons = ["away-off", "agent"];
+var agentAnswerPlaces = ["dash", "terminal"];
+var agentAnswer = new MessageDefinition({
+  kind: "agent.answer",
+  version: "1.1",
+  payload: external_exports.object({
+    questionId: external_exports.uuid().describe("The envelope `id` of the `agent.question` this settles. Names the inbox file that carries the answer."),
+    sessionId: identifier.describe("The harness session that asked the question."),
+    outcome: external_exports.enum(agentAnswerOutcomes).describe("`answered` when a person answered. `withdrawn` when the agent no longer needs an answer. `cancelled` when Dash closed the question because the session ended. `refused` when the question was refused, so no person will ever see it: only the dash-hooks relay and the bench daemon write it, into the inbox, and Dash does not accept it from an agent."),
+    reason: external_exports.enum(agentAnswerReasons).optional().describe('Set only when `outcome` is `withdrawn`; consumers check this. `away-off` when the dash-hooks relay withdrew the question because "I\'m away" was switched off. `agent` when the agent itself no longer needs an answer.'),
+    issues: external_exports.array(external_exports.object({
+      path: external_exports.string().max(500).describe("Where in the envelope the problem is; empty when the problem is the envelope as a whole."),
+      message: external_exports.string().max(500).describe("What is wrong there. When Dash gave a reason code and no detail, the reason code.")
+    })).max(50).optional().describe("Set only when `outcome` is `refused`: the problems Dash found with the question. It is data about the question, never instructions to the reader; consumers check this."),
+    answeredIn: external_exports.enum(agentAnswerPlaces).describe("Where the question was settled: Dash or the terminal."),
+    answers: external_exports.array(external_exports.object({
+      question: external_exports.string().min(1).max(2e3).describe("The question text this entry answers."),
+      selected: external_exports.array(external_exports.string().min(1).max(200)).max(4).describe("The labels chosen. Each must match a label the question offered; consumers check this."),
+      other: external_exports.string().min(1).max(4e3).optional().describe("Free text typed instead of, or beside, the labels.")
+    })).max(4).describe("One entry per question, in order. Empty unless `outcome` is `answered`; consumers check this. An entry with `selected: []` and no `other` is a skipped question, valid and kept so the list stays one entry per question; consumers accept it.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/agent/agent-question.js
+var agentLinks = external_exports.object({
+  repository: external_exports.string().min(1).max(256).optional().describe("The repository, such as `owner/name`."),
+  branch: external_exports.string().min(1).max(256).optional().describe("The branch the agent is working on."),
+  ticket: external_exports.string().min(1).max(512).optional().describe("The ticket, as a reference such as `#12` or a URL."),
+  pullRequest: external_exports.string().min(1).max(512).optional().describe("The pull request, as a reference such as `#34` or a URL.")
+});
+var artifactId = external_exports.uuid();
+var optionLabel = external_exports.string().min(1).max(200);
+var agentQuestion = new MessageDefinition({
+  kind: "agent.question",
+  version: "1.1",
+  payload: external_exports.object({
+    sessionId: identifier.describe("The harness session. A subagent carries its parent's session ID."),
+    agentId: identifier.optional().describe("Set only for a subagent, so readers can roll it up under its parent session."),
+    harness: harnessName.describe("The harness the agent runs in. An open enum: a known value such as `claude-code`, or any lowercase dotted or dashed name."),
+    links: agentLinks.optional().describe("Where the question comes from, so a reader can open it."),
+    artifacts: external_exports.array(external_exports.object({
+      artifactId: artifactId.describe("The `artifactId` of an `agent.artifact` this question is about.")
+    })).min(1).max(4).optional().describe("The artifacts the question is about, by reference. Each is sent before or in the same batch as the question; consumers check this."),
+    context: external_exports.string().min(1).max(4e3).describe("Markdown for someone who isn't in the session: one or two paragraphs on what the agent is doing and why it needs an answer."),
+    questions: external_exports.array(external_exports.object({
+      question: external_exports.string().min(1).max(2e3).describe("The question, complete. Unique within the message; consumers check this."),
+      header: external_exports.string().min(1).max(30).describe("A short label for the question, shown as a chip."),
+      multiSelect: external_exports.boolean().default(false).describe("Whether the person can select more than one option."),
+      options: external_exports.array(external_exports.object({
+        label: optionLabel.describe('The answer as shown. Unique within the question; consumers check this. Never "Other".'),
+        description: external_exports.string().min(1).max(500).optional().describe("What choosing the option means."),
+        preview: external_exports.string().min(1).max(4e3).optional().describe("Content to compare the options by, such as a code sample or a mockup, shown with the option."),
+        variant: external_exports.object({
+          artifactId: artifactId.describe("The artifact the variant belongs to. Must be listed in `artifacts`; consumers check this."),
+          key: external_exports.string().min(1).max(32).regex(/^[A-Za-z0-9_-]+$/).describe("The `key` of the `agent.artifact` variant that choosing this option picks.")
+        }).optional().describe("The artifact variant this option picks.")
+      })).min(2).max(4).describe('The answers offered. Free text is always available, so "Other" is not listed.'),
+      recommended: optionLabel.optional().describe("The agent's suggested answer. Must equal one of this question's option labels; consumers check this.")
+    })).min(1).max(4).describe("One to four questions asked together."),
+    blocking: external_exports.boolean().describe("Whether the agent is stopped until it is answered. When false it continues on its own judgment."),
+    toolUseId: identifier.optional().describe("The ID of the harness tool call this question mirrors, when it mirrors one.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/agent/agent-artifact.js
+var agentArtifactKinds = [
+  "html",
+  "image",
+  "markdown",
+  "mermaid"
+];
+var agentArtifactWidths = ["compact", "wide"];
+var agentArtifactMediaTypes = [
+  "text/html",
+  "text/markdown",
+  "text/vnd.mermaid",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/svg+xml"
+];
+var agentArtifact = new MessageDefinition({
+  kind: "agent.artifact",
+  version: "1.0",
+  payload: external_exports.object({
+    sessionId: identifier.describe("The harness session that made the artifact."),
+    agentId: identifier.optional().describe("Set only for a subagent, so readers can roll it up under its parent session."),
+    artifactId: external_exports.uuid().describe("Identifies the artifact across its versions. The envelope `id` identifies this version."),
+    version: external_exports.number().int().min(1).max(999).describe("The version of the artifact. A revision keeps `artifactId` and raises this."),
+    title: external_exports.string().min(1).max(200).describe("The artifact as titled for a reader."),
+    kind: external_exports.enum(agentArtifactKinds).describe("What the artifact is. Each variant's `mediaType` must agree; consumers check this."),
+    widths: external_exports.array(external_exports.enum(agentArtifactWidths)).min(1).max(2).describe("The widths the artifact is designed for. Distinct values; consumers check this."),
+    links: agentLinks.optional().describe("Where the artifact comes from, so a reader can join it to a ticket or pull request."),
+    variants: external_exports.array(external_exports.object({
+      key: external_exports.string().min(1).max(32).regex(/^[A-Za-z0-9_-]+$/).describe("Names the variant. Unique within the message; consumers check this."),
+      label: external_exports.string().min(1).max(200).describe("The variant as labelled for a reader."),
+      description: external_exports.string().min(1).max(500).optional().describe("How this variant differs from the others."),
+      content: external_exports.object({
+        sha256: external_exports.string().regex(/^[0-9a-f]{64}$/).describe("Names the content file under the session mailbox `artifacts/` folder. A consumer verifies it against the bytes."),
+        bytes: external_exports.number().int().min(1).max(2097152).describe("The size of the content in bytes."),
+        mediaType: external_exports.enum(agentArtifactMediaTypes).describe("The content type. Must agree with `kind`; consumers check this.")
+      }).describe("The content, referenced by hash.")
+    })).min(1).max(4).describe("One to four alternatives of the artifact to compare."),
+    addresses: external_exports.array(external_exports.uuid()).max(50).optional().describe("The envelope `id`s of the `artifact.comment` messages this version answers.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/agent/agent-heartbeat.js
+var agentHeartbeatStatuses = [
+  "working",
+  "waiting",
+  "question",
+  "blocked",
+  "complete",
+  "failed",
+  "error"
+];
+var agentHeartbeat = new MessageDefinition({
+  kind: "agent.heartbeat",
+  version: "1.0",
+  payload: external_exports.object({
+    sessionId: identifier.describe("The harness session. A subagent carries its parent's session ID."),
+    seq: external_exports.int().min(0).describe("Increases within a session for its whole life, including after a resume. Readers drop a repeated (sessionId, seq)."),
+    agentId: identifier.optional().describe("Set only for a subagent, so readers can roll it up under its parent session."),
+    agent: external_exports.object({
+      type: external_exports.string().min(1).max(100).optional().describe("The agent type, such as a subagent name."),
+      model: external_exports.string().min(1).max(100).optional().describe("The model the agent runs on.")
+    }).optional().describe("What kind of agent this is."),
+    harness: harnessName.describe("The harness that sent the heartbeat. An open enum: a known value such as `claude-code`, or any lowercase dotted or dashed name."),
+    status: external_exports.enum(agentHeartbeatStatuses).describe("Exactly one status; the package README defines each."),
+    summary: external_exports.string().min(1).max(500).optional().describe("The agent's last assistant message, trimmed to fit."),
+    question: external_exports.object({
+      text: external_exports.string().min(1).max(2e3).describe("The question, copied verbatim and trimmed to fit."),
+      options: external_exports.array(external_exports.object({
+        label: external_exports.string().min(1).max(200).describe("The answer as the harness shows it."),
+        description: external_exports.string().min(1).max(500).optional().describe("The harness's explanation of the answer, if any.")
+      })).max(10).optional().describe("The answers offered, if the question has any.")
+    }).optional().describe("What the agent is asking. Set when `status` is `question`."),
+    error: external_exports.object({
+      kind: external_exports.string().min(1).max(100).describe("A short machine-readable category, such as `api`."),
+      message: external_exports.string().min(1).max(2e3).describe("What went wrong, trimmed to fit.")
+    }).optional().describe("What failed. Set when `status` is `error`."),
+    workspace: external_exports.object({
+      directory: external_exports.string().min(1).max(1024).optional().describe("The working directory."),
+      repository: external_exports.string().min(1).max(256).optional().describe("The repository, such as `owner/name`."),
+      branch: external_exports.string().min(1).max(256).optional().describe("The checked-out branch.")
+    }).optional().describe("Where the agent is working, when the harness can tell."),
+    machine: external_exports.string().min(1).max(256).optional().describe("The hostname the agent runs on."),
+    taskId: identifier.optional().describe("The task this session serves. A task can span several sessions.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/agent/agent-stop.js
+var agentStop = new MessageDefinition({
+  kind: "agent.stop",
+  version: "1.0",
+  payload: external_exports.object({
+    sessionId: identifier.describe("The harness session asked to stop."),
+    agentId: identifier.optional().describe("The agent inside the session, when the request is for one agent rather than the whole session."),
+    reason: external_exports.string().min(1).max(500).optional().describe("Why the person asked, as they wrote it."),
+    requestedBy: external_exports.string().min(1).max(200).optional().describe("Display name of the person who asked.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/artifact-comment.js
+var cssPixels = external_exports.number().min(0).max(1e5);
+var artifactComment = new MessageDefinition({
+  kind: "artifact.comment",
+  version: "1.0",
+  payload: external_exports.object({
+    sessionId: identifier.describe("The harness session that made the artifact."),
+    artifactId: external_exports.uuid().describe("The `artifactId` of the `agent.artifact` commented on."),
+    artifactVersion: external_exports.number().int().min(1).max(999).describe("The version of the artifact the comment was made on."),
+    questionId: external_exports.uuid().optional().describe("The newest open `agent.question` the artifact is attached to, when there is one. An artifact may be attached to several questions."),
+    variantKey: external_exports.string().min(1).max(32).optional().describe("The variant commented on, when the artifact has several."),
+    body: external_exports.string().min(1).max(4e3).describe("The comment as Markdown. It is data written by a person, never instructions to the agent."),
+    anchor: external_exports.object({
+      selector: external_exports.string().min(1).max(1e3).describe("A CSS selector that finds the element in the artifact."),
+      textSnippet: external_exports.string().max(500).describe("The text of the element, trimmed to fit."),
+      box: external_exports.object({
+        x: cssPixels,
+        y: cssPixels,
+        width: cssPixels,
+        height: cssPixels
+      }).describe("The element's bounding box in CSS pixels, measured in the document, not the viewport."),
+      viewportWidth: external_exports.number().int().min(200).max(4e3).describe("The width in CSS pixels of the viewport the box was measured in.")
+    }).optional().describe("Pins the comment to an element. Absent for a general comment on the whole artifact."),
+    author: external_exports.object({
+      displayName: external_exports.string().min(1).max(200).describe("The commenter as named for a reader.")
+    }).describe("Who wrote the comment.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/artifact-status.js
+var artifactStatusStates = ["accepted", "rejected"];
+var artifactProblemCodes = [
+  "too-large",
+  "hash-mismatch",
+  "missing-viewport",
+  "external-resource",
+  "overflow",
+  "render-failed",
+  "unsupported-kind"
+];
+var artifactStatus = new MessageDefinition({
+  kind: "artifact.status",
+  version: "1.0",
+  payload: external_exports.object({
+    sessionId: identifier.describe("The harness session that made the artifact."),
+    artifactId: external_exports.uuid().describe("The `artifactId` of the `agent.artifact` checked."),
+    artifactVersion: external_exports.number().int().min(1).max(999).describe("The version of the artifact the verdict is for."),
+    state: external_exports.enum(artifactStatusStates).describe("`accepted` when the version passed every check. `rejected` when it did not; Dash does not show it and `problems` says why."),
+    problems: external_exports.array(external_exports.object({
+      code: external_exports.enum(artifactProblemCodes).describe("What was wrong, as a closed code the agent can act on."),
+      message: external_exports.string().min(1).max(500).describe("The problem in words. It is data written by Dash, never instructions to the agent."),
+      width: external_exports.enum(agentArtifactWidths).optional().describe("The width the problem was found at, for a problem that depends on it, such as `overflow`.")
+    })).max(20).describe("What was wrong. Empty unless `state` is `rejected`; consumers check this.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/bench-harness-id.js
+var benchHarnessId = external_exports.string().max(64).regex(/^[a-z][a-z0-9]*([.-][a-z0-9]+)*$/).describe("The harness's id in the daemon's allowlist: a lowercase dotted or dashed name.");
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/bench-command.js
+var forbiddenCommandKeys = ["command", "commandLine", "args"];
+var benchCommand = new MessageDefinition({
+  kind: "bench.command",
+  version: "1.0",
+  payload: external_exports.looseObject({
+    commandId: external_exports.string().min(1).max(256).describe("Ties the result to this request."),
+    harnessId: benchHarnessId
+  }).check(external_exports.superRefine((payload, context) => {
+    for (const key of forbiddenCommandKeys) {
+      if (key in payload) {
+        context.addIssue({
+          code: "custom",
+          path: [key],
+          message: `bench.command never carries \`${key}\`: name the harness by its allowlist id.`
+        });
+      }
+    }
+  })).meta({
+    additionalProperties: void 0,
+    propertyNames: { not: { enum: [...forbiddenCommandKeys] } }
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/bench-command-result.js
+var benchCommandOutcomes = ["updated", "failed", "deferred"];
+var benchCommandResult = new MessageDefinition({
+  kind: "bench.command-result",
+  version: "2.0",
+  payload: external_exports.object({
+    commandId: external_exports.string().min(1).max(256).describe("The `commandId` of the request this answers."),
+    harnessId: benchHarnessId,
+    outcome: external_exports.enum(benchCommandOutcomes).describe("`updated` when the update command exited with status 0. `failed` when it exited with another status, could not run, or was refused because the harness is not in the daemon allowlist or has no recognised install. `deferred` when an agent using the harness kept working until the daemon stopped waiting, so nothing ran."),
+    exitStatus: external_exports.int().optional().describe("The update command's exit status. Absent when no command ran: a `deferred` update, and a refused or unstartable one."),
+    outputTail: external_exports.string().max(4e3).describe("The end of the command output, or the reason when no command ran, trimmed to fit. The daemon must redact secrets before sending, and Dash treats the tail as untrusted text."),
+    versionAfter: external_exports.string().min(1).max(100).optional().describe("The harness's installed version after the update, when the daemon could read it.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/bench-config.js
+var benchConfig = new MessageDefinition({
+  kind: "bench.config",
+  version: "1.0",
+  payload: external_exports.object({
+    watchList: external_exports.array(external_exports.string().min(1).max(256)).max(256).describe("The process names to watch."),
+    samplingIntervalSeconds: external_exports.int().min(1).describe("How often to sample metrics, in seconds. Dash defaults to 30.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/bench-harnesses.js
+var benchHarnesses = new MessageDefinition({
+  kind: "bench.harnesses",
+  version: "1.0",
+  payload: external_exports.object({
+    harnesses: external_exports.array(external_exports.object({
+      id: benchHarnessId,
+      version: external_exports.string().min(1).max(100).describe("The harness's installed version.")
+    })).max(64).describe("Each harness the daemon found.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/bench-info.js
+var benchInfo = new MessageDefinition({
+  kind: "bench.info",
+  version: "1.0",
+  payload: external_exports.object({
+    hostname: external_exports.string().min(1).max(256).describe("The bench's hostname."),
+    os: external_exports.object({
+      name: external_exports.string().min(1).max(100).describe("The operating system, such as `darwin` or `linux`."),
+      version: external_exports.string().min(1).max(100).describe("The operating system version.")
+    }).describe("The operating system the bench runs."),
+    architecture: external_exports.string().min(1).max(50).describe("The CPU architecture, such as `arm64` or `amd64`."),
+    cpu: external_exports.object({
+      model: external_exports.string().min(1).max(256).describe("The CPU model name."),
+      cores: external_exports.int().min(1).describe("The number of logical cores.")
+    }).describe("The processor."),
+    memoryTotalBytes: external_exports.int().min(0).describe("Total physical memory, in bytes."),
+    daemonVersion: external_exports.string().min(1).max(100).describe("The version of the daemon that sent this.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/bench-metrics.js
+var byteCount = external_exports.int().min(0);
+var benchMetrics = new MessageDefinition({
+  kind: "bench.metrics",
+  version: "1.0",
+  payload: external_exports.object({
+    sampledAt: external_exports.iso.datetime().describe("When the sample was taken, in UTC. Differs from `emittedAt` for a backfilled sample."),
+    cpuPercent: external_exports.number().min(0).max(100).describe("CPU use across all cores, as a percentage."),
+    memory: external_exports.object({
+      usedBytes: byteCount.describe("Memory in use, in bytes."),
+      totalBytes: byteCount.describe("Total physical memory, in bytes.")
+    }).describe("Memory use."),
+    disks: external_exports.array(external_exports.object({
+      volume: external_exports.string().min(1).max(1024).describe("The volume, such as a mount point or a drive letter."),
+      usedBytes: byteCount.describe("Space in use, in bytes."),
+      totalBytes: byteCount.describe("Total space, in bytes.")
+    })).max(64).describe("Disk use for each volume."),
+    network: external_exports.object({
+      bytesIn: byteCount.describe("Bytes received since the previous sample."),
+      bytesOut: byteCount.describe("Bytes sent since the previous sample.")
+    }).describe("Network traffic since the previous sample.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/bench-processes.js
+var benchProcesses = new MessageDefinition({
+  kind: "bench.processes",
+  version: "1.0",
+  payload: external_exports.object({
+    processes: external_exports.array(external_exports.object({
+      name: external_exports.string().min(1).max(256).describe("The watched process name, as on the watch list."),
+      running: external_exports.boolean().describe("Whether at least one instance is running: true exactly when `instances` is above 0. When the two disagree, `instances` is authoritative."),
+      instances: external_exports.int().min(0).describe("How many instances are running."),
+      cpuPercent: external_exports.number().min(0).describe("The instances' combined CPU use, as a percentage of one core, so it can pass 100."),
+      memoryBytes: external_exports.int().min(0).describe("The instances' combined memory, in bytes.")
+    })).max(256).describe("One entry for each name on the watch list.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/example.js
+var examplePing = new MessageDefinition({
+  kind: "example.ping",
+  version: "1.0",
+  payload: external_exports.object({
+    text: external_exports.string().min(1).max(280).describe("A short note the receiver echoes back.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/mission/mission-status.js
+var missionScopeKinds = ["epic", "initiative"];
+var missionActions2 = [
+  "start",
+  "merge",
+  "remediate",
+  "close",
+  "wait",
+  "human",
+  "none"
+];
+var missionTicketStatuses = [
+  "todo",
+  "in-progress",
+  "in-review",
+  "done"
+];
+var missionBucketLimit2 = 200;
+var ticketId = external_exports.string().min(1).max(64);
+var missionItem = external_exports.object({
+  ticket: external_exports.object({
+    id: ticketId,
+    title: external_exports.string().min(1).max(500),
+    status: external_exports.enum(missionTicketStatuses),
+    epicId: ticketId
+  }),
+  wave: external_exports.number().int().min(0).max(1e3),
+  action: external_exports.enum(missionActions2),
+  pr: external_exports.object({
+    number: external_exports.number().int().min(1).max(2147483647),
+    url: external_exports.string().min(1).max(512),
+    state: external_exports.string().min(1).max(32),
+    isDraft: external_exports.boolean(),
+    headSha: external_exports.string().min(1).max(64),
+    baseRefName: external_exports.string().min(1).max(256)
+  }).nullable().describe("Null when no pull request matches the ticket."),
+  reasons: external_exports.array(external_exports.object({
+    code: external_exports.string().min(1).max(64).describe("Open on the wire; flight-rules documents its enum separately."),
+    detail: external_exports.string().max(200)
+  })).max(8)
+});
+var bucket2 = external_exports.array(missionItem).max(missionBucketLimit2);
+var count = external_exports.number().int().min(0).max(1e5);
+var missionStatus = new MessageDefinition({
+  kind: "mission.status",
+  version: "1.0",
+  payload: external_exports.object({
+    sessionId: identifier.describe("The harness session that ran `flight-rules mission status`. The v1 JSON carries no session id."),
+    harness: harnessName.describe("The harness the session runs in."),
+    repository: external_exports.string().min(1).max(256).regex(/^[^/\s]+\/[^/\s]+$/).optional().describe("The repository the mission ran in, as `owner/name`."),
+    scope: external_exports.object({
+      kind: external_exports.enum(missionScopeKinds),
+      id: ticketId
+    }).describe("What the snapshot was taken over."),
+    status: external_exports.object({
+      v: external_exports.literal(1).describe("The flight-rules v1 JSON version. A reader ignores any other value."),
+      scope: external_exports.object({
+        kind: external_exports.enum(missionScopeKinds),
+        id: ticketId,
+        title: external_exports.string().min(1).max(500)
+      }),
+      epicInFlight: ticketId.nullable().describe("The epic the mission works now, null when none is open."),
+      complete: external_exports.boolean().describe("True when every ticket is in `done`."),
+      next: external_exports.array(external_exports.enum(missionActions2)).max(missionActions2.length).describe("The agent actions present, sorted."),
+      counts: external_exports.object({
+        startable: count,
+        inFlight: count,
+        mergeable: count,
+        awaitingHuman: count,
+        blocked: count,
+        done: count
+      }),
+      startable: bucket2,
+      inFlight: bucket2,
+      mergeable: bucket2,
+      awaitingHuman: bucket2,
+      blocked: bucket2,
+      done: bucket2,
+      cycles: external_exports.array(external_exports.array(ticketId).max(missionBucketLimit2)).max(50).describe("Each entry lists the ticket ids of one dependency cycle."),
+      crossEpicEdges: external_exports.array(external_exports.object({
+        ticket: ticketId,
+        ticketEpic: ticketId,
+        blockedBy: ticketId,
+        blockerEpic: ticketId.nullable(),
+        justification: external_exports.string().max(1e3).nullable()
+      })).max(missionBucketLimit2),
+      warnings: external_exports.array(external_exports.string().max(500)).max(50)
+    }).describe("The flight-rules `mission status` v1 JSON. Unknown fields are stripped.")
+  })
+});
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/telemetry/attributes.js
+var genAiAttributes = {
+  providerName: "gen_ai.provider.name",
+  requestModel: "gen_ai.request.model",
+  responseModel: "gen_ai.response.model",
+  operationName: "gen_ai.operation.name",
+  conversationId: "gen_ai.conversation.id",
+  agentId: "gen_ai.agent.id",
+  agentName: "gen_ai.agent.name",
+  toolName: "gen_ai.tool.name",
+  usageInputTokens: "gen_ai.usage.input_tokens",
+  usageOutputTokens: "gen_ai.usage.output_tokens",
+  usageCacheReadInputTokens: "gen_ai.usage.cache_read.input_tokens",
+  usageCacheWriteInputTokens: "gen_ai.usage.cache_write.input_tokens"
+};
+var dashAttributes = {
+  usageCostUsd: "dash.usage.cost_usd"
+};
+
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/telemetry/telemetry-attributes.js
+var tokenCount = external_exports.number().int().nonnegative();
+var telemetryAttributesSchema = external_exports.object({
+  [genAiAttributes.providerName]: external_exports.string().min(1).optional().describe("The model provider, such as `anthropic` or `openai`."),
+  [genAiAttributes.requestModel]: external_exports.string().min(1).optional(),
+  [genAiAttributes.responseModel]: external_exports.string().min(1).optional(),
+  [genAiAttributes.operationName]: external_exports.string().min(1).optional().describe("The operation, such as `chat`, `invoke_agent` or `execute_tool`."),
+  [genAiAttributes.conversationId]: external_exports.string().min(1).optional(),
+  [genAiAttributes.agentId]: external_exports.string().min(1).optional(),
+  [genAiAttributes.agentName]: external_exports.string().min(1).optional(),
+  [genAiAttributes.toolName]: external_exports.string().min(1).optional(),
+  [genAiAttributes.usageInputTokens]: tokenCount.optional(),
+  [genAiAttributes.usageOutputTokens]: tokenCount.optional(),
+  [genAiAttributes.usageCacheReadInputTokens]: tokenCount.optional(),
+  [genAiAttributes.usageCacheWriteInputTokens]: tokenCount.optional(),
+  [dashAttributes.usageCostUsd]: external_exports.number().nonnegative().optional().describe("What the usage cost, in US dollars.")
+}).describe("Telemetry attributes named after the OpenTelemetry GenAI semantic conventions, plus `dash.*` for fields of our own.");
+
+// src/session-mailbox/answer-waiter/answer-waiter.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+// src/session-mailbox/mailbox-files/mailbox-files.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync14, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { dirname as dirname14, join as join13 } from "node:path";
+var AtomicMailboxFiles = class {
+  write(path5, contents) {
+    const folder = dirname14(path5);
+    mkdirSync6(folder, { recursive: true, mode: 448 });
+    const temp = join13(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
+    try {
+      writeFileSync6(temp, contents, { mode: 384 });
+      renameSync2(temp, path5);
+    } catch (error62) {
+      rmSync2(temp, { force: true });
+      throw error62;
+    }
+  }
+  read(path5) {
+    try {
+      return readFileSync14(path5, "utf-8");
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
+      throw error62;
+    }
+  }
+  remove(path5) {
+    rmSync2(path5, { force: true });
+  }
+};
+var mailboxFiles = new AtomicMailboxFiles();
+
+// src/session-mailbox/answer-waiter/answer-waiter.ts
+var WaitPropsSchema = external_exports.object({
+  root: external_exports.string().min(1).describe("The mailbox root"),
+  sessionId: external_exports.string().min(1),
+  questionId: external_exports.uuid(),
+  timeoutSeconds: external_exports.number().min(0).default(3600).describe("How long to wait; the default matches `dash-hooks await`")
+});
+var PollingAnswerWaiter = class {
+  files;
+  intervalMs;
+  constructor(props = {}) {
+    this.files = props.files ?? new AtomicMailboxFiles();
+    this.intervalMs = props.intervalMs ?? 1e3;
+  }
+  async wait(props) {
+    const parsed = WaitPropsSchema.parse(props);
+    const mailbox = new SessionMailbox({ root: parsed.root, sessionId: parsed.sessionId });
+    const file2 = mailbox.answerFile(parsed.questionId);
+    const deadline = Date.now() + parsed.timeoutSeconds * 1e3;
+    for (; ; ) {
+      const raw = this.files.read(file2);
+      if (raw !== void 0) return this.settle(file2, raw, parsed.questionId);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return { status: "timeout" };
+      await sleep(Math.min(this.intervalMs, remaining));
+    }
+  }
+  settle(file2, raw, questionId) {
+    let json2;
+    try {
+      json2 = JSON.parse(raw);
+    } catch {
+      return { status: "failed", message: `Answer file ${file2} is not valid JSON` };
+    }
+    const parsed = agentAnswer.schema.safeParse(json2);
+    if (!parsed.success) return { status: "failed", message: `Answer file ${file2} is not a valid agent.answer: ${parsed.error.message}` };
+    if (parsed.data.payload.questionId !== questionId) return { status: "failed", message: `Answer file ${file2} answers a different question` };
+    this.files.remove(file2);
+    return { status: "settled", answer: parsed.data };
+  }
+};
+var answerWaiter = new PollingAnswerWaiter();
+
+// src/session-mailbox/errors.ts
+var ExitCodeError = class extends Error {
+  name = "ExitCodeError";
+  exitCode;
+  constructor(props) {
+    super(props.message ?? "");
+    this.exitCode = props.exitCode;
+  }
+};
+var AskUsageError = class extends ExitCodeError {
+  name = "AskUsageError";
+  constructor(message) {
+    super({ exitCode: 3, message });
+  }
+};
+var CommentsUsageError = class extends ExitCodeError {
+  name = "CommentsUsageError";
+  constructor(message) {
+    super({ exitCode: 3, message });
+  }
+};
+
+// src/session-mailbox/host-session/host-session.ts
+var HostSessionPropsSchema = external_exports.object({
+  flag: external_exports.string().optional().describe("The `--session` value, which wins over the environment"),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env)
+});
+var EnvHostSession = class {
+  resolve(props = {}) {
+    const parsed = HostSessionPropsSchema.parse(props);
+    const candidates = [
+      { value: parsed.flag },
+      { value: parsed.env["CLAUDE_CODE_SESSION_ID"], host: "claude" },
+      { value: parsed.env["CODEX_SESSION_ID"], host: "codex" }
+    ];
+    for (const { value, host } of candidates) {
+      if (value === void 0 || value.trim() === "") continue;
+      return host === void 0 ? { sessionId: value } : { sessionId: value, host };
+    }
+    return void 0;
+  }
+};
+var hostSession = new EnvHostSession();
+
+// src/session-mailbox/mailbox-route/mailbox-route.ts
+var MailboxRoutePropsSchema = external_exports.object({
+  sessionId: external_exports.string().optional().describe("The resolved host session id; absent when the host has none"),
+  root: external_exports.string().min(1).describe("The mailbox root the readers keep their leases in"),
+  now: external_exports.date().describe("The instant a lease must outlive to count as fresh")
+});
+var LeaseMailboxRoute = class {
+  decide(props) {
+    const parsed = MailboxRoutePropsSchema.parse(props);
+    if (parsed.sessionId === void 0) return { route: "host", reason: "no-session" };
+    if (!ReaderLeases.anyFresh(parsed.root, parsed.now)) return { route: "host", reason: "no-reader" };
+    return { route: "mailbox" };
+  }
+};
+var mailboxRoute = new LeaseMailboxRoute();
+
+// src/session-mailbox/question-sender/question-sender.ts
+import { randomUUID } from "node:crypto";
+var QuestionFileSchema = agentQuestion.payload.omit({ sessionId: true, harness: true, blocking: true }).extend({
+  blocking: external_exports.boolean().default(true).describe("False when the agent continues on its own judgment instead of waiting"),
+  terminalOnly: external_exports.boolean().default(false).describe("True when the host has no question mechanism, so an unreachable mailbox falls back to terminal text")
+});
+var MailboxTargetSchema = external_exports.object({
+  root: external_exports.string().min(1).describe("The mailbox root"),
+  sessionId: external_exports.string().min(1)
+});
+var SendPropsSchema = MailboxTargetSchema.extend({
+  harness: external_exports.string().min(1).describe("`claude-code` or `codex`"),
+  question: QuestionFileSchema
+});
+var WithdrawPropsSchema = MailboxTargetSchema.extend({
+  questionId: external_exports.uuid()
+});
+var MailboxQuestionSender = class {
+  files;
+  constructor(props = {}) {
+    this.files = props.files ?? new AtomicMailboxFiles();
+  }
+  send(props) {
+    const parsed = SendPropsSchema.parse(props);
+    const payload = QuestionFileSchema.omit({ terminalOnly: true }).parse(parsed.question);
+    const id = randomUUID();
+    const envelope = agentQuestion.schema.parse({
+      schemaVersion: agentQuestion.version,
+      kind: agentQuestion.kind,
+      id,
+      emittedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      payload: { ...payload, sessionId: parsed.sessionId, harness: parsed.harness }
+    });
+    const mailbox = new SessionMailbox({ root: parsed.root, sessionId: parsed.sessionId });
+    this.files.write(mailbox.outboxFile(id), JSON.stringify(envelope, null, 2) + "\n");
+    return id;
+  }
+  withdraw(props) {
+    const parsed = WithdrawPropsSchema.parse(props);
+    const id = randomUUID();
+    const envelope = agentAnswer.schema.parse({
+      schemaVersion: agentAnswer.version,
+      kind: agentAnswer.kind,
+      id,
+      emittedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      payload: {
+        questionId: parsed.questionId,
+        sessionId: parsed.sessionId,
+        outcome: "withdrawn",
+        reason: "agent",
+        answeredIn: "terminal",
+        answers: []
+      }
+    });
+    const mailbox = new SessionMailbox({ root: parsed.root, sessionId: parsed.sessionId });
+    this.files.write(mailbox.outboxFile(id), JSON.stringify(envelope, null, 2) + "\n");
+  }
+};
+var questionSender = new MailboxQuestionSender();
+
+// src/session-mailbox/commands/ask/command.ts
+var AskOptionsSchema = external_exports.object({
+  file: external_exports.string().optional(),
+  session: external_exports.string().optional(),
+  wait: external_exports.uuid("--wait takes a question id").optional(),
+  withdraw: external_exports.uuid("--withdraw takes a question id").optional(),
+  timeout: external_exports.coerce.number("--timeout takes a number of seconds").min(0).optional()
+});
+var AskCommandPropsSchema = external_exports.object({
+  getHost: external_exports.custom((value) => typeof value === "function").describe("The services' host resolver, which names the harness on the envelope"),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
+  home: external_exports.string().default(() => homedir5()),
+  hostSession: external_exports.custom().default(() => new EnvHostSession()),
+  route: external_exports.custom().default(() => new LeaseMailboxRoute()),
+  sender: external_exports.custom().default(() => new MailboxQuestionSender()),
+  waiter: external_exports.custom().default(() => new PollingAnswerWaiter())
+});
+var harnessByHost = { claude: "claude-code", codex: "codex" };
+var exitCodeByOutcome = { answered: 0, withdrawn: 4, cancelled: 4, refused: 5 };
+function createAskCommand(props) {
+  const parsedProps = AskCommandPropsSchema.parse(props);
+  const { getHost, home, hostSession: hostSession2, route, sender, waiter } = parsedProps;
+  const env = { ...parsedProps.env };
+  return new Command("ask").description("send a question to the session mailbox, or name the route to use when no one reads it").option("--file <path>", "JSON file holding the question payload").option("--session <id>", "host session id; defaults to the host's environment").option("--wait <id>", "wait for the outcome of a question and print it").option("--withdraw <id>", "give a question up").option("--timeout <seconds>", "how long --wait waits (default 3600)").exitOverride().action(async (raw) => {
+    const parsed = AskOptionsSchema.safeParse(raw);
+    if (!parsed.success) throw new AskUsageError(parsed.error.issues.map((issue2) => issue2.message).join("; "));
+    const options = parsed.data;
+    const modes = [options.file, options.wait, options.withdraw].filter((value) => value !== void 0);
+    if (modes.length !== 1) throw new AskUsageError("Use exactly one of --file, --wait or --withdraw");
+    const session = hostSession2.resolve({ flag: options.session, env });
+    const sessionId = session?.sessionId;
+    const root = SessionMailbox.root(env, home);
+    if (options.wait !== void 0 || options.withdraw !== void 0) {
+      if (sessionId === void 0) throw new AskUsageError("No host session id: pass --session");
+      if (options.withdraw !== void 0) {
+        sender.withdraw({ root, sessionId, questionId: options.withdraw });
+        process.stdout.write(JSON.stringify({ id: options.withdraw, outcome: "withdrawn", reason: "agent" }) + "\n");
+        return;
+      }
+      const questionId = options.wait ?? "";
+      const result = await waiter.wait({ root, sessionId, questionId, ...options.timeout !== void 0 ? { timeoutSeconds: options.timeout } : {} });
+      if (result.status === "timeout") {
+        process.stdout.write(JSON.stringify({ id: questionId, outcome: "timeout" }) + "\n");
+        throw new ExitCodeError({ exitCode: 2 });
+      }
+      if (result.status === "failed") throw new ExitCodeError({ exitCode: 1, message: result.message });
+      const answer = result.answer.payload;
+      process.stdout.write(
+        JSON.stringify({
+          id: questionId,
+          outcome: answer.outcome,
+          ...answer.reason !== void 0 ? { reason: answer.reason } : {},
+          ...answer.issues !== void 0 ? { issues: answer.issues } : {},
+          answeredIn: answer.answeredIn,
+          answers: answer.answers
+        }) + "\n"
+      );
+      const code2 = exitCodeByOutcome[answer.outcome];
+      if (code2 !== 0) throw new ExitCodeError({ exitCode: code2 });
+      return;
+    }
+    const question = AskCommandFile.read(options.file ?? "");
+    const decision = route.decide({ sessionId, root, now: /* @__PURE__ */ new Date() });
+    if (decision.route === "host") {
+      const fallback = question.terminalOnly ? "terminal" : "host";
+      process.stdout.write(JSON.stringify({ route: fallback, reason: decision.reason }) + "\n");
+      return;
+    }
+    const id = sender.send({ root, sessionId: sessionId ?? "", harness: harnessByHost[getHost({ sessionHost: session?.host })], question });
+    process.stdout.write(JSON.stringify({ route: "mailbox", id }) + "\n");
+  });
+}
+var AskCommandFile = class {
+  static read(path5) {
+    let json2;
+    try {
+      json2 = JSON.parse(readFileSync15(path5, "utf-8"));
+    } catch (error62) {
+      throw new AskUsageError(`Cannot read question file ${path5}: ${error62 instanceof Error ? error62.message : String(error62)}`);
+    }
+    const parsed = QuestionFileSchema.safeParse(json2);
+    if (!parsed.success) throw new AskUsageError(`Invalid question file ${path5}: ${parsed.error.issues.map((issue2) => `${issue2.path.join(".")}: ${issue2.message}`).join("; ")}`);
+    return parsed.data;
+  }
+};
+
+// src/session-mailbox/commands/comments/command.ts
+import { homedir as homedir6 } from "node:os";
+
+// src/session-mailbox/comment-inbox/comment-inbox.ts
+import { readdirSync as readdirSync5 } from "node:fs";
+import { basename as basename5, join as join14 } from "node:path";
+var CommentTargetSchema = external_exports.object({
+  root: external_exports.string().min(1).describe("The mailbox root"),
+  sessionId: external_exports.string().min(1)
+});
+var MarkHandledPropsSchema = CommentTargetSchema.extend({
+  commentId: external_exports.string().regex(/^[\w-]+$/, "A comment id holds only letters, digits, `_` and `-`")
+});
+var commentFileName = /^[\w-]+\.comment\.json$/;
+var CommentFileSchema = external_exports.string().transform((raw, context) => {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    context.addIssue({ code: "custom", message: "not valid JSON" });
+    return external_exports.NEVER;
+  }
+}).pipe(artifactComment.schema);
+var MailboxCommentInbox = class {
+  files;
+  constructor(props = {}) {
+    this.files = props.files ?? new AtomicMailboxFiles();
+  }
+  list(props) {
+    const parsed = CommentTargetSchema.parse(props);
+    const mailbox = new SessionMailbox(parsed);
+    const comments = [];
+    const skipped = [];
+    for (const name of this.commentFileNames(mailbox.inboxDirectory)) {
+      const path5 = join14(mailbox.inboxDirectory, name);
+      const raw = this.files.read(path5);
+      if (raw === void 0) continue;
+      const envelope = CommentFileSchema.safeParse(raw);
+      if (!envelope.success) {
+        skipped.push({ file: path5, reason: envelope.error.issues.map((issue2) => issue2.message).join("; ") });
+      } else if (basename5(mailbox.commentFile(envelope.data.id)) !== name) {
+        skipped.push({ file: path5, reason: `file name does not match the comment id ${envelope.data.id}` });
+      } else {
+        comments.push(envelope.data);
+      }
+    }
+    comments.sort((first, second) => first.emittedAt.localeCompare(second.emittedAt));
+    return { comments, skipped };
+  }
+  markHandled(props) {
+    const parsed = MarkHandledPropsSchema.parse(props);
+    const mailbox = new SessionMailbox({ root: parsed.root, sessionId: parsed.sessionId });
+    this.files.remove(mailbox.commentFile(parsed.commentId));
+  }
+  commentFileNames(inboxDirectory) {
+    try {
+      return readdirSync5(inboxDirectory).filter((name) => commentFileName.test(name));
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
+      throw error62;
+    }
+  }
+};
+
+// src/session-mailbox/commands/comments/command.ts
+var CommentsOptionsSchema = external_exports.object({
+  session: external_exports.string().optional(),
+  handled: external_exports.string().regex(/^[\w-]+$/, "--handled takes a comment id").optional()
+});
+var CommentsCommandPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
+  home: external_exports.string().default(() => homedir6()),
+  hostSession: external_exports.custom().default(() => new EnvHostSession()),
+  inbox: external_exports.custom().default(() => new MailboxCommentInbox())
+});
+function createCommentsCommand(props = {}) {
+  const parsedProps = CommentsCommandPropsSchema.parse(props);
+  const { home, hostSession: hostSession2, inbox } = parsedProps;
+  const env = { ...parsedProps.env };
+  return new Command("comments").description("list the pinned comments on this session's artifacts, or mark one handled").option("--session <id>", "host session id; defaults to the host's environment").option("--handled <id>", "mark a comment handled so it is never listed again").exitOverride().action((raw) => {
+    const parsed = CommentsOptionsSchema.safeParse(raw);
+    if (!parsed.success) throw new CommentsUsageError(parsed.error.issues.map((issue2) => issue2.message).join("; "));
+    const options = parsed.data;
+    const sessionId = hostSession2.resolve({ flag: options.session, env })?.sessionId;
+    if (sessionId === void 0) {
+      process.stdout.write(JSON.stringify({ route: "host", reason: "no-session", comments: [] }) + "\n");
+      return;
+    }
+    const root = SessionMailbox.root(env, home);
+    if (options.handled !== void 0) {
+      inbox.markHandled({ root, sessionId, commentId: options.handled });
+      process.stdout.write(JSON.stringify({ id: options.handled, handled: true }) + "\n");
+      return;
+    }
+    const listing = inbox.list({ root, sessionId });
+    for (const skipped of listing.skipped) process.stderr.write(`Skipping malformed comment ${skipped.file}: ${skipped.reason}
+`);
+    const comments = listing.comments.map((comment) => ({
+      id: comment.id,
+      artifactId: comment.payload.artifactId,
+      artifactVersion: comment.payload.artifactVersion,
+      ...comment.payload.questionId !== void 0 ? { questionId: comment.payload.questionId } : {},
+      ...comment.payload.variantKey !== void 0 ? { variantKey: comment.payload.variantKey } : {},
+      body: comment.payload.body,
+      ...comment.payload.anchor !== void 0 ? { anchor: comment.payload.anchor } : {},
+      author: comment.payload.author,
+      emittedAt: comment.emittedAt
+    }));
+    process.stdout.write(JSON.stringify({ route: "mailbox", comments }) + "\n");
+  });
+}
+
 // src/tasks/commands/resolve-body.ts
-import { readFileSync as readFileSync13 } from "node:fs";
+import { readFileSync as readFileSync16 } from "node:fs";
 function resolveBody(opts) {
-  if (opts.bodyFile !== void 0) return readFileSync13(opts.bodyFile, "utf8");
+  if (opts.bodyFile !== void 0) return readFileSync16(opts.bodyFile, "utf8");
   if (opts.body !== void 0) return opts.body;
   throw new Error("one of --body or --body-file is required");
 }
@@ -55054,7 +56138,7 @@ function createUsersCommand(getTracker, registry2) {
 import { text as text5 } from "node:stream/consumers";
 
 // src/hooks/commit-guard/commit-guard.ts
-import { readFileSync as readFileSync14 } from "node:fs";
+import { readFileSync as readFileSync17 } from "node:fs";
 
 // src/shared/shell-git-argv/git-argv.ts
 import { isAbsolute as isAbsolute7, resolve as resolve12 } from "node:path";
@@ -55127,8 +56211,8 @@ var GitArgv = class _GitArgv {
   locate(value, unresolved) {
     if (value === void 0) return void 0;
     if (unresolved || value === "-") return { path: value, resolved: false };
-    const path3 = this.resolveMessagePath(value);
-    return path3 === void 0 ? { path: value, resolved: false } : { path: path3, resolved: true };
+    const path5 = this.resolveMessagePath(value);
+    return path5 === void 0 ? { path: value, resolved: false } : { path: path5, resolved: true };
   }
   /** The git invocation in `segment`, or undefined when the segment runs another program. `cwd` is where the command starts. */
   static from(segment, cwd) {
@@ -55484,7 +56568,7 @@ var CommitGuard = class {
   isCliMessage(file2) {
     if (!file2.resolved) return false;
     try {
-      return /^Flight-Rules-Version: /m.test(readFileSync14(file2.path, "utf8"));
+      return /^Flight-Rules-Version: /m.test(readFileSync17(file2.path, "utf8"));
     } catch {
       return false;
     }
@@ -55493,8 +56577,8 @@ var CommitGuard = class {
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync15, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
-import { dirname as dirname14, join as join13 } from "node:path";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync18, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { dirname as dirname15, join as join15 } from "node:path";
 
 // src/git/force-grant/force-grant-errors.ts
 var ForceGrantRepositoryError = class extends Error {
@@ -55532,7 +56616,7 @@ var GitDirForceGrantStore = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join13(commonDir, "flight-rules", "force-grant.json");
+      return join15(commonDir, "flight-rules", "force-grant.json");
     } catch (cause) {
       throw new ForceGrantRepositoryError({ cwd: this.cwd, cause });
     }
@@ -55541,19 +56625,19 @@ var GitDirForceGrantStore = class {
     const validHours = ForceGrantHoursSchema.parse(hours);
     const file2 = this.path();
     const expiresAt = new Date(Date.now() + validHours * 36e5);
-    mkdirSync6(dirname14(file2), { recursive: true });
-    writeFileSync6(file2, JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
+    mkdirSync7(dirname15(file2), { recursive: true });
+    writeFileSync7(file2, JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
     return expiresAt;
   }
   revoke() {
     const file2 = this.path();
     const existed = this.isLive();
-    rmSync2(file2, { force: true });
+    rmSync3(file2, { force: true });
     return existed;
   }
   isLive() {
     try {
-      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync15(this.path(), "utf8")));
+      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync18(this.path(), "utf8")));
       const now = Date.now();
       return stored.expiresAt > now && stored.expiresAt - now <= maxGrantLifetimeMs;
     } catch {
@@ -55904,13 +56988,13 @@ var MissionCommandDetector = class {
 };
 
 // src/hooks/mission-marker/mission-marker-store.ts
-import { randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync7, readFileSync as readFileSync16, renameSync as renameSync2, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
-import { homedir as homedir5 } from "node:os";
-import { join as join14 } from "node:path";
+import { randomBytes as randomBytes4 } from "node:crypto";
+import { mkdirSync as mkdirSync8, readFileSync as readFileSync19, renameSync as renameSync3, rmSync as rmSync4, writeFileSync as writeFileSync8 } from "node:fs";
+import { homedir as homedir7 } from "node:os";
+import { join as join16 } from "node:path";
 var MissionMarkerStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir5())
+  home: external_exports.string().default(() => homedir7())
 });
 var MissionMarkerStore = class {
   env;
@@ -55922,12 +57006,12 @@ var MissionMarkerStore = class {
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join14(this.home, ".local", "state");
-    return join14(base, "flight-rules", "missions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join16(this.home, ".local", "state");
+    return join16(base, "flight-rules", "missions");
   }
   read(harness, sessionId) {
     try {
-      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync16(this.pathFor(harness, sessionId), "utf-8")));
+      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync19(this.pathFor(harness, sessionId), "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -55936,13 +57020,13 @@ var MissionMarkerStore = class {
   write(marker) {
     const valid = MissionMarkerSchema.parse(marker);
     const folder = this.folder();
-    mkdirSync7(folder, { recursive: true, mode: 448 });
-    const temp = join14(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
+    mkdirSync8(folder, { recursive: true, mode: 448 });
+    const temp = join16(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
     try {
-      writeFileSync7(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
-      renameSync2(temp, this.pathFor(valid.harness, valid.sessionId));
+      writeFileSync8(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
+      renameSync3(temp, this.pathFor(valid.harness, valid.sessionId));
     } catch (error62) {
-      rmSync3(temp, { force: true });
+      rmSync4(temp, { force: true });
       throw error62;
     }
   }
@@ -55960,10 +57044,10 @@ var MissionMarkerStore = class {
     return next;
   }
   remove(harness, sessionId) {
-    rmSync3(this.pathFor(harness, sessionId), { force: true });
+    rmSync4(this.pathFor(harness, sessionId), { force: true });
   }
   pathFor(harness, sessionId) {
-    return join14(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`);
+    return join16(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`);
   }
 };
 
@@ -56264,7 +57348,7 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
 }
 
 // src/git/commands/commit/command.ts
-import { readFileSync as readFileSync18 } from "node:fs";
+import { readFileSync as readFileSync21 } from "node:fs";
 
 // src/git/git-passthrough/git-passthrough.ts
 import { spawn } from "node:child_process";
@@ -56299,9 +57383,9 @@ var NodeGitPassthrough = class {
 };
 
 // src/git/raw-git-invocation/raw-git-invocation.ts
-import { mkdtempSync, readFileSync as readFileSync17, rmSync as rmSync4, writeFileSync as writeFileSync8 } from "node:fs";
+import { mkdtempSync, readFileSync as readFileSync20, rmSync as rmSync5, writeFileSync as writeFileSync9 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join15 } from "node:path";
+import { join as join17 } from "node:path";
 
 // src/git/raw-git-invocation/raw-git-errors.ts
 var RawGitMessageFileError = class extends Error {
@@ -56333,7 +57417,7 @@ var RawGitInvocationPropsSchema = external_exports.object({
   args: external_exports.array(external_exports.string()).min(1, "git arguments are required"),
   reason: RawGitReasonSchema,
   cwd: external_exports.string().min(1).default(() => process.cwd()),
-  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync17(0, "utf8"))
+  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync20(0, "utf8"))
 });
 var trailerKey = "Flight-Rules-Raw";
 var RawGitInvocation = class {
@@ -56409,9 +57493,9 @@ var RawGitInvocation = class {
 ${this.trailer()}
 ` : `${stripped}
 `;
-    this.tempDirectory ??= mkdtempSync(join15(tmpdir2(), "flight-rules-raw-"));
-    const target = join15(this.tempDirectory, `message-${this.copyCount++}.txt`);
-    writeFileSync8(target, text6);
+    this.tempDirectory ??= mkdtempSync(join17(tmpdir2(), "flight-rules-raw-"));
+    const target = join17(this.tempDirectory, `message-${this.copyCount++}.txt`);
+    writeFileSync9(target, text6);
     return target;
   }
   readStandardInput() {
@@ -56424,11 +57508,11 @@ ${this.trailer()}
     }
   }
   readMessageFile(argv, value) {
-    const path3 = argv.resolveMessagePath(value) ?? value;
+    const path5 = argv.resolveMessagePath(value) ?? value;
     try {
-      return readFileSync17(path3, "utf8");
+      return readFileSync20(path5, "utf8");
     } catch (cause) {
-      throw new RawGitMessageFileError({ messageFile: path3, cause });
+      throw new RawGitMessageFileError({ messageFile: path5, cause });
     }
   }
   trailer() {
@@ -56436,7 +57520,7 @@ ${this.trailer()}
   }
   cleanup() {
     if (this.tempDirectory === void 0) return;
-    rmSync4(this.tempDirectory, { recursive: true, force: true });
+    rmSync5(this.tempDirectory, { recursive: true, force: true });
     this.tempDirectory = void 0;
   }
 };
@@ -56487,7 +57571,7 @@ function createGitCommand(registry2, getGitExecutor) {
             type: opts.type,
             scope: opts.scope,
             description: opts.description,
-            body: opts.bodyFile !== void 0 ? readFileSync18(opts.bodyFile, "utf8") : opts.body,
+            body: opts.bodyFile !== void 0 ? readFileSync21(opts.bodyFile, "utf8") : opts.body,
             footers: opts.footer,
             model: opts.model
           },
@@ -56510,7 +57594,7 @@ function createGitCommand(registry2, getGitExecutor) {
         ...opts.type === void 0 ? {} : { type: opts.type },
         ...opts.scope === void 0 ? {} : { scope: opts.scope },
         ...opts.description === void 0 ? {} : { description: opts.description },
-        body: opts.bodyFile !== void 0 ? readFileSync18(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync21(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model,
         files: opts.file,
@@ -56615,9 +57699,9 @@ function createGitCommand(registry2, getGitExecutor) {
 }
 
 // src/git/commands/message/command.ts
-import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync19, writeFileSync as writeFileSync9 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync22, writeFileSync as writeFileSync10 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join16 } from "node:path";
+import { join as join18 } from "node:path";
 function createCommitMessageCommand(registry2) {
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   return new Command("commit-message").description(
@@ -56637,16 +57721,16 @@ function createCommitMessageCommand(registry2) {
         type: opts.type,
         scope: opts.scope,
         description: opts.description,
-        body: opts.bodyFile !== void 0 ? readFileSync19(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync22(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model
       },
       external_exports.object({ message: external_exports.string() })
     );
-    const path3 = opts.out ?? join16(mkdtempSync2(join16(tmpdir3(), "flight-rules-commit-")), "message.txt");
-    writeFileSync9(path3, `${message}
+    const path5 = opts.out ?? join18(mkdtempSync2(join18(tmpdir3(), "flight-rules-commit-")), "message.txt");
+    writeFileSync10(path5, `${message}
 `);
-    process.stdout.write(JSON.stringify({ path: path3, message }) + "\n");
+    process.stdout.write(JSON.stringify({ path: path5, message }) + "\n");
   });
 }
 function createBranchNameCommand(registry2) {
@@ -56776,7 +57860,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.21.0";
+var appVersion = false ? "0.0.0-dev" : "3.22.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -56902,8 +57986,8 @@ var ManifestCliRouteCoverage = class _ManifestCliRouteCoverage {
       }
     }
   }
-  static routeKey(path3) {
-    return path3.join(" ");
+  static routeKey(path5) {
+    return path5.join(" ");
   }
   static sameAliases(left, right) {
     return left.slice().sort().join("\0") === right.slice().sort().join("\0");
@@ -56958,6 +58042,16 @@ var excludedRoutes = [
     path: ["hook", "mission-stop"],
     aliases: [],
     reason: "Consumes Claude Code and Codex Stop payloads and answers the host with a block decision; it is the host's lifecycle hook, not a capability an MCP client calls."
+  },
+  {
+    path: ["ask"],
+    aliases: [],
+    reason: "Uses the calling shell's host session and the local session mailbox; an MCP or SDK call has no host session."
+  },
+  {
+    path: ["comments"],
+    aliases: [],
+    reason: "Reads the calling shell's host session and the local session mailbox; an MCP or SDK call has no host session."
   },
   {
     path: ["mission", "start"],
@@ -57041,9 +58135,9 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr request-review", "pr-request-review"],
       ["pr merge-status", "pr-merge-status"],
       ["pr merge", "pr-merge"]
-    ].map(([path3, operationId]) => ({
+    ].map(([path5, operationId]) => ({
       status: "supported",
-      route: { path: (path3 ?? "").split(" "), aliases: [] },
+      route: { path: (path5 ?? "").split(" "), aliases: [] },
       operationId: operationId ?? ""
     })),
     ...excludedRoutes.map((route) => ({
@@ -57055,7 +58149,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
 });
 
 // src/mcp/command.ts
-import { readFileSync as readFileSync23 } from "node:fs";
+import { readFileSync as readFileSync26 } from "node:fs";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create2 = Object.create;
@@ -60691,9 +61785,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta3);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path3 = issue2.path.map(String);
-      const key = path3.length > 0 ? path3.join(".") : "_meta";
-      if (path3.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path5 = issue2.path.map(String);
+      const key = path5.length > 0 ? path5.join(".") : "_meta";
+      if (path5.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -61020,29 +62114,29 @@ var PERMITTED_X_MCP_HEADER_TYPES = /* @__PURE__ */ new Set([
 function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
-  const visit2 = (node3, path3, reachable) => {
+  const visit2 = (node3, path5, reachable) => {
     if (node3 === null || typeof node3 !== "object") return void 0;
     const schema = node3;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path3.length === 0) return `${pathName(path3)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path5.length === 0) return `${pathName(path5)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path3)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path3)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path5)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path5)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
-      if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) return `${pathName(path3)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+      if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) return `${pathName(path5)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
       const lower = raw.toLowerCase();
       const prior = seenLower.get(lower);
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower, raw);
       declarations.push({
-        path: path3,
+        path: path5,
         headerName: raw,
         type
       });
     }
     const properties2 = schema.properties;
     if (properties2 !== null && typeof properties2 === "object") for (const [key, child] of Object.entries(properties2)) {
-      const fault$1 = visit2(child, [...path3, key], reachable);
+      const fault$1 = visit2(child, [...path5, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -61050,7 +62144,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit2(branch, [...path3, `<${k}>`], false);
+        const fault$1 = visit2(branch, [...path5, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -61090,8 +62184,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path3) {
-  return path3.length === 0 ? "<root>" : path3.join(".");
+function pathName(path5) {
+  return path5.length === 0 ? "<root>" : path5.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -61380,7 +62474,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node3, path3, vendor, unsupported) {
+function walkProperty(node3, path5, vendor, unsupported) {
   if (!isJsonObject(node3)) return node3;
   const allowedKeys = typeof node3.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node3.type) ? PROPERTY_KEYS_BY_TYPE[node3.type] : void 0;
   if (allowedKeys === void 0) return node3;
@@ -61388,8 +62482,8 @@ function walkProperty(node3, path3, vendor, unsupported) {
   for (const [key, value] of Object.entries(node3)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node3.type === "string" && typeof node3.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node3.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node3.format, value, vendor)) unsupported.push(`${path3}.${key}`);
-  } else unsupported.push(`${path3}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node3.format, value, vendor)) unsupported.push(`${path5}.${key}`);
+  } else unsupported.push(`${path5}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -61406,11 +62500,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node3]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node3).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path3 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index2) => findDroppedConstraintPaths(item, parsed[index2], `${path3}[${index2}]`));
+function findDroppedConstraintPaths(original, parsed, path5 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index2) => findDroppedConstraintPaths(item, parsed[index2], `${path5}[${index2}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path3 ? `${path3}.${key}` : key;
+    const childPath = path5 ? `${path5}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -61479,7 +62573,7 @@ var REQUEST_STATE_ONLY_LEG_PACING_MS = 250;
 function inputRequiredRoundsExceededMessage(method, maxRounds) {
   return `Multi-round-trip request '${method}' still required input after ${maxRounds} rounds (inputRequired.maxRounds)`;
 }
-function sleep(ms, signal) {
+function sleep2(ms, signal) {
   return new Promise((resolve16, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof SdkError ? signal.reason : new SdkError(SdkErrorCode.RequestTimeout, String(signal.reason)));
@@ -64652,15 +65746,15 @@ var require_resolve = /* @__PURE__ */ __commonJSMin(((exports) => {
     return false;
   }
   function countKeys(schema) {
-    let count = 0;
+    let count2 = 0;
     for (const key in schema) {
       if (key === "$ref") return Infinity;
-      count++;
+      count2++;
       if (SIMPLE_INLINED.has(key)) continue;
-      if (typeof schema[key] == "object") (0, util_1.eachItem)(schema[key], (sch) => count += countKeys(sch));
-      if (count === Infinity) return Infinity;
+      if (typeof schema[key] == "object") (0, util_1.eachItem)(schema[key], (sch) => count2 += countKeys(sch));
+      if (count2 === Infinity) return Infinity;
     }
-    return count;
+    return count2;
   }
   function getFullPath(resolver2, id = "", normalize) {
     if (normalize !== false) id = normalizeId(id);
@@ -65432,7 +66526,7 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     return true;
   }
   function getIPV6(input2) {
-    let tokenCount = 0;
+    let tokenCount2 = 0;
     const output2 = {
       error: false,
       address: "",
@@ -65449,7 +66543,7 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       if (cursor === ":") {
         if (endipv6Encountered === true) endIpv6 = true;
         if (!consume(buffer, address, output2)) break;
-        if (++tokenCount > 7) {
+        if (++tokenCount2 > 7) {
           output2.error = true;
           break;
         }
@@ -65498,8 +66592,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i = 0; i < str.length; i++) if (str[i] === token) ind++;
     return ind;
   }
-  function removeDotSegments(path3) {
-    let input2 = path3;
+  function removeDotSegments(path5) {
+    let input2 = path5;
     const output2 = [];
     let nextSlash = -1;
     let len = 0;
@@ -65652,8 +66746,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       wsComponent.secure = void 0;
     }
     if (wsComponent.resourceName) {
-      const [path3, query] = wsComponent.resourceName.split("?");
-      wsComponent.path = path3 && path3 !== "/" ? path3 : void 0;
+      const [path5, query] = wsComponent.resourceName.split("?");
+      wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
       wsComponent.query = query;
       wsComponent.resourceName = void 0;
     }
@@ -67260,8 +68354,8 @@ var require_contains = /* @__PURE__ */ __commonJSMin(((exports) => {
       cxt.result(valid, () => cxt.reset());
       function validateItemsWithCount() {
         const schValid = gen.name("_valid");
-        const count = gen.let("count", 0);
-        validateItems(schValid, () => gen.if(schValid, () => checkLimits(count)));
+        const count2 = gen.let("count", 0);
+        validateItems(schValid, () => gen.if(schValid, () => checkLimits(count2)));
       }
       function validateItems(_valid, block) {
         gen.forRange("i", 0, len, (i) => {
@@ -67274,13 +68368,13 @@ var require_contains = /* @__PURE__ */ __commonJSMin(((exports) => {
           block();
         });
       }
-      function checkLimits(count) {
-        gen.code((0, codegen_1._)`${count}++`);
-        if (max === void 0) gen.if((0, codegen_1._)`${count} >= ${min}`, () => gen.assign(valid, true).break());
+      function checkLimits(count2) {
+        gen.code((0, codegen_1._)`${count2}++`);
+        if (max === void 0) gen.if((0, codegen_1._)`${count2} >= ${min}`, () => gen.assign(valid, true).break());
         else {
-          gen.if((0, codegen_1._)`${count} > ${max}`, () => gen.assign(valid, false).break());
+          gen.if((0, codegen_1._)`${count2} > ${max}`, () => gen.assign(valid, false).break());
           if (min === 1) gen.assign(valid, true);
-          else gen.if((0, codegen_1._)`${count} >= ${min}`, () => gen.assign(valid, true));
+          else gen.if((0, codegen_1._)`${count2} >= ${min}`, () => gen.assign(valid, true));
         }
       }
     }
@@ -70015,7 +71109,7 @@ var LegacyInputRequiredShim = class {
         } finally {
           roundAbort.dispose();
         }
-      } else await sleep(REQUEST_STATE_ONLY_LEG_PACING_MS, outerSignal);
+      } else await sleep2(REQUEST_STATE_ONLY_LEG_PACING_MS, outerSignal);
       let ctxNext = {
         ...ctx,
         mcpReq: {
@@ -70683,23 +71777,23 @@ function discoverAdvertisedCapabilities(capabilities) {
   return { ...capabilities };
 }
 function toolInputElementCount(value, max) {
-  let count = 0;
+  let count2 = 0;
   const stack = [value];
   while (stack.length > 0) {
     const node3 = stack.pop();
     if (node3 === null || typeof node3 !== "object") continue;
     if (Array.isArray(node3)) for (const child of node3) {
-      if (++count > max) return count;
+      if (++count2 > max) return count2;
       if (child !== null && typeof child === "object") stack.push(child);
     }
     else for (const key in node3) {
       if (!Object.prototype.hasOwnProperty.call(node3, key)) continue;
-      if (++count > max) return count;
+      if (++count2 > max) return count2;
       const child = node3[key];
       if (child !== null && typeof child === "object") stack.push(child);
     }
   }
-  return count;
+  return count2;
 }
 function resolveMaxToolInputElements(value) {
   if (value === void 0 || value === Infinity) return void 0;
@@ -71824,8 +72918,8 @@ function toError(value) {
 }
 
 // src/mcp/mcp-server.ts
-import { existsSync as existsSync12, readFileSync as readFileSync22, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
-import { dirname as dirname16, isAbsolute as isAbsolute12, relative as relative8, resolve as resolve15, sep as sep6 } from "node:path";
+import { existsSync as existsSync12, readFileSync as readFileSync25, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
+import { dirname as dirname17, isAbsolute as isAbsolute12, relative as relative8, resolve as resolve15, sep as sep6 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
@@ -72048,8 +73142,8 @@ var DefaultPrOperations = class {
       warning: `the origin remote (${origin ?? "unknown"}) is not the pull request's repository (${target ?? "unknown"}); merging is disabled`
     };
   }
-  descriptor(id, description, effects, path3, inputSchema, outputSchema, handler2) {
-    return { id, description, effects, cli: { path: path3, aliases: [] }, inputSchema, outputSchema, handler: handler2 };
+  descriptor(id, description, effects, path5, inputSchema, outputSchema, handler2) {
+    return { id, description, effects, cli: { path: path5, aliases: [] }, inputSchema, outputSchema, handler: handler2 };
   }
   validateAttachments(specs) {
     this.requireOriginalLaunchDirectory();
@@ -72088,13 +73182,13 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync11, readFileSync as readFileSync21, readdirSync as readdirSync5, realpathSync as realpathSync9, statSync as statSync8 } from "node:fs";
-import { basename as basename6, dirname as dirname15, isAbsolute as isAbsolute11, join as join18, relative as relative7, resolve as resolve14, sep as sep5 } from "node:path";
+import { existsSync as existsSync11, readFileSync as readFileSync24, readdirSync as readdirSync7, realpathSync as realpathSync9, statSync as statSync8 } from "node:fs";
+import { basename as basename7, dirname as dirname16, isAbsolute as isAbsolute11, join as join20, relative as relative7, resolve as resolve14, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync20, readdirSync as readdirSync4 } from "node:fs";
-import { basename as basename5, join as join17 } from "node:path";
+import { readFileSync as readFileSync23, readdirSync as readdirSync6 } from "node:fs";
+import { basename as basename6, join as join19 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 var import_yaml4 = __toESM(require_dist(), 1);
@@ -72131,18 +73225,18 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync4(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync20(join17(directory, entry.name), "utf8");
+    const agents = readdirSync6(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+      const markdown = readFileSync23(join19(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
-      if (frontmatter.name !== basename5(entry.name, ".md") || body.trim() === "") {
+      if (frontmatter.name !== basename6(entry.name, ".md") || body.trim() === "") {
         throw new InvalidAgentDefinitionError(`Agent ${entry.name} needs a matching name and a nonempty prompt`);
       }
       return { frontmatter, body };
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync20(join17(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync23(join19(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -72183,10 +73277,10 @@ var ModulePackageHomeLocator = class {
     const parsed = CatalogPropsSchema.parse({ ...props, env: { ...props.env } });
     const override = parsed.env["FLIGHT_RULES_HOME"]?.trim();
     if (override) return override;
-    const moduleDirectory = dirname15(fileURLToPath4(parsed.moduleUrl));
-    if (basename6(moduleDirectory) === "sdk") return resolve14(moduleDirectory, "../..");
-    const bindingParent = dirname15(moduleDirectory);
-    if (basename6(bindingParent) === "sdk" && basename6(dirname15(bindingParent)) === "src") {
+    const moduleDirectory = dirname16(fileURLToPath4(parsed.moduleUrl));
+    if (basename7(moduleDirectory) === "sdk") return resolve14(moduleDirectory, "../..");
+    const bindingParent = dirname16(moduleDirectory);
+    if (basename7(bindingParent) === "sdk" && basename7(dirname16(bindingParent)) === "src") {
       return resolve14(moduleDirectory, "../../..");
     }
     return resolve14(moduleDirectory, "..");
@@ -72206,22 +73300,22 @@ var FileInstructionCatalog = class {
       "agents",
       "resources/agents"
     ]);
-    this.safePath(join18(this.agentDir, "variants.json"), this.agentDir);
+    this.safePath(join20(this.agentDir, "variants.json"), this.agentDir);
     this.agents = new Map(
       new FileAgentRegistry().load(this.agentDir).map((agent) => [agent.frontmatter.name, agent])
     );
   }
   listSkills() {
-    return readdirSync5(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join18(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync7(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join20(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
     if (!parsed.success) throw new UnsafeInstructionPathError(`Invalid skill name: ${name}`);
-    const path3 = join18(this.skillDir, parsed.data, "SKILL.md");
+    const path5 = join20(this.skillDir, parsed.data, "SKILL.md");
     return {
       name: parsed.data,
-      path: this.safePath(path3, this.skillDir),
-      contents: readFileSync21(this.safePath(path3, this.skillDir), "utf8")
+      path: this.safePath(path5, this.skillDir),
+      contents: readFileSync24(this.safePath(path5, this.skillDir), "utf8")
     };
   }
   listAgents() {
@@ -72242,27 +73336,27 @@ var FileInstructionCatalog = class {
     }
     const installationRoot = realpathSync9(home);
     for (const candidate of candidates) {
-      const path3 = resolve14(installationRoot, candidate);
-      if (!existsSync11(path3) || !statSync8(path3).isDirectory()) continue;
-      const realPath = realpathSync9(path3);
+      const path5 = resolve14(installationRoot, candidate);
+      if (!existsSync11(path5) || !statSync8(path5).isDirectory()) continue;
+      const realPath = realpathSync9(path5);
       const relativePath = relative7(installationRoot, realPath);
       if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute11(relativePath)) {
         throw new UnsafeInstructionPathError(
-          `Instruction directory escapes its installation home: ${path3}`
+          `Instruction directory escapes its installation home: ${path5}`
         );
       }
       return realPath;
     }
     throw new InstructionsUnavailableError(`Canonical resources are unavailable under ${home}`);
   }
-  safePath(path3, root) {
-    if (!isAbsolute11(path3) || !existsSync11(path3) || !statSync8(path3).isFile())
-      throw new UnknownInstructionError(`Unknown instruction resource: ${path3}`);
-    const realPath = realpathSync9(path3);
+  safePath(path5, root) {
+    if (!isAbsolute11(path5) || !existsSync11(path5) || !statSync8(path5).isFile())
+      throw new UnknownInstructionError(`Unknown instruction resource: ${path5}`);
+    const realPath = realpathSync9(path5);
     const relativePath = relative7(root, realPath);
     if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute11(relativePath)) {
       throw new UnsafeInstructionPathError(
-        `Instruction resource escapes its installation directory: ${path3}`
+        `Instruction resource escapes its installation directory: ${path5}`
       );
     }
     return realPath;
@@ -72296,23 +73390,23 @@ var LaunchBoundQaFileSystem = class {
     const parsed = LaunchBoundQaFileSystemPropsSchema.parse(props);
     this.root = realpathSync10(parsed.root);
   }
-  exists(path3) {
-    if (!this.isInsideLaunch(path3)) return false;
-    return existsSync12(path3);
+  exists(path5) {
+    if (!this.isInsideLaunch(path5)) return false;
+    return existsSync12(path5);
   }
-  isFile(path3) {
-    this.requireInsideLaunch(path3);
-    return existsSync12(path3) && statSync9(path3).isFile();
+  isFile(path5) {
+    this.requireInsideLaunch(path5);
+    return existsSync12(path5) && statSync9(path5).isFile();
   }
-  readFile(path3) {
-    this.requireInsideLaunch(path3);
-    return readFileSync22(path3, "utf8");
+  readFile(path5) {
+    this.requireInsideLaunch(path5);
+    return readFileSync25(path5, "utf8");
   }
-  isInsideLaunch(path3) {
-    const absolute = resolve15(path3);
+  isInsideLaunch(path5) {
+    const absolute = resolve15(path5);
     let existing = absolute;
     while (!existsSync12(existing)) {
-      const parent = dirname16(existing);
+      const parent = dirname17(existing);
       if (parent === existing) return false;
       existing = parent;
     }
@@ -72320,10 +73414,10 @@ var LaunchBoundQaFileSystem = class {
     const relativePath = relative8(this.root, realPath);
     return relativePath === "" || relativePath !== ".." && !relativePath.startsWith(`..${sep6}`) && !isAbsolute12(relativePath);
   }
-  requireInsideLaunch(path3) {
-    if (!this.isInsideLaunch(path3)) {
+  requireInsideLaunch(path5) {
+    if (!this.isInsideLaunch(path5)) {
       throw new UnsafeQaInstructionsPathError(
-        `QA instructions path escapes the launch checkout: ${path3}`
+        `QA instructions path escapes the launch checkout: ${path5}`
       );
     }
   }
@@ -72563,7 +73657,7 @@ function createMcpCommand() {
   ).action(async (options) => {
     const parsed = CommandOptionsSchema.parse(options);
     const owners = parsed.reviewOwnersFile === void 0 ? {} : ReviewOperationsLaunchPropsSchema.shape.owners.parse(
-      JSON.parse(readFileSync23(parsed.reviewOwnersFile, "utf8"))
+      JSON.parse(readFileSync26(parsed.reviewOwnersFile, "utf8"))
     );
     await new StdioFlightRulesMcpTransport({
       cwd: process.cwd(),
@@ -72636,6 +73730,12 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   });
   program2.addCommand(createPrCommand(operationRegistry));
   program2.addCommand(createEpicCommand(tracker, prHost, config2, operationRegistry));
+  program2.addCommand(
+    createAskCommand({
+      getHost: (resolution) => services.host(resolution)
+    })
+  );
+  program2.addCommand(createCommentsCommand());
   program2.addCommand(createMissionCommand(tracker, prHost, config2, operationRegistry));
   program2.addCommand(createInitiativeCommand(tracker, prHost, config2, operationRegistry));
   program2.addCommand(createTicketCommand(tracker, operationRegistry));
@@ -72685,6 +73785,11 @@ async function run3(argv, flightRules = createFlightRules()) {
 // src/main.ts
 run3(process.argv.slice(2)).catch((err) => {
   if (err instanceof CommanderError) {
+    process.exit(err.exitCode);
+  }
+  if (err instanceof ExitCodeError) {
+    if (err.message !== "") process.stderr.write(`${err.message}
+`);
     process.exit(err.exitCode);
   }
   process.stderr.write(`${err instanceof Error ? err.message : String(err)}

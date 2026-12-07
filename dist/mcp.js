@@ -10612,7 +10612,7 @@ var DefaultFlightRules = class {
   gitEnv;
   explicitConfigPath;
   hostSettings;
-  host;
+  explicitHost;
   configWritePolicy;
   untrackedRoot;
   constructor(props = {}) {
@@ -10626,7 +10626,7 @@ var DefaultFlightRules = class {
     this.gitEnv = { ...props.env ?? process.env };
     this.explicitConfigPath = parsed.configPath;
     this.hostSettings = props.hostSettings;
-    this.host = parsed.host;
+    this.explicitHost = parsed.host;
     this.configWritePolicy = parsed.configWritePolicy;
   }
   configPath() {
@@ -10638,12 +10638,15 @@ var DefaultFlightRules = class {
     return new ConfigStore({
       cwd: this.cwd,
       env,
-      host: NativeHostSchema.parse(
-        this.host ?? env["FLIGHT_RULES_HOST"] ?? this.installation().host() ?? "claude"
-      ),
+      host: this.host(),
       ...this.hostSettings !== void 0 ? { hostSettings: this.hostSettings } : {},
       ...untrackedRoot !== void 0 ? { untrackedRoot } : {}
     });
+  }
+  host(resolution = {}) {
+    return NativeHostSchema.parse(
+      this.explicitHost ?? this.env["FLIGHT_RULES_HOST"] ?? resolution.sessionHost ?? this.installation().host() ?? "claude"
+    );
   }
   installation() {
     return FileNativeInstallation.fromInstall({
