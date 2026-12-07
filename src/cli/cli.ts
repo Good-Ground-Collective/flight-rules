@@ -16,6 +16,7 @@ import { createReviewCommand } from "../code-review/commands/command.js";
 import type { Config } from "../shared/config.js";
 import { createMissionCommand } from "../tasks/commands/mission/command.js";
 import { createAskCommand } from "../session-mailbox/commands/ask/command.js";
+import { createShowCommand } from "../session-mailbox/commands/show/command.js";
 import { createCommentsCommand } from "../session-mailbox/commands/comments/command.js";
 import { createEpicCommand } from "../tasks/commands/epic/command.js";
 import { createInitiativeCommand } from "../tasks/commands/initiative/command.js";
@@ -123,6 +124,7 @@ export function buildProgram(
       getHost: (resolution) => services.host(resolution),
     }),
   );
+  program.addCommand(createShowCommand());
   program.addCommand(createCommentsCommand());
   program.addCommand(createMissionCommand(tracker, prHost, config, operationRegistry));
   program.addCommand(createInitiativeCommand(tracker, prHost, config, operationRegistry));
