@@ -17,3 +17,11 @@ export class AskUsageError extends ExitCodeError {
     super({ exitCode: 3, message });
   }
 }
+
+export class ShowUsageError extends ExitCodeError {
+  override name = "ShowUsageError";
+
+  constructor(message: string) {
+    super({ exitCode: 3, message });
+  }
+}

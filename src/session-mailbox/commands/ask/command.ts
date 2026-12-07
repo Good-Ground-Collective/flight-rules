@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { HostResolution } from "../../../flight-rules/flight-rules.js";
 import type { NativeHost } from "../../../plugins/native-installation/native-installation.js";
 import { PollingAnswerWaiter, type AnswerWaiter } from "../../answer-waiter/answer-waiter.js";
+import { FileArtifactIndex, type ArtifactIndex } from "../../artifact-index/artifact-index.js";
 import { AskUsageError, ExitCodeError } from "../../errors.js";
 import { EnvHostSession, type HostSession } from "../../host-session/host-session.js";
 import { LeaseMailboxRoute, type MailboxRoute } from "../../mailbox-route/mailbox-route.js";
@@ -16,6 +17,7 @@ const AskOptionsSchema = z.object({
   session: z.string().optional(),
   wait: z.uuid("--wait takes a question id").optional(),
   withdraw: z.uuid("--withdraw takes a question id").optional(),
+  artifact: z.array(z.uuid("--artifact takes an artifact id")).default([]),
   timeout: z.coerce.number("--timeout takes a number of seconds").min(0).optional(),
 });
 
@@ -26,6 +28,7 @@ const AskCommandPropsSchema = z.object({
   hostSession: z.custom<HostSession>().default(() => new EnvHostSession()),
   route: z.custom<MailboxRoute>().default(() => new LeaseMailboxRoute()),
   sender: z.custom<QuestionSender>().default(() => new MailboxQuestionSender()),
+  artifactIndex: z.custom<ArtifactIndex>().default(() => new FileArtifactIndex()),
   waiter: z.custom<AnswerWaiter>().default(() => new PollingAnswerWaiter()),
 });
 export type AskCommandProps = z.input<typeof AskCommandPropsSchema>;
@@ -42,13 +45,14 @@ const exitCodeByOutcome = { answered: 0, withdrawn: 4, cancelled: 4, refused: 5 
  */
 export function createAskCommand(props: AskCommandProps): Command {
   const parsedProps = AskCommandPropsSchema.parse(props);
-  const { getHost, home, hostSession, route, sender, waiter } = parsedProps;
+  const { getHost, home, hostSession, route, sender, waiter, artifactIndex } = parsedProps;
   const env = { ...parsedProps.env };
 
   return new Command("ask")
     .description("send a question to the session mailbox, or name the route to use when no one reads it")
     .option("--file <path>", "JSON file holding the question payload")
     .option("--session <id>", "host session id; defaults to the host's environment")
+    .option("--artifact <id>", "attach an artifact shown in this session to the question; repeatable", (value: string, previous: string[]) => [...previous, value], [] as string[])
     .option("--wait <id>", "wait for the outcome of a question and print it")
     .option("--withdraw <id>", "give a question up")
     .option("--timeout <seconds>", "how long --wait waits (default 3600)")
@@ -101,7 +105,18 @@ export function createAskCommand(props: AskCommandProps): Command {
         process.stdout.write(JSON.stringify({ route: fallback, reason: decision.reason }) + "\n");
         return;
       }
-      const id = sender.send({ root, sessionId: sessionId ?? "", harness: harnessByHost[getHost({ sessionHost: session?.host })], question });
+      const attached = [...new Set([...(question.artifacts ?? []).map((artifact) => artifact.artifactId), ...options.artifact])];
+      for (const artifactId of attached) {
+        if (artifactIndex.find({ root, sessionId: sessionId ?? "", artifactId }) === undefined) {
+          throw new AskUsageError(`Unknown artifact ${artifactId}: it was not shown in this session; publish it with flight-rules show first`);
+        }
+      }
+      const id = sender.send({
+        root,
+        sessionId: sessionId ?? "",
+        harness: harnessByHost[getHost({ sessionHost: session?.host })],
+        question: attached.length > 0 ? { ...question, artifacts: attached.map((artifactId) => ({ artifactId })) } : question,
+      });
       process.stdout.write(JSON.stringify({ route: "mailbox", id }) + "\n");
     });
 }
