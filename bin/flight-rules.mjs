@@ -15772,7 +15772,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve16) {
+function isRecursive(inst, stack, resolve17) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -15782,7 +15782,7 @@ function isRecursive(inst, stack, resolve16) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve16);
+      const answer = isRecursive(child, stack, resolve17);
       if (answer > result)
         result = answer;
     }
@@ -15793,7 +15793,7 @@ function isRecursive(inst, stack, resolve16) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve16) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve17) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -15860,7 +15860,7 @@ function isRecursive(inst, stack, resolve16) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve16 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve17 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -37485,7 +37485,7 @@ var GitHubTaskTracker = class {
     const deadline = Date.now() + this.linkVisibilityTimeoutMs;
     while (!await this.projectListsItem(projectId, contentId)) {
       if (Date.now() >= deadline) return;
-      await new Promise((resolve16) => setTimeout(resolve16, this.linkPollIntervalMs));
+      await new Promise((resolve17) => setTimeout(resolve17, this.linkPollIntervalMs));
     }
   }
   async projectListsItem(projectId, contentId) {
@@ -37750,7 +37750,7 @@ var JiraClient = class {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds;
       const jitter = 0.7 + Math.random() * 0.6;
       const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs);
-      await new Promise((resolve16) => setTimeout(resolve16, delayMs));
+      await new Promise((resolve17) => setTimeout(resolve17, delayMs));
       return this.fetchWithRetry(url2, init, attempt + 1);
     }
     return res;
@@ -37827,7 +37827,7 @@ var ConfluenceClient = class {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds2;
       const jitter = 0.7 + Math.random() * 0.6;
       const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs2);
-      await new Promise((resolve16) => setTimeout(resolve16, delayMs));
+      await new Promise((resolve17) => setTimeout(resolve17, delayMs));
       return this.fetchWithRetry(url2, init, attempt + 1);
     }
     return res;
@@ -40435,10 +40435,10 @@ function resolveAll(constructs2, events, context) {
   const called = [];
   let index2 = -1;
   while (++index2 < constructs2.length) {
-    const resolve16 = constructs2[index2].resolveAll;
-    if (resolve16 && !called.includes(resolve16)) {
-      events = resolve16(events, context);
-      called.push(resolve16);
+    const resolve17 = constructs2[index2].resolveAll;
+    if (resolve17 && !called.includes(resolve17)) {
+      events = resolve17(events, context);
+      called.push(resolve17);
     }
   }
   return events;
@@ -48520,7 +48520,7 @@ var JiraTaskTracker = class {
   /** Caps in-flight footer-comment requests across the whole traversal; slots are held only per request. */
   async withFooterRequestSlot(task) {
     if (this.footerRequestsInFlight >= footerCommentConcurrency) {
-      await new Promise((resolve16) => this.footerRequestWaiters.push(resolve16));
+      await new Promise((resolve17) => this.footerRequestWaiters.push(resolve17));
     } else {
       this.footerRequestsInFlight += 1;
     }
@@ -55357,7 +55357,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 // src/session-mailbox/mailbox-files/mailbox-files.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync14, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { existsSync as existsSync11, mkdirSync as mkdirSync6, readFileSync as readFileSync14, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync7, writeFileSync as writeFileSync6 } from "node:fs";
 import { dirname as dirname14, join as join13 } from "node:path";
 var AtomicMailboxFiles = class {
   write(path5, contents) {
@@ -55380,8 +55380,29 @@ var AtomicMailboxFiles = class {
       throw error62;
     }
   }
+  exists(path5) {
+    return existsSync11(path5);
+  }
   remove(path5) {
     rmSync2(path5, { force: true });
+  }
+  createExclusive(path5, contents = "") {
+    mkdirSync6(dirname14(path5), { recursive: true, mode: 448 });
+    try {
+      writeFileSync6(path5, contents, { flag: "wx", mode: 384 });
+      return true;
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "EEXIST") return false;
+      throw error62;
+    }
+  }
+  ageMs(path5) {
+    try {
+      return Date.now() - statSync7(path5).mtimeMs;
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
+      throw error62;
+    }
   }
 };
 var mailboxFiles = new AtomicMailboxFiles();
@@ -55429,6 +55450,10 @@ var PollingAnswerWaiter = class {
 };
 var answerWaiter = new PollingAnswerWaiter();
 
+// src/session-mailbox/artifact-index/artifact-index.ts
+import { randomUUID } from "node:crypto";
+import { join as join14 } from "node:path";
+
 // src/session-mailbox/errors.ts
 var ExitCodeError = class extends Error {
   name = "ExitCodeError";
@@ -55450,6 +55475,126 @@ var CommentsUsageError = class extends ExitCodeError {
     super({ exitCode: 3, message });
   }
 };
+var ShowUsageError = class extends ExitCodeError {
+  name = "ShowUsageError";
+  constructor(message) {
+    super({ exitCode: 3, message });
+  }
+};
+var ArtifactIndexError = class extends ExitCodeError {
+  name = "ArtifactIndexError";
+  constructor(message) {
+    super({ exitCode: 3, message });
+  }
+};
+
+// src/session-mailbox/artifact-index/artifact-index.ts
+var ArtifactIndexEntrySchema = external_exports.object({
+  version: external_exports.number().int().min(1),
+  title: external_exports.string().min(1),
+  kind: external_exports.enum(agentArtifactKinds)
+});
+var ArtifactIndexFileSchema = external_exports.record(external_exports.string(), ArtifactIndexEntrySchema);
+var ArtifactIndexTargetSchema = external_exports.object({
+  root: external_exports.string().min(1).describe("The mailbox root"),
+  sessionId: external_exports.string().min(1),
+  artifactId: external_exports.string().min(1)
+});
+var IndexLocationSchema = external_exports.object({ root: external_exports.string().min(1), sessionId: external_exports.string().min(1) });
+var LockPropsSchema = external_exports.object({
+  files: external_exports.custom().optional(),
+  sleep: external_exports.custom().default(() => (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)),
+  retryMs: external_exports.number().int().min(1).default(25),
+  timeoutMs: external_exports.number().int().min(1).default(1e4).describe("How long to wait for the lock before failing"),
+  staleMs: external_exports.number().int().min(1).default(3e4).describe("A lock older than this is taken to be left by a dead process")
+});
+var FileArtifactIndex = class {
+  files;
+  sleep;
+  retryMs;
+  timeoutMs;
+  staleMs;
+  constructor(props = {}) {
+    const parsed = LockPropsSchema.parse(props);
+    this.files = parsed.files ?? new AtomicMailboxFiles();
+    this.sleep = parsed.sleep;
+    this.retryMs = parsed.retryMs;
+    this.timeoutMs = parsed.timeoutMs;
+    this.staleMs = parsed.staleMs;
+  }
+  exclusive(location, action) {
+    const lock = `${this.file(IndexLocationSchema.parse(location))}.lock`;
+    const token = randomUUID();
+    let waited = 0;
+    while (!this.files.createExclusive(lock, token)) {
+      const age = this.files.ageMs(lock);
+      if (age !== void 0 && age > this.staleMs) {
+        this.breakStale(lock);
+        continue;
+      }
+      if (waited >= this.timeoutMs) {
+        throw new ArtifactIndexError(`Timed out after ${this.timeoutMs} ms waiting for the artifact index lock ${lock}; another show may be running. Remove the file if it is stale`);
+      }
+      this.sleep(this.retryMs);
+      waited += this.retryMs;
+    }
+    try {
+      return action();
+    } finally {
+      if (this.files.read(lock) === token) this.files.remove(lock);
+    }
+  }
+  find(target) {
+    const parsed = ArtifactIndexTargetSchema.parse(target);
+    return this.read(parsed)[parsed.artifactId];
+  }
+  record(target) {
+    const parsed = ArtifactIndexTargetSchema.extend({ entry: ArtifactIndexEntrySchema }).parse(target);
+    const entries = { ...this.read(parsed), [parsed.artifactId]: parsed.entry };
+    this.files.write(this.file(parsed), JSON.stringify(entries, null, 2) + "\n");
+  }
+  /**
+   * Removes a stale lock only while holding a short-lived guard and only if it
+   * is still the lock that was seen stale, so a lock another process has since
+   * acquired is never removed.
+   */
+  breakStale(lock) {
+    const observed = this.files.read(lock);
+    const guard = `${lock}.break`;
+    if (!this.files.createExclusive(guard)) {
+      const guardAge = this.files.ageMs(guard);
+      if (guardAge !== void 0 && guardAge > this.staleMs) this.files.remove(guard);
+      else this.sleep(this.retryMs);
+      return;
+    }
+    try {
+      const age = this.files.ageMs(lock);
+      if (observed !== void 0 && this.files.read(lock) === observed && age !== void 0 && age > this.staleMs) this.files.remove(lock);
+    } finally {
+      this.files.remove(guard);
+    }
+  }
+  file(target) {
+    return join14(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
+  }
+  read(target) {
+    const file2 = this.file(target);
+    const text6 = this.files.read(file2);
+    if (text6 === void 0) return {};
+    let json2;
+    try {
+      json2 = JSON.parse(text6);
+    } catch {
+      throw new ArtifactIndexError(`Artifact index ${file2} is not valid JSON; fix or remove it`);
+    }
+    const parsed = ArtifactIndexFileSchema.safeParse(json2);
+    if (!parsed.success) {
+      throw new ArtifactIndexError(`Artifact index ${file2} is invalid: ${parsed.error.issues.map((issue2) => `${issue2.path.join(".")}: ${issue2.message}`).join("; ")}; fix or remove it`);
+    }
+    return parsed.data;
+  }
+};
+var artifactIndex = new FileArtifactIndex();
 
 // src/session-mailbox/host-session/host-session.ts
 var HostSessionPropsSchema = external_exports.object({
@@ -55490,7 +55635,7 @@ var LeaseMailboxRoute = class {
 var mailboxRoute = new LeaseMailboxRoute();
 
 // src/session-mailbox/question-sender/question-sender.ts
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 var QuestionFileSchema = agentQuestion.payload.omit({ sessionId: true, harness: true, blocking: true }).extend({
   blocking: external_exports.boolean().default(true).describe("False when the agent continues on its own judgment instead of waiting"),
   terminalOnly: external_exports.boolean().default(false).describe("True when the host has no question mechanism, so an unreachable mailbox falls back to terminal text")
@@ -55514,7 +55659,7 @@ var MailboxQuestionSender = class {
   send(props) {
     const parsed = SendPropsSchema.parse(props);
     const payload = QuestionFileSchema.omit({ terminalOnly: true }).parse(parsed.question);
-    const id = randomUUID();
+    const id = randomUUID2();
     const envelope = agentQuestion.schema.parse({
       schemaVersion: agentQuestion.version,
       kind: agentQuestion.kind,
@@ -55528,7 +55673,7 @@ var MailboxQuestionSender = class {
   }
   withdraw(props) {
     const parsed = WithdrawPropsSchema.parse(props);
-    const id = randomUUID();
+    const id = randomUUID2();
     const envelope = agentAnswer.schema.parse({
       schemaVersion: agentAnswer.version,
       kind: agentAnswer.kind,
@@ -55555,6 +55700,7 @@ var AskOptionsSchema = external_exports.object({
   session: external_exports.string().optional(),
   wait: external_exports.uuid("--wait takes a question id").optional(),
   withdraw: external_exports.uuid("--withdraw takes a question id").optional(),
+  artifact: external_exports.array(external_exports.uuid("--artifact takes an artifact id")).default([]),
   timeout: external_exports.coerce.number("--timeout takes a number of seconds").min(0).optional()
 });
 var AskCommandPropsSchema = external_exports.object({
@@ -55564,15 +55710,17 @@ var AskCommandPropsSchema = external_exports.object({
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   route: external_exports.custom().default(() => new LeaseMailboxRoute()),
   sender: external_exports.custom().default(() => new MailboxQuestionSender()),
+  artifactIndex: external_exports.custom().default(() => new FileArtifactIndex()),
   waiter: external_exports.custom().default(() => new PollingAnswerWaiter())
 });
+var emptyArtifacts = [];
 var harnessByHost = { claude: "claude-code", codex: "codex" };
 var exitCodeByOutcome = { answered: 0, withdrawn: 4, cancelled: 4, refused: 5 };
 function createAskCommand(props) {
   const parsedProps = AskCommandPropsSchema.parse(props);
-  const { getHost, home, hostSession: hostSession2, route, sender, waiter } = parsedProps;
+  const { getHost, home, hostSession: hostSession2, route, sender, waiter, artifactIndex: artifactIndex2 } = parsedProps;
   const env = { ...parsedProps.env };
-  return new Command("ask").description("send a question to the session mailbox, or name the route to use when no one reads it").option("--file <path>", "JSON file holding the question payload").option("--session <id>", "host session id; defaults to the host's environment").option("--wait <id>", "wait for the outcome of a question and print it").option("--withdraw <id>", "give a question up").option("--timeout <seconds>", "how long --wait waits (default 3600)").exitOverride().action(async (raw) => {
+  return new Command("ask").description("send a question to the session mailbox, or name the route to use when no one reads it").option("--file <path>", "JSON file holding the question payload").option("--session <id>", "host session id; defaults to the host's environment").option("--artifact <id>", "attach an artifact shown in this session to the question; repeatable", (value, previous3) => [...previous3, value], emptyArtifacts).option("--wait <id>", "wait for the outcome of a question and print it").option("--withdraw <id>", "give a question up").option("--timeout <seconds>", "how long --wait waits (default 3600)").exitOverride().action(async (raw) => {
     const parsed = AskOptionsSchema.safeParse(raw);
     if (!parsed.success) throw new AskUsageError(parsed.error.issues.map((issue2) => issue2.message).join("; "));
     const options = parsed.data;
@@ -55617,7 +55765,18 @@ function createAskCommand(props) {
       process.stdout.write(JSON.stringify({ route: fallback, reason: decision.reason }) + "\n");
       return;
     }
-    const id = sender.send({ root, sessionId: sessionId ?? "", harness: harnessByHost[getHost({ sessionHost: session?.host })], question });
+    const attached = [.../* @__PURE__ */ new Set([...(question.artifacts ?? []).map((artifact) => artifact.artifactId), ...options.artifact])];
+    for (const artifactId2 of attached) {
+      if (artifactIndex2.find({ root, sessionId: sessionId ?? "", artifactId: artifactId2 }) === void 0) {
+        throw new AskUsageError(`Unknown artifact ${artifactId2}: it was not shown in this session; publish it with flight-rules show first`);
+      }
+    }
+    const id = sender.send({
+      root,
+      sessionId: sessionId ?? "",
+      harness: harnessByHost[getHost({ sessionHost: session?.host })],
+      question: attached.length > 0 ? { ...question, artifacts: attached.map((artifactId2) => ({ artifactId: artifactId2 })) } : question
+    });
     process.stdout.write(JSON.stringify({ route: "mailbox", id }) + "\n");
   });
 }
@@ -55635,12 +55794,154 @@ var AskCommandFile = class {
   }
 };
 
-// src/session-mailbox/commands/comments/command.ts
+// src/session-mailbox/commands/show/command.ts
+import { resolve as resolve12 } from "node:path";
 import { homedir as homedir6 } from "node:os";
+
+// src/session-mailbox/artifact-file-kinds/artifact-file-kinds.ts
+import { extname as extname2 } from "node:path";
+var kindByExtension = {
+  ".md": { kind: "markdown", mediaType: "text/markdown" },
+  ".html": { kind: "html", mediaType: "text/html" },
+  ".mmd": { kind: "mermaid", mediaType: "text/vnd.mermaid" },
+  ".mermaid": { kind: "mermaid", mediaType: "text/vnd.mermaid" },
+  ".png": { kind: "image", mediaType: "image/png" },
+  ".jpg": { kind: "image", mediaType: "image/jpeg" },
+  ".webp": { kind: "image", mediaType: "image/webp" },
+  ".svg": { kind: "image", mediaType: "image/svg+xml" }
+};
+var ExtensionArtifactFileKinds = class {
+  of(path5) {
+    const found = kindByExtension[extname2(path5).toLowerCase()];
+    if (found === void 0) {
+      throw new ShowUsageError(`Unsupported artifact file extension "${extname2(path5)}" on ${path5}: use ${Object.keys(kindByExtension).join(", ")}`);
+    }
+    return found;
+  }
+};
+var artifactFileKinds = new ExtensionArtifactFileKinds();
+
+// src/session-mailbox/artifact-publisher/artifact-publisher.ts
+import { createHash as createHash3, randomUUID as randomUUID3 } from "node:crypto";
+import { readFileSync as readFileSync16 } from "node:fs";
+var PublishPropsSchema = external_exports.object({
+  root: external_exports.string().min(1).describe("The mailbox root"),
+  sessionId: external_exports.string().min(1),
+  path: external_exports.string().min(1).describe("The file to publish"),
+  title: external_exports.string().min(1).optional().describe("Required for version 1; a later version keeps the title when absent"),
+  artifactId: external_exports.uuid().optional().describe("The artifact to publish a new version of"),
+  width: external_exports.enum(agentArtifactWidths).default("wide")
+});
+var MailboxArtifactPublisher = class {
+  files;
+  index;
+  kinds;
+  constructor(props = {}) {
+    this.files = props.files ?? new AtomicMailboxFiles();
+    this.index = props.index ?? new FileArtifactIndex({ files: this.files });
+    this.kinds = props.kinds ?? new ExtensionArtifactFileKinds();
+  }
+  publish(props) {
+    const parsed = PublishPropsSchema.parse(props);
+    return this.index.exclusive({ root: parsed.root, sessionId: parsed.sessionId }, () => this.publishLocked(parsed));
+  }
+  publishLocked(parsed) {
+    const { kind, mediaType } = this.kinds.of(parsed.path);
+    const artifactId2 = parsed.artifactId ?? randomUUID3();
+    const previous3 = this.index.find({ root: parsed.root, sessionId: parsed.sessionId, artifactId: artifactId2 });
+    if (parsed.artifactId !== void 0 && previous3 === void 0) {
+      throw new ShowUsageError(`Unknown artifact ${parsed.artifactId}: it was not shown in this session`);
+    }
+    if (previous3 !== void 0 && previous3.kind !== kind) {
+      throw new ShowUsageError(`Artifact ${parsed.artifactId} is ${previous3.kind}; ${parsed.path} is ${kind}, and a version keeps its kind`);
+    }
+    const title = parsed.title ?? previous3?.title;
+    if (title === void 0) throw new ShowUsageError("--title is required for the first version of an artifact");
+    let content3;
+    try {
+      content3 = readFileSync16(parsed.path);
+    } catch (error62) {
+      throw new ShowUsageError(`Cannot read ${parsed.path}: ${error62 instanceof Error ? error62.message : String(error62)}`);
+    }
+    const sha256 = createHash3("sha256").update(content3).digest("hex");
+    const version2 = (previous3?.version ?? 0) + 1;
+    const id = randomUUID3();
+    const envelope = agentArtifact.schema.parse({
+      schemaVersion: agentArtifact.version,
+      kind: agentArtifact.kind,
+      id,
+      emittedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      payload: {
+        sessionId: parsed.sessionId,
+        artifactId: artifactId2,
+        version: version2,
+        title,
+        kind,
+        widths: [parsed.width],
+        variants: [{ key: "default", label: title, content: { sha256, bytes: content3.length, mediaType } }]
+      }
+    });
+    const mailbox = new SessionMailbox({ root: parsed.root, sessionId: parsed.sessionId });
+    const contentFile = mailbox.artifactFile(sha256);
+    if (!this.files.exists(contentFile)) this.files.write(contentFile, content3);
+    this.files.write(mailbox.outboxFile(id), JSON.stringify(envelope, null, 2) + "\n");
+    this.index.record({ root: parsed.root, sessionId: parsed.sessionId, artifactId: artifactId2, entry: { version: version2, title, kind } });
+    return { artifactId: artifactId2, version: version2 };
+  }
+};
+var artifactPublisher = new MailboxArtifactPublisher();
+
+// src/session-mailbox/commands/show/command.ts
+var ShowOptionsSchema = external_exports.object({
+  file: external_exports.string("--file is required").min(1),
+  title: external_exports.string().min(1).optional(),
+  artifact: external_exports.uuid("--artifact takes an artifact id").optional(),
+  session: external_exports.string().optional(),
+  width: external_exports.enum(agentArtifactWidths, "--width takes compact or wide").default("wide")
+});
+var ShowCommandPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
+  home: external_exports.string().default(() => homedir6()),
+  hostSession: external_exports.custom().default(() => new EnvHostSession()),
+  route: external_exports.custom().default(() => new LeaseMailboxRoute()),
+  publisher: external_exports.custom().default(() => new MailboxArtifactPublisher()),
+  kinds: external_exports.custom().default(() => new ExtensionArtifactFileKinds())
+});
+function createShowCommand(props = {}) {
+  const parsedProps = ShowCommandPropsSchema.parse(props);
+  const { home, hostSession: hostSession2, route, publisher, kinds } = parsedProps;
+  const env = { ...parsedProps.env };
+  return new Command("show").description("publish a file as an artifact in the session mailbox, or name the file to present when no one reads it").option("--file <path>", "markdown, HTML, Mermaid or image file to publish").option("--title <title>", "the artifact's title; required for the first version").option("--artifact <id>", "publish a new version of this artifact").option("--session <id>", "host session id; defaults to the host's environment").option("--width <width>", "compact or wide (default wide)").exitOverride().action((raw) => {
+    const parsed = ShowOptionsSchema.safeParse(raw);
+    if (!parsed.success) throw new ShowUsageError(parsed.error.issues.map((issue2) => issue2.message).join("; "));
+    const options = parsed.data;
+    kinds.of(options.file);
+    if (options.artifact === void 0 && options.title === void 0) throw new ShowUsageError("--title is required for the first version of an artifact");
+    const sessionId = hostSession2.resolve({ flag: options.session, env })?.sessionId;
+    const root = SessionMailbox.root(env, home);
+    const decision = route.decide({ sessionId, root, now: /* @__PURE__ */ new Date() });
+    if (decision.route === "host") {
+      process.stdout.write(JSON.stringify({ route: "host", reason: decision.reason, path: resolve12(options.file) }) + "\n");
+      return;
+    }
+    const published = publisher.publish({
+      root,
+      sessionId: sessionId ?? "",
+      path: options.file,
+      width: options.width,
+      ...options.title !== void 0 ? { title: options.title } : {},
+      ...options.artifact !== void 0 ? { artifactId: options.artifact } : {}
+    });
+    process.stdout.write(JSON.stringify({ route: "mailbox", artifactId: published.artifactId, version: published.version }) + "\n");
+  });
+}
+
+// src/session-mailbox/commands/comments/command.ts
+import { homedir as homedir7 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
 import { readdirSync as readdirSync5 } from "node:fs";
-import { basename as basename5, join as join14 } from "node:path";
+import { basename as basename5, join as join15 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1)
@@ -55668,7 +55969,7 @@ var MailboxCommentInbox = class {
     const comments = [];
     const skipped = [];
     for (const name of this.commentFileNames(mailbox.inboxDirectory)) {
-      const path5 = join14(mailbox.inboxDirectory, name);
+      const path5 = join15(mailbox.inboxDirectory, name);
       const raw = this.files.read(path5);
       if (raw === void 0) continue;
       const envelope = CommentFileSchema.safeParse(raw);
@@ -55705,7 +56006,7 @@ var CommentsOptionsSchema = external_exports.object({
 });
 var CommentsCommandPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir6()),
+  home: external_exports.string().default(() => homedir7()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   inbox: external_exports.custom().default(() => new MailboxCommentInbox())
 });
@@ -55747,9 +56048,9 @@ function createCommentsCommand(props = {}) {
 }
 
 // src/tasks/commands/resolve-body.ts
-import { readFileSync as readFileSync16 } from "node:fs";
+import { readFileSync as readFileSync17 } from "node:fs";
 function resolveBody(opts) {
-  if (opts.bodyFile !== void 0) return readFileSync16(opts.bodyFile, "utf8");
+  if (opts.bodyFile !== void 0) return readFileSync17(opts.bodyFile, "utf8");
   if (opts.body !== void 0) return opts.body;
   throw new Error("one of --body or --body-file is required");
 }
@@ -56138,10 +56439,10 @@ function createUsersCommand(getTracker, registry2) {
 import { text as text5 } from "node:stream/consumers";
 
 // src/hooks/commit-guard/commit-guard.ts
-import { readFileSync as readFileSync17 } from "node:fs";
+import { readFileSync as readFileSync18 } from "node:fs";
 
 // src/shared/shell-git-argv/git-argv.ts
-import { isAbsolute as isAbsolute7, resolve as resolve12 } from "node:path";
+import { isAbsolute as isAbsolute7, resolve as resolve13 } from "node:path";
 var optionsWithValue = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
 var assignmentToken = /^[A-Za-z_][A-Za-z0-9_]*=/;
 var gitProgram = /(^|\/)git$/;
@@ -56189,7 +56490,7 @@ var GitArgv = class _GitArgv {
   resolveMessagePath(value) {
     if (isAbsolute7(value)) return value;
     if (this.dir === void 0) return void 0;
-    return resolve12(this.dir, value);
+    return resolve13(this.dir, value);
   }
   messageFlagAt(arg, next, start) {
     const long = /^--(message|file)(?:=([\s\S]*))?$/.exec(arg);
@@ -56241,7 +56542,7 @@ var GitArgv = class _GitArgv {
   static applyDirectory(base, value, unresolved) {
     if (value === void 0 || unresolved) return void 0;
     if (isAbsolute7(value)) return value;
-    return base === void 0 ? void 0 : resolve12(base, value);
+    return base === void 0 ? void 0 : resolve13(base, value);
   }
 };
 
@@ -56568,7 +56869,7 @@ var CommitGuard = class {
   isCliMessage(file2) {
     if (!file2.resolved) return false;
     try {
-      return /^Flight-Rules-Version: /m.test(readFileSync17(file2.path, "utf8"));
+      return /^Flight-Rules-Version: /m.test(readFileSync18(file2.path, "utf8"));
     } catch {
       return false;
     }
@@ -56577,8 +56878,8 @@ var CommitGuard = class {
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { mkdirSync as mkdirSync7, readFileSync as readFileSync18, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname15, join as join15 } from "node:path";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync19, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { dirname as dirname15, join as join16 } from "node:path";
 
 // src/git/force-grant/force-grant-errors.ts
 var ForceGrantRepositoryError = class extends Error {
@@ -56616,7 +56917,7 @@ var GitDirForceGrantStore = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join15(commonDir, "flight-rules", "force-grant.json");
+      return join16(commonDir, "flight-rules", "force-grant.json");
     } catch (cause) {
       throw new ForceGrantRepositoryError({ cwd: this.cwd, cause });
     }
@@ -56637,7 +56938,7 @@ var GitDirForceGrantStore = class {
   }
   isLive() {
     try {
-      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync18(this.path(), "utf8")));
+      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync19(this.path(), "utf8")));
       const now = Date.now();
       return stored.expiresAt > now && stored.expiresAt - now <= maxGrantLifetimeMs;
     } catch {
@@ -56989,12 +57290,12 @@ var MissionCommandDetector = class {
 
 // src/hooks/mission-marker/mission-marker-store.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync19, renameSync as renameSync3, rmSync as rmSync4, writeFileSync as writeFileSync8 } from "node:fs";
-import { homedir as homedir7 } from "node:os";
-import { join as join16 } from "node:path";
+import { mkdirSync as mkdirSync8, readFileSync as readFileSync20, renameSync as renameSync3, rmSync as rmSync4, writeFileSync as writeFileSync8 } from "node:fs";
+import { homedir as homedir8 } from "node:os";
+import { join as join17 } from "node:path";
 var MissionMarkerStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir7())
+  home: external_exports.string().default(() => homedir8())
 });
 var MissionMarkerStore = class {
   env;
@@ -57006,12 +57307,12 @@ var MissionMarkerStore = class {
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join16(this.home, ".local", "state");
-    return join16(base, "flight-rules", "missions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join17(this.home, ".local", "state");
+    return join17(base, "flight-rules", "missions");
   }
   read(harness, sessionId) {
     try {
-      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync19(this.pathFor(harness, sessionId), "utf-8")));
+      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync20(this.pathFor(harness, sessionId), "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -57021,7 +57322,7 @@ var MissionMarkerStore = class {
     const valid = MissionMarkerSchema.parse(marker);
     const folder = this.folder();
     mkdirSync8(folder, { recursive: true, mode: 448 });
-    const temp = join16(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
+    const temp = join17(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
     try {
       writeFileSync8(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
       renameSync3(temp, this.pathFor(valid.harness, valid.sessionId));
@@ -57047,7 +57348,7 @@ var MissionMarkerStore = class {
     rmSync4(this.pathFor(harness, sessionId), { force: true });
   }
   pathFor(harness, sessionId) {
-    return join16(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`);
+    return join17(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`);
   }
 };
 
@@ -57169,7 +57470,7 @@ var MissionMarkerHook = class {
 };
 
 // src/hooks/mission-stop/mission-stop-hook.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 var StopPayloadSchema = external_exports.looseObject({
   session_id: external_exports.string().min(1),
   hook_event_name: external_exports.literal("Stop"),
@@ -57256,7 +57557,7 @@ var MissionStopHook = class {
   }
   fingerprint(items) {
     const lines = items.map((item) => `${item.ticket.id} ${item.action}`);
-    return createHash3("sha256").update(lines.join("\n")).digest("hex");
+    return createHash4("sha256").update(lines.join("\n")).digest("hex");
   }
   reason(marker, items) {
     const listed = items.slice(0, this.listedItemLimit).map((item) => `#${item.ticket.id} ${item.action}`);
@@ -57348,7 +57649,7 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
 }
 
 // src/git/commands/commit/command.ts
-import { readFileSync as readFileSync21 } from "node:fs";
+import { readFileSync as readFileSync22 } from "node:fs";
 
 // src/git/git-passthrough/git-passthrough.ts
 import { spawn } from "node:child_process";
@@ -57383,9 +57684,9 @@ var NodeGitPassthrough = class {
 };
 
 // src/git/raw-git-invocation/raw-git-invocation.ts
-import { mkdtempSync, readFileSync as readFileSync20, rmSync as rmSync5, writeFileSync as writeFileSync9 } from "node:fs";
+import { mkdtempSync, readFileSync as readFileSync21, rmSync as rmSync5, writeFileSync as writeFileSync9 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 
 // src/git/raw-git-invocation/raw-git-errors.ts
 var RawGitMessageFileError = class extends Error {
@@ -57417,7 +57718,7 @@ var RawGitInvocationPropsSchema = external_exports.object({
   args: external_exports.array(external_exports.string()).min(1, "git arguments are required"),
   reason: RawGitReasonSchema,
   cwd: external_exports.string().min(1).default(() => process.cwd()),
-  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync20(0, "utf8"))
+  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync21(0, "utf8"))
 });
 var trailerKey = "Flight-Rules-Raw";
 var RawGitInvocation = class {
@@ -57493,8 +57794,8 @@ var RawGitInvocation = class {
 ${this.trailer()}
 ` : `${stripped}
 `;
-    this.tempDirectory ??= mkdtempSync(join17(tmpdir2(), "flight-rules-raw-"));
-    const target = join17(this.tempDirectory, `message-${this.copyCount++}.txt`);
+    this.tempDirectory ??= mkdtempSync(join18(tmpdir2(), "flight-rules-raw-"));
+    const target = join18(this.tempDirectory, `message-${this.copyCount++}.txt`);
     writeFileSync9(target, text6);
     return target;
   }
@@ -57510,7 +57811,7 @@ ${this.trailer()}
   readMessageFile(argv, value) {
     const path5 = argv.resolveMessagePath(value) ?? value;
     try {
-      return readFileSync20(path5, "utf8");
+      return readFileSync21(path5, "utf8");
     } catch (cause) {
       throw new RawGitMessageFileError({ messageFile: path5, cause });
     }
@@ -57571,7 +57872,7 @@ function createGitCommand(registry2, getGitExecutor) {
             type: opts.type,
             scope: opts.scope,
             description: opts.description,
-            body: opts.bodyFile !== void 0 ? readFileSync21(opts.bodyFile, "utf8") : opts.body,
+            body: opts.bodyFile !== void 0 ? readFileSync22(opts.bodyFile, "utf8") : opts.body,
             footers: opts.footer,
             model: opts.model
           },
@@ -57594,7 +57895,7 @@ function createGitCommand(registry2, getGitExecutor) {
         ...opts.type === void 0 ? {} : { type: opts.type },
         ...opts.scope === void 0 ? {} : { scope: opts.scope },
         ...opts.description === void 0 ? {} : { description: opts.description },
-        body: opts.bodyFile !== void 0 ? readFileSync21(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync22(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model,
         files: opts.file,
@@ -57699,9 +58000,9 @@ function createGitCommand(registry2, getGitExecutor) {
 }
 
 // src/git/commands/message/command.ts
-import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync22, writeFileSync as writeFileSync10 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync23, writeFileSync as writeFileSync10 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 function createCommitMessageCommand(registry2) {
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   return new Command("commit-message").description(
@@ -57721,13 +58022,13 @@ function createCommitMessageCommand(registry2) {
         type: opts.type,
         scope: opts.scope,
         description: opts.description,
-        body: opts.bodyFile !== void 0 ? readFileSync22(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync23(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model
       },
       external_exports.object({ message: external_exports.string() })
     );
-    const path5 = opts.out ?? join18(mkdtempSync2(join18(tmpdir3(), "flight-rules-commit-")), "message.txt");
+    const path5 = opts.out ?? join19(mkdtempSync2(join19(tmpdir3(), "flight-rules-commit-")), "message.txt");
     writeFileSync10(path5, `${message}
 `);
     process.stdout.write(JSON.stringify({ path: path5, message }) + "\n");
@@ -57860,7 +58161,7 @@ function createPrCommand(registry2) {
 }
 
 // src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.22.0";
+var appVersion = false ? "0.0.0-dev" : "3.23.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -58049,6 +58350,11 @@ var excludedRoutes = [
     reason: "Uses the calling shell's host session and the local session mailbox; an MCP or SDK call has no host session."
   },
   {
+    path: ["show"],
+    aliases: [],
+    reason: "Publishes a file through the calling shell's host session and local session mailbox; an MCP or SDK call has no host session."
+  },
+  {
     path: ["comments"],
     aliases: [],
     reason: "Reads the calling shell's host session and the local session mailbox; an MCP or SDK call has no host session."
@@ -58149,7 +58455,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
 });
 
 // src/mcp/command.ts
-import { readFileSync as readFileSync26 } from "node:fs";
+import { readFileSync as readFileSync27 } from "node:fs";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create2 = Object.create;
@@ -62574,14 +62880,14 @@ function inputRequiredRoundsExceededMessage(method, maxRounds) {
   return `Multi-round-trip request '${method}' still required input after ${maxRounds} rounds (inputRequired.maxRounds)`;
 }
 function sleep2(ms, signal) {
-  return new Promise((resolve16, reject) => {
+  return new Promise((resolve17, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof SdkError ? signal.reason : new SdkError(SdkErrorCode.RequestTimeout, String(signal.reason)));
       return;
     }
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
-      resolve16();
+      resolve17();
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
@@ -63380,7 +63686,7 @@ var Protocol = class {
     const flowStartedAt = Date.now();
     let onAbort;
     let cleanupMessageId;
-    return new Promise((resolve16, reject) => {
+    return new Promise((resolve17, reject) => {
       const earlyReject = (error62) => {
         reject(error62);
       };
@@ -63449,7 +63755,7 @@ var Protocol = class {
         }
         if (decoded.kind === "invalid") return reject(decoded.error);
         if (decoded.kind === "input_required") {
-          if (options?.allowInputRequired === true) return resolve16(manualInputRequiredValue(decoded));
+          if (options?.allowInputRequired === true) return resolve17(manualInputRequiredValue(decoded));
           const flow3 = {
             codec: codec2,
             request: request2,
@@ -63461,11 +63767,11 @@ var Protocol = class {
               params
             }, resultSchema, legOptions)
           };
-          return resolve16(this._resolveNonCompleteResult(decoded, flow3));
+          return resolve17(this._resolveNonCompleteResult(decoded, flow3));
         }
         const result = decoded.result;
         validateStandardSchema(resultSchema, result).then((parseResult) => {
-          if (parseResult.success) resolve16(parseResult.data);
+          if (parseResult.success) resolve17(parseResult.data);
           else reject(new SdkError(SdkErrorCode.InvalidResult, `Invalid result for ${request2.method}: ${parseResult.error}`));
         }, reject);
       });
@@ -66381,7 +66687,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
     ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref);
     const schOrFunc = root.refs[ref];
     if (schOrFunc) return schOrFunc;
-    let _sch = resolve16.call(this, root, ref);
+    let _sch = resolve17.call(this, root, ref);
     if (_sch === void 0) {
       const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
       const { schemaId } = this.opts;
@@ -66407,7 +66713,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
   function sameSchemaEnv(s1, s2) {
     return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
   }
-  function resolve16(root, ref) {
+  function resolve17(root, ref) {
     let sch;
     while (typeof (sch = this.refs[ref]) == "string") ref = sch;
     return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
@@ -66857,7 +67163,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     else if (typeof uri === "object") uri = parse8(serialize(uri, options), options);
     return uri;
   }
-  function resolve16(baseURI, relativeURI, options) {
+  function resolve17(baseURI, relativeURI, options) {
     const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
     const resolved = resolveComponent(parse8(baseURI, schemelessOptions), parse8(relativeURI, schemelessOptions), schemelessOptions, true);
     schemelessOptions.skipEscape = true;
@@ -67031,7 +67337,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   const fastUri = {
     SCHEMES,
     normalize,
-    resolve: resolve16,
+    resolve: resolve17,
     resolveComponent,
     equal,
     serialize,
@@ -72493,7 +72799,7 @@ var StdioServerTransport = class {
   }
   send(message) {
     if (this._closed) return Promise.reject(/* @__PURE__ */ new Error("StdioServerTransport is closed"));
-    return new Promise((resolve16, reject) => {
+    return new Promise((resolve17, reject) => {
       const json2 = serializeMessage(message);
       let settled = false;
       const onError = (error62) => {
@@ -72508,14 +72814,14 @@ var StdioServerTransport = class {
         settled = true;
         this._stdout.off("error", onError);
         this._stdout.off("drain", onDrain);
-        resolve16();
+        resolve17();
       };
       this._stdout.once("error", onError);
       if (this._stdout.write(json2)) {
         if (settled) return;
         settled = true;
         this._stdout.off("error", onError);
-        resolve16();
+        resolve17();
       } else if (!settled) this._stdout.once("drain", onDrain);
     });
   }
@@ -72569,14 +72875,14 @@ var StdioConnectionChannel = class {
   */
   async whenRequestsAnswered(timeoutMs) {
     if (this._closed || this._pendingRequests.size === 0) return true;
-    return await new Promise((resolve16) => {
+    return await new Promise((resolve17) => {
       const waiter = () => {
         clearTimeout(timer);
-        resolve16(true);
+        resolve17(true);
       };
       const timer = setTimeout(() => {
         this._drainWaiters = this._drainWaiters.filter((pending) => pending !== waiter);
-        resolve16(false);
+        resolve17(false);
       }, timeoutMs);
       this._drainWaiters.push(waiter);
     });
@@ -72918,15 +73224,15 @@ function toError(value) {
 }
 
 // src/mcp/mcp-server.ts
-import { existsSync as existsSync12, readFileSync as readFileSync25, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
-import { dirname as dirname17, isAbsolute as isAbsolute12, relative as relative8, resolve as resolve15, sep as sep6 } from "node:path";
+import { existsSync as existsSync13, readFileSync as readFileSync26, realpathSync as realpathSync10, statSync as statSync10 } from "node:fs";
+import { dirname as dirname17, isAbsolute as isAbsolute12, relative as relative8, resolve as resolve16, sep as sep6 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 
 // src/operations/pr-operations.ts
-import { realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
-import { isAbsolute as isAbsolute10, relative as relative6, resolve as resolve13 } from "node:path";
+import { realpathSync as realpathSync8, statSync as statSync8 } from "node:fs";
+import { isAbsolute as isAbsolute10, relative as relative6, resolve as resolve14 } from "node:path";
 var propsSchema6 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
   getHost: external_exports.custom((value) => typeof value === "function"),
@@ -73042,9 +73348,9 @@ var DefaultPrOperations = class {
   evaluator = new MergePolicyEvaluator();
   constructor(props) {
     const parsed = propsSchema6.parse(props);
-    this.cwd = resolve13(parsed.cwd);
+    this.cwd = resolve14(parsed.cwd);
     this.launchRoot = realpathSync8(this.cwd);
-    const launchStat = statSync7(this.launchRoot);
+    const launchStat = statSync8(this.launchRoot);
     this.launchDevice = launchStat.dev;
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
@@ -73153,11 +73459,11 @@ var DefaultPrOperations = class {
       if (pathname.length === 0 || split >= 0 && spec.slice(split + 1).length === 0) {
         throw new PullRequestAttachmentPathError(`Invalid attachment spec: ${spec}`);
       }
-      const candidate = isAbsolute10(pathname) ? pathname : resolve13(this.cwd, pathname);
+      const candidate = isAbsolute10(pathname) ? pathname : resolve14(this.cwd, pathname);
       let canonical;
       try {
         canonical = realpathSync8(candidate);
-        if (!statSync7(canonical).isFile()) throw new Error("not a file");
+        if (!statSync8(canonical).isFile()) throw new Error("not a file");
       } catch {
         throw new PullRequestAttachmentPathError(`Attachment is not a readable file: ${pathname}`);
       }
@@ -73169,7 +73475,7 @@ var DefaultPrOperations = class {
   }
   requireOriginalLaunchDirectory() {
     try {
-      const directory = statSync7(this.cwd);
+      const directory = statSync8(this.cwd);
       if (realpathSync8(this.cwd) !== this.launchRoot || directory.dev !== this.launchDevice || directory.ino !== this.launchInode) {
         throw new Error("replaced");
       }
@@ -73182,13 +73488,13 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync11, readFileSync as readFileSync24, readdirSync as readdirSync7, realpathSync as realpathSync9, statSync as statSync8 } from "node:fs";
-import { basename as basename7, dirname as dirname16, isAbsolute as isAbsolute11, join as join20, relative as relative7, resolve as resolve14, sep as sep5 } from "node:path";
+import { existsSync as existsSync12, readFileSync as readFileSync25, readdirSync as readdirSync7, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
+import { basename as basename7, dirname as dirname16, isAbsolute as isAbsolute11, join as join21, relative as relative7, resolve as resolve15, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync23, readdirSync as readdirSync6 } from "node:fs";
-import { basename as basename6, join as join19 } from "node:path";
+import { readFileSync as readFileSync24, readdirSync as readdirSync6 } from "node:fs";
+import { basename as basename6, join as join20 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 var import_yaml4 = __toESM(require_dist(), 1);
@@ -73226,7 +73532,7 @@ var InvalidAgentDefinitionError = class extends Error {
 var FileAgentRegistry = class {
   load(directory) {
     const agents = readdirSync6(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync23(join19(directory, entry.name), "utf8");
+      const markdown = readFileSync24(join20(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename6(entry.name, ".md") || body.trim() === "") {
@@ -73236,7 +73542,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync23(join19(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync24(join20(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -73278,12 +73584,12 @@ var ModulePackageHomeLocator = class {
     const override = parsed.env["FLIGHT_RULES_HOME"]?.trim();
     if (override) return override;
     const moduleDirectory = dirname16(fileURLToPath4(parsed.moduleUrl));
-    if (basename7(moduleDirectory) === "sdk") return resolve14(moduleDirectory, "../..");
+    if (basename7(moduleDirectory) === "sdk") return resolve15(moduleDirectory, "../..");
     const bindingParent = dirname16(moduleDirectory);
     if (basename7(bindingParent) === "sdk" && basename7(dirname16(bindingParent)) === "src") {
-      return resolve14(moduleDirectory, "../../..");
+      return resolve15(moduleDirectory, "../../..");
     }
-    return resolve14(moduleDirectory, "..");
+    return resolve15(moduleDirectory, "..");
   }
 };
 var packageHomeLocator = new ModulePackageHomeLocator();
@@ -73300,22 +73606,22 @@ var FileInstructionCatalog = class {
       "agents",
       "resources/agents"
     ]);
-    this.safePath(join20(this.agentDir, "variants.json"), this.agentDir);
+    this.safePath(join21(this.agentDir, "variants.json"), this.agentDir);
     this.agents = new Map(
       new FileAgentRegistry().load(this.agentDir).map((agent) => [agent.frontmatter.name, agent])
     );
   }
   listSkills() {
-    return readdirSync7(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join20(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync7(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join21(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
     if (!parsed.success) throw new UnsafeInstructionPathError(`Invalid skill name: ${name}`);
-    const path5 = join20(this.skillDir, parsed.data, "SKILL.md");
+    const path5 = join21(this.skillDir, parsed.data, "SKILL.md");
     return {
       name: parsed.data,
       path: this.safePath(path5, this.skillDir),
-      contents: readFileSync24(this.safePath(path5, this.skillDir), "utf8")
+      contents: readFileSync25(this.safePath(path5, this.skillDir), "utf8")
     };
   }
   listAgents() {
@@ -73329,15 +73635,15 @@ var FileInstructionCatalog = class {
     return agent;
   }
   findResourceDirectory(home, candidates) {
-    if (!existsSync11(home) || !statSync8(home).isDirectory()) {
+    if (!existsSync12(home) || !statSync9(home).isDirectory()) {
       throw new InstructionsUnavailableError(
         `The flight-rules installation directory is unavailable: ${home}`
       );
     }
     const installationRoot = realpathSync9(home);
     for (const candidate of candidates) {
-      const path5 = resolve14(installationRoot, candidate);
-      if (!existsSync11(path5) || !statSync8(path5).isDirectory()) continue;
+      const path5 = resolve15(installationRoot, candidate);
+      if (!existsSync12(path5) || !statSync9(path5).isDirectory()) continue;
       const realPath = realpathSync9(path5);
       const relativePath = relative7(installationRoot, realPath);
       if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute11(relativePath)) {
@@ -73350,7 +73656,7 @@ var FileInstructionCatalog = class {
     throw new InstructionsUnavailableError(`Canonical resources are unavailable under ${home}`);
   }
   safePath(path5, root) {
-    if (!isAbsolute11(path5) || !existsSync11(path5) || !statSync8(path5).isFile())
+    if (!isAbsolute11(path5) || !existsSync12(path5) || !statSync9(path5).isFile())
       throw new UnknownInstructionError(`Unknown instruction resource: ${path5}`);
     const realPath = realpathSync9(path5);
     const relativePath = relative7(root, realPath);
@@ -73392,20 +73698,20 @@ var LaunchBoundQaFileSystem = class {
   }
   exists(path5) {
     if (!this.isInsideLaunch(path5)) return false;
-    return existsSync12(path5);
+    return existsSync13(path5);
   }
   isFile(path5) {
     this.requireInsideLaunch(path5);
-    return existsSync12(path5) && statSync9(path5).isFile();
+    return existsSync13(path5) && statSync10(path5).isFile();
   }
   readFile(path5) {
     this.requireInsideLaunch(path5);
-    return readFileSync25(path5, "utf8");
+    return readFileSync26(path5, "utf8");
   }
   isInsideLaunch(path5) {
-    const absolute = resolve15(path5);
+    const absolute = resolve16(path5);
     let existing = absolute;
-    while (!existsSync12(existing)) {
+    while (!existsSync13(existing)) {
       const parent = dirname17(existing);
       if (parent === existing) return false;
       existing = parent;
@@ -73434,7 +73740,7 @@ var FlightRulesMcpServer = class {
   constructor(props) {
     this.props = McpLaunchPropsSchema.parse(props);
     this.cwd = realpathSync10(this.props.cwd);
-    const directory = statSync9(this.cwd);
+    const directory = statSync10(this.cwd);
     this.launchDevice = directory.dev;
     this.launchInode = directory.ino;
     this.qaFileSystem = new LaunchBoundQaFileSystem({ root: this.cwd });
@@ -73596,7 +73902,7 @@ var FlightRulesMcpServer = class {
   }
   /** Pathnames can be reused after a rename; the launch grant belongs to the original directory. */
   requireOriginalLaunchCheckout() {
-    const directory = existsSync12(this.cwd) ? statSync9(this.cwd) : void 0;
+    const directory = existsSync13(this.cwd) ? statSync10(this.cwd) : void 0;
     if (directory === void 0 || realpathSync10(this.cwd) !== this.cwd || directory.dev !== this.launchDevice || directory.ino !== this.launchInode) {
       throw new LaunchCheckoutChangedError(
         `The launch checkout was moved or replaced: ${this.cwd}`
@@ -73609,8 +73915,8 @@ var FlightRulesMcpServer = class {
     if (!parsedInput.success) return;
     const from = parsedInput.data.from;
     if (typeof from !== "string") return;
-    const candidate = isAbsolute12(from) ? from : resolve15(this.cwd, from);
-    if (!existsSync12(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
+    const candidate = isAbsolute12(from) ? from : resolve16(this.cwd, from);
+    if (!existsSync13(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
     const realPath = realpathSync10(candidate);
     const relativePath = relative8(this.cwd, realPath);
     if (relativePath === ".." || relativePath.startsWith(`..${sep6}`) || isAbsolute12(relativePath)) {
@@ -73657,7 +73963,7 @@ function createMcpCommand() {
   ).action(async (options) => {
     const parsed = CommandOptionsSchema.parse(options);
     const owners = parsed.reviewOwnersFile === void 0 ? {} : ReviewOperationsLaunchPropsSchema.shape.owners.parse(
-      JSON.parse(readFileSync26(parsed.reviewOwnersFile, "utf8"))
+      JSON.parse(readFileSync27(parsed.reviewOwnersFile, "utf8"))
     );
     await new StdioFlightRulesMcpTransport({
       cwd: process.cwd(),
@@ -73735,6 +74041,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
       getHost: (resolution) => services.host(resolution)
     })
   );
+  program2.addCommand(createShowCommand());
   program2.addCommand(createCommentsCommand());
   program2.addCommand(createMissionCommand(tracker, prHost, config2, operationRegistry));
   program2.addCommand(createInitiativeCommand(tracker, prHost, config2, operationRegistry));

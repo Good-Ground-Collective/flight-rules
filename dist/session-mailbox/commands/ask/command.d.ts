@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { HostResolution } from "../../../flight-rules/flight-rules.js";
 import type { NativeHost } from "../../../plugins/native-installation/native-installation.js";
 import { type AnswerWaiter } from "../../answer-waiter/answer-waiter.js";
+import { type ArtifactIndex } from "../../artifact-index/artifact-index.js";
 import { type HostSession } from "../../host-session/host-session.js";
 import { type MailboxRoute } from "../../mailbox-route/mailbox-route.js";
 import { type QuestionSender } from "../../question-sender/question-sender.js";
@@ -13,6 +14,7 @@ declare const AskCommandPropsSchema: z.ZodObject<{
     hostSession: z.ZodDefault<z.ZodCustom<HostSession, HostSession>>;
     route: z.ZodDefault<z.ZodCustom<MailboxRoute, MailboxRoute>>;
     sender: z.ZodDefault<z.ZodCustom<QuestionSender, QuestionSender>>;
+    artifactIndex: z.ZodDefault<z.ZodCustom<ArtifactIndex, ArtifactIndex>>;
     waiter: z.ZodDefault<z.ZodCustom<AnswerWaiter, AnswerWaiter>>;
 }, z.core.$strip>;
 export type AskCommandProps = z.input<typeof AskCommandPropsSchema>;

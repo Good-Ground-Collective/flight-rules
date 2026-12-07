@@ -15,3 +15,11 @@ export declare class CommentsUsageError extends ExitCodeError {
     name: string;
     constructor(message: string);
 }
+export declare class ShowUsageError extends ExitCodeError {
+    name: string;
+    constructor(message: string);
+}
+export declare class ArtifactIndexError extends ExitCodeError {
+    name: string;
+    constructor(message: string);
+}

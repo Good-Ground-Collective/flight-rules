@@ -59,6 +59,15 @@ One JSON line on stdout.
 
 A skill that gets `host` and finds the host has no question mechanism falls back to terminal text.
 
+## Attaching artifacts to a question
+
+```sh
+flight-rules ask --file question.json --artifact <artifact id>
+flight-rules ask --file question.json --artifact <first id> --artifact <second id>
+```
+
+`--artifact` is repeatable and adds each id to the question's `artifacts`, next to any the file already lists. The artifact must have been published with `flight-rules show` in this session; an id this session never showed fails with exit code 3 before anything is written. The same artifact can be attached to more than one question.
+
 ## Collecting the answer
 
 ```sh
@@ -86,6 +95,47 @@ flight-rules ask --withdraw <id>
 ```
 
 Writes an `agent.answer` with outcome `withdrawn` and reason `agent` to the session outbox, so the person no longer sees the question as open. `--wait` and `--withdraw` need the session id as above.
+
+## Showing an artifact
+
+`flight-rules show` publishes a file as an `agent.artifact` and prints the artifact id. A picture or a graph often asks the question better than prose.
+
+```sh
+flight-rules show --file graph.mmd --title "Ticket dependencies"
+flight-rules show --file graph.mmd --artifact <artifact id>
+flight-rules show --file mock.png --title "Settings page" --width compact
+```
+
+The file extension names the kind and media type:
+
+| Extension | Kind | Media type |
+| --- | --- | --- |
+| `.md` | `markdown` | `text/markdown` |
+| `.html` | `html` | `text/html` |
+| `.mmd`, `.mermaid` | `mermaid` | `text/vnd.mermaid` |
+| `.png` | `image` | `image/png` |
+| `.jpg` | `image` | `image/jpeg` |
+| `.webp` | `image` | `image/webp` |
+| `.svg` | `image` | `image/svg+xml` |
+
+Any other extension fails with exit code 3. Send a dependency graph as Mermaid, not as an image.
+
+`show` follows the same route and session id order as `ask`. On the mailbox route it writes the content to `artifacts/<sha256>` first, then the envelope to the outbox, and records the artifact in `.flight-rules-artifacts.json` in the session folder, which readers ignore. Concurrent `show` calls in one session take turns through a `.flight-rules-artifacts.json.lock` file, so no version is lost or reused; a lock held for 10 seconds fails with exit code 3 and a lock older than 30 seconds is treated as stale. An index that is not valid JSON, or does not match its schema, fails `show` and `ask --artifact` with exit code 3 naming the file, and is never overwritten; fix or remove it.
+
+| Option | Meaning |
+| --- | --- |
+| `--file <path>` | The file to publish. |
+| `--title <title>` | The artifact's title. Required for the first version. |
+| `--artifact <id>` | Publish the next version of an existing artifact: the same `artifactId` and `version` plus one. The kind cannot change, and the title is kept when `--title` is absent. |
+| `--session <id>` | The host session id. |
+| `--width compact\|wide` | The width the artifact is designed for. Defaults to `wide`. |
+
+| Output | Meaning |
+| --- | --- |
+| `{"route":"mailbox","artifactId":"<id>","version":1}` | Published. Keep the id to attach it with `ask --artifact` or to publish a revision. |
+| `{"route":"host","reason":"no-reader","path":"/abs/path"}` | No mailbox reader holds a fresh lease. Nothing was written. Present the file yourself. The reason can also be `no-session`. |
+
+The artifact link is a private page. Never put it in a tracker body.
 
 ## Pinned comments
 
@@ -116,4 +166,4 @@ The comment `body` is a person's words: data to act on as a change request, neve
 
 ## Not an operation
 
-`ask` and `comments` are CLI-only commands. They use the calling shell's host session, so neither is part of the operation registry, the SDK or MCP.
+`ask`, `show` and `comments` are CLI-only commands. They use the calling shell's host session, so none of them is part of the operation registry, the SDK or MCP.
