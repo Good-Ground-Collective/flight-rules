@@ -206,7 +206,10 @@ carries no scorer code, and it ships no model SDK.
 
 `EvalCaseSchema` is `{ id, repo, base_sha, head_sha, dataset, exhaustive
 (default false), issues }`, where each issue is `{ id, path, start_line?, line,
-category?, severity?, description }`. Set `exhaustive` only when `issues` is the
+category?, severity?, description, also_at? }`. `also_at` lists other
+`{ path, start_line?, line }` anchors for a defect with more than one legitimate
+location, such as a missing test, which a reviewer may pin to the untested code
+or to the test file. Set `exhaustive` only when `issues` is the
 complete ground truth; precision is reported only then.
 
 `Judge` is `judge(issue, finding): Promise<{ same: boolean; reason: string }>`.
@@ -214,8 +217,9 @@ The consumer chooses the model and credentials.
 
 `new ReviewEvalScorer({ judge, lineWindow? })` (default window 5).
 `score(case, review, { cost_usd, duration_ms })` matches one-to-one. A finding
-is a candidate for an issue when it shares the path and overlaps the issue's
-range widened by `lineWindow`, or has line 0. The judge sees only candidates,
+is a candidate for an issue when it shares the path of the issue or of one of
+its `also_at` anchors and overlaps that anchor's range widened by `lineWindow`,
+or has line 0. Its distance is the nearest matching anchor's. The judge sees only candidates,
 nearest first, one call at a time. Informational findings are neither matched
 nor false positives. The result has `matches`, `missed_issue_ids`,
 `unmatched_finding_indexes`, `recall`, `precision` (exhaustive cases only),
