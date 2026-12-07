@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentArtifact, agentArtifactKinds, agentArtifactMediaTypes, agentQuestion } from "@good-ground-collective/agentic-communication-standards";
@@ -243,13 +243,18 @@ describe("a corrupt artifact index", () => {
     expect(outboxOf(root)).toEqual([]);
   });
 
-  it("also refuses a first version rather than overwrite a corrupt index", async () => {
+  it.each([
+    ["not JSON", "{not json"],
+    ["schema-invalid", JSON.stringify({ "6f1f7d5e-2d4c-4b0e-9a1a-3b6c1f0e8a11": { version: "one" } })],
+  ])("also refuses a first version rather than overwrite a %s index, writing nothing", async (_name, text) => {
     const root = temporaryRoot();
     freshLease(root);
-    corrupt(root, "{not json");
+    corrupt(root, text);
     const { code, message } = await show(root, ["--file", fileIn(root, "a.md"), "--title", "A"]);
     expect(code).toBe(3);
     expect(message).toContain(indexOf(root));
-    expect(readFileSync(indexOf(root), "utf-8")).toBe("{not json");
+    expect(readFileSync(indexOf(root), "utf-8")).toBe(text);
+    expect(outboxOf(root)).toEqual([]);
+    expect(existsSync(mailboxOf(root).artifactsDirectory)).toBe(false);
   });
 });

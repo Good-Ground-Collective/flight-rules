@@ -46,7 +46,9 @@ export class MailboxArtifactPublisher implements ArtifactPublisher {
 
   private publishLocked(parsed: z.output<typeof PublishPropsSchema>): PublishedArtifact {
     const { kind, mediaType } = this.kinds.of(parsed.path);
-    const previous = parsed.artifactId === undefined ? undefined : this.index.find({ root: parsed.root, sessionId: parsed.sessionId, artifactId: parsed.artifactId });
+    const artifactId = parsed.artifactId ?? randomUUID();
+    // Reading the index for a first version too is what validates it before anything is written.
+    const previous = this.index.find({ root: parsed.root, sessionId: parsed.sessionId, artifactId });
     if (parsed.artifactId !== undefined && previous === undefined) {
       throw new ShowUsageError(`Unknown artifact ${parsed.artifactId}: it was not shown in this session`);
     }
@@ -63,7 +65,6 @@ export class MailboxArtifactPublisher implements ArtifactPublisher {
       throw new ShowUsageError(`Cannot read ${parsed.path}: ${error instanceof Error ? error.message : String(error)}`);
     }
     const sha256 = createHash("sha256").update(content).digest("hex");
-    const artifactId = parsed.artifactId ?? randomUUID();
     const version = (previous?.version ?? 0) + 1;
     const id = randomUUID();
     const envelope = agentArtifact.schema.parse({
