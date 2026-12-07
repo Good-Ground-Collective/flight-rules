@@ -18,6 +18,14 @@ export class AskUsageError extends ExitCodeError {
   }
 }
 
+export class CommentsUsageError extends ExitCodeError {
+  override name = "CommentsUsageError";
+
+  constructor(message: string) {
+    super({ exitCode: 3, message });
+  }
+}
+
 export class ShowUsageError extends ExitCodeError {
   override name = "ShowUsageError";
 

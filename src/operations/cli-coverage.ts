@@ -229,6 +229,11 @@ const excludedRoutes = [
     reason: "Publishes a file through the calling shell's host session and local session mailbox; an MCP or SDK call has no host session.",
   },
   {
+    path: ["comments"],
+    aliases: [],
+    reason: "Reads the calling shell's host session and the local session mailbox; an MCP or SDK call has no host session.",
+  },
+  {
     path: ["mission", "start"],
     aliases: [],
     reason: "Announces a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never arm a marker.",
