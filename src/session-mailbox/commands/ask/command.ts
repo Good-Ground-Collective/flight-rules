@@ -33,6 +33,8 @@ const AskCommandPropsSchema = z.object({
 });
 export type AskCommandProps = z.input<typeof AskCommandPropsSchema>;
 
+const emptyArtifacts: string[] = [];
+
 const harnessByHost: Record<NativeHost, string> = { claude: "claude-code", codex: "codex" };
 
 const exitCodeByOutcome = { answered: 0, withdrawn: 4, cancelled: 4, refused: 5 } as const;
@@ -52,7 +54,7 @@ export function createAskCommand(props: AskCommandProps): Command {
     .description("send a question to the session mailbox, or name the route to use when no one reads it")
     .option("--file <path>", "JSON file holding the question payload")
     .option("--session <id>", "host session id; defaults to the host's environment")
-    .option("--artifact <id>", "attach an artifact shown in this session to the question; repeatable", (value: string, previous: string[]) => [...previous, value], [] as string[])
+    .option("--artifact <id>", "attach an artifact shown in this session to the question; repeatable", (value: string, previous: string[]) => [...previous, value], emptyArtifacts)
     .option("--wait <id>", "wait for the outcome of a question and print it")
     .option("--withdraw <id>", "give a question up")
     .option("--timeout <seconds>", "how long --wait waits (default 3600)")

@@ -1,4 +1,4 @@
-import { agentArtifactKinds, agentArtifactMediaTypes } from "@good-ground-collective/agentic-communication-standards";
+import type { agentArtifactKinds, agentArtifactMediaTypes } from "@good-ground-collective/agentic-communication-standards";
 import { extname } from "node:path";
 import { ShowUsageError } from "../errors.js";
 
