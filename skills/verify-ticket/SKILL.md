@@ -126,18 +126,6 @@ Read the single trailing `yaml` block it returns: `items[].{item, verdict, evide
 
    Repeat `--attach` once per manifest item, referencing each in the body as `![<caption>](./<basename>)` with the same basename.
 
-   **Show the verdict.** After the comment is posted, publish the same evidence for anyone watching the session, beside the comment and never linked from it. A mailbox artifact cannot load an image from a disk path, so publish each `.png`, `.jpg`, `.webp` or `.svg` manifest item as its own artifact, and the verdict as markdown:
-
-   ```bash
-   flight-rules show --file <image path> --title "<caption>"
-   ```
-
-   ```bash
-   flight-rules show --file <verdict summary path> --title "Verification: <id>"
-   ```
-
-   The summary repeats the comment's verdict lines (and the `Details/evidence` lines on a FAIL), names after frames by caption instead of path, and lists any video by caption without showing it. Do this for the FAIL and UNVERIFIABLE comments too. When `show` prints `route: host`, nothing was published; carry on exactly as before. Never run `flight-rules ask` or `flight-rules comments`.
-
 2. **Any FAIL** — failure. Write the comment to a file. The first line opens with a mention of the assignee, falling back to the reporter — `@{<accountId>|<display name>}` using that person's `accountId` and display name — then, for a bug, `⚠️ this fix does not resolve the bug — re-running the documented reproduction still triggers it; <reason>. Details/evidence below.`, or, for a story, `⚠️ this change does not satisfy the acceptance criteria — <n> of <m> failed; <reason>. Details/evidence below.`. `<reason>` is the first FAIL item's evidence with any trailing period stripped. A symptom that merely changed shape is a FAIL, not a pass — record its new shape as that item's evidence, per Q-2. Then one line per item with its verdict and evidence, then the evidence references. Post with the same `ticket comment … --attach` form, then swap the label:
 
    ```bash
@@ -153,6 +141,18 @@ Read the single trailing `yaml` block it returns: `items[].{item, verdict, evide
    Surface every `openQuestions` entry to the user in the report.
 
 Check FAIL before the UNVERIFIABLE branch: an observed failure is a real signal about the deployed change and belongs on the ticket as `Agentic-Verification-Failure`, whereas UNVERIFIABLE only applies when nothing failed. Never collapse `verified: false` into FAIL without inspecting the items — an item that could not be tested is not an item that failed.
+
+**Show the verdict.** This applies to whichever comment was posted, for every verdict: verified, FAIL, and UNVERIFIABLE. After the comment is posted, publish the same evidence for anyone watching the session, beside the comment and never linked from it. A mailbox artifact cannot load an image from a disk path, so publish each `.png`, `.jpg`, `.webp` or `.svg` manifest item as its own artifact, and the verdict as markdown:
+
+```bash
+flight-rules show --file <image path> --title "<caption>"
+```
+
+```bash
+flight-rules show --file <verdict summary path> --title "Verification: <id>"
+```
+
+Write the verdict summary file inside the evidence directory printed by `flight-rules qa evidence-dir <id>`. It repeats the comment's verdict lines (and the `Details/evidence` lines on a FAIL), names after frames by caption instead of path, and lists any video by caption without showing it. When `show` prints `route: host`, nothing was published; carry on exactly as before. Never run `flight-rules ask` or `flight-rules comments`.
 
 ### 7. Report
 
