@@ -219,6 +219,16 @@ var TransportReviewSchema = z.strictObject({
 });
 
 // src/code-review/eval/eval-case.schema.ts
+var anchorRangeValidator = (anchor) => anchor.start_line === void 0 || anchor.line > 0 && anchor.start_line <= anchor.line;
+var anchorRangeMessage = {
+  message: "start_line must not exceed a positive line anchor; a file-level issue (line 0) has no start_line",
+  path: ["start_line"]
+};
+var EvalAnchorSchema = z2.strictObject({
+  path: ReviewPathSchema,
+  start_line: z2.number().int().positive().optional(),
+  line: z2.number().int().nonnegative().describe("Zero marks a file-level anchor.")
+}).refine(anchorRangeValidator, anchorRangeMessage);
 var EvalIssueSchema = z2.strictObject({
   id: z2.string().min(1).describe("Stable within the case; reported in matches and misses."),
   path: ReviewPathSchema,
@@ -226,14 +236,11 @@ var EvalIssueSchema = z2.strictObject({
   line: z2.number().int().nonnegative().describe("Zero marks a file-level issue."),
   category: CategorySchema.optional(),
   severity: SeveritySchema.optional(),
-  description: z2.string().min(1).describe("What is wrong, in the words a judge compares against.")
-}).refine(
-  (issue) => issue.start_line === void 0 || issue.line > 0 && issue.start_line <= issue.line,
-  {
-    message: "start_line must not exceed a positive line anchor; a file-level issue (line 0) has no start_line",
-    path: ["start_line"]
-  }
-);
+  description: z2.string().min(1).describe("What is wrong, in the words a judge compares against."),
+  also_at: z2.array(EvalAnchorSchema).optional().describe(
+    "Other places a finding for this defect may legitimately anchor, such as the test file as well as the untested code for a missing test."
+  )
+}).refine(anchorRangeValidator, anchorRangeMessage);
 var EvalCaseSchema = z2.strictObject({
   id: z2.string().min(1),
   repo: z2.string().min(1),
@@ -420,11 +427,15 @@ var ReviewEvalScorer = class {
   candidatesFor(issue, findings, claimed) {
     const actionable = new Set(this.actionableIndexes(findings));
     const candidates = [];
+    const anchors = [issue, ...issue.also_at ?? []];
     findings.forEach((finding, index) => {
-      if (!actionable.has(index) || claimed.has(index) || finding.path !== issue.path) {
+      const onPath = anchors.filter((anchor) => anchor.path === finding.path);
+      if (!actionable.has(index) || claimed.has(index) || onPath.length === 0) {
         return;
       }
-      const distance = this.distance(issue, finding);
+      const distance = Math.min(
+        ...onPath.map((anchor) => this.distance(anchor, finding))
+      );
       if (distance <= this.lineWindow || finding.line === 0) {
         candidates.push({ index, finding, distance });
       }
@@ -433,19 +444,20 @@ var ReviewEvalScorer = class {
       (a, b) => a.distance - b.distance || a.index - b.index
     );
   }
-  distance(issue, finding) {
-    if (issue.line === 0) {
+  distance(anchor, finding) {
+    if (anchor.line === 0) {
       return 0;
     }
     if (finding.line === 0) {
       return Number.MAX_SAFE_INTEGER;
     }
-    const issueStart = issue.start_line ?? issue.line;
+    const anchorStart = anchor.start_line ?? anchor.line;
     const findingStart = finding.start_line ?? finding.line;
-    return Math.max(0, findingStart - issue.line, issueStart - finding.line);
+    return Math.max(0, findingStart - anchor.line, anchorStart - finding.line);
   }
 };
 export {
+  EvalAnchorSchema,
   EvalCaseSchema,
   EvalIssueSchema,
   ReviewEvalScorer

@@ -1,4 +1,9 @@
 import { z } from "zod";
+export declare const EvalAnchorSchema: z.ZodObject<{
+    path: z.ZodString;
+    start_line: z.ZodOptional<z.ZodNumber>;
+    line: z.ZodNumber;
+}, z.core.$strict>;
 export declare const EvalIssueSchema: z.ZodObject<{
     id: z.ZodString;
     path: z.ZodString;
@@ -22,6 +27,11 @@ export declare const EvalIssueSchema: z.ZodObject<{
         trivial: "trivial";
     }>>;
     description: z.ZodString;
+    also_at: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        path: z.ZodString;
+        start_line: z.ZodOptional<z.ZodNumber>;
+        line: z.ZodNumber;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export declare const EvalCaseSchema: z.ZodObject<{
     id: z.ZodString;
@@ -53,8 +63,14 @@ export declare const EvalCaseSchema: z.ZodObject<{
             trivial: "trivial";
         }>>;
         description: z.ZodString;
+        also_at: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            path: z.ZodString;
+            start_line: z.ZodOptional<z.ZodNumber>;
+            line: z.ZodNumber;
+        }, z.core.$strict>>>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
+export type EvalAnchor = z.infer<typeof EvalAnchorSchema>;
 export type EvalIssue = z.infer<typeof EvalIssueSchema>;
 export type EvalCase = z.infer<typeof EvalCaseSchema>;
 export type EvalCaseInput = z.input<typeof EvalCaseSchema>;
