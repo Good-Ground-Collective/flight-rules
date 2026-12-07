@@ -14,7 +14,7 @@ When opted in, wait for an actual answer before dependent work. Reuse answers an
 2. The host's question mechanism.
 3. Terminal text, when the host has no question mechanism.
 
-`flight-rules ask` and `flight-rules show` print which route to take and why. `route: mailbox` means the message is sent. `route: host` means nothing was sent; use the host's question mechanism, or present the file yourself. `route: terminal` means ask in plain terminal text. With no reader present, behave as you did before the mailbox existed. See [session-mailbox](./session-mailbox.md) for every option and exit code.
+`flight-rules ask` and `flight-rules show` print which route to take and why. `route: mailbox` means the message is sent. `route: host` means nothing was sent; use the host's question mechanism, or present the file yourself. `route: terminal` means ask in plain terminal text. With no reader present, behave as you did before the mailbox existed. When the host has no question mechanism either, set `terminalOnly: true` in the question file so the fallback is `route: terminal` instead of `route: host`. See [session-mailbox](./session-mailbox.md) for every option and exit code.
 
 ## Return now, collect later
 
@@ -36,7 +36,7 @@ flight-rules show --file preview.md --title "Proposed breakdown"
 flight-rules ask --file question.json --artifact <artifact id>
 ```
 
-When `show` prints `route: host`, present the file the way the skill did before the mailbox existed.
+When `show` prints `route: host`, there is no artifact id: it prints only the route, reason and path. Present the file the way the skill did before the mailbox existed, and ask through the host's question mechanism without `--artifact`.
 
 ## Pinned comments
 

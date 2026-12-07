@@ -160,7 +160,7 @@ Every child ties back to the parent's Problem Statement. If the findings **contr
 - Any **assumptions or open judgment calls** you made during synthesis.
 - **Where the context will live** — the decisions list, and whether a technical artifact will be published, with its title.
 
-Write the preview as markdown, with the dependency ordering also as a Mermaid `flowchart` block (or a separate `.mmd` file), and publish it with `flight-rules show --file breakdown.md --title "Proposed breakdown"`. Then ask plainly with `flight-rules ask --artifact <breakdown id>` and wait with `ask --wait`: *"Here's the proposed breakdown — good to create these, or adjust?"* Check `flight-rules comments` before acting on the answer; each pinned comment is a change request, so revise, republish with `show --artifact`, and mark it handled. Revise on feedback and re-preview. Only proceed once the human says go. Never put the artifact's link into a node body; the decisions go in as text.
+Write the preview as markdown, with the dependency ordering also as a Mermaid `flowchart` block (or a separate `.mmd` file), and publish it with `flight-rules show --file breakdown.md --title "Proposed breakdown"`. Then ask plainly with `flight-rules ask --file <question json> --artifact <breakdown id>` and wait with `ask --wait`: *"Here's the proposed breakdown — good to create these, or adjust?"* Check `flight-rules comments` before acting on the answer; each pinned comment is a change request, so revise, republish with `show --artifact`, and mark it handled. Revise on feedback and re-preview. Only proceed once the human says go. Never put the artifact's link into a node body; the decisions go in as text.
 
 ### 7. Author each child as a layered-body artifact
 

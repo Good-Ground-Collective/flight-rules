@@ -73,7 +73,7 @@ Some work has too much unknown to settle in a chat: a flow across several system
 - Question cards. Each card holds the question, your recommended answer with its reason, a control (a toggle, a choice of options, or a short select) set to your recommendation, and a free-text box for anything the control can't say. Every card accepts free text.
 - The ledger: decided, deferred, open and traps.
 
-**Publishing and asking.** The page is a self-contained HTML file. Publish it with `flight-rules show --file page.html --title "<title>"`, and republish it with `show --artifact` as decisions land. Put each card's question to the human with `flight-rules ask --artifact <page id>`, attached to the page and carrying your recommendation. Collect answers with `ask --wait`.
+**Publishing and asking.** The page is a self-contained HTML file. Publish it with `flight-rules show --file page.html --title "<title>"`, and republish it with `show --artifact` as decisions land. Put each card's question to the human with `flight-rules ask --file <question json> --artifact <page id>`, attached to the page and carrying your recommendation. Collect answers with `ask --wait`.
 
 **Comments.** After every `ask --wait`, run `flight-rules comments`. Each pinned comment is a change request: revise the page, republish it with `show --artifact`, then run `flight-rules comments --handled <id>`.
 
@@ -96,7 +96,7 @@ When the ledger has no open items that matter, write an **alignment brief** as m
 - Done.
 - Decisions, each with its reason.
 
-Ask the human whether anything is wrong or missing, with `ask --artifact` attached to the brief. Check `flight-rules comments` after the answer. Fix it, republish with `show --artifact`, and play it back again until they say it's right.
+Ask the human whether anything is wrong or missing, with `flight-rules ask --file <question json> --artifact <brief id>`, attached to the brief. Check `flight-rules comments` after the answer. Fix it, republish with `show --artifact`, and play it back again until they say it's right.
 
 ## Size the work
 
@@ -140,7 +140,7 @@ Show what will change before writing. For an edit, show each changed section bef
 
 ## Preview, then write
 
-Creating or editing tracker nodes is visible to everyone and hard to take back. Publish the title and full body of each node with `show` as markdown, then ask *"Good to write this, or adjust?"* with `ask --artifact` attached to it, and wait for a clear yes. Check `flight-rules comments` after the answer, and revise and republish before writing.
+Creating or editing tracker nodes is visible to everyone and hard to take back. Publish the title and full body of each node with `show` as markdown, then ask *"Good to write this, or adjust?"* with `flight-rules ask --file <question json> --artifact <node preview id>`, attached to it, and wait for a clear yes. Check `flight-rules comments` after the answer, and revise and republish before writing.
 
 Then check the environment and write through the CLI only:
 
