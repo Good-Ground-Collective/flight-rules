@@ -234,7 +234,8 @@ describe('MissionClassifier with a stored run', () => {
 
     expect(status.run?.goAhead).toEqual(goAhead)
     expect(status.run?.settled).toEqual([{ ticket: '2', action: 'merge', headSha: 'a'.repeat(40), reason: 'merge queued', settledAt, holds: true }])
-    expect(status.mergeable.map((item) => item.ticket.id)).toEqual(['2'])
+    expect(status.mergeable.map((item) => [item.ticket.id, item.excludedBy])).toEqual([['2', 'settled']])
+    expect(status.startable.map((item) => [item.ticket.id, item.excludedBy])).toEqual([['1', null]])
     expect(status.next).toEqual(['start'])
     expect(MissionStatusSchema.parse(status)).toEqual(status)
   })
@@ -260,9 +261,33 @@ describe('MissionClassifier with a stored run', () => {
   it('leaves tickets outside the subset out of next but still lists them', () => {
     const tickets = [ticket('1'), ticket('2')]
     const status = run(tickets, [['1', '2']], { run: stored([], ['2']), prs: [] })
-    expect(status.startable.map((item) => item.ticket.id)).toEqual(['1', '2'])
+    expect(status.startable.map((item) => [item.ticket.id, item.excludedBy])).toEqual([['1', 'subset'], ['2', null]])
 
     const onlyFirst = run([ticket('1', 'in-review'), ticket('2')], [['1', '2']], { prs: [pr('1', 5)], decisions: { 5: ready() }, run: stored([], ['2']) })
     expect(onlyFirst.next).toEqual(['start'])
+  })
+
+  it('tells same-action tickets apart: only the subset ticket counts', () => {
+    const tickets = [ticket('1', 'in-review'), ticket('2', 'in-review')]
+    const status = run(tickets, [['1', '2']], { prs: [pr('1', 5), pr('2', 6)], decisions: { 5: ready(), 6: ready() }, run: stored([], ['2']) })
+    expect(status.next).toEqual(['merge'])
+    expect(status.mergeable.map((item) => [item.ticket.id, item.excludedBy])).toEqual([['1', 'subset'], ['2', null]])
+  })
+
+  it('opens the first epic with an open subset ticket, but keeps an epic already in flight', () => {
+    const tickets = [ticket('1', 'open', [], 'E1'), ticket('2', 'open', [], 'E2')]
+    const initiative = (extra: Partial<MissionClassifierInput>) =>
+      run(tickets, [['1', '2']], { scope: { kind: 'initiative', id: 'I1', title: 'Initiative' }, epicOrder: ['E1', 'E2'], ...extra })
+
+    const subsetInSecond = initiative({ run: stored([], ['2']) })
+    expect(subsetInSecond.epicInFlight).toBe('E2')
+    expect(subsetInSecond.next).toEqual(['start'])
+    expect(subsetInSecond.startable.map((item) => item.ticket.id)).toEqual(['2'])
+
+    const started = initiative({ tickets: [ticket('1', 'in-progress', [], 'E1'), ticket('2', 'open', [], 'E2')], run: stored([], ['2']) })
+    expect(started.epicInFlight).toBe('E1')
+    expect(started.next).toEqual([])
+
+    expect(initiative({ run: stored([], ['3']) }).epicInFlight).toBe('E1')
   })
 })

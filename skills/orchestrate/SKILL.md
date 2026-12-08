@@ -175,10 +175,11 @@ flight-rules mission settle <scope> <id> <ticket> --reason "<why>"
 The CLI records the item's current action and PR head. An entry `holds` only while both
 still match, so a new action or a new head puts the item back in `next` with its reason
 kept, and you work it again. A queued PR that merges turns into a `close` item, which is
-not settled. `next` already leaves out holding settled items and tickets outside the
-subset, so work `next` as it stands. A holding item settled for a queued or auto-merge PR
-counts as a `wait` item until it merges. Every other holding settled item counts as a
-`human` item.
+not settled. `next` names actions only, so pick tickets from the buckets: work only items
+whose `excludedBy` is `null`. An item with `excludedBy: "subset"` is outside the go-ahead;
+never work it. An item with `excludedBy: "settled"` is a holding settled item. One settled
+for a queued or auto-merge PR counts as a `wait` item until it merges; every other one
+counts as a `human` item.
 
 Work the items in this order on each pass, because merging first unblocks the most work:
 

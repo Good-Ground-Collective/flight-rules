@@ -50,9 +50,9 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | --- | --- |
 | `v` | Always `1`. |
 | `scope` | `kind` is `epic` or `initiative`; `id` and `title` are as the tracker reports them. |
-| `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. |
+| `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. With a subset, a started ticket counts wherever it is, but only an open subset ticket opens a new epic. |
 | `complete` | True only when every ticket is done. |
-| `next` | The sorted set of agent actions (`close`, `merge`, `remediate`, `start`) present in any item, leaving out settled items that still hold and tickets outside the go-ahead's subset. |
+| `next` | The sorted set of agent actions (`close`, `merge`, `remediate`, `start`) present in any item whose `excludedBy` is `null`. It names actions only; pick the tickets from the buckets. |
 | `counts` | The number of items listed in each bucket. |
 | `startable`, `inFlight`, `mergeable`, `awaitingHuman`, `blocked`, `done` | Buckets of items; every ticket is in exactly one. |
 | `cycles` | One sorted id list per dependency cycle among open tickets, ordered by first id. |
@@ -75,7 +75,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
     "headSha": "0123456789abcdef0123456789abcdef01234567",
     "baseRefName": "main"
   },
-  "reasons": [{ "code": "policy-ready", "detail": "#401 is ready to merge at 0123456789abcdef0123456789abcdef01234567" }]
+  "reasons": [{ "code": "policy-ready", "detail": "#401 is ready to merge at 0123456789abcdef0123456789abcdef01234567" }],
+  "excludedBy": null
 }
 ```
 
@@ -86,6 +87,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `action` | One of the actions below. |
 | `pr` | `null` when no pull request matches the ticket. With several matches an open one beats a merged one, then the highest number wins; closed pull requests never match. `state` is `open`, `merged` or `closed`. |
 | `reasons` | One to eight coded reasons for the action. |
+| `excludedBy` | `null` when the item counts toward `next`. `settled` for a holding settled item, `subset` for a ticket outside the go-ahead's subset. The item keeps its bucket and action either way. |
 
 ## Actions
 

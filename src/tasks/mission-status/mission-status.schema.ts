@@ -96,6 +96,10 @@ export const MissionItemSchema = z.object({
     .array(z.object({ code: MissionReasonCodeSchema, detail: z.string().max(missionDetailLimit) }))
     .min(1)
     .max(missionReasonLimit),
+  excludedBy: z
+    .enum(['settled', 'subset'])
+    .nullable()
+    .describe('Why `next` leaves the item out: a holding settled entry, or a ticket outside the go-ahead subset. Null when it counts.'),
 })
 
 const bucket = z.array(MissionItemSchema).max(missionBucketLimit)

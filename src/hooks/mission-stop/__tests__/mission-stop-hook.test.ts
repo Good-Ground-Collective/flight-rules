@@ -19,6 +19,7 @@ const item = (id: string, action: MissionAction): MissionItem => ({
   action,
   pr: null,
   reasons: [{ code: "ready-to-start", detail: "" }],
+  excludedBy: null,
 });
 
 type Buckets = Partial<Pick<MissionStatus, "startable" | "inFlight" | "mergeable" | "awaitingHuman" | "blocked">>;
@@ -132,22 +133,17 @@ describe("MissionStopHook", () => {
   });
 
   it("leaves holding settled items and tickets outside the subset out of the block", async () => {
-    const withRun = (settledHolds: boolean, subset: string[] | null): MissionStatus => ({
-      ...status({ mergeable: [item("7", "merge")], startable: [item("8", "start")] }),
-      run: {
-        goAhead: { ...goAhead, subset },
-        settled: [{ ticket: "7", action: "merge", headSha: null, reason: "merge queued", settledAt: goAhead.givenAt, holds: settledHolds }],
-      },
-    });
+    const excluded = (first: MissionItem["excludedBy"], second: MissionItem["excludedBy"]): MissionStatus =>
+      status({ mergeable: [{ ...item("7", "merge"), excludedBy: first }], startable: [{ ...item("8", "start"), excludedBy: second }] });
 
-    const held = setup(() => Promise.resolve(withRun(true, null)));
+    const held = setup(() => Promise.resolve(excluded("settled", null)));
     expect(await held.hook.handle("claude-code", stopPayload)).toEqual({ decision: "block", reason: expect.not.stringContaining("#7") as unknown });
-    expect((await setup(() => Promise.resolve(withRun(true, null))).hook.handle("claude-code", stopPayload))?.reason).toContain("#8 start");
+    expect((await setup(() => Promise.resolve(excluded("settled", null))).hook.handle("claude-code", stopPayload))?.reason).toContain("#8 start");
 
-    const released = setup(() => Promise.resolve(withRun(false, null)));
+    const released = setup(() => Promise.resolve(excluded(null, null)));
     expect((await released.hook.handle("claude-code", stopPayload))?.reason).toContain("#7 merge");
 
-    const outside = setup(() => Promise.resolve(withRun(true, ["7"])));
+    const outside = setup(() => Promise.resolve(excluded("settled", "subset")));
     expect(await outside.hook.handle("claude-code", stopPayload)).toBeUndefined();
   });
 

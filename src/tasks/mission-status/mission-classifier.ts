@@ -101,7 +101,8 @@ export class MissionClassifier {
     input.plan.waves.forEach((wave, index) => wave.forEach((planned) => waveOf.set(planned.id, index)))
     const cycleWave = input.plan.waves.length
 
-    const epicInFlight = this.epicInFlight(input, statusOf)
+    const subset = input.run?.goAhead.subset ?? null
+    const epicInFlight = this.epicInFlight(input, statusOf, subset === null ? null : new Set(subset))
     const cycles = this.cycles(input.tickets, new Set(openIds))
     const items: MissionItem[] = input.tickets.map((ticket) => {
       const status = statusOf.get(ticket.id) ?? 'todo'
@@ -117,16 +118,23 @@ export class MissionClassifier {
             ? null
             : { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft, headSha: pr.headSha, baseRefName: pr.baseRefName },
         reasons: reasons.slice(0, missionReasonLimit).map((reason) => ({ code: reason.code, detail: this.fit(reason.detail, missionDetailLimit, reason.code) })),
+        excludedBy: null,
       }
     })
+
+    const run = this.runView(input.run ?? null, items)
+    const held = new Set((run?.settled ?? []).filter((entry) => entry.holds).map((entry) => entry.ticket))
+    for (const item of items) {
+      if (held.has(item.ticket.id)) item.excludedBy = 'settled'
+      else if (subset !== null && !subset.includes(item.ticket.id)) item.excludedBy = 'subset'
+    }
 
     items.sort((a, b) => a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id))
 
     const grouped: Record<MissionBucket, MissionItem[]> = { startable: [], inFlight: [], mergeable: [], awaitingHuman: [], blocked: [], done: [] }
     for (const item of items) grouped[this.bucketFor(item)].push(item)
 
-    const run = this.runView(input.run ?? null, items)
-    const next = [...new Set(new MissionNextItemSelector().select({ ...grouped, run }).map((item) => item.action))].sort()
+    const next = [...new Set(new MissionNextItemSelector().select(grouped).map((item) => item.action))].sort()
 
     for (const name of missionBuckets) {
       if (grouped[name].length > missionBucketLimit) {
@@ -247,8 +255,11 @@ export class MissionClassifier {
     return best
   }
 
-  /** The earliest epic with a started-but-open ticket, else the first epic with an open ticket. */
-  private epicInFlight(input: MissionClassifierInput, statusOf: Map<string, string>): string | null {
+  /**
+   * The earliest epic with a started-but-open ticket, else the first epic with an open ticket. A started
+   * ticket counts wherever it is; with a subset, only a subset ticket can open a new epic.
+   */
+  private epicInFlight(input: MissionClassifierInput, statusOf: Map<string, string>, subset: Set<string> | null): string | null {
     const order = [...input.epicOrder]
     for (const epic of [...new Set(input.tickets.map((ticket) => ticket.epicId))].sort((a, b) => this.compareIds(a, b))) {
       if (!order.includes(epic)) order.push(epic)
@@ -256,9 +267,12 @@ export class MissionClassifier {
     const open = (epic: string, started: boolean): boolean =>
       input.tickets.some((ticket) => {
         const status = statusOf.get(ticket.id)
-        return ticket.epicId === epic && (started ? status === 'in-progress' || status === 'in-review' : status !== 'done')
+        if (ticket.epicId !== epic) return false
+        if (started) return status === 'in-progress' || status === 'in-review'
+        return status !== 'done' && (subset === null || subset.has(ticket.id))
       })
-    return order.find((epic) => open(epic, true)) ?? order.find((epic) => open(epic, false)) ?? null
+    const anyOpen = (epic: string): boolean => input.tickets.some((ticket) => ticket.epicId === epic && statusOf.get(ticket.id) !== 'done')
+    return order.find((epic) => open(epic, true)) ?? order.find((epic) => open(epic, false)) ?? order.find(anyOpen) ?? null
   }
 
   /** Tarjan's strongly connected components over blocked-by edges among open tickets; keeps real cycles only. */
