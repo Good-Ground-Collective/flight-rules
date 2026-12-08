@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { FollowUpBundles, FollowUpBundleSchema } from "../follow-up-bundles.js";
+import {
+  FollowUpBundles,
+  FollowUpBundleSchema,
+  FollowUpEntrySchema,
+} from "../follow-up-bundles.js";
+import {
+  OptionalNitpicks,
+  OptionalNitpickBundleSchema,
+  OptionalNitpickEntrySchema,
+} from "../optional-nitpicks.js";
 import { NewFindingSchema } from "../review.schema.js";
 
 const makeFinding = (overrides = {}) =>
@@ -27,14 +36,12 @@ const makeNote = (overrides = {}) =>
     discussion: "Records can cross tenants.",
     ...overrides,
   });
-const bundles = new FollowUpBundles();
+const bundles = new OptionalNitpicks();
 
-describe("FollowUpBundles", () => {
+describe("OptionalNitpicks", () => {
   it("fingerprints stably across whitespace and case", () => {
     const a = bundles.fingerprint(makeFinding());
-    const b = bundles.fingerprint(
-      makeFinding({ subject: "  scope   THE query " }),
-    );
+    const b = bundles.fingerprint(makeFinding({ subject: "  scope   THE query " }));
     expect(a).toMatch(/^[a-f0-9]{16}$/);
     expect(a).toBe(b);
   });
@@ -42,9 +49,7 @@ describe("FollowUpBundles", () => {
     expect(bundles.fingerprint(makeFinding({ category: "security" }))).not.toBe(
       bundles.fingerprint(makeFinding()),
     );
-    expect(bundles.fingerprint(makeFinding({ category: undefined }))).toMatch(
-      /^[a-f0-9]{16}$/,
-    );
+    expect(bundles.fingerprint(makeFinding({ category: undefined }))).toMatch(/^[a-f0-9]{16}$/);
   });
   it("builds entries from details or discussion", () => {
     expect(bundles.entry(makeFinding()).details).toBe("Filter on tenantId.");
@@ -56,22 +61,16 @@ describe("FollowUpBundles", () => {
   it("merges: keeps order, appends unseen, refreshes re-seen", () => {
     const first = bundles.entry(makeFinding({ subject: "One", start_line: 8 }));
     const second = bundles.entry(makeFinding({ subject: "Two" }));
-    const existing = FollowUpBundleSchema.parse({
+    const existing = OptionalNitpickBundleSchema.parse({
       version: 1,
       entries: [first, second],
     });
-    const refreshed = bundles.entry(
-      makeFinding({ subject: "one", line: 20, severity: "minor" }),
-    );
+    const refreshed = bundles.entry(makeFinding({ subject: "one", line: 20, severity: "minor" }));
     const added = bundles.entry(makeFinding({ subject: "Three" }));
 
     const merged = bundles.merge(existing, [refreshed, added]);
 
-    expect(merged.entries.map((e) => e.subject)).toEqual([
-      "One",
-      "Two",
-      "Three",
-    ]);
+    expect(merged.entries.map((e) => e.subject)).toEqual(["One", "Two", "Three"]);
     expect(merged.entries[0]).toMatchObject({ line: 20, severity: "minor" });
     expect(merged.entries[0]?.start_line).toBeUndefined();
     expect(merged.entries[0]?.subject).toBe("One");
@@ -80,5 +79,15 @@ describe("FollowUpBundles", () => {
     const one = bundles.entry(makeFinding());
     const merged = bundles.merge({ version: 1, entries: [] }, [one, one]);
     expect(merged.entries).toHaveLength(1);
+  });
+});
+
+describe("FollowUpBundles (deprecated)", () => {
+  it("keeps the old names working as aliases", () => {
+    const legacy = new FollowUpBundles();
+    expect(legacy).toBeInstanceOf(OptionalNitpicks);
+    expect(legacy.entry(makeFinding())).toEqual(bundles.entry(makeFinding()));
+    expect(FollowUpBundleSchema).toBe(OptionalNitpickBundleSchema);
+    expect(FollowUpEntrySchema).toBe(OptionalNitpickEntrySchema);
   });
 });
