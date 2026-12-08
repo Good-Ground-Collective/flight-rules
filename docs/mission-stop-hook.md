@@ -9,7 +9,7 @@ A skill can't pass the hook a session id: skills never see one, and handing one 
 ```sh
 flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch>] [--subset <ids>]
 flight-rules mission start <epic|initiative> <id> --resume
-flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text>
+flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--action <action>] [--head <sha|none>]
 flight-rules mission stop
 ```
 
@@ -19,7 +19,7 @@ Each prints one line of JSON. None of them reads or writes a marker; the hook be
 | --- | --- |
 | `mission start <scope> <id>` | Records the go-ahead as the stored run for this scope in this checkout, replacing any earlier one and its settled items: the trusted review logins (`--trust`, repeat it for more), the base branch (`--base`) and an optional comma-separated ticket subset (`--subset`). Prints `{"mission":"started","scope":…,"id":…,"goAhead":{…}}`. |
 | `mission start <scope> <id> --resume` | Reads back the run already stored for this scope in this checkout and changes nothing. It fails when none is stored, and it takes no `--trust`, `--base` or `--subset`, so a new session can never widen a go-ahead. Prints `{"mission":"resumed",…,"goAhead":{…},"settled":[…]}`. |
-| `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. It fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
+| `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. `--action` and `--head` (`none` for no pull request) name what was attempted; when the ticket now reports something else the settle fails and records nothing, so an item that moved on, such as a queued merge that landed, is never settled under its new action. It also fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
 | `mission stop` | Prints `{"mission":"stopped"}`. The hook clears the marker and the stored run. |
 
 `mission start` and `mission settle` must run inside a git checkout. Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.

@@ -147,6 +147,21 @@ describe("createMissionCommand", () => {
     expect(resumed).toMatchObject({ mission: "resumed", goAhead: { baseBranch: "main" }, settled: [{ ...entry, reason: "merge queued again" }] });
   });
 
+  it("refuses to settle an item whose action or head changed since it was attempted", async () => {
+    const { run, world } = setup();
+    await run(["start", "epic", "352"]);
+    const head = "a".repeat(40);
+
+    await expect(run(["settle", "epic", "352", "353", "--reason", "merge queued", "--action", "close", "--head", head])).rejects.toThrow(/now reports merge/);
+    await expect(run(["settle", "epic", "352", "353", "--reason", "merge queued", "--action", "merge", "--head", "b".repeat(40)])).rejects.toThrow(/now reports merge/);
+    await expect(run(["settle", "epic", "352", "354", "--reason", "parked", "--action", "start", "--head", head])).rejects.toThrow(/no pull request/);
+    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ settled: [] });
+
+    expect(await run(["settle", "epic", "352", "354", "--reason", "parked", "--action", "start", "--head", "none"])).toMatchObject({ settled: { ticket: "354", headSha: null } });
+    world.head = head;
+    expect(await run(["settle", "epic", "352", "353", "--reason", "merge queued", "--action", "merge", "--head", head])).toMatchObject({ settled: { action: "merge", headSha: head } });
+  });
+
   it("puts a settled item back in next when its pull request head moves", async () => {
     const { run, world } = setup();
     await run(["start", "epic", "352"]);

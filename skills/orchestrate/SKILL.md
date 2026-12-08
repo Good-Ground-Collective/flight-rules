@@ -169,10 +169,12 @@ tried, so without a record an item can return to `next` forever. Settle an item 
 Settle it through the CLI, as soon as it happens, with a reason a person can act on:
 
 ```bash
-flight-rules mission settle <scope> <id> <ticket> --reason "<why>"
+flight-rules mission settle <scope> <id> <ticket> --action <action> --head <PR head sha, or none> --reason "<why>"
 ```
 
-The CLI records the item's current action and PR head. An entry `holds` only while both
+Pass the action and PR head you attempted. If the item has moved on since, for example a
+queued PR merged and now reports `close`, the settle fails: re-read `mission status` and
+work the item as it now stands instead. The CLI records the action and PR head. An entry `holds` only while both
 still match, so a new action or a new head puts the item back in `next` with its reason
 kept, and you work it again. A queued PR that merges turns into a `close` item, which is
 not settled. `next` names actions only, so pick tickets from the buckets: work only items

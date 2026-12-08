@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PullRequestHost } from "../../../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../../../shared/config.js";
 import {
+  MissionActionSchema,
   MissionStatusSchema,
   missionSettledLimit,
   missionSettleReasonLength,
@@ -162,8 +163,10 @@ export function createMissionCommand(
     .argument("<id>", "the epic or initiative id")
     .argument("<ticket>", "the ticket id")
     .requiredOption("--reason <text>", `why the item is settled, at most ${missionSettleReasonLength} characters`)
+    .addOption(new Option("--action <action>", "the action that was attempted; the settle fails if the ticket now reports another").choices(MissionActionSchema.options))
+    .option("--head <sha>", "the pull request head that was attempted, or `none`; the settle fails if the ticket now reports another")
     .exitOverride()
-    .action(async (scope: MissionScope, id: string, ticket: string, opts: { reason: string }) => {
+    .action(async (scope: MissionScope, id: string, ticket: string, opts: { reason: string; action?: string; head?: string }) => {
       const key = runKey(scope, missionId(id));
       const reason = opts.reason.trim();
       if (reason === "" || reason.length > missionSettleReasonLength) {
@@ -174,9 +177,14 @@ export function createMissionCommand(
       const status = await operations.invoke("mission-status", { scope, id: key.id }, MissionStatusSchema);
       const item = findItem(status, ticket);
       if (item === undefined) throw new MissionRunError(`ticket ${ticket} is not listed in ${scope} ${key.id}`);
+      const head = item.pr?.headSha ?? null;
+      const expectedHead = opts.head === undefined ? head : opts.head === "none" ? null : opts.head;
+      if ((opts.action !== undefined && opts.action !== item.action) || expectedHead !== head) {
+        throw new MissionRunError(`ticket ${ticket} now reports ${item.action} at ${head ?? "no pull request"}, not what was attempted; re-read mission status instead of settling`);
+      }
 
       const run = storedRun(key);
-      const entry = { ticket, action: item.action, headSha: item.pr?.headSha ?? null, reason, settledAt: timestamp() };
+      const entry = { ticket, action: item.action, headSha: head, reason, settledAt: timestamp() };
       const settled = [...run.settled.filter((existing) => existing.ticket !== ticket), entry];
       if (settled.length > missionSettledLimit) throw new MissionRunError(`a run keeps at most ${missionSettledLimit} settled items`);
       local.runs.write({ ...run, settled });
