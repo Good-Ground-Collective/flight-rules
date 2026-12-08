@@ -443,6 +443,7 @@ try {
           const validInput = sampleValue(tool.inputSchema);
           if (tool.name === 'ticket-label') validInput.add = ['fixture'];
           if (tool.name === 'git-merge') validInput.ref = 'HEAD';
+          if (tool.name === 'pr-edit') validInput.title = 'fixture';
           if (tool.name === 'git-commit') Object.assign(validInput, { type: 'chore', scope: 'fixture', description: 'fixture commit' });
           const valid = await client.callTool({ name: tool.name, arguments: validInput });
           const validText = JSON.stringify(valid);

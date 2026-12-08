@@ -102,6 +102,16 @@ describe("MissionMarkerHook", () => {
     expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
     expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeDefined();
 
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "flight-rules-other-checkout-")));
+    execFileSync("git", ["init", "--quiet"], { cwd: other });
+    try {
+      hook.handle("claude-code", payload(other, "flight-rules mission stop epic 352"));
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+    expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
+    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeDefined();
+
     hook.handle("claude-code", payload(repository, "flight-rules mission stop epic 352"));
     expect(store.read("claude-code", "session-1")).toBeUndefined();
     expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeUndefined();
