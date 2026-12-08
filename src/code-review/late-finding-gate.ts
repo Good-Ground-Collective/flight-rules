@@ -9,17 +9,14 @@ export interface LateFindingOptions {
 }
 
 /**
- * Decides whether a finding raised on a later pass is posted now or held for a
- * follow-up bundle. A finding is held only when the last reviewed head is known
+ * Decides whether a finding raised on a later pass is posted now or held as an
+ * optional nitpick. A finding is held only when the last reviewed head is known
  * (`changes` given), every line of its range was already in the PR, it is not
  * PR-wide, and its severity ranks below the threshold. Informational findings
  * have no severity and are held whenever the location test passes.
  */
 export class LateFindingGate {
-  classify(
-    finding: NewFinding,
-    options: LateFindingOptions,
-  ): LateFindingDisposition {
+  classify(finding: NewFinding, options: LateFindingOptions): LateFindingDisposition {
     const parsed = NewFindingSchema.parse(finding);
     const threshold = SeveritySchema.parse(options.threshold ?? "critical");
 
@@ -38,7 +35,7 @@ export class LateFindingGate {
     return "defer";
   }
 
-  private static readonly RANK: Record<Severity, number> = {
+  static readonly RANK: Record<Severity, number> = {
     critical: 3,
     major: 2,
     minor: 1,
