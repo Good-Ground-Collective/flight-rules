@@ -118,6 +118,11 @@ Never start without that go-ahead. Then announce the mission:
 flight-rules mission start <scope> <id>
 ```
 
+Run it exactly as shown, as its own command: no pipe, no redirection, nothing chained
+before or after it. Hosts learn that a mission started from this exact command, so a wrapped
+form such as `... 2>&1 | tail -3` hides the mission from them. It prints little; read its
+output directly.
+
 The mission Stop hook keeps this session going while `next` is non-empty. Every exit path
 from here ends with `flight-rules mission stop`, including errors and context running short.
 
@@ -255,9 +260,12 @@ Then run:
 flight-rules mission stop
 ```
 
-This removes the session's marker, so the Stop hook no longer blocks on settled items.
+Run it as its own bare command, like `mission start`. Never chain it with anything, such as
+`; git status`. This removes the session's marker, so the Stop hook no longer blocks on
+settled items.
 
-Check out the base branch from step 2 and confirm the tree is clean.
+Then, as separate commands, check out the base branch from step 2 and confirm the tree is
+clean.
 
 ### 8. Report
 
@@ -280,6 +288,7 @@ Give the user, in this order:
 - **The policy on the default branch is the only merge authority.** A blocked merge becomes a human question, never a bypass.
 - **Never start without the go-ahead** from step 3, and never ask for another between actions.
 - **Every exit path runs `flight-rules mission stop`.**
+- **`mission start` and `mission stop` run as bare commands.** No pipe, redirection or chained command; hosts read the exact command.
 - **Siblings run with questions disabled.** Only this skill asks, and only when nothing else can move.
 - **Never end the turn while a mission runs**, except after `flight-rules mission stop`.
 - **Never run tickets concurrently.** One working tree, one branch at a time.
