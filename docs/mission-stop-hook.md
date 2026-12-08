@@ -75,7 +75,7 @@ The hook sees only the overall exit status, so in a compound command a mission c
 | Shell command | Effect |
 | --- | --- |
 | `flight-rules mission start <scope> <id> [options]` | Writes the session's marker, replacing any earlier one. A `--resume` that fails writes nothing. |
-| `flight-rules mission stop [<scope> <id>]` | Removes the run stored for the marker's checkout, scope and id, then the session's marker. |
+| `flight-rules mission stop [<scope> <id>]` | Removes the run stored for the marker's checkout, scope and id, then the session's marker. A stop that names another scope changes neither. |
 
 The hook changes nothing, prints nothing and never blocks when:
 

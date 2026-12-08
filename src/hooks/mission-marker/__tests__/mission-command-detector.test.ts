@@ -22,7 +22,7 @@ describe("MissionCommandDetector", () => {
     ["cat <<-'EOF'\n\tflight-rules mission stop\n\tEOF\nflight-rules mission start epic 4", { kind: "start", scope: "epic", id: "4" }],
     ["flight-rules mission start epic 352 --trust reviewer --trust 'bot[bot]' --base main --subset 353,354", { kind: "start", scope: "epic", id: "352" }],
     ["flight-rules mission start initiative 9 --resume", { kind: "start", scope: "initiative", id: "9" }],
-    ["flight-rules mission stop initiative 11", { kind: "stop" }],
+    ["flight-rules mission stop initiative 11", { kind: "stop", target: { scope: "initiative", id: "11" } }],
   ])("detects %s", (line, expected) => {
     expect(detector.detect(line)).toEqual([expected]);
   });

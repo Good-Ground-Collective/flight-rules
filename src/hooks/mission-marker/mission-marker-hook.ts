@@ -44,7 +44,8 @@ export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema
 
 /**
  * PostToolUse handler that arms and disarms a session's mission marker; on
- * stop it also removes the run stored for the marker's checkout and scope. It
+ * stop it also removes the run stored for the marker's checkout and scope. A
+ * stop that names another scope leaves the session's marker and run alone. It
  * acts only on a successful `flight-rules mission start` or `mission stop`
  * run by the session itself; a sub-agent, any other command, a failed one or
  * a malformed payload changes nothing. It never throws.
@@ -88,7 +89,10 @@ export class MissionMarkerHook {
   private applyCommand(harness: SubagentHarness, sessionId: string, cwd: string | undefined, command: MissionCommand): void {
     if (command.kind === "stop") {
       const marker = this.store.read(harness, sessionId);
-      if (marker !== undefined) this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
+      if (marker === undefined) return;
+      const target = command.target;
+      if (target !== undefined && (target.scope !== marker.scope || target.id !== marker.id)) return;
+      this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
       this.store.remove(harness, sessionId);
       return;
     }

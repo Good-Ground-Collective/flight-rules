@@ -1,6 +1,8 @@
 import { MissionIdSchema, MissionScopeSchema, type MissionScope } from "./mission-marker.schema.js";
 
-export type MissionCommand = { kind: "start"; scope: MissionScope; id: string } | { kind: "stop" };
+export type MissionCommand =
+  | { kind: "start"; scope: MissionScope; id: string }
+  | { kind: "stop"; target?: { scope: MissionScope; id: string } };
 
 type Segment = { words: string[]; operator: string | undefined };
 
@@ -35,7 +37,11 @@ export class MissionCommandDetector {
   private match(words: string[]): MissionCommand | undefined {
     const [binary, noun, verb, ...rest] = this.withoutRedirects(this.withoutLeadingAssignments(words));
     if (binary === undefined || !commandName.test(binary) || noun !== "mission") return undefined;
-    if (verb === "stop") return rest.length === 0 || (rest.length === 2 && this.isScopeAndId(rest)) ? { kind: "stop" } : undefined;
+    if (verb === "stop") {
+      if (rest.length === 0) return { kind: "stop" };
+      const target = rest.length === 2 ? this.scopeAndId(rest) : undefined;
+      return target === undefined ? undefined : { kind: "stop", target };
+    }
     if (verb !== "start" || rest.length < 2) return undefined;
     if (rest.length > 2 && !(rest[2] ?? "").startsWith("--")) return undefined;
 
@@ -44,8 +50,10 @@ export class MissionCommandDetector {
     return scope.success && id.success ? { kind: "start", scope: scope.data, id: id.data } : undefined;
   }
 
-  private isScopeAndId(words: string[]): boolean {
-    return MissionScopeSchema.safeParse(words[0]).success && MissionIdSchema.safeParse(words[1]).success;
+  private scopeAndId(words: string[]): { scope: MissionScope; id: string } | undefined {
+    const scope = MissionScopeSchema.safeParse(words[0]);
+    const id = MissionIdSchema.safeParse(words[1]);
+    return scope.success && id.success ? { scope: scope.data, id: id.data } : undefined;
   }
 
   private withoutLeadingAssignments(words: string[]): string[] {
