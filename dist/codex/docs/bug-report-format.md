@@ -17,8 +17,10 @@ the fix, all from the same document.
    round-trips through `BodyMetadataService.parse` / `splice` (see
    `src/tasks/body-metadata/body-metadata.ts`).
 
-The section reader is `src/tasks/body-sections/body-sections.ts`. It matches
-level-2 heading text byte for byte, so the heading strings below are the contract:
+The section reader is `src/tasks/body-sections/body-sections.ts`, which reads
+the body with the bug report parser of
+`@good-ground-collective/agentic-communication-standards`. It matches level-2
+heading text ignoring case, so the heading strings below are the contract:
 change one and its section stops parsing.
 
 ## Skeleton
@@ -100,6 +102,30 @@ The reporter writes Symptom, Environment, Steps To Reproduce, and Expected vs
 Actual. `reproduce-bug` fills Root Cause, Fixed When, Evidence, and Reproduction
 Notes. `verify-ticket` and `execute-work` read Fixed When to know when they are
 done, and do not edit it.
+
+## Validation
+
+flight-rules validates a bug ticket body against the published schema,
+`@good-ground-collective/agentic-communication-standards/schemas/bodies/bug-report.v1.json`,
+through the validators of the same package. It judges the body as the markdown
+reads: a missing or empty required section, or a malformed LLM Context block,
+is a problem that names its section.
+
+- **On write**, `ticket`, `epic` and `initiative` `create` and `edit` reject a
+  body that fails, before any tracker call. The error names each failing
+  section. Technical designs are free-form and are never validated.
+- **On read**, `ticket`, `epic` and `initiative` `get` add
+  `bodyValidation: { format, ok, problems: [{ section, message }] }` to the
+  result and never fail. A node written before the format existed loads with
+  `ok: false` and its problems.
+- **`--skip-body-validation`** overrides the write check for a body that is
+  deliberately off-format, the way `--allow-local-paths` overrides the portable
+  context check. Fix the sections named in the error instead when the body is
+  meant to follow the format.
+
+A ticket is validated as a bug report when `PrecedenceBodyFormatDetector` picks
+this format: an issue type of `Bug`, then `metadata.kind`, then the leading
+`## Symptom` heading.
 
 ## Rules
 

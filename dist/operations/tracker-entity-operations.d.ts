@@ -36,6 +36,9 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     private editTdd;
     private updateTdd;
     private partialTddEdit;
+    /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
+    private ticketBodyFormat;
+    private assertBodyFormat;
     private assertPortable;
     private trustedFilePath;
 }

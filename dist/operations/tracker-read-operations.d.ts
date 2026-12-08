@@ -67,6 +67,10 @@ export declare class DefaultTrackerReadOperations implements TrackerReadOperatio
     registry(): OperationRegistry;
     private descriptor;
     private getTicket;
+    /** A read reports the body's problems and never fails on them: tickets that predate the formats must still load. */
+    private getEpic;
+    private getInitiative;
+    private layeredValidation;
     private planEpic;
     private planInitiative;
     private missionStatus;

@@ -1033,16 +1033,19 @@ var GuardedQueryOptions = class {
 var guardedQueryOptions = new GuardedQueryOptions();
 
 // src/sdk/claude-agent/model-tiers.ts
-import { readFileSync } from "node:fs";
-import { join as join2 } from "node:path";
+import { readFileSync as readFileSync3 } from "node:fs";
+import { join as join3 } from "node:path";
 import { z as z12 } from "zod";
 
 // src/sdk/instruction-catalog-core.ts
-import { basename, dirname, isAbsolute as isAbsolute2, join, relative as relative2, resolve, sep as sep2 } from "node:path";
+import { existsSync, readFileSync as readFileSync2, readdirSync as readdirSync2, realpathSync, statSync } from "node:fs";
+import { basename as basename2, dirname, isAbsolute as isAbsolute2, join as join2, relative as relative2, resolve, sep as sep2 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z as z11 } from "zod";
 
 // src/agents/agent-registry/agent-registry.ts
+import { readFileSync, readdirSync } from "node:fs";
+import { basename, join } from "node:path";
 import { z as z10 } from "zod";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
@@ -1088,9 +1091,9 @@ var ModulePackageHomeLocator = class {
     const override = parsed.env["FLIGHT_RULES_HOME"]?.trim();
     if (override) return override;
     const moduleDirectory = dirname(fileURLToPath(parsed.moduleUrl));
-    if (basename(moduleDirectory) === "sdk") return resolve(moduleDirectory, "../..");
+    if (basename2(moduleDirectory) === "sdk") return resolve(moduleDirectory, "../..");
     const bindingParent = dirname(moduleDirectory);
-    if (basename(bindingParent) === "sdk" && basename(dirname(bindingParent)) === "src") {
+    if (basename2(bindingParent) === "sdk" && basename2(dirname(bindingParent)) === "src") {
       return resolve(moduleDirectory, "../../..");
     }
     return resolve(moduleDirectory, "..");
@@ -1111,11 +1114,11 @@ var FileModelTierCatalog = class {
   path;
   constructor(props) {
     const parsed = FileModelTierCatalogPropsSchema.parse({ ...props, env: { ...props.env } });
-    this.path = join2(packageHomeLocator.locate(parsed), "adapters", "claude", "model-tiers.json");
+    this.path = join3(packageHomeLocator.locate(parsed), "adapters", "claude", "model-tiers.json");
   }
   load() {
     try {
-      return ModelTiersFileSchema.parse(readFileSync(this.path, "utf8"));
+      return ModelTiersFileSchema.parse(readFileSync3(this.path, "utf8"));
     } catch (cause) {
       throw new ModelTiersUnavailableError(
         `The Claude model tier table at ${this.path} could not be loaded.`,
@@ -1130,8 +1133,8 @@ var claudeModelTiers = new FileModelTierCatalog({
 });
 
 // src/sdk/claude-agent/tool-policy.ts
-import { existsSync, realpathSync } from "node:fs";
-import { basename as basename2, dirname as dirname2, isAbsolute as isAbsolute3, join as join3, relative as relative3, resolve as resolve2, sep as sep3 } from "node:path";
+import { existsSync as existsSync2, realpathSync as realpathSync2 } from "node:fs";
+import { basename as basename3, dirname as dirname2, isAbsolute as isAbsolute3, join as join4, relative as relative3, resolve as resolve2, sep as sep3 } from "node:path";
 import {
   createSdkMcpServer,
   tool
@@ -1930,13 +1933,13 @@ var RepositoryConfinedToolGuard = class {
   realPath(path) {
     let existing = path;
     const missing = [];
-    while (!existsSync(existing)) {
+    while (!existsSync2(existing)) {
       const parent = dirname2(existing);
       if (parent === existing) break;
-      missing.unshift(basename2(existing));
+      missing.unshift(basename3(existing));
       existing = parent;
     }
-    return join3(existsSync(existing) ? realpathSync(existing) : existing, ...missing);
+    return join4(existsSync2(existing) ? realpathSync2(existing) : existing, ...missing);
   }
 };
 var CapabilityScopedClaudeToolPolicy = class {

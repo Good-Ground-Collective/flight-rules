@@ -258,6 +258,7 @@ Report the created node ids and their links. **Stop — one altitude only.** Do 
 - **Check in when unsure, don't guess.** Ask with `flight-rules ask` only inside the question opt-in. Ambiguity, RFC/code contradiction, real forks, and size mismatches are all stop-and-wait triggers (see "Working with the human").
 - **Everything through `flight-rules`.** The skill stays tracker-agnostic; the CLI resolves GitHub/Jira.
 - **Epics are self-contained.** Every blocked-by edge stays inside one epic. A cross-epic edge needs to be absolutely necessary and carry a one-line justification; an unjustified one fails step 9.
+- **Bodies follow their format.** A `create` or `edit` that fails with `body does not follow the … format` names each missing or empty section. Fix those sections in the body file and rerun the command; nothing was written.
 - **Portable context only.** No body references a local path, an unmerged file, or an unwritten decision. Never pass `--allow-local-paths` to get a context pointer past the CLI; publish the context instead.
 
 ## What Good Looks Like

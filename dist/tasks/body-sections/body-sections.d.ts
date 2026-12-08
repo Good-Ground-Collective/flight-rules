@@ -38,30 +38,26 @@ export interface SectionSource {
 }
 /**
  * Reads a body blob into its named prose sections and the two checklists it can
- * carry. It recognizes both the layered-body headings (docs/layered-body-format.md)
- * and the Bug Report headings (docs/bug-report-format.md), choosing the map from
- * the caller-supplied `format` or, when absent, from a leading `## Symptom` sniff.
- * Sections are delimited strictly between one heading (or a matching details
- * block) and the next boundary, so the raw LLM-Context YAML that GitHub bodies
- * carry — and Jira bodies strip — is consumed and never bleeds into a section.
- * The Guided Walkthrough and Reproduction Notes blocks may be hint-only or
- * absent; that is a valid state, not an error. A field-backed source that reads
- * the same sections straight from tracker fields is the planned sibling.
+ * carry, through the standards package's body parsers. The format comes from
+ * the caller-supplied `format` or, when absent, from the body's first level-2
+ * heading outside fences and `<details>` blocks (`## Symptom` means a bug
+ * report; anything else, a pull request body included, is read as a layered
+ * body). The standards parsers keep the LLM-Context block that GitHub bodies
+ * carry, and Jira bodies strip, in its own block, so it never bleeds into a
+ * section. The Guided Walkthrough and Reproduction Notes blocks may be
+ * hint-only or absent; that is a valid state, not an error. A field-backed
+ * source that reads the same sections straight from tracker fields is the
+ * planned sibling.
  */
 export declare class BlobSectionSource implements SectionSource {
+    private readonly detailsMask;
+    /** Both details blocks are read in either format, as this reader always has: a Bug-typed ticket written as a layered body keeps its Guided Walkthrough. */
     read(input: SectionSourceInput): BodySections;
-    /**
-     * Classifies the body from its FIRST top-level `##` heading, not from any
-     * occurrence anywhere: a bug report leads with `## Symptom`, a layered body
-     * with `## Problem Statement`. A `## Symptom` buried inside a fenced code
-     * block or a `<details>` block (e.g. the Guided Walkthrough) must not flip a
-     * layered body to `bug-report`, so both are skipped exactly as the section
-     * parser skips them — details via `consumeDetails`, fences by tracking the
-     * open marker.
-     */
+    /** A bug report leads with `## Symptom`; every other body, including one with no heading at all, is a layered body. */
     private sniff;
-    private checklistItems;
-    private consumeDetails;
+    private items;
+    /** Copies the non-empty prose sections the parser found onto the result; a section the format does not carry stays absent. */
+    private withSections;
 }
 export declare const blobSectionSource: SectionSource;
 export interface SectionSelector {

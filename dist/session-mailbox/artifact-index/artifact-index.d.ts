@@ -4,9 +4,10 @@ export declare const ArtifactIndexEntrySchema: z.ZodObject<{
     version: z.ZodNumber;
     title: z.ZodString;
     kind: z.ZodEnum<{
+        document: "document";
+        markdown: "markdown";
         image: "image";
         html: "html";
-        markdown: "markdown";
         mermaid: "mermaid";
     }>;
 }, z.core.$strip>;

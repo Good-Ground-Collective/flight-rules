@@ -170,6 +170,8 @@ flight-rules epic create --title "<title>" --body-file epic.md
 flight-rules epic link-initiative <epicId> --initiative <initiativeId>
 ```
 
+If a write fails with `body does not follow the … format`, the error names each section that is missing or empty. Fix those sections in the body file and run the same command again; nothing was written.
+
 A new ticket for a standalone change takes no `--epic-id`; don't invent a wrapper epic. When adding a child, update the parent's sketch to include it.
 
 Read each node back with its `get` command, as someone who never saw this conversation. Fix anything that only makes sense with the chat open.
