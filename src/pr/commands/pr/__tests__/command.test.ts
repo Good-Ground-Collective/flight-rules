@@ -23,6 +23,7 @@ const makeMockHost = (
 ): PullRequestHost => ({
   createPullRequest: vi.fn().mockResolvedValue(created),
   commentOnPullRequest: vi.fn().mockResolvedValue(comment),
+  editPullRequest: vi.fn().mockResolvedValue({ number: 42, url: "https://github.com/o/r/pull/42" }),
   listOpenPullRequestsForTickets: vi.fn().mockResolvedValue([]),
   defaultBranch: vi.fn().mockResolvedValue('main'),
   pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),
@@ -316,6 +317,43 @@ describe('pr comment command', () => {
   })
 })
 
+describe('pr edit command', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('reads the new body from --body-file and passes the title through', async () => {
+    const host = makeMockHost()
+    const dir = await mkdtemp(join(tmpdir(), 'flight-rules-pr-edit-'))
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    try {
+      await writeFile(join(dir, 'body.md'), 'new body\n\nCloses #432')
+      await run(host, ['edit', '42', '--title', 'fix(core): x', '--body-file', join(dir, 'body.md')])
+      expect(vi.mocked(host.editPullRequest)).toHaveBeenCalledWith(42, { title: 'fix(core): x', body: 'new body\n\nCloses #432' })
+    } finally {
+      output.mockRestore()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an edit that changes nothing', async () => {
+    const host = makeMockHost()
+    await expect(run(host, ['edit', '42'])).rejects.toThrow()
+    expect(vi.mocked(host.editPullRequest)).not.toHaveBeenCalled()
+  })
+})
+
+describe('pr create --closes', () => {
+  it('passes each closed issue to the template, adding # to a bare number', async () => {
+    const host = makeMockHost()
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(host, [
+      'create', '--type', 'fix', '--scope', 'core', '--description', 'fix bug', '--why', 'broken', '--what', 'Fixed it.',
+      '--base', 'main', '--head', 'fix/x', '--closes', '432', '--closes', 'o/r#7',
+    ])
+    expect(vi.mocked(host.createPullRequest)).toHaveBeenCalledWith(expect.objectContaining({ closes: ['#432', 'o/r#7'] }), { attach: [] })
+    output.mockRestore()
+  })
+})
+
 describe('pr thread-reply command', () => {
   beforeEach(() => vi.clearAllMocks())
 
@@ -459,7 +497,7 @@ describe('pr merge-status and pr merge commands', () => {
   const signals = {
     number: 5, url: 'https://github.com/o/r/pull/5', title: 't', state: 'open' as const, isDraft: false, headSha: 'abc', headRefName: 'h', baseRefName: 'main',
     labels: [], mergeable: 'MERGEABLE' as const, mergeStateStatus: 'CLEAN' as const, checks: [], checksTruncated: false,
-    unresolvedThreads: 0, reviewerVerdict: { sha: 'abc', outcome: 'APPROVED' as const },
+    unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: 'abc', outcome: 'APPROVED' as const },
   }
   const setup = (policy: object, warning: string | null) => {
     const host = makeMockHost()

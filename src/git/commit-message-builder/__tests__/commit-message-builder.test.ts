@@ -93,4 +93,13 @@ describe('DefaultCommitMessageBuilder.build', () => {
     const msg = build({ type: 'feat', scope: 'cli', description: 'add thing', footers: [] })
     expect(msg).toContain('Flight-Rules-Version: unknown')
   })
+
+  it('stamps the version the bundle was built as, where no package.json sits beside the binary', async () => {
+    const fs = await import('node:fs')
+    vi.mocked(fs.readFileSync).mockImplementationOnce(() => {
+      throw new Error('ENOENT')
+    })
+    const msg = new commitMessageBuilderClass({ binPath: '/plugin/bin/flight-rules.mjs', appVersion: '3.26.0' }).build({ type: 'fix', scope: 'core', description: 'fix bug', footers: [] })
+    expect(msg).toBe('fix(core): fix bug\n\nFlight-Rules-Version: 3.26.0')
+  })
 })

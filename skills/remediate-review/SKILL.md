@@ -20,7 +20,7 @@ Human questions require invocation-level `allowHumanQuestions: true` and support
 ## Inputs
 
 - **PR number** (required) on the current repository.
-- **Trusted author logins** (optional, repeatable). The authors whose root comments may carry finding markers. `name[bot]` trusts only that bot; a bare `name` trusts only a user of that name. Never add a trusted author the invoker did not name, and never trust markers from arbitrary commenters.
+- **Trusted author logins** (optional, repeatable). The authors whose root comments may carry finding markers. `name[bot]` trusts only that bot; a bare `name` trusts the user and the bot of that name, whether the thread reports the bot as `name` or `name[bot]`. Never add a trusted author the invoker did not name, and never trust markers from arbitrary commenters.
 - **Whether human questions are allowed** (default: no).
 
 ## Preconditions
@@ -108,7 +108,7 @@ Run `flight-rules doc review-remediation` and read the full output. Follow it wi
 flight-rules git commit --type fix --scope <key> --description "<description>" --body-file "$TMPDIR/<number>-remediation.md" --file <path> --file <path>
 ```
 
-Without a ticket key use `--scope <number>`, the PR number. Then, where the repository has it:
+Without a ticket key use `--scope <number>`, the PR number. `--description` is at most 50 characters; the CLI rejects a longer one. Then, where the repository has it:
 
 ```bash
 npm run check:source-status
@@ -172,7 +172,7 @@ Report to the caller, in this order: attempts used; per-criterion verdicts for e
 - **Never push an unverified change.** Commit and push only after every original criterion and accepted review criterion passed, with the head reconciled.
 - **Maximum three remediation attempts**, no restart, no fourth attempt. Do not start another automatic pass.
 - **Exactly one summary comment** per run, and no review, approval or hold decision on the PR.
-- **Trust only named authors.** Finding markers count only from `--trusted-author` matches; `name[bot]` trusts only that bot and a bare name only a user.
+- **Trust only named authors.** Finding markers count only from `--trusted-author` matches; `name[bot]` trusts only that bot; a bare name trusts the user and the bot of that name.
 - **Never overrule the verifier.** A FAIL stays a FAIL; feed it back or stop.
 - **All git and tracker mutations go through `flight-rules`** (commit, push, thread replies, comment). Checking out the existing PR branch and read-only inspection with plain `git` or `gh` are the only exceptions.
 - **Never merge.** Only `orchestrate` merges, and only through `flight-rules pr merge`.

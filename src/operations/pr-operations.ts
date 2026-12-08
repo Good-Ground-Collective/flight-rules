@@ -29,6 +29,7 @@ const createInput = z.strictObject({
   head: z.string().min(1),
   ticketId: z.string().min(1).optional(),
   ticketUrl: z.url().optional(),
+  closes: z.array(z.string().min(1)).default([]),
   reviewer: z.array(z.string()).default([]),
   label: z.array(z.string()).default([]),
   attach: z.array(z.string()).default([]),
@@ -38,6 +39,14 @@ const commentInput = z.strictObject({
   body: z.string(),
   attach: z.array(z.string()).default([]),
 });
+const editInput = z
+  .strictObject({
+    number: z.number().int().positive(),
+    title: z.string().trim().min(1).optional(),
+    body: z.string().min(1).optional(),
+  })
+  .refine((input) => input.title !== undefined || input.body !== undefined, { message: "give a title, a body or both" });
+const editResultSchema = z.object({ number: z.number().int().positive(), url: z.string() });
 const listInput = z.strictObject({ ticket: z.array(z.string().min(1)).min(1) });
 const reviewInput = z.strictObject({
   number: z.number().int().positive(),
@@ -167,6 +176,7 @@ export class DefaultPrOperations implements PrOperations {
           ...(input.ots === undefined ? {} : { otsMaterials: input.ots }),
           ...(input.ticketId === undefined ? {} : { ticketId: input.ticketId }),
           ...(input.ticketUrl === undefined ? {} : { ticketUrl: input.ticketUrl }),
+          closes: input.closes.map((issue) => (/^\d+$/.test(issue) ? `#${issue}` : issue)),
           reviewers: input.reviewer,
           labels: input.label,
         });
@@ -177,6 +187,12 @@ export class DefaultPrOperations implements PrOperations {
         this.validateAttachments(input.attach);
         return this.getHost().commentOnPullRequest(input.number, input.body, { attach: input.attach });
       }),
+      this.descriptor("pr-edit", "Replace a pull request's title or body.", effects, ["pr", "edit"], editInput, editResultSchema, (input) =>
+        this.getHost().editPullRequest(input.number, {
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.body === undefined ? {} : { body: input.body }),
+        }),
+      ),
       this.descriptor("pr-list", "List open pull requests matched to ticket identifiers.", ["read", "network", "process"], ["pr", "list"], listInput, z.array(openPullRequestSchema), (input) => this.getHost().listOpenPullRequestsForTickets(input.ticket)),
       this.descriptor("pr-threads", "List a pull request's review threads with trusted finding markers.", ["read", "network", "process"], ["pr", "threads"], threadsInput, pullRequestThreadsSchema, (input) => this.getHost().listReviewThreads(input.number, { trustedAuthors: input.trustedAuthors })),
       this.descriptor("pr-thread-reply", "Reply in an existing pull request review thread.", ["write", "network", "process"], ["pr", "thread-reply"], threadReplyInput, threadReplyResultSchema, (input) => this.getHost().replyToReviewThread(input.threadId, input.body)),

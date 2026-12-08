@@ -203,6 +203,31 @@ describe('GhPullRequestHost.commentOnPullRequest', () => {
   })
 })
 
+describe('GhPullRequestHost.editPullRequest', () => {
+  it('replaces the title and the body through a body file', async () => {
+    const calls: (readonly string[])[] = []
+    const bodies: string[] = []
+    const execFileFn = vi.fn(async (_file: string, args: readonly string[]) => {
+      calls.push(args)
+      bodies.push(await readFile(bodyFileArg(args), 'utf8'))
+      return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
+    })
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+
+    expect(await host.editPullRequest(42, { title: 'fix(core): x', body: 'new body' })).toEqual({ number: 42, url: 'https://github.com/o/r/pull/42' })
+    expect(calls).toEqual([['pr', 'edit', '42', '--repo', 'o/r', '--title', 'fix(core): x', '--body-file', bodyFileArg(calls[0] ?? [])]])
+    expect(bodies).toEqual(['new body'])
+  })
+
+  it('changes only the title when no body is given', async () => {
+    const execFileFn = vi.fn(async () => ({ stdout: '', stderr: '' }))
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+
+    expect(await host.editPullRequest(42, { title: 'fix(core): x' })).toEqual({ number: 42, url: 'https://github.com/o/r/pull/42' })
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['pr', 'edit', '42', '--repo', 'o/r', '--title', 'fix(core): x'])
+  })
+})
+
 const listArgs = [
   'pr', 'list',
   '--repo', 'o/r',
@@ -478,7 +503,7 @@ describe('GhPullRequestHost.listReviewThreads', () => {
     ])
   })
 
-  it('trusts a [bot] entry only for a Bot author, and a bare entry only for a User', async () => {
+  it('trusts a [bot] entry only for a Bot author', async () => {
     const { host } = hostFor([
       page(
         [
@@ -495,10 +520,23 @@ describe('GhPullRequestHost.listReviewThreads', () => {
     ])
   })
 
-  it('does not trust a Bot through a bare login entry', async () => {
-    const { host } = hostFor([page([threadNode('T1', [commentNode('C1', 'alice', marker, 'Bot')])], null)])
-    const { threads } = await host.listReviewThreads(9, { trustedAuthors: ['alice'] })
-    expect(threads[0]).toMatchObject({ finding: null, markerError: null })
+  it('trusts a Bot through its bare login too, in either form the host reports it', async () => {
+    const { host } = hostFor([
+      page(
+        [
+          threadNode('graphql', [commentNode('C1', 'review-bot', marker, 'Bot')]),
+          threadNode('rest', [commentNode('C2', 'review-bot[bot]', marker, 'Bot')]),
+          threadNode('user', [commentNode('C3', 'review-bot', marker)]),
+        ],
+        null,
+      ),
+    ])
+    const { threads } = await host.listReviewThreads(9, { trustedAuthors: ['review-bot'] })
+    expect(threads.map((t) => [t.id, t.finding?.finding.id ?? null])).toEqual([
+      ['graphql', 'f-0000000001'],
+      ['rest', 'f-0000000001'],
+      ['user', 'f-0000000001'],
+    ])
   })
 
   it('parses nothing when no author is trusted', async () => {
@@ -605,7 +643,7 @@ const signalNode = (number: number, overrides: Record<string, unknown> = {}) => 
       },
     ],
   },
-  reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ isResolved: false }, { isResolved: true }] },
+  reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ isResolved: false, isOutdated: false }, { isResolved: true, isOutdated: false }] },
   reviews: { nodes: [] },
   comments: { nodes: [] },
   ...overrides,
@@ -668,6 +706,7 @@ describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
         ],
         checksTruncated: false,
         unresolvedThreads: 1,
+        outdatedThreads: 0,
         reviewerVerdict: null,
       },
     ])
@@ -706,14 +745,24 @@ describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
 
   it('counts outdated unresolved threads across further pages', async () => {
     const node = signalNode(1, {
-      reviewThreads: { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [{ isResolved: false }] },
+      reviewThreads: { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [{ isResolved: false, isOutdated: true }] },
     })
     const page = {
-      data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ isResolved: false }, { isResolved: true }] } } } },
+      data: {
+        repository: {
+          pullRequest: {
+            reviewThreads: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ isResolved: false, isOutdated: false }, { isResolved: true, isOutdated: true }],
+            },
+          },
+        },
+      },
     }
     const { host, calls } = signalsHost([listed(1)], { 1: node }, [undefined, page])
     const [signals] = await host.pullRequestSignalsForTickets(['42'], { reviewer: 'rev' })
     expect(signals?.unresolvedThreads).toBe(2)
+    expect(signals?.outdatedThreads).toBe(1)
     expect(calls.at(-1)?.[1]).toContain('endCursor=c1')
   })
 

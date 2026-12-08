@@ -13,12 +13,14 @@ import {
 } from '../../git/pr-template/pr-template.js'
 import type {
   CreatedPullRequest,
+  EditedPullRequest,
   ListReviewThreadsOptions,
   MergeOutcome,
   MergePullRequestOptions,
   OpenPullRequest,
   PullRequestAttachOptions,
   PullRequestComment,
+  PullRequestEdit,
   PullRequestHost,
   PullRequestThreads,
   ReviewerRequestResult,
@@ -257,6 +259,15 @@ export class GhPullRequestHost implements PullRequestHost {
     return { url: stdout.trim() }
   }
 
+  async editPullRequest(number: number, changes: PullRequestEdit): Promise<EditedPullRequest> {
+    const title = changes.title === undefined ? [] : ['--title', changes.title]
+    const edit = (bodyArgs: string[]) => this.execFile('gh', ['pr', 'edit', String(number), '--repo', this.repo, ...title, ...bodyArgs])
+    const { stdout } =
+      changes.body === undefined ? await edit([]) : await this.withBodyFile(changes.body, (bodyFile) => edit(['--body-file', bodyFile]))
+    const url = stdout.trim().split('\n').at(-1)?.trim() ?? ''
+    return { number, url: url === '' ? `https://github.com/${this.repo}/pull/${number}` : url }
+  }
+
   async listOpenPullRequestsForTickets(ticketIds: readonly string[]): Promise<OpenPullRequest[]> {
     const { stdout } = await this.execFile('gh', [
       'pr',
@@ -430,7 +441,7 @@ export class GhPullRequestHost implements PullRequestHost {
     let finding: ReviewThread['finding'] = null
     let markerError: string | null = null
 
-    if (root !== undefined && trusted.has(root.authorType === 'Bot' ? `${root.authorLogin}[bot]` : root.authorLogin)) {
+    if (root !== undefined && this.isTrusted(root, trusted)) {
       try {
         finding = this.codec.parseFinding(root.body)
       } catch (err) {
@@ -450,6 +461,15 @@ export class GhPullRequestHost implements PullRequestHost {
       finding,
       markerError,
     }
+  }
+
+  /**
+   * GitHub reports a Bot author as `name` in GraphQL and `name[bot]` in REST, so a Bot matches either form of its
+   * login; a `name[bot]` entry never matches a User.
+   */
+  private isTrusted(author: ReviewThreadComment, trusted: ReadonlySet<string>): boolean {
+    if (trusted.has(author.authorLogin)) return true
+    return author.authorType === 'Bot' && trusted.has(`${author.authorLogin}[bot]`)
   }
 
   private describeFailure(err: unknown): string {

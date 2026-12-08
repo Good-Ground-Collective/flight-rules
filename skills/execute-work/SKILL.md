@@ -331,7 +331,7 @@ Keep the summary's artifact id for step 9. When `show` prints `route: host`, not
 flight-rules git commit --type <type> --scope <id> --description "<description>" --body-file "$TMPDIR/<id>-commit.md" --file <path> --file <path>
 ```
 
-`<description>` is **prose, not the kebab slug from step 4** — an imperative phrase like `add ticket transitions command`, matching the commit history. `feat(KAN-35): add-execute-work-orchestrator` is the shape to avoid; the branch is the only place kebab belongs.
+`<description>` is **prose, not the kebab slug from step 4** — an imperative phrase like `add ticket transitions command`, matching the commit history. It is at most 50 characters; the CLI rejects a longer one, so keep the detail for the body. `feat(KAN-35): add-execute-work-orchestrator` is the shape to avoid; the branch is the only place kebab belongs.
 
 The `--file` set is the **union of `filesChanged[].path` across every iteration**, not just the last one. Each dispatch reports only what _that_ dispatch touched, so a retry's list is a subset. Iteration 1 might create a module and its test; iteration 2 fixes only the module and reports only the module — staging that alone would ship the fix without the test, so the PR diff would no longer be the tree the verifier passed. Accumulate the paths as you go, and de-duplicate.
 
@@ -409,7 +409,7 @@ branch `git checkout` printed in step 4. Pass each `whatWasChanged` bullet as it
 own repeated `--what`:
 
 ```bash
-flight-rules pr create --type <type> --scope <id> --description "<description>" --why "<whyWasItChanged>" --what "<bullet>" --what "<bullet>" --ots "<otsMaterials>" --ticket-id <id> --ticket-url <url> --attach <path>#<caption> --attach <path>#<caption> --base <default-branch> --head <branch>
+flight-rules pr create --type <type> --scope <id> --description "<description>" --why "<whyWasItChanged>" --what "<bullet>" --what "<bullet>" --ots "<otsMaterials>" --ticket-id <id> --ticket-url <url> --closes <id> --attach <path>#<caption> --attach <path>#<caption> --base <default-branch> --head <branch>
 ```
 
 - `--description` — the same prose phrase as the commit, since it becomes the PR title. Not the kebab branch slug.
@@ -417,7 +417,10 @@ flight-rules pr create --type <type> --scope <id> --description "<description>" 
 - `--what` — one per `whatWasChanged` bullet, repeated. The schema caps these at five bullets of 256 characters; if the agent somehow overran, it re-runs, you do not truncate by hand.
 - `--ots` — the agent's `otsMaterials`, verbatim. It carries the evidence references or the no-evidence line, so it is present on every run this pipeline produces.
 - `--ticket-url` — the link the reviewer follows back to the ticket.
+- `--closes` — on a GitHub-tracked repo, the ticket's issue number, so the issue closes when the PR merges. The CLI writes the `Closes #<id>` line; never append one to `--why`. Omit it for a Jira ticket.
 - `--attach` — one per evidence manifest item, as `<path>#<caption>`, using the manifest's `path` exactly. The command uploads each file and rewrites the matching `![caption](<path>)` reference in the OTS Materials block to the hosted asset; a file the block does not reference is appended at the end. So the paths in `--ots` and the paths in `--attach` must be the same strings, or the body ships a dead link and an orphaned image below it. When the capture step produced `No visual evidence: <reason>`, pass no `--attach` at all; the agent has put that line in `otsMaterials`.
+
+To fix the title or body of a PR that already exists, write the whole new body to a file and run `flight-rules pr edit <number> --body-file <path>` (add `--title "<title>"` to change the title). Never use `gh pr edit`.
 
 **Move the ticket:**
 

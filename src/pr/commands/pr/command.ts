@@ -29,6 +29,7 @@ type CreateOptions = {
   head: string;
   ticketId?: string;
   ticketUrl?: string;
+  closes: string[];
   reviewer: string[];
   label: string[];
   attach: string[];
@@ -62,6 +63,7 @@ export class CommanderPrCommand implements PrCommandAdapter {
       .option("--ots <markdown>", 'the "OTS Materials" block (raw markdown/JSON)')
       .option("--ticket-id <id>", "tracker ticket id")
       .option("--ticket-url <url>", "tracker ticket url")
+      .option("--closes <issue>", "issue the PR closes on merge, as <number>, #<number> or <owner>/<repo>#<number> (repeatable)", collect, [])
       .option("--reviewer <reviewer>", "reviewer to request (repeatable)", collect, [])
       .option("--label <label>", "label to apply (repeatable)", collect, [])
       .option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, [])
@@ -77,6 +79,7 @@ export class CommanderPrCommand implements PrCommandAdapter {
           head: opts.head,
           ...(opts.ticketId === undefined ? {} : { ticketId: opts.ticketId }),
           ...(opts.ticketUrl === undefined ? {} : { ticketUrl: opts.ticketUrl }),
+          closes: opts.closes,
           reviewer: opts.reviewer,
           label: opts.label,
           attach: opts.attach,
@@ -94,6 +97,17 @@ export class CommanderPrCommand implements PrCommandAdapter {
         await this.invokeAndPrint("pr-comment", { number, body, attach: opts.attach }, command);
       });
 
+    pr.command("edit")
+      .exitOverride()
+      .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))
+      .option("--title <title>", "the new title")
+      .option("--body <body>", "the new body (or use --body-file)")
+      .option("--body-file <path>", "read the new body from a file")
+      .action(async (number: number, opts: { title?: string; body?: string; bodyFile?: string }, command: Command) => {
+        const body = opts.body === undefined && opts.bodyFile === undefined ? undefined : resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+        await this.invokeAndPrint("pr-edit", { number, ...(opts.title === undefined ? {} : { title: opts.title }), ...(body === undefined ? {} : { body }) }, command);
+      });
+
     pr.command("list")
       .exitOverride()
       .option("--ticket <id>", "ticket id (repeatable, required)", collect, [])
@@ -104,7 +118,7 @@ export class CommanderPrCommand implements PrCommandAdapter {
     pr.command("threads")
       .exitOverride()
       .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))
-      .option("--trusted-author <login>", "author whose root comments may carry finding markers; `name[bot]` trusts only that Bot, a bare `name` only that User (repeatable)", collect, [])
+      .option("--trusted-author <login>", "author whose root comments may carry finding markers; `name[bot]` trusts only that Bot, a bare `name` that User and that Bot (repeatable)", collect, [])
       .action(async (number: number, opts: { trustedAuthor: string[] }, command: Command) => {
         await this.invokeAndPrint("pr-threads", { number, trustedAuthors: opts.trustedAuthor }, command);
       });

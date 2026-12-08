@@ -72,6 +72,7 @@ const makeTracker = (): TaskTracker => ({
 const makeHost = (open: OpenPullRequest[] = []): PullRequestHost => ({
   createPullRequest: vi.fn(),
   commentOnPullRequest: vi.fn(),
+  editPullRequest: vi.fn(),
   listOpenPullRequestsForTickets: vi.fn().mockResolvedValue(open),
   defaultBranch: vi.fn().mockResolvedValue('main'),
   pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),

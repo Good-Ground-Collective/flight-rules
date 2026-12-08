@@ -55,10 +55,11 @@ interface StartOptions {
  * `mission status` prints a mission's classified state as JSON, with the run
  * stored for this checkout. `mission start` records the go-ahead for the
  * scope in this checkout, or with `--resume` reads back the one already
- * stored. `mission settle` records an item the run has given up on. The
- * session's mission-marker hook sees `mission start` and `mission stop` in the
- * shell payload and records or clears the session's marker and, on stop, the
- * run, so a skill never handles a session id.
+ * stored. `mission settle` records an item the run has given up on.
+ * `mission stop` removes the stored run itself, so a stop clears it even where
+ * no hook fires, such as in a sub-agent. The session's mission-marker hook sees
+ * `mission start` and `mission stop` in the shell payload and records or clears
+ * the session's marker, so a skill never handles a session id.
  */
 export function createMissionCommand(
   getTracker: () => TaskTracker,
@@ -193,10 +194,22 @@ export function createMissionCommand(
 
   mission
     .command("stop")
-    .description("announce that this session's mission has ended; the session's hook clears its marker and the stored run")
+    .description("end the mission: remove the run stored for the scope in this checkout, or every run stored here when no scope is given, and announce the end to this session")
+    .addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options))
+    .argument("[id]", "the epic or initiative id")
     .exitOverride()
-    .action(() => {
-      process.stdout.write(JSON.stringify({ mission: "stopped" }) + "\n");
+    .action((scope: MissionScope | undefined, id: string | undefined) => {
+      if (scope !== undefined && id === undefined) throw new MissionRunError("give both the scope and its id, or neither");
+      const repositoryRoot = local.repositoryRoots.find(local.cwd());
+      let cleared: { scope: MissionScope; id: string }[] = [];
+      if (scope !== undefined && id !== undefined) {
+        const key = runKey(scope, missionId(id));
+        cleared = local.runs.read(key) === undefined ? [] : [{ scope, id: key.id }];
+        local.runs.remove(key);
+      } else if (repositoryRoot !== undefined) {
+        cleared = local.runs.removeCheckout(repositoryRoot).map((key) => ({ scope: key.scope, id: key.id }));
+      }
+      process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
     });
 
   return mission;

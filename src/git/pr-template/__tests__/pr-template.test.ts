@@ -129,6 +129,18 @@ describe('DefaultPullRequestBuilder.build', () => {
     )
   })
 
+  it('adds one Closes line per closed issue under Ticket Link, with or without a ticket link', () => {
+    const linked = builder.build({ ...fullInput, otsMaterials: undefined, closes: ['#432', 'o/r#7'] })
+    expect(linked.body).toMatch(/## Ticket Link\n\n- \[KAN-30\]\(https:\/\/example\.atlassian\.net\/browse\/KAN-30\)\n\nCloses #432\nCloses o\/r#7$/)
+
+    const bare = builder.build({ ...fullInput, otsMaterials: undefined, ticketId: undefined, ticketUrl: undefined, closes: ['#432'] })
+    expect(bare.body).toMatch(/\n\n## Ticket Link\n\nCloses #432$/)
+  })
+
+  it('rejects a closed issue that is not an issue reference', () => {
+    expect(() => builder.build({ ...fullInput, closes: ['KAN-30'] })).toThrow()
+  })
+
   it('renders a bare ticket id when no url is supplied', () => {
     const { body } = builder.build({ ...fullInput, otsMaterials: undefined, ticketUrl: undefined })
     expect(body).toContain('## Ticket Link\n\n- KAN-30')
