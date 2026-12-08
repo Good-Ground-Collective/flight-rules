@@ -65,11 +65,11 @@ const updateEpicInput = z
   .strict();
 const createInitiativeInput = CreateInitiativeInputSchema.extend({
   allowLocalPaths: z.boolean().default(false),
-    skipBodyValidation: z.boolean().default(false),
+  skipBodyValidation: z.boolean().default(false),
 }).strict();
 const updateInitiativeInput = UpdateInitiativeInputSchema.extend({
   allowLocalPaths: z.boolean().default(false),
-    skipBodyValidation: z.boolean().default(false),
+  skipBodyValidation: z.boolean().default(false),
 }).strict();
 const createTicketInput = z
   .object({

@@ -48,8 +48,7 @@ export class StandardsBodyValidationGuard implements BodyValidationGuard {
     const listed = result.problems.map((problem) => `  ${problem.section}: ${problem.message}`).join('\n')
     throw new Error(
       `body does not follow the ${result.format} format:\n${listed}\n` +
-        'Fix each section listed above, then retry. The format is documented in ' +
-        `docs/${result.format === 'bug-report' ? 'bug-report-format.md' : 'layered-body-format.md'}.`,
+        `Fix each section listed above, then retry. Run \`flight-rules doc ${result.format}-format\` for the format.`,
     )
   }
 }

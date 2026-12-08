@@ -48,11 +48,11 @@ describe('StandardsBodyValidationGuard', () => {
     expect(guard.validate(layeredBody('Windows line endings').replaceAll('\n', '\r\n'), 'layered-body').ok).toBe(true)
   })
 
-  it('throws naming every failing section and the format document', () => {
+  it('throws naming every failing section and the doc command', () => {
     expect(() => guard.assertValid('## Problem Statement\n\nOnly this.\n', { format: 'layered-body' })).toThrow(
-      /does not follow the layered-body format[\s\S]*solution[\s\S]*acceptanceCriteria[\s\S]*layered-body-format\.md/,
+      /does not follow the layered-body format[\s\S]*solution[\s\S]*acceptanceCriteria[\s\S]*flight-rules doc layered-body-format/,
     )
-    expect(() => guard.assertValid('prose', { format: 'bug-report' })).toThrow(/bug-report-format\.md/)
+    expect(() => guard.assertValid('prose', { format: 'bug-report' })).toThrow(/flight-rules doc bug-report-format/)
   })
 
   it('does not mention the skip flag in the error', () => {
