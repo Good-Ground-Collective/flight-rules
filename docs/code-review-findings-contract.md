@@ -197,7 +197,7 @@ A later pass should not post a finding on lines that were already in the PR at t
 When a review is `APPROVED` and leaves optional nitpicks, the author may push fixes for them. The next review is a **nit-fix round**, and there is only one:
 
 - **Entering.** The previous outcome was `APPROVED`, it left optional nitpicks, no nit-fix round has been reviewed yet, and commits have arrived since that reviewed head.
-- **Scope.** The round reviews only the fixes. A finding whose range is not wholly on lines changed since the last reviewed head is dropped, not deferred. A PR-wide finding (line 0) cannot be scoped, so it is dropped unless it is `critical`.
+- **Scope.** The round reviews only the fixes. A finding whose range is not wholly on lines changed since the last reviewed head is dropped, not deferred. A PR-wide finding (line 0) cannot be scoped, so it is dropped too. A `critical` finding is kept wherever it is, matching the late-finding rule.
 - **High bar.** A kept finding requests changes only when it is blocking and its severity is at or above the consumer's threshold (default `major`). Everything else posts as non-blocking, and the round bundles no new optional nitpicks. Informational findings never block.
 - **One round.** The consumer counts reviewed rounds in its own state, beside the head SHA the nitpicks were issued at. Once one round has been reviewed, every later push is past its round: nothing below `critical` blocks, so the outcome stays `APPROVED` unless a critical blocking finding appears.
 

@@ -216,8 +216,8 @@ is true and `changes` is given; `capped` when `rounds` is 1 or more; and `none`
 otherwise. `classify(finding, options)` returns `undefined` in phase `none`, so
 the consumer uses `LateFindingGate` as before. In a round it returns:
 
-- `drop` when the finding's range is not wholly on changed lines, or it is
-  PR-wide (line 0) and not `critical`;
+- `drop` when the finding is not `critical` and its range is not wholly on
+  changed lines or it is PR-wide (line 0); a critical finding is never dropped;
 - `block` when it is kept, blocking, and its severity ranks at or above
   `threshold` (default `major`);
 - `post-non-blocking` otherwise, including every informational finding in

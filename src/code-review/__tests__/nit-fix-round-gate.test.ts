@@ -68,9 +68,12 @@ describe("NitFixRoundGate", () => {
       "post-non-blocking",
     );
   });
-  it("drops findings outside the fix diff, even critical ones", () => {
+  it("drops findings outside the fix diff unless critical", () => {
     expect(gate.classify(makeFinding({ line: 10 }), round)).toBe("drop");
-    expect(gate.classify(makeFinding({ line: 10, severity: "critical" }), round)).toBe("drop");
+    expect(gate.classify(makeFinding({ line: 10, severity: "critical" }), round)).toBe("block");
+    expect(
+      gate.classify(makeFinding({ start_line: 50, line: 52, severity: "critical" }), capped),
+    ).toBe("block");
   });
   it("drops ranges only partly in the fix diff", () => {
     expect(gate.classify(makeFinding({ start_line: 50, line: 52 }), round)).toBe("drop");

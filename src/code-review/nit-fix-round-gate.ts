@@ -30,14 +30,14 @@ export interface NitFixRoundOptions {
  * `none` otherwise, when `classify` returns `undefined` and the consumer uses
  * `LateFindingGate` as usual.
  *
- * In a round, a finding whose range is not wholly on changed lines of
- * `changes` is dropped. A kept finding blocks only when it is blocking and its
+ * In a round, a finding below `critical` whose range is not wholly on changed
+ * lines of `changes` is dropped; a critical finding is kept wherever it is. A kept finding blocks only when it is blocking and its
  * severity ranks at or above `threshold` (default `major`); everything else
  * posts as non-blocking, and no new optional nitpicks are bundled. Once capped,
  * the threshold is `critical`, so nothing below it blocks; without `changes`
  * a capped review drops nothing. PR-wide findings (line 0) cannot be scoped to
- * the diff, so they are dropped unless critical. Informational findings never
- * block: they post as non-blocking when in scope and drop otherwise.
+ * the diff, so they too are dropped unless critical. Informational findings
+ * never block: they post as non-blocking when in scope and drop otherwise.
  */
 export class NitFixRoundGate {
   phase(options: NitFixRoundOptions): NitFixPhase {
@@ -64,26 +64,29 @@ export class NitFixRoundGate {
     const severe =
       "severity" in parsed &&
       LateFindingGate.RANK[parsed.severity] >= LateFindingGate.RANK[threshold];
+    const critical = "severity" in parsed && parsed.severity === "critical";
 
-    if (parsed.line <= 0) {
-      if (!("severity" in parsed) || parsed.severity !== "critical") {
-        return "drop";
-      }
-    } else if (
-      options.changes !== undefined &&
-      !NitFixRoundGate.within(options.changes, parsed.path, parsed.line, parsed.start_line)
+    if (
+      !critical &&
+      !NitFixRoundGate.inScope(options.changes, parsed.path, parsed.line, parsed.start_line)
     ) {
       return "drop";
     }
     return parsed.blocking && severe ? "block" : "post-non-blocking";
   }
 
-  private static within(
-    changes: UnifiedDiffChanges,
+  private static inScope(
+    changes: UnifiedDiffChanges | undefined,
     path: string,
     line: number,
     startLine: number | undefined,
   ): boolean {
+    if (line <= 0) {
+      return false;
+    }
+    if (changes === undefined) {
+      return true;
+    }
     for (let at = startLine ?? line; at <= line; at += 1) {
       if (!changes.touches(path, at)) {
         return false;
