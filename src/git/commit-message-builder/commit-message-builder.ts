@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { AttributionStripper } from '../../shared/attribution-stripper/attribution-stripper.js'
+import { appVersion, devAppVersion } from '../../version.js'
 import {
   CommitMessageBuilderPropsSchema,
   CommitMessageHeaderSchema,
@@ -21,7 +22,7 @@ export class DefaultCommitMessageBuilder implements CommitMessageBuilder {
 
   constructor(props: CommitMessageBuilderProps) {
     const parsed = CommitMessageBuilderPropsSchema.parse(props)
-    this.pluginVersion = DefaultCommitMessageBuilder.readPluginVersion(parsed.binPath)
+    this.pluginVersion = DefaultCommitMessageBuilder.readPluginVersion(parsed.binPath, parsed.appVersion ?? appVersion)
     this.harnessVersion = DefaultCommitMessageBuilder.parseHarnessVersion(parsed.agentEnv)
   }
 
@@ -56,7 +57,12 @@ export class DefaultCommitMessageBuilder implements CommitMessageBuilder {
     return sections.join('\n')
   }
  
-  private static readPluginVersion(binPath: string): string {
+  /**
+   * The version built into the bundle, since an installed plugin ships no package.json beside its binary; a run
+   * from source has only the dev placeholder, so it falls back to the package.json above the binary.
+   */
+  private static readPluginVersion(binPath: string, builtVersion: string): string {
+    if (builtVersion !== devAppVersion) return builtVersion
     try {
       const pkgPath = join(dirname(binPath), '..', 'package.json')
       const parsed: unknown = JSON.parse(readFileSync(pkgPath, 'utf-8'))

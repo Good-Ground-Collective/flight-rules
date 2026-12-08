@@ -316,6 +316,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["review plan", "review-plan"],
       ["pr create", "pr-create"],
       ["pr comment", "pr-comment"],
+      ["pr edit", "pr-edit"],
       ["pr list", "pr-list"],
       ["pr threads", "pr-threads"],
       ["pr thread-reply", "pr-thread-reply"],

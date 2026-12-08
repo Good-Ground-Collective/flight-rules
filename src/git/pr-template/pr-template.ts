@@ -29,6 +29,10 @@ export const PullRequestTemplateSchema = z.object({
   otsMaterials: z.string().min(1).optional(),
   ticketId: z.string().min(1).optional(),
   ticketUrl: z.url().optional(),
+  closes: z
+    .array(z.string().regex(/^(?:[\w.-]+\/[\w.-]+)?#\d+$/, 'expected #<number> or <owner>/<repo>#<number>'))
+    .optional()
+    .describe('Issues the pull request closes on merge, each rendered after a `Closes` keyword.'),
   baseBranch: z.string().min(1),
   headBranch: z.string().min(1),
   reviewers: z.array(z.string()).default([]),
@@ -51,6 +55,8 @@ export interface PullRequestBuilder {
  * Same input always yields byte-identical output. The "What Was Changed" and
  * "Why Was It Changed" sections are always present (their fields are required);
  * "OTS Materials" and "Ticket Link" appear only when their fields are supplied.
+ * Each closed issue gets its own `Closes` line under "Ticket Link", so the host
+ * closes it when the pull request merges.
  */
 export class DefaultPullRequestBuilder implements PullRequestBuilder {
   build(input: PullRequestTemplate): RenderedPullRequest {
@@ -82,8 +88,11 @@ export class DefaultPullRequestBuilder implements PullRequestBuilder {
     }
 
     const ticketLink = this.renderTicketLink(parsed.ticketId, parsed.ticketUrl)
-    if (ticketLink !== undefined) {
-      sections.push('', '## Ticket Link', '', `- ${ticketLink}`)
+    const closes = parsed.closes ?? []
+    if (ticketLink !== undefined || closes.length > 0) {
+      sections.push('', '## Ticket Link')
+      if (ticketLink !== undefined) sections.push('', `- ${ticketLink}`)
+      if (closes.length > 0) sections.push('', ...closes.map((issue) => `Closes ${issue}`))
     }
 
     return { title, body: sections.join('\n') }
