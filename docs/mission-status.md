@@ -161,7 +161,7 @@ Items in every bucket are sorted by `wave`, then by ticket id: numerically when 
 
 ## Limits
 
-A reader may rely on these bounds; the command enforces them and adds a warning when it truncates.
+A reader may rely on these bounds; the command enforces them and adds a warning when it truncates. A truncated bucket keeps items whose `excludedBy` is `null` ahead of excluded ones, so a ticket `next` counts is never dropped for one it leaves out.
 
 | Bound | Value |
 | --- | --- |

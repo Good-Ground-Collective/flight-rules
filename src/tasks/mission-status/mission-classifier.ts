@@ -138,8 +138,8 @@ export class MissionClassifier {
 
     for (const name of missionBuckets) {
       if (grouped[name].length > missionBucketLimit) {
-        warnings.push(`bucket ${name} has ${grouped[name].length} tickets; only the first ${missionBucketLimit} are listed`)
-        grouped[name] = grouped[name].slice(0, missionBucketLimit)
+        warnings.push(`bucket ${name} has ${grouped[name].length} tickets; only ${missionBucketLimit} are listed, counted items first`)
+        grouped[name] = this.truncate(grouped[name])
       }
     }
 
@@ -175,6 +175,13 @@ export class MissionClassifier {
       warnings: this.limitWarnings([...warnings, ...input.plan.warnings]),
       run,
     })
+  }
+
+  /** Keeps the bucket limit, preferring items `next` counts over excluded ones, in the bucket's own order. */
+  private truncate(bucket: MissionItem[]): MissionItem[] {
+    const preferred = [...bucket.filter((item) => item.excludedBy === null), ...bucket.filter((item) => item.excludedBy !== null)]
+    const kept = new Set(preferred.slice(0, missionBucketLimit))
+    return bucket.filter((item) => kept.has(item))
   }
 
   /** A settled item holds while its ticket reports the action and pull request head it was settled at. */

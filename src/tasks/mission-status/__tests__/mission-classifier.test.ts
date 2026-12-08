@@ -267,6 +267,15 @@ describe('MissionClassifier with a stored run', () => {
     expect(onlyFirst.next).toEqual(['start'])
   })
 
+  it('keeps subset tickets listed when a bucket is truncated', () => {
+    const tickets = Array.from({ length: 201 }, (_, index) => ticket(String(index + 1)))
+    const status = run(tickets, [tickets.map((entry) => entry.id)], { run: stored([], ['201']) })
+    expect(status.startable).toHaveLength(200)
+    expect(status.startable.map((item) => item.ticket.id)).toContain('201')
+    expect(status.startable.map((item) => item.ticket.id)).not.toContain('200')
+    expect(status.next).toEqual(['start'])
+  })
+
   it('tells same-action tickets apart: only the subset ticket counts', () => {
     const tickets = [ticket('1', 'in-review'), ticket('2', 'in-review')]
     const status = run(tickets, [['1', '2']], { prs: [pr('1', 5), pr('2', 6)], decisions: { 5: ready(), 6: ready() }, run: stored([], ['2']) })
