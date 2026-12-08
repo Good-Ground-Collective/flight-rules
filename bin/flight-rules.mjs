@@ -31145,6 +31145,7 @@ var PullRequestTemplateSchema = external_exports.object({
   otsMaterials: external_exports.string().min(1).optional(),
   ticketId: external_exports.string().min(1).optional(),
   ticketUrl: external_exports.url().optional(),
+  closes: external_exports.array(external_exports.string().regex(/^(?:[\w.-]+\/[\w.-]+)?#\d+$/, "expected #<number> or <owner>/<repo>#<number>")).optional().describe("Issues the pull request closes on merge, each rendered after a `Closes` keyword."),
   baseBranch: external_exports.string().min(1),
   headBranch: external_exports.string().min(1),
   reviewers: external_exports.array(external_exports.string()).default([]),
@@ -31176,8 +31177,11 @@ var DefaultPullRequestBuilder = class {
       );
     }
     const ticketLink = this.renderTicketLink(parsed.ticketId, parsed.ticketUrl);
-    if (ticketLink !== void 0) {
-      sections.push("", "## Ticket Link", "", `- ${ticketLink}`);
+    const closes = parsed.closes ?? [];
+    if (ticketLink !== void 0 || closes.length > 0) {
+      sections.push("", "## Ticket Link");
+      if (ticketLink !== void 0) sections.push("", `- ${ticketLink}`);
+      if (closes.length > 0) sections.push("", ...closes.map((issue2) => `Closes ${issue2}`));
     }
     return { title, body: sections.join("\n") };
   }
@@ -31235,7 +31239,7 @@ var pullRequestFragment = `fragment PullRequestSignals on PullRequest {
   }
   reviewThreads(first: 100) {
     pageInfo { hasNextPage endCursor }
-    nodes { isResolved }
+    nodes { isResolved isOutdated }
   }
   reviews(last: 100) {
     pageInfo { hasPreviousPage startCursor }
@@ -31261,7 +31265,7 @@ var remainingThreadsQuery = `query($owner: String!, $name: String!, $number: Int
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { isResolved }
+        nodes { isResolved isOutdated }
       }
     }
   }
@@ -31274,7 +31278,7 @@ var BodyPageSchema = external_exports.object({
 });
 var ThreadPageSchema = external_exports.object({
   pageInfo: external_exports.object({ hasNextPage: external_exports.boolean(), endCursor: external_exports.string().nullable() }),
-  nodes: external_exports.array(external_exports.object({ isResolved: external_exports.boolean() }))
+  nodes: external_exports.array(external_exports.object({ isResolved: external_exports.boolean(), isOutdated: external_exports.boolean() }))
 });
 var CheckContextSchema = external_exports.discriminatedUnion("type", [
   external_exports.object({ type: external_exports.literal("CheckRun"), name: external_exports.string(), status: external_exports.string(), conclusion: external_exports.string().nullable() }),
@@ -31388,7 +31392,7 @@ ${pullRequestFragment}`;
   }
   async toStatus(node3, options) {
     const contexts = node3.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
-    const unresolvedThreads = await this.countUnresolvedThreads(node3);
+    const { unresolvedThreads, outdatedThreads } = await this.countUnresolvedThreads(node3);
     const bodies = [...await this.readAllBodies(node3, "reviews"), ...await this.readAllBodies(node3, "comments")];
     return {
       number: node3.number,
@@ -31405,6 +31409,7 @@ ${pullRequestFragment}`;
       checks: (contexts?.nodes ?? []).map((context) => this.toCheck(context)),
       checksTruncated: contexts?.pageInfo.hasNextPage ?? false,
       unresolvedThreads,
+      outdatedThreads,
       reviewerVerdict: this.readVerdict(bodies, options.reviewer)
     };
   }
@@ -31418,7 +31423,7 @@ ${pullRequestFragment}`;
     return { name: context.context, status: "completed", conclusion };
   }
   async countUnresolvedThreads(node3) {
-    let unresolved = node3.reviewThreads.nodes.filter((thread) => !thread.isResolved).length;
+    const unresolved = [...node3.reviewThreads.nodes.filter((thread) => !thread.isResolved)];
     let page = node3.reviewThreads.pageInfo;
     while (page.hasNextPage && page.endCursor !== null) {
       const { stdout } = await this.execFile("gh", [
@@ -31436,10 +31441,10 @@ ${pullRequestFragment}`;
         `endCursor=${page.endCursor}`
       ]);
       const threads = GhRemainingThreadsSchema.parse(JSON.parse(stdout)).data.repository.pullRequest.reviewThreads;
-      unresolved += threads.nodes.filter((thread) => !thread.isResolved).length;
+      unresolved.push(...threads.nodes.filter((thread) => !thread.isResolved));
       page = threads.pageInfo;
     }
-    return unresolved;
+    return { unresolvedThreads: unresolved.length, outdatedThreads: unresolved.filter((thread) => thread.isOutdated).length };
   }
   async readAllBodies(node3, connection) {
     const first = node3[connection];
@@ -31670,6 +31675,13 @@ var GhPullRequestHost = class {
     );
     return { url: stdout.trim() };
   }
+  async editPullRequest(number4, changes) {
+    const title = changes.title === void 0 ? [] : ["--title", changes.title];
+    const edit = (bodyArgs) => this.execFile("gh", ["pr", "edit", String(number4), "--repo", this.repo, ...title, ...bodyArgs]);
+    const { stdout } = changes.body === void 0 ? await edit([]) : await this.withBodyFile(changes.body, (bodyFile) => edit(["--body-file", bodyFile]));
+    const url2 = stdout.trim().split("\n").at(-1)?.trim() ?? "";
+    return { number: number4, url: url2 === "" ? `https://github.com/${this.repo}/pull/${number4}` : url2 };
+  }
   async listOpenPullRequestsForTickets(ticketIds) {
     const { stdout } = await this.execFile("gh", [
       "pr",
@@ -31823,7 +31835,7 @@ var GhPullRequestHost = class {
     const root = comments[0];
     let finding = null;
     let markerError = null;
-    if (root !== void 0 && trusted.has(root.authorType === "Bot" ? `${root.authorLogin}[bot]` : root.authorLogin)) {
+    if (root !== void 0 && this.isTrusted(root, trusted)) {
       try {
         finding = this.codec.parseFinding(root.body);
       } catch (err) {
@@ -31842,6 +31854,14 @@ var GhPullRequestHost = class {
       finding,
       markerError
     };
+  }
+  /**
+   * GitHub reports a Bot author as `name` in GraphQL and `name[bot]` in REST, so a Bot matches either form of its
+   * login; a `name[bot]` entry never matches a User.
+   */
+  isTrusted(author, trusted) {
+    if (trusted.has(author.authorLogin)) return true;
+    return author.authorType === "Bot" && trusted.has(`${author.authorLogin}[bot]`);
   }
   describeFailure(err) {
     const stderr = this.readStringProperty(err, "stderr")?.trim();
@@ -49536,6 +49556,10 @@ ${line.trim()}`) === "";
   }
 };
 
+// src/version.ts
+var devAppVersion = "0.0.0-dev";
+var appVersion = false ? devAppVersion : "3.27.0";
+
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
   type: SemanticTypeSchema,
@@ -49554,7 +49578,9 @@ var CommitMessageHeaderSchema = external_exports.preprocess(
 );
 var CommitMessageBuilderPropsSchema = external_exports.object({
   binPath: external_exports.string().min(1),
-  agentEnv: external_exports.string().optional()
+  agentEnv: external_exports.string().optional(),
+  /** The version the bundle was built as; defaults to the built-in one. */
+  appVersion: external_exports.string().min(1).optional()
 });
 
 // src/git/commit-message-builder/commit-message-builder.ts
@@ -49564,7 +49590,7 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
   stripper = new AttributionStripper();
   constructor(props) {
     const parsed = CommitMessageBuilderPropsSchema.parse(props);
-    this.pluginVersion = _DefaultCommitMessageBuilder.readPluginVersion(parsed.binPath);
+    this.pluginVersion = _DefaultCommitMessageBuilder.readPluginVersion(parsed.binPath, parsed.appVersion ?? appVersion);
     this.harnessVersion = _DefaultCommitMessageBuilder.parseHarnessVersion(parsed.agentEnv);
   }
   build(input2) {
@@ -49590,7 +49616,12 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
     sections.push(trailers.join("\n"));
     return sections.join("\n");
   }
-  static readPluginVersion(binPath) {
+  /**
+   * The version built into the bundle, since an installed plugin ships no package.json beside its binary; a run
+   * from source has only the dev placeholder, so it falls back to the package.json above the binary.
+   */
+  static readPluginVersion(binPath, builtVersion) {
+    if (builtVersion !== devAppVersion) return builtVersion;
     try {
       const pkgPath = join8(dirname9(binPath), "..", "package.json");
       const parsed = JSON.parse(readFileSync8(pkgPath, "utf-8"));
@@ -51952,7 +51983,7 @@ var TrackerDependencyPlanSchema = dependencyPlan.extend({
 });
 
 // src/pr/merge-policy/merge-policy-evaluator.ts
-var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "merge-state-blocked"]);
+var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
 var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
 var MergePolicyEvaluator = class {
   evaluate(policy, signals) {
@@ -51984,17 +52015,25 @@ var MergePolicyEvaluator = class {
       block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
     }
     if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
-    if (signals.unresolvedThreads > 0) block("unresolved-threads", `${signals.unresolvedThreads} unresolved review thread(s)`);
+    const outdated = Math.min(signals.outdatedThreads, signals.unresolvedThreads);
+    const current = signals.unresolvedThreads - outdated;
+    if (current > 0) block("unresolved-threads", `${current} unresolved review thread(s)`);
+    if (outdated > 0) {
+      block("outdated-threads", `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`);
+    }
     if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
     if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
       block("merge-state-unknown", "GitHub has not computed the merge state yet");
     }
     const state = signals.mergeStateStatus;
     if (state === "BEHIND") block("behind", "branch is behind its base");
-    if (state === "BLOCKED") block("merge-state-blocked", "branch protection blocks the merge");
     if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
     if (state === "UNSTABLE" && failed.length === 0) block("checks-failed", "merge state is UNSTABLE");
     if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
+    if (state === "BLOCKED") {
+      const explained = reasons.some((reason) => reason.clearedBy === "agent");
+      block("merge-state-blocked", "branch protection blocks the merge", !explained);
+    }
     if (reasons.length > 0) return { status: "blocked", reasons };
     return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
   }
@@ -52038,6 +52077,7 @@ var MergeBlockerCodeSchema = external_exports.enum([
   "checks-failed",
   "checks-truncated",
   "unresolved-threads",
+  "outdated-threads",
   "conflicting",
   "merge-state-unknown",
   "merge-state-blocked",
@@ -52588,7 +52628,7 @@ var TrackerMissionStatusReader = class {
 
 // src/tasks/mission-run/mission-run-store.ts
 import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { join as join13 } from "node:path";
 
@@ -53101,14 +53141,8 @@ var MissionRunStore = class {
     return join13(base, "flight-rules", "missions", "runs");
   }
   read(key) {
-    try {
-      const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync12(this.pathFor(key), "utf-8")));
-      if (!parsed.success) return void 0;
-      const run4 = parsed.data;
-      return run4.repositoryRoot === key.repositoryRoot && run4.scope === key.scope && run4.id === key.id ? run4 : void 0;
-    } catch {
-      return void 0;
-    }
+    const run4 = this.readFile(this.pathFor(key));
+    return run4 !== void 0 && run4.repositoryRoot === key.repositoryRoot && run4.scope === key.scope && run4.id === key.id ? run4 : void 0;
   }
   write(run4) {
     const valid = MissionRunSchema.parse(run4);
@@ -53125,6 +53159,32 @@ var MissionRunStore = class {
   }
   remove(key) {
     rmSync2(this.pathFor(key), { force: true });
+  }
+  /** Removes every run stored for one checkout and returns the keys it removed; a malformed file is left alone. */
+  removeCheckout(repositoryRoot) {
+    let files;
+    try {
+      files = readdirSync4(this.folder()).filter((file2) => file2.endsWith(".json"));
+    } catch {
+      return [];
+    }
+    const removed = [];
+    for (const file2 of files) {
+      const path5 = join13(this.folder(), file2);
+      const run4 = this.readFile(path5);
+      if (run4 === void 0 || run4.repositoryRoot !== repositoryRoot) continue;
+      rmSync2(path5, { force: true });
+      removed.push({ repositoryRoot: run4.repositoryRoot, scope: run4.scope, id: run4.id });
+    }
+    return removed;
+  }
+  readFile(file2) {
+    try {
+      const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync12(file2, "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
   }
   pathFor(key) {
     const digest = createHash3("sha256").update(JSON.stringify([key.repositoryRoot, key.scope, key.id])).digest("hex");
@@ -54907,8 +54967,18 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     local.runs.write({ ...run4, settled });
     process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
   });
-  mission.command("stop").description("announce that this session's mission has ended; the session's hook clears its marker and the stored run").exitOverride().action(() => {
-    process.stdout.write(JSON.stringify({ mission: "stopped" }) + "\n");
+  mission.command("stop").description("end the mission: remove the run stored for the scope in this checkout, or every run stored here when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").exitOverride().action((scope, id) => {
+    if (scope !== void 0 && id === void 0) throw new MissionRunError("give both the scope and its id, or neither");
+    const repositoryRoot = local.repositoryRoots.find(local.cwd());
+    let cleared = [];
+    if (scope !== void 0 && id !== void 0) {
+      const key = runKey(scope, missionId(id));
+      cleared = local.runs.read(key) === void 0 ? [] : [{ scope, id: key.id }];
+      local.runs.remove(key);
+    } else if (repositoryRoot !== void 0) {
+      cleared = local.runs.removeCheckout(repositoryRoot).map((key) => ({ scope: key.scope, id: key.id }));
+    }
+    process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
   });
   return mission;
 }
@@ -54931,7 +55001,7 @@ var readerLeaseSchema = external_exports.object({
 });
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
-import { readdirSync as readdirSync4, readFileSync as readFileSync14 } from "node:fs";
+import { readdirSync as readdirSync5, readFileSync as readFileSync14 } from "node:fs";
 import path4 from "node:path";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
@@ -55051,7 +55121,7 @@ var ReaderLeases = class _ReaderLeases {
     const directory = SessionMailbox.readersDirectory(root);
     let names;
     try {
-      names = readdirSync4(directory);
+      names = readdirSync5(directory);
     } catch {
       return false;
     }
@@ -56188,7 +56258,7 @@ function createShowCommand(props = {}) {
 import { homedir as homedir8 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
-import { readdirSync as readdirSync5 } from "node:fs";
+import { readdirSync as readdirSync6 } from "node:fs";
 import { basename as basename5, join as join16 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
@@ -56239,7 +56309,7 @@ var MailboxCommentInbox = class {
   }
   commentFileNames(inboxDirectory) {
     try {
-      return readdirSync5(inboxDirectory).filter((name) => commentFileName.test(name));
+      return readdirSync6(inboxDirectory).filter((name) => commentFileName.test(name));
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw error62;
@@ -57407,12 +57477,21 @@ var MissionCommandDetector = class {
   match(words) {
     const [binary, noun, verb, ...rest] = this.withoutRedirects(this.withoutLeadingAssignments(words));
     if (binary === void 0 || !commandName.test(binary) || noun !== "mission") return void 0;
-    if (verb === "stop" && rest.length === 0) return { kind: "stop" };
+    if (verb === "stop") {
+      if (rest.length === 0) return { kind: "stop" };
+      const target = rest.length === 2 ? this.scopeAndId(rest) : void 0;
+      return target === void 0 ? void 0 : { kind: "stop", target };
+    }
     if (verb !== "start" || rest.length < 2) return void 0;
     if (rest.length > 2 && !(rest[2] ?? "").startsWith("--")) return void 0;
     const scope = MissionScopeSchema.safeParse(rest[0]);
     const id = MissionIdSchema.safeParse(rest[1]);
     return scope.success && id.success ? { kind: "start", scope: scope.data, id: id.data } : void 0;
+  }
+  scopeAndId(words) {
+    const scope = MissionScopeSchema.safeParse(words[0]);
+    const id = MissionIdSchema.safeParse(words[1]);
+    return scope.success && id.success ? { scope: scope.data, id: id.data } : void 0;
   }
   withoutLeadingAssignments(words) {
     let index2 = 0;
@@ -57662,13 +57741,17 @@ var MissionMarkerHook = class {
     for (const command of commands) this.applyCommand(harness, input2.session_id, input2.cwd, command);
   }
   applyCommand(harness, sessionId, cwd, command) {
+    const repositoryRoot = cwd === void 0 || !isAbsolute9(cwd) ? void 0 : this.repositoryRoots.find(cwd);
     if (command.kind === "stop") {
       const marker = this.store.read(harness, sessionId);
-      if (marker !== void 0) this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
+      if (marker === void 0) return;
+      const target = command.target;
+      const otherMission = target !== void 0 && (target.scope !== marker.scope || target.id !== marker.id || repositoryRoot !== marker.repositoryRoot);
+      if (otherMission) return;
+      this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
       this.store.remove(harness, sessionId);
       return;
     }
-    const repositoryRoot = cwd === void 0 || !isAbsolute9(cwd) ? void 0 : this.repositoryRoots.find(cwd);
     if (repositoryRoot === void 0) return;
     this.store.write({
       v: 1,
@@ -58318,7 +58401,7 @@ var CommanderPrCommand = class {
   }
   create() {
     const pr = new Command("pr");
-    pr.command("create").exitOverride().requiredOption("--type <type>", "conventional commit type").requiredOption("--scope <scope>", "conventional commit scope").requiredOption("--description <description>", "PR title description").requiredOption("--why <why>", 'the "Why Was It Changed" prose section').requiredOption("--what <what>", 'a "What Was Changed" bullet (repeatable, 1-5)', collect, []).requiredOption("--base <base>", "base branch to merge into").requiredOption("--head <head>", "head branch to merge from").option("--ots <markdown>", 'the "OTS Materials" block (raw markdown/JSON)').option("--ticket-id <id>", "tracker ticket id").option("--ticket-url <url>", "tracker ticket url").option("--reviewer <reviewer>", "reviewer to request (repeatable)", collect, []).option("--label <label>", "label to apply (repeatable)", collect, []).option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).action(async (opts, command) => {
+    pr.command("create").exitOverride().requiredOption("--type <type>", "conventional commit type").requiredOption("--scope <scope>", "conventional commit scope").requiredOption("--description <description>", "PR title description").requiredOption("--why <why>", 'the "Why Was It Changed" prose section').requiredOption("--what <what>", 'a "What Was Changed" bullet (repeatable, 1-5)', collect, []).requiredOption("--base <base>", "base branch to merge into").requiredOption("--head <head>", "head branch to merge from").option("--ots <markdown>", 'the "OTS Materials" block (raw markdown/JSON)').option("--ticket-id <id>", "tracker ticket id").option("--ticket-url <url>", "tracker ticket url").option("--closes <issue>", "issue the PR closes on merge, as <number>, #<number> or <owner>/<repo>#<number> (repeatable)", collect, []).option("--reviewer <reviewer>", "reviewer to request (repeatable)", collect, []).option("--label <label>", "label to apply (repeatable)", collect, []).option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).action(async (opts, command) => {
       await this.invokeAndPrint("pr-create", {
         type: opts.type,
         scope: opts.scope,
@@ -58330,6 +58413,7 @@ var CommanderPrCommand = class {
         head: opts.head,
         ...opts.ticketId === void 0 ? {} : { ticketId: opts.ticketId },
         ...opts.ticketUrl === void 0 ? {} : { ticketUrl: opts.ticketUrl },
+        closes: opts.closes,
         reviewer: opts.reviewer,
         label: opts.label,
         attach: opts.attach
@@ -58339,10 +58423,14 @@ var CommanderPrCommand = class {
       const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
       await this.invokeAndPrint("pr-comment", { number: number4, body, attach: opts.attach }, command);
     });
+    pr.command("edit").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--title <title>", "the new title").option("--body <body>", "the new body (or use --body-file)").option("--body-file <path>", "read the new body from a file").action(async (number4, opts, command) => {
+      const body = opts.body === void 0 && opts.bodyFile === void 0 ? void 0 : resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+      await this.invokeAndPrint("pr-edit", { number: number4, ...opts.title === void 0 ? {} : { title: opts.title }, ...body === void 0 ? {} : { body } }, command);
+    });
     pr.command("list").exitOverride().option("--ticket <id>", "ticket id (repeatable, required)", collect, []).action(async (opts, command) => {
       await this.invokeAndPrint("pr-list", { ticket: opts.ticket }, command);
     });
-    pr.command("threads").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--trusted-author <login>", "author whose root comments may carry finding markers; `name[bot]` trusts only that Bot, a bare `name` only that User (repeatable)", collect, []).action(async (number4, opts, command) => {
+    pr.command("threads").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--trusted-author <login>", "author whose root comments may carry finding markers; `name[bot]` trusts only that Bot, a bare `name` that User and that Bot (repeatable)", collect, []).action(async (number4, opts, command) => {
       await this.invokeAndPrint("pr-threads", { number: number4, trustedAuthors: opts.trustedAuthor }, command);
     });
     pr.command("thread-reply").exitOverride().argument("<thread-id>", "review thread GraphQL node id, as returned by `pr threads`").option("--body <body>", "reply body (or use --body-file)").option("--body-file <path>", "read the reply body from a file").action(async (threadId, opts, command) => {
@@ -58393,9 +58481,6 @@ var CommanderPrCommand = class {
 function createPrCommand(registry2) {
   return new CommanderPrCommand({ registry: registry2 }).create();
 }
-
-// src/version.ts
-var appVersion = false ? "0.0.0-dev" : "3.26.0";
 
 // src/plugins/commands/agents/command.ts
 function createAgentsCommand(getInstallation) {
@@ -58674,6 +58759,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["review plan", "review-plan"],
       ["pr create", "pr-create"],
       ["pr comment", "pr-comment"],
+      ["pr edit", "pr-edit"],
       ["pr list", "pr-list"],
       ["pr threads", "pr-threads"],
       ["pr thread-reply", "pr-thread-reply"],
@@ -73488,6 +73574,7 @@ var createInput = external_exports.strictObject({
   head: external_exports.string().min(1),
   ticketId: external_exports.string().min(1).optional(),
   ticketUrl: external_exports.url().optional(),
+  closes: external_exports.array(external_exports.string().min(1)).default([]),
   reviewer: external_exports.array(external_exports.string()).default([]),
   label: external_exports.array(external_exports.string()).default([]),
   attach: external_exports.array(external_exports.string()).default([])
@@ -73497,6 +73584,12 @@ var commentInput2 = external_exports.strictObject({
   body: external_exports.string(),
   attach: external_exports.array(external_exports.string()).default([])
 });
+var editInput = external_exports.strictObject({
+  number: external_exports.number().int().positive(),
+  title: external_exports.string().trim().min(1).optional(),
+  body: external_exports.string().min(1).optional()
+}).refine((input2) => input2.title !== void 0 || input2.body !== void 0, { message: "give a title, a body or both" });
+var editResultSchema = external_exports.object({ number: external_exports.number().int().positive(), url: external_exports.string() });
 var listInput = external_exports.strictObject({ ticket: external_exports.array(external_exports.string().min(1)).min(1) });
 var reviewInput2 = external_exports.strictObject({
   number: external_exports.number().int().positive(),
@@ -73610,6 +73703,7 @@ var DefaultPrOperations = class {
           ...input2.ots === void 0 ? {} : { otsMaterials: input2.ots },
           ...input2.ticketId === void 0 ? {} : { ticketId: input2.ticketId },
           ...input2.ticketUrl === void 0 ? {} : { ticketUrl: input2.ticketUrl },
+          closes: input2.closes.map((issue2) => /^\d+$/.test(issue2) ? `#${issue2}` : issue2),
           reviewers: input2.reviewer,
           labels: input2.label
         });
@@ -73620,6 +73714,18 @@ var DefaultPrOperations = class {
         this.validateAttachments(input2.attach);
         return this.getHost().commentOnPullRequest(input2.number, input2.body, { attach: input2.attach });
       }),
+      this.descriptor(
+        "pr-edit",
+        "Replace a pull request's title or body.",
+        effects,
+        ["pr", "edit"],
+        editInput,
+        editResultSchema,
+        (input2) => this.getHost().editPullRequest(input2.number, {
+          ...input2.title === void 0 ? {} : { title: input2.title },
+          ...input2.body === void 0 ? {} : { body: input2.body }
+        })
+      ),
       this.descriptor("pr-list", "List open pull requests matched to ticket identifiers.", ["read", "network", "process"], ["pr", "list"], listInput, external_exports.array(openPullRequestSchema), (input2) => this.getHost().listOpenPullRequestsForTickets(input2.ticket)),
       this.descriptor("pr-threads", "List a pull request's review threads with trusted finding markers.", ["read", "network", "process"], ["pr", "threads"], threadsInput, pullRequestThreadsSchema, (input2) => this.getHost().listReviewThreads(input2.number, { trustedAuthors: input2.trustedAuthors })),
       this.descriptor("pr-thread-reply", "Reply in an existing pull request review thread.", ["write", "network", "process"], ["pr", "thread-reply"], threadReplyInput, threadReplyResultSchema, (input2) => this.getHost().replyToReviewThread(input2.threadId, input2.body)),
@@ -73727,12 +73833,12 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync12, readFileSync as readFileSync26, readdirSync as readdirSync7, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
+import { existsSync as existsSync12, readFileSync as readFileSync26, readdirSync as readdirSync8, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
 import { basename as basename7, dirname as dirname16, isAbsolute as isAbsolute11, join as join22, relative as relative7, resolve as resolve15, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync25, readdirSync as readdirSync6 } from "node:fs";
+import { readFileSync as readFileSync25, readdirSync as readdirSync7 } from "node:fs";
 import { basename as basename6, join as join21 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
@@ -73770,7 +73876,7 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync6(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+    const agents = readdirSync7(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
       const markdown = readFileSync25(join21(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
@@ -73851,7 +73957,7 @@ var FileInstructionCatalog = class {
     );
   }
   listSkills() {
-    return readdirSync7(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join22(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync8(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join22(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);

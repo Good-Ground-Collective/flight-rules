@@ -11,7 +11,9 @@ declare const MissionMarkerHookPropsSchema: z.ZodObject<{
 export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema>;
 /**
  * PostToolUse handler that arms and disarms a session's mission marker; on
- * stop it also removes the run stored for the marker's checkout and scope. It
+ * stop it also removes the run stored for the marker's checkout and scope. A
+ * stop that names another scope, or runs in another checkout, leaves the
+ * session's marker and run alone. It
  * acts only on a successful `flight-rules mission start` or `mission stop`
  * run by the session itself; a sub-agent, any other command, a failed one or
  * a malformed payload changes nothing. It never throws.

@@ -41,6 +41,7 @@ export declare const PullRequestSignalsSchema: z.ZodObject<{
     }, z.core.$strip>>;
     checksTruncated: z.ZodBoolean;
     unresolvedThreads: z.ZodNumber;
+    outdatedThreads: z.ZodNumber;
     reviewerVerdict: z.ZodNullable<z.ZodObject<{
         sha: z.ZodString;
         outcome: z.ZodEnum<{

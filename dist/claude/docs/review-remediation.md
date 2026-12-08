@@ -19,7 +19,7 @@ Read other reviewers' threads with the trusted authors named explicitly:
 flight-rules pr threads <number> --trusted-author <login> --trusted-author <bot-name>[bot]
 ```
 
-`--trusted-author` is repeatable. `name[bot]` trusts only that bot; a bare `name` trusts only that user. Each returned thread carries its thread id, its source URL and its replies.
+`--trusted-author` is repeatable. `name[bot]` trusts only that bot; a bare `name` trusts the user and the bot of that name. Each returned thread carries its thread id, its source URL and its replies.
 
 Reply in an existing thread with the thread id `pr threads` returned:
 

@@ -24,7 +24,7 @@ them, such as after the host compacts the context or in a resumed session, re-re
 `mission status` and take them from `run`. Never ask for the go-ahead again while `run`
 is set.
 
-**Terminal state:** `flight-rules mission stop` has run, the working tree is clean, and HEAD
+**Terminal state:** `flight-rules mission stop <scope> <id>` has run, the working tree is clean, and HEAD
 is back on the base branch. The user holds a report they can act on.
 
 ## Orchestration context
@@ -133,7 +133,9 @@ breakdown bug: stop, show it, and send the user to `/break-down-work`. Every
 
 Ask for **one go-ahead covering the whole scope**. Name the review logins whose threads
 `remediate-review` may fix: the policy's `reviewer` from `pr merge-status`, plus any the user
-adds. Only the logins the user confirms here count as trusted. Name the base branch from
+adds. Only the logins the user confirms here count as trusted. A bare login such as
+`review-bot` trusts the user and the bot of that name, however the host spells the bot;
+`review-bot[bot]` trusts only the bot. Name the base branch from
 step 2. It covers every build, remediation,
 merge and close until the mission completes. Past five startable tickets, make the cost
 explicit. Each ticket runs an implement/verify loop of up to three iterations with two
@@ -153,7 +155,7 @@ form such as `... 2>&1 | tail -3` hides the mission from them. It prints little;
 output directly.
 
 The mission Stop hook keeps this session going while `next` is non-empty. Every exit path
-from here ends with `flight-rules mission stop`, including errors.
+from here ends with `flight-rules mission stop <scope> <id>`, including errors.
 
 ### 4. Loop on mission status
 
@@ -228,6 +230,8 @@ Work the items in this order on each pass, because merging first unblocks the mo
    - `conflicting`, `checks-failed` or `draft` with no review threads: `remediate-review`
      only works review threads, so it cannot clear these. Settle the item, and queue a
      question naming the PR and the reason.
+   - `merge-state-blocked` next to other reasons: branch protection reports `BLOCKED` while
+     checks run or threads stay open. Work the other reasons; it is not a question yet.
 4. **`start`**: first bring the base branch up to date, because merges this run land
    only on the remote. On the base branch, fetch it (read-only `git fetch origin <base>`),
    then fast-forward it:
@@ -281,6 +285,10 @@ answer, then re-read `mission status`. With `allowHumanQuestions` false, skip th
 return the queue as `QUESTIONS_DISABLED`. With no way to ask, return it as
 `QUESTIONS_UNAVAILABLE`.
 
+An item whose reasons include `outdated-threads` becomes this question: "resolve the
+outdated threads on #N, or say which still apply." `remediate-review` skips outdated
+threads, so never settle it with a reason that hides them.
+
 A PR blocked only by policy or branch protection (`policy-never`, `merge-state-blocked`,
 `hold-label`) becomes this boundary question: "merge #N to unblock M tickets." Count M from
 the tickets whose `waiting-on-blocker` chain runs through that PR's ticket. Never answer it
@@ -300,12 +308,13 @@ keeps the session going; re-read `mission status` and continue from `run`.
 Then run:
 
 ```bash
-flight-rules mission stop
+flight-rules mission stop <scope> <id>
 ```
 
 Run it as its own bare command, like `mission start`. Never chain it with anything, such as
-`; git status`. This removes the session's marker and the stored run, so the Stop hook no
-longer acts and a later session starts with a fresh go-ahead.
+`; git status`. The command removes the stored run itself, and the host's hook removes the
+session's marker, so the Stop hook no longer acts and a later session starts with a fresh
+go-ahead. Check that its output lists the run under `cleared`.
 
 Then, as separate commands, check out the base branch and confirm the tree is clean.
 
@@ -330,10 +339,10 @@ Give the user, in this order:
 - **The policy on the default branch is the only merge authority.** A blocked merge becomes a human question, never a bypass.
 - **Never start without the go-ahead** from step 3, and never ask for another between actions or after compaction. A stored `run` is the go-ahead.
 - **A resume never widens the go-ahead.** More tickets or more trusted logins need a new go-ahead and a new `mission start`.
-- **Every exit path runs `flight-rules mission stop`.**
+- **Every exit path runs `flight-rules mission stop <scope> <id>`.**
 - **`mission start` and `mission stop` run as bare commands.** No pipe, redirection or chained command; hosts read the exact command. Options go after the id.
 - **Siblings run with questions disabled.** Only this skill asks, and only when nothing else can move.
-- **Never end the turn while a mission runs**, except after `flight-rules mission stop`.
+- **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`.
 - **Never run tickets concurrently.** One working tree, one branch at a time.
 - **One epic in flight.** Never open a second epic by hand.
 - **Never build or fix the ticket yourself.** A parked ticket is the outcome. Hand-built work removes the verifier from the loop.
@@ -345,7 +354,7 @@ Give the user, in this order:
 
 - **Id resolves to neither an epic nor an initiative**: stop and ask. Do not guess the level.
 - **Id is a ticket**: point at `/execute-work` and stop.
-- **Cycle in `mission status`**: stop, show the cycle, send the user to `/break-down-work`. Once a mission has started, run `flight-rules mission stop` first.
+- **Cycle in `mission status`**: stop, show the cycle, send the user to `/break-down-work`. Once a mission has started, run `flight-rules mission stop <scope> <id>` first.
 - **Dirty tree at preflight**: stop before any mutation and report the dirty paths.
 - **`flight-rules check` fails**: stop and show the report.
 - **`repo` missing from config**: settle it before the first ticket.
@@ -357,7 +366,7 @@ Give the user, in this order:
 
 ## What Good Looks Like
 
-- The mission ended with `flight-rules mission stop`, whatever way the run ended.
+- The mission ended with `flight-rules mission stop <scope> <id>`, whatever way the run ended.
 - Every merge went through `flight-rules pr merge`, under a policy that allowed it, with no `--admin`.
 - Merged tickets are closed, and later tickets started without a human saying keep going.
 - The user saw at most one batch of questions per time nothing could move, never one per sibling.

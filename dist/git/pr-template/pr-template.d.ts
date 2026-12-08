@@ -31,6 +31,7 @@ export declare const PullRequestTemplateSchema: z.ZodObject<{
     otsMaterials: z.ZodOptional<z.ZodString>;
     ticketId: z.ZodOptional<z.ZodString>;
     ticketUrl: z.ZodOptional<z.ZodURL>;
+    closes: z.ZodOptional<z.ZodArray<z.ZodString>>;
     baseBranch: z.ZodString;
     headBranch: z.ZodString;
     reviewers: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -49,6 +50,8 @@ export interface PullRequestBuilder {
  * Same input always yields byte-identical output. The "What Was Changed" and
  * "Why Was It Changed" sections are always present (their fields are required);
  * "OTS Materials" and "Ticket Link" appear only when their fields are supplied.
+ * Each closed issue gets its own `Closes` line under "Ticket Link", so the host
+ * closes it when the pull request merges.
  */
 export declare class DefaultPullRequestBuilder implements PullRequestBuilder {
     build(input: PullRequestTemplate): RenderedPullRequest;
