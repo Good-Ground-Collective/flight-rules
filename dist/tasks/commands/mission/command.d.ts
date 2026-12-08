@@ -1,18 +1,35 @@
 import { Command } from "commander";
+import { z } from "zod";
 import type { PullRequestHost } from "../../../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../../../shared/config.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
+import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
+import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 export declare class InvalidMissionIdError extends Error {
     name: string;
 }
 export declare class MissionCycleError extends Error {
     name: string;
 }
+export declare class MissionRunError extends Error {
+    name: string;
+}
+declare const MissionCommandLocalPropsSchema: z.ZodObject<{
+    runs: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
+    repositoryRoots: z.ZodDefault<z.ZodInstanceOf<GitRepositoryRootFinder>>;
+    cwd: z.ZodDefault<z.ZodCustom<() => string, () => string>>;
+    now: z.ZodDefault<z.ZodCustom<() => Date, () => Date>>;
+}, z.core.$strip>;
+export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSchema>;
 /**
- * `mission status` prints a mission's classified state as JSON.
- * `mission start` and `mission stop` only acknowledge. The session's
- * mission-marker hook sees the command in the shell payload and records or
- * clears the marker, so a skill never handles a session id.
+ * `mission status` prints a mission's classified state as JSON, with the run
+ * stored for this checkout. `mission start` records the go-ahead for the
+ * scope in this checkout, or with `--resume` reads back the one already
+ * stored. `mission settle` records an item the run has given up on. The
+ * session's mission-marker hook sees `mission start` and `mission stop` in the
+ * shell payload and records or clears the session's marker and, on stop, the
+ * run, so a skill never handles a session id.
  */
-export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus">, registry?: OperationRegistry): Command;
+export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
+export {};

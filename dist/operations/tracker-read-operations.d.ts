@@ -3,6 +3,8 @@ import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.
 import type { Config } from "../shared/config.js";
 import { type TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
+import { MissionRunStore } from "../tasks/mission-run/mission-run-store.js";
+import { GitRepositoryRootFinder } from "../hooks/mission-marker/repository-root-finder.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import { type OperationRegistry } from "./operation-registry.js";
 declare const propsSchema: z.ZodObject<{
@@ -10,6 +12,8 @@ declare const propsSchema: z.ZodObject<{
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
     getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inProgressStatus" | "inReviewStatus">, () => Pick<Config, "inProgressStatus" | "inReviewStatus">>>;
     cwd: z.ZodDefault<z.ZodString>;
+    missionRuns: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
+    repositoryRoots: z.ZodDefault<z.ZodInstanceOf<GitRepositoryRootFinder>>;
 }, z.core.$strip>;
 export declare const TrackerReviewPlanSchema: z.ZodObject<{
     epic: z.ZodOptional<z.ZodObject<{

@@ -7,8 +7,8 @@ export type MissionCommand = {
     kind: "stop";
 };
 /**
- * Finds `flight-rules mission start <scope> <id>` and `flight-rules mission
- * stop` in a shell command line, in command order. Only the overall exit
+ * Finds `flight-rules mission start <scope> <id> [--options]` and
+ * `flight-rules mission stop` in a shell command line, in command order. Only the overall exit
  * status is known, so a command counts only when its success is implied by
  * it: no `||` anywhere, and only `&&` between it and the end of the line.
  * Words inside quotes and heredoc bodies are never commands.

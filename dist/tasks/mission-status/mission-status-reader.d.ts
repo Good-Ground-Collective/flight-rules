@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-host.js';
 import type { TaskTracker } from '../task-tracker/task-tracker.js';
+import type { MissionRun } from '../mission-run/mission-run.schema.js';
 import { type MissionClassifierInput, type MissionTicket } from './mission-classifier.js';
 import type { MissionStatus } from './mission-status.schema.js';
 declare const PropsSchema: z.ZodObject<{
@@ -24,6 +25,8 @@ export interface MissionScope {
     epicOrder: string[];
     tickets: MissionTicket[];
     plan: MissionClassifierInput['plan'];
+    /** The stored run for this scope in this checkout, if one was started. */
+    run?: MissionRun | null;
 }
 export interface MissionStatusReader {
     read(scope: MissionScope): Promise<MissionStatus>;

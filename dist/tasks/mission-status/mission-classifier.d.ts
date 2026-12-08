@@ -2,6 +2,7 @@ import type { MergeDecision } from '../../pr/merge-policy/merge-policy.schema.js
 import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request-signals.schema.js';
 import { type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js';
 import type { DependencyPlan } from '../dependency-planner/dependency-planner.js';
+import type { MissionRun } from '../mission-run/mission-run.schema.js';
 import { type MissionStatus } from './mission-status.schema.js';
 type CrossEpicEdge = MissionStatus['crossEpicEdges'][number];
 export interface MissionTicket {
@@ -38,6 +39,8 @@ export interface MissionClassifierInput {
      * `unconfigured` when there is no host, so open tickets wait but `todo` ones may still start. Defaults to `available`.
      */
     prSignals?: PullRequestSignalsState;
+    /** The stored go-ahead and settled items of this mission in this checkout, when one was started. */
+    run?: MissionRun | null;
 }
 /**
  * Puts every ticket of a mission in exactly one bucket with one action and coded reasons.
@@ -47,12 +50,22 @@ export declare class MissionClassifier {
     private readonly statuses;
     constructor(props?: TicketStatusClassifierProps);
     classify(input: MissionClassifierInput): MissionStatus;
+    /**
+     * Keeps the bucket limit in the bucket's own order, preferring the items `next` counts, then other
+     * items `next` does not exclude, then excluded ones, so a truncated bucket never hides work `next` names.
+     */
+    private truncate;
+    /** A settled item holds while its ticket reports the action and pull request head it was settled at. */
+    private runView;
     private decide;
     /** Any human-cleared reason means a person decides; else any fixable reason means remediate; else waiting will clear it. */
     private actionFor;
     /** An open pull request beats a merged one, then the highest number wins; closed ones never count. */
     private pickPullRequest;
-    /** The earliest epic with a started-but-open ticket, else the first epic with an open ticket. */
+    /**
+     * The earliest epic with a started-but-open ticket, else the first epic with an open ticket. A started
+     * ticket counts wherever it is; with a subset, only a subset ticket can open a new epic.
+     */
     private epicInFlight;
     /** Tarjan's strongly connected components over blocked-by edges among open tickets; keeps real cycles only. */
     private cycles;

@@ -51,6 +51,35 @@ export declare const MissionReasonCodeSchema: z.ZodEnum<{
     "waiting-on-blocker": "waiting-on-blocker";
     "merged-pending-close": "merged-pending-close";
 }>;
+/** Most review logins a go-ahead trusts. */
+export declare const missionTrustedLoginLimit = 50;
+/** Most tickets a go-ahead's subset names. */
+export declare const missionSubsetLimit = 200;
+/** Most settled items a run keeps. */
+export declare const missionSettledLimit = 200;
+/** Longest settle reason, in characters. */
+export declare const missionSettleReasonLength = 500;
+export declare const MissionGoAheadSchema: z.ZodObject<{
+    givenAt: z.ZodString;
+    trustedLogins: z.ZodArray<z.ZodString>;
+    baseBranch: z.ZodNullable<z.ZodString>;
+    subset: z.ZodNullable<z.ZodArray<z.ZodString>>;
+}, z.core.$strip>;
+export declare const MissionSettledItemSchema: z.ZodObject<{
+    ticket: z.ZodString;
+    action: z.ZodEnum<{
+        merge: "merge";
+        none: "none";
+        human: "human";
+        start: "start";
+        remediate: "remediate";
+        close: "close";
+        wait: "wait";
+    }>;
+    headSha: z.ZodNullable<z.ZodString>;
+    reason: z.ZodString;
+    settledAt: z.ZodString;
+}, z.core.$strip>;
 export declare const MissionItemSchema: z.ZodObject<{
     ticket: z.ZodObject<{
         id: z.ZodString;
@@ -114,6 +143,10 @@ export declare const MissionItemSchema: z.ZodObject<{
         }>;
         detail: z.ZodString;
     }, z.core.$strip>>;
+    excludedBy: z.ZodNullable<z.ZodEnum<{
+        subset: "subset";
+        settled: "settled";
+    }>>;
 }, z.core.$strip>;
 export declare const MissionCrossEpicEdgeSchema: z.ZodObject<{
     ticket: z.ZodString;
@@ -121,6 +154,30 @@ export declare const MissionCrossEpicEdgeSchema: z.ZodObject<{
     blockedBy: z.ZodString;
     blockerEpic: z.ZodNullable<z.ZodString>;
     justification: z.ZodNullable<z.ZodString>;
+}, z.core.$strip>;
+export declare const MissionRunViewSchema: z.ZodObject<{
+    goAhead: z.ZodObject<{
+        givenAt: z.ZodString;
+        trustedLogins: z.ZodArray<z.ZodString>;
+        baseBranch: z.ZodNullable<z.ZodString>;
+        subset: z.ZodNullable<z.ZodArray<z.ZodString>>;
+    }, z.core.$strip>;
+    settled: z.ZodArray<z.ZodObject<{
+        ticket: z.ZodString;
+        action: z.ZodEnum<{
+            merge: "merge";
+            none: "none";
+            human: "human";
+            start: "start";
+            remediate: "remediate";
+            close: "close";
+            wait: "wait";
+        }>;
+        headSha: z.ZodNullable<z.ZodString>;
+        reason: z.ZodString;
+        settledAt: z.ZodString;
+        holds: z.ZodBoolean;
+    }, z.core.$strip>>;
 }, z.core.$strip>;
 export declare const MissionStatusSchema: z.ZodObject<{
     v: z.ZodLiteral<1>;
@@ -211,6 +268,10 @@ export declare const MissionStatusSchema: z.ZodObject<{
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
+        excludedBy: z.ZodNullable<z.ZodEnum<{
+            subset: "subset";
+            settled: "settled";
+        }>>;
     }, z.core.$strip>>;
     inFlight: z.ZodArray<z.ZodObject<{
         ticket: z.ZodObject<{
@@ -275,6 +336,10 @@ export declare const MissionStatusSchema: z.ZodObject<{
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
+        excludedBy: z.ZodNullable<z.ZodEnum<{
+            subset: "subset";
+            settled: "settled";
+        }>>;
     }, z.core.$strip>>;
     mergeable: z.ZodArray<z.ZodObject<{
         ticket: z.ZodObject<{
@@ -339,6 +404,10 @@ export declare const MissionStatusSchema: z.ZodObject<{
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
+        excludedBy: z.ZodNullable<z.ZodEnum<{
+            subset: "subset";
+            settled: "settled";
+        }>>;
     }, z.core.$strip>>;
     awaitingHuman: z.ZodArray<z.ZodObject<{
         ticket: z.ZodObject<{
@@ -403,6 +472,10 @@ export declare const MissionStatusSchema: z.ZodObject<{
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
+        excludedBy: z.ZodNullable<z.ZodEnum<{
+            subset: "subset";
+            settled: "settled";
+        }>>;
     }, z.core.$strip>>;
     blocked: z.ZodArray<z.ZodObject<{
         ticket: z.ZodObject<{
@@ -467,6 +540,10 @@ export declare const MissionStatusSchema: z.ZodObject<{
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
+        excludedBy: z.ZodNullable<z.ZodEnum<{
+            subset: "subset";
+            settled: "settled";
+        }>>;
     }, z.core.$strip>>;
     done: z.ZodArray<z.ZodObject<{
         ticket: z.ZodObject<{
@@ -531,6 +608,10 @@ export declare const MissionStatusSchema: z.ZodObject<{
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
+        excludedBy: z.ZodNullable<z.ZodEnum<{
+            subset: "subset";
+            settled: "settled";
+        }>>;
     }, z.core.$strip>>;
     cycles: z.ZodArray<z.ZodArray<z.ZodString>>;
     crossEpicEdges: z.ZodArray<z.ZodObject<{
@@ -541,8 +622,35 @@ export declare const MissionStatusSchema: z.ZodObject<{
         justification: z.ZodNullable<z.ZodString>;
     }, z.core.$strip>>;
     warnings: z.ZodArray<z.ZodString>;
+    run: z.ZodNullable<z.ZodObject<{
+        goAhead: z.ZodObject<{
+            givenAt: z.ZodString;
+            trustedLogins: z.ZodArray<z.ZodString>;
+            baseBranch: z.ZodNullable<z.ZodString>;
+            subset: z.ZodNullable<z.ZodArray<z.ZodString>>;
+        }, z.core.$strip>;
+        settled: z.ZodArray<z.ZodObject<{
+            ticket: z.ZodString;
+            action: z.ZodEnum<{
+                merge: "merge";
+                none: "none";
+                human: "human";
+                start: "start";
+                remediate: "remediate";
+                close: "close";
+                wait: "wait";
+            }>;
+            headSha: z.ZodNullable<z.ZodString>;
+            reason: z.ZodString;
+            settledAt: z.ZodString;
+            holds: z.ZodBoolean;
+        }, z.core.$strip>>;
+    }, z.core.$strip>>;
 }, z.core.$strip>;
 export type MissionAction = z.infer<typeof MissionActionSchema>;
 export type MissionReasonCode = z.infer<typeof MissionReasonCodeSchema>;
 export type MissionItem = z.infer<typeof MissionItemSchema>;
 export type MissionStatus = z.infer<typeof MissionStatusSchema>;
+export type MissionGoAhead = z.infer<typeof MissionGoAheadSchema>;
+export type MissionSettledItem = z.infer<typeof MissionSettledItemSchema>;
+export type MissionRunView = z.infer<typeof MissionRunViewSchema>;
