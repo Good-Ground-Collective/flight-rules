@@ -227,6 +227,26 @@ Degradation and normalizations:
   start (`attrs.order`, defaulting to 1), not from the source digits, so
   `1. a\n1. b` renumbers to `1. a\n2. b`.
 
+## Validation
+
+flight-rules validates a body written for an initiative, epic or ticket against the published schema,
+`@good-ground-collective/agentic-communication-standards/schemas/bodies/layered-body.v1.json`,
+through the validators of the same package. It judges the body as the markdown
+reads: a missing or empty required section, or a malformed LLM Context block,
+is a problem that names its section.
+
+- **On write**, `ticket`, `epic` and `initiative` `create` and `edit` reject a
+  body that fails, before any tracker call. The error names each failing
+  section. Technical designs are free-form and are never validated.
+- **On read**, `ticket`, `epic` and `initiative` `get` add
+  `bodyValidation: { format, ok, problems: [{ section, message }] }` to the
+  result and never fail. A node written before the format existed loads with
+  `ok: false` and its problems.
+- **`--skip-body-validation`** overrides the write check for a body that is
+  deliberately off-format, the way `--allow-local-paths` overrides the portable
+  context check. Fix the sections named in the error instead when the body is
+  meant to follow the format.
+
 ## Rules
 
 - **The Guided Walkthrough is a separate `<details>` block, not inside the YAML.**
@@ -243,3 +263,4 @@ Degradation and normalizations:
 - **A `Bug` ticket uses [the bug report format](./bug-report-format.md) instead of
   this one**, selected by the Jira issue type.
 - **Every reference is portable.** See [Portable context](#portable-context).
+- **The body is validated.** See [Validation](#validation).

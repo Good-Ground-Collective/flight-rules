@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { layeredBody } from "../../tasks/body-validation/__tests__/valid-bodies.js";
 import type { FlightRules } from "../../flight-rules/flight-rules.js";
 
 vi.mock("@octokit/rest", () => ({
@@ -89,7 +90,7 @@ describe("run", () => {
 
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const { run } = await import("../cli.js");
-    await run(["epic", "create", "--title", "T", "--body", "B"]);
+    await run(["epic", "create", "--title", "T", "--body", layeredBody("B")]);
 
     expect(output).toHaveBeenCalledWith(expect.stringContaining('"id":"1"') as string);
     output.mockRestore();

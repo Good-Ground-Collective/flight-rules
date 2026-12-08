@@ -5,6 +5,7 @@ import { CrossEpicEdgeFinder } from "../tasks/epic-boundary/epic-boundary.js";
 import { DependencyPlannerService } from "../tasks/dependency-planner/dependency-planner.js";
 import { ReviewPlanService } from "../tasks/review-plan/review-plan.js";
 import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
+import { bodyValidationGuard, type BodyValidation } from "../tasks/body-validation/body-validation.js";
 import { blobSectionSource, sectionSelector } from "../tasks/body-sections/body-sections.js";
 import {
   EpicSchema,
@@ -72,10 +73,20 @@ const missionStatusInput = z.strictObject({
   scope: z.enum(["epic", "initiative"]),
   id: z.string().min(1),
 });
-const ticketResult = TicketSchema.passthrough();
-const epicResult = EpicSchema.extend({ childIssues: z.array(ticketResult) }).passthrough();
+const bodyValidationResult = z.object({
+  format: z.enum(["layered-body", "bug-report"]),
+  ok: z.boolean(),
+  problems: z.array(z.object({ section: z.string(), message: z.string() })),
+});
+const withBodyValidation = { bodyValidation: bodyValidationResult.optional() };
+const ticketResult = TicketSchema.extend(withBodyValidation).passthrough();
+const epicResult = EpicSchema.extend({
+  childIssues: z.array(ticketResult),
+  ...withBodyValidation,
+}).passthrough();
 const initiativeResult = InitiativeSchema.extend({
   epics: z.array(z.object({ id: z.string(), title: z.string() }).passthrough()),
+  ...withBodyValidation,
 }).passthrough();
 const tddResult = TechnicalDesignSchema.passthrough();
 const sectionResult = z.object({
@@ -173,7 +184,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         ["epic", "get"],
         entityInput,
         epicResult,
-        ({ id }) => this.props.getTracker().getEpic(id),
+        ({ id }) => this.getEpic(id),
       ),
       this.descriptor(
         "initiative-get",
@@ -182,7 +193,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         ["initiative", "get"],
         entityInput,
         initiativeResult,
-        ({ id }) => this.props.getTracker().getInitiative(id),
+        ({ id }) => this.getInitiative(id),
       ),
       this.descriptor(
         "epic-plan",
@@ -261,17 +272,34 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
 
   private async getTicket(input: z.infer<typeof ticketInput>) {
     const ticket = await this.props.getTracker().getTicket(input.id);
-    if (input.section === undefined) return ticket;
     const format = bodyFormatDetector.detect({
       body: ticket.body,
       metadata: ticket.metadata,
       issueType: ticket.issueType,
     });
+    if (input.section === undefined) {
+      return { ...ticket, bodyValidation: bodyValidationGuard.validate(ticket.body, format) };
+    }
     return sectionSelector.select(
       input.id,
       blobSectionSource.read({ body: ticket.body, format }),
       input.section,
     );
+  }
+
+  /** A read reports the body's problems and never fails on them: tickets that predate the formats must still load. */
+  private async getEpic(id: string) {
+    const epic = await this.props.getTracker().getEpic(id);
+    return { ...epic, bodyValidation: this.layeredValidation(epic.body) };
+  }
+
+  private async getInitiative(id: string) {
+    const initiative = await this.props.getTracker().getInitiative(id);
+    return { ...initiative, bodyValidation: this.layeredValidation(initiative.body) };
+  }
+
+  private layeredValidation(body: string): BodyValidation {
+    return bodyValidationGuard.validate(body, "layered-body");
   }
 
   private async planEpic(id: string) {

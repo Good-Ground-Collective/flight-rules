@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CommanderError } from "commander";
 import type { TaskTracker, Initiative, Epic, Ticket } from "../../../task-tracker/task-tracker.js";
 import type { PullRequestHost, OpenPullRequest } from "../../../../pr/pull-request-host/pull-request-host.js";
+import { layeredBody } from "../../../body-validation/__tests__/valid-bodies.js";
 import { createInitiativeCommand } from "../command.js";
 
 const mockInitiative: Initiative = {
@@ -81,10 +82,10 @@ describe("initiative command", () => {
   it('calls createInitiative and prints JSON for "create"', async () => {
     const tracker = makeTracker();
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    await run(tracker, ["create", "--title", "Q3 Platform", "--body", "The big push"]);
+    await run(tracker, ["create", "--title", "Q3 Platform", "--body", layeredBody("The big push")]);
     expect(tracker.createInitiative).toHaveBeenCalledWith({
       title: "Q3 Platform",
-      body: "The big push",
+      body: layeredBody("The big push"),
     });
     expect(output).toHaveBeenCalledWith(JSON.stringify(mockInitiative) + "\n");
     output.mockRestore();
@@ -103,16 +104,20 @@ describe("initiative command", () => {
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await run(tracker, ["get", "7"]);
     expect(tracker.getInitiative).toHaveBeenCalledWith("7");
-    expect(output).toHaveBeenCalledWith(JSON.stringify(mockInitiative) + "\n");
+    const printed = JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+    expect(printed).toMatchObject({
+      ...mockInitiative,
+      bodyValidation: { format: "layered-body", ok: false },
+    });
     output.mockRestore();
   });
 
   it('calls updateInitiativeDescription and prints JSON for "edit"', async () => {
     const tracker = makeTracker()
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
-    await run(tracker, ['edit', '7', '--body', 'Rewritten body', '--title', 'New Title'])
+    await run(tracker, ['edit', '7', '--body', layeredBody('Rewritten body'), '--title', 'New Title'])
     expect(tracker.updateInitiativeDescription).toHaveBeenCalledWith('7', {
-      body: 'Rewritten body',
+      body: layeredBody('Rewritten body'),
       title: 'New Title',
     })
     expect(output).toHaveBeenCalledWith(JSON.stringify(mockInitiative) + '\n')

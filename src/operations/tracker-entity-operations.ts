@@ -8,6 +8,9 @@ import {
   TechnicalDesignAttachmentUploader,
   TrackerEvidenceService,
 } from "../tasks/evidence/evidence.js";
+import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
+import { bodyValidationGuard } from "../tasks/body-validation/body-validation.js";
+import type { BodyFormat } from "../tasks/body-sections/body-sections.js";
 import { portableContextGuard } from "../tasks/portable-context/portable-context.js";
 import {
   CreateEpicInputSchema,
@@ -24,6 +27,7 @@ import {
   UpdateInitiativeInputSchema,
   UpdateTechnicalDesignInputSchema,
   UpdateTicketInputSchema,
+  type EntityMetadata,
   type TaskTracker,
   TaskTrackerPartialWriteError,
 } from "../tasks/task-tracker/task-tracker.js";
@@ -48,6 +52,7 @@ const createEpicInput = z
     ...CreateEpicInputSchema.shape,
     labels: labelsSchema,
     allowLocalPaths: z.boolean().default(false),
+    skipBodyValidation: z.boolean().default(false),
   })
   .strict();
 const updateEpicInput = z
@@ -55,19 +60,23 @@ const updateEpicInput = z
     ...UpdateEpicInputSchema.shape,
     labels: labelListSchema.optional(),
     allowLocalPaths: z.boolean().default(false),
+    skipBodyValidation: z.boolean().default(false),
   })
   .strict();
 const createInitiativeInput = CreateInitiativeInputSchema.extend({
   allowLocalPaths: z.boolean().default(false),
+  skipBodyValidation: z.boolean().default(false),
 }).strict();
 const updateInitiativeInput = UpdateInitiativeInputSchema.extend({
   allowLocalPaths: z.boolean().default(false),
+  skipBodyValidation: z.boolean().default(false),
 }).strict();
 const createTicketInput = z
   .object({
     ...CreateTicketInputSchema.shape,
     labels: labelsSchema,
     allowLocalPaths: z.boolean().default(false),
+    skipBodyValidation: z.boolean().default(false),
   })
   .strict();
 const updateTicketInput = z
@@ -75,6 +84,7 @@ const updateTicketInput = z
     ...UpdateTicketInputSchema.shape,
     labels: labelListSchema.optional(),
     allowLocalPaths: z.boolean().default(false),
+    skipBodyValidation: z.boolean().default(false),
     attach: z.array(z.string().min(1)).default([]),
   })
   .strict();
@@ -276,6 +286,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
 
   private async createEpic(input: z.infer<typeof createEpicInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
+    this.assertBodyFormat(input.body, input.skipBodyValidation);
     const fields = CreateEpicInputSchema.parse(input);
     try {
       return await this.props.getTracker().createEpic(fields);
@@ -291,6 +302,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
 
   private async editEpic(id: string, input: z.infer<typeof updateEpicInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
+    this.assertBodyFormat(input.body, input.skipBodyValidation);
     const fields = UpdateEpicInputSchema.parse(input);
     try {
       return await this.props.getTracker().updateEpicDescription(id, fields);
@@ -310,6 +322,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
 
   private async createInitiative(input: z.infer<typeof createInitiativeInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
+    this.assertBodyFormat(input.body, input.skipBodyValidation);
     const fields = CreateInitiativeInputSchema.parse(input);
     try {
       return await this.props.getTracker().createInitiative(fields);
@@ -325,6 +338,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
 
   private async editInitiative(id: string, input: z.infer<typeof updateInitiativeInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
+    this.assertBodyFormat(input.body, input.skipBodyValidation);
     const fields = UpdateInitiativeInputSchema.parse(input);
     try {
       return await this.props.getTracker().updateInitiativeDescription(id, fields);
@@ -344,6 +358,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
 
   private async createTicket(input: z.infer<typeof createTicketInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
+    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body, input.metadata));
     const fields = CreateTicketInputSchema.parse(input);
     try {
       return await this.props.getTracker().createTicket(fields);
@@ -358,6 +373,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   }
 
   private async editTicket(id: string, input: z.infer<typeof updateTicketInput>) {
+    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body));
     const specs = input.attach;
     const safeSpecs = specs.map((spec) => {
       const parsed = AttachmentSpecSchema.parse(spec);
@@ -547,6 +563,19 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         message: cause instanceof Error ? cause.message : String(cause),
       },
     };
+  }
+
+  /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
+  private ticketBodyFormat(body: string, metadata: EntityMetadata = {}): BodyFormat {
+    return bodyFormatDetector.detect({ body, metadata });
+  }
+
+  private assertBodyFormat(
+    body: string,
+    skipBodyValidation = false,
+    format: BodyFormat = "layered-body",
+  ): void {
+    bodyValidationGuard.assertValid(body, { format, skipBodyValidation });
   }
 
   private assertPortable(body: string, allowLocalPaths = false): void {

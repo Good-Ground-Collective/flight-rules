@@ -21,6 +21,7 @@ type CreateEpicOptions = {
   bodyFile?: string;
   labels?: string;
   allowLocalPaths?: boolean;
+  skipBodyValidation?: boolean;
 };
 
 type EditEpicOptions = {
@@ -29,6 +30,7 @@ type EditEpicOptions = {
   title?: string;
   labels?: string;
   allowLocalPaths?: boolean;
+  skipBodyValidation?: boolean;
 };
 
 export function createEpicCommand(
@@ -64,6 +66,10 @@ export function createEpicCommand(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
     )
+    .option(
+      "--skip-body-validation",
+      "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
+    )
     .action(async (opts: CreateEpicOptions) => {
       const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
       const result = await operations.invoke(
@@ -73,6 +79,7 @@ export function createEpicCommand(
           body,
           labels: opts.labels !== undefined ? opts.labels.split(",") : [],
           allowLocalPaths: opts.allowLocalPaths ?? false,
+          skipBodyValidation: opts.skipBodyValidation ?? false,
         },
         z.unknown(),
       );
@@ -91,6 +98,10 @@ export function createEpicCommand(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
     )
+    .option(
+      "--skip-body-validation",
+      "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
+    )
     .action(async (id: string, opts: EditEpicOptions) => {
       const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
       const result = await operations.invoke(
@@ -101,6 +112,7 @@ export function createEpicCommand(
           ...(opts.title !== undefined ? { title: opts.title } : {}),
           ...(opts.labels !== undefined ? { labels: opts.labels.split(",") } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
+          skipBodyValidation: opts.skipBodyValidation ?? false,
         },
         z.unknown(),
       );

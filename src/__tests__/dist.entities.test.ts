@@ -66,9 +66,10 @@ describe("packaged tracker entity composition", () => {
             };
           }
           const id = backend === 'github' || route === 'tdd-create' ? '901' : 'PROJ-901';
+          const skip = route === 'tdd-create' ? {} : { skipBodyValidation: true };
           const input = route.endsWith('-edit')
-            ? { id, body: 'Portable body' }
-            : { title: 'Created once', body: 'Portable body', ...(route === 'ticket-create' || route === 'tdd-create' ? { epicId: backend === 'github' ? '77' : 'PROJ-77' } : {}) };
+            ? { id, body: 'Portable body', ...skip }
+            : { title: 'Created once', body: 'Portable body', ...skip, ...(route === 'ticket-create' || route === 'tdd-create' ? { epicId: backend === 'github' ? '77' : 'PROJ-77' } : {}) };
           const registry = new DefaultTrackerEntityOperations({ cwd: process.cwd(), getTracker: () => tracker })
             .registry(new LaunchOperationAccessPolicy({ allowedOperationIds: [route] }));
           results.push({ backend, route, id, calls, result: await registry.invoke(route, input) });
