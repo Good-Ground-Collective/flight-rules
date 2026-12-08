@@ -88,9 +88,10 @@ flight-rules check --workflow orchestrate
 Confirm the working tree is clean (`git status --porcelain` is empty; read-only `git` is
 fine). Confirm `repo` is in config.
 
-**Pick the base branch.** Keep the current branch. Every ticket branches from it. If it
-is not the repo's default branch, say so and confirm before continuing. It is stored with
-the go-ahead in step 3.
+**Pick the base branch.** Keep the current branch. Every ticket branches from it. It is
+stored with the go-ahead in step 3. If it is not the repo's default branch, say so and
+confirm it as part of that go-ahead, not before. A resumed run already has an approved base
+branch in `run.goAhead.baseBranch`, so it never asks about the base again.
 
 Read the merge policy rules from `flight-rules doc merge-policy`. Check a pull request's
 decision with:
@@ -132,7 +133,8 @@ breakdown bug: stop, show it, and send the user to `/break-down-work`. Every
 
 Ask for **one go-ahead covering the whole scope**. Name the review logins whose threads
 `remediate-review` may fix: the policy's `reviewer` from `pr merge-status`, plus any the user
-adds. Only the logins the user confirms here count as trusted. It covers every build, remediation,
+adds. Only the logins the user confirms here count as trusted. Name the base branch from
+step 2. It covers every build, remediation,
 merge and close until the mission completes. Past five startable tickets, make the cost
 explicit. Each ticket runs an implement/verify loop of up to three iterations with two
 agents per iteration. The transcript accumulates in this session. Offer to work a subset.
