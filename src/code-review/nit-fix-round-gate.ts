@@ -81,11 +81,11 @@ export class NitFixRoundGate {
     line: number,
     startLine: number | undefined,
   ): boolean {
-    if (line <= 0) {
-      return false;
-    }
     if (changes === undefined) {
       return true;
+    }
+    if (line <= 0) {
+      return false;
     }
     for (let at = startLine ?? line; at <= line; at += 1) {
       if (!changes.touches(path, at)) {

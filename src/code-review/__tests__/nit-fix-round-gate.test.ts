@@ -99,6 +99,8 @@ describe("NitFixRoundGate", () => {
   it("drops nothing when capped without a diff", () => {
     const options = { approvedWithNitpicks: false, rounds: 1 };
     expect(gate.classify(makeFinding({ line: 10 }), options)).toBe("post-non-blocking");
+    expect(gate.classify(makeFinding({ line: 0 }), options)).toBe("post-non-blocking");
+    expect(gate.classify(makeNote({ line: 0 }), options)).toBe("post-non-blocking");
     expect(gate.classify(makeFinding({ line: 10, severity: "critical" }), options)).toBe("block");
   });
   it("parses the persisted state", () => {
