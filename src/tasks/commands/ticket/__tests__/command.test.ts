@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CommanderError } from "commander";
 import type { Comment, TaskTracker, Ticket } from "../../../task-tracker/task-tracker.js";
+import { layeredBody } from "../../../body-validation/__tests__/valid-bodies.js";
 import { createTicketCommand } from "../command.js";
 
 vi.mock("node:fs", () => ({
@@ -75,10 +76,10 @@ describe("ticket command", () => {
   it('calls createTicket and prints JSON for "create"', async () => {
     const tracker = makeTracker();
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    await run(tracker, ["create", "--title", "Fix login", "--body", "Details", "--epic-id", "42"]);
+    await run(tracker, ["create", "--title", "Fix login", "--body", layeredBody("Details"), "--epic-id", "42"]);
     expect(tracker.createTicket).toHaveBeenCalledWith({
       title: "Fix login",
-      body: "Details",
+      body: layeredBody("Details"),
       epicId: "42",
       labels: [],
     });
@@ -94,7 +95,7 @@ describe("ticket command", () => {
       "--title",
       "T",
       "--body",
-      "B",
+      layeredBody("B"),
       "--epic-id",
       "1",
       "--assignee",
@@ -102,7 +103,7 @@ describe("ticket command", () => {
     ]);
     expect(tracker.createTicket).toHaveBeenCalledWith({
       title: "T",
-      body: "B",
+      body: layeredBody("B"),
       epicId: "1",
       labels: [],
       assignee: "alice",
@@ -126,12 +127,12 @@ describe("ticket command", () => {
       "--title",
       "T",
       "--body",
-      "Fix the ~/.zshrc parser",
+      layeredBody("Fix the ~/.zshrc parser"),
       "--allow-local-paths",
     ]);
     expect(tracker.createTicket).toHaveBeenCalledWith({
       title: "T",
-      body: "Fix the ~/.zshrc parser",
+      body: layeredBody("Fix the ~/.zshrc parser"),
       labels: [],
     });
     output.mockRestore();
@@ -140,7 +141,7 @@ describe("ticket command", () => {
   it('rejects "edit" when the body references a machine-local path', async () => {
     const tracker = makeTracker();
     await expect(
-      run(tracker, ["edit", "7", "--body", "See /Users/dev/specs/x.md"]),
+      run(tracker, ["edit", "7", "--body", layeredBody("See /Users/dev/specs/x.md")]),
     ).rejects.toThrow("references files on this machine");
     expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
   });
@@ -156,8 +157,8 @@ describe("ticket command", () => {
   it('calls updateTicketDescription and prints JSON for "edit"', async () => {
     const tracker = makeTracker();
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    await run(tracker, ["edit", "7", "--body", "Rewritten body"]);
-    expect(tracker.updateTicketDescription).toHaveBeenCalledWith("7", { body: "Rewritten body" });
+    await run(tracker, ["edit", "7", "--body", layeredBody("Rewritten body")]);
+    expect(tracker.updateTicketDescription).toHaveBeenCalledWith("7", { body: layeredBody("Rewritten body") });
     expect(output).toHaveBeenCalledWith(JSON.stringify(mockTicket) + "\n");
     output.mockRestore();
   });
@@ -165,9 +166,9 @@ describe("ticket command", () => {
   it('passes --title and comma-split --labels through "edit"', async () => {
     const tracker = makeTracker();
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    await run(tracker, ["edit", "7", "--body", "B", "--title", "New Title", "--labels", "bug,ui"]);
+    await run(tracker, ["edit", "7", "--body", layeredBody("B"), "--title", "New Title", "--labels", "bug,ui"]);
     expect(tracker.updateTicketDescription).toHaveBeenCalledWith("7", {
-      body: "B",
+      body: layeredBody("B"),
       title: "New Title",
       labels: ["bug", "ui"],
     });
@@ -196,13 +197,13 @@ describe("ticket command", () => {
       "edit",
       "7",
       "--body",
-      "![shot](./before.png)",
+      `${layeredBody("Shot")}\n![shot](./before.png)`,
       "--attach",
       "./before.png",
     ]);
     expect(calls).toEqual(["attach", "edit"]);
     expect(tracker.updateTicketDescription).toHaveBeenCalledWith("7", {
-      body: "![shot](attachment:before.png)",
+      body: `${layeredBody("Shot")}\n![shot](attachment:before.png)`,
     });
     output.mockRestore();
   });
@@ -357,6 +358,47 @@ describe("ticket command", () => {
     output.mockRestore();
   });
 
+  it('returns a ticket whose body has no recognised sections with bodyValidation.ok false, without throwing', async () => {
+    const tracker = makeTracker();
+    vi.mocked(tracker.getTicket).mockResolvedValue({ ...mockTicket, body: "Plain prose from before the formats.\n" });
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["get", "7"]);
+    const printed = JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+    expect(printed).toMatchObject({ id: "7", body: "Plain prose from before the formats.\n" });
+    expect(printed.bodyValidation).toEqual({
+      format: "layered-body",
+      ok: false,
+      problems: [
+        { section: "problemStatement", message: expect.any(String) },
+        { section: "solution", message: expect.any(String) },
+        { section: "acceptanceCriteria", message: expect.any(String) },
+      ],
+    });
+    output.mockRestore();
+  });
+
+  it("reports a bug-typed ticket against the bug report format on read", async () => {
+    const tracker = makeTracker();
+    vi.mocked(tracker.getTicket).mockResolvedValue({ ...mockTicket, issueType: "Bug", body: "Plain prose.\n" });
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["get", "7"]);
+    const printed = JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+    expect(printed.bodyValidation).toMatchObject({ format: "bug-report", ok: false });
+    output.mockRestore();
+  });
+
+  it('passes --skip-body-validation through on "create"', async () => {
+    const tracker = makeTracker();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await expect(run(tracker, ["create", "--title", "T", "--body", "Prose only"])).rejects.toThrow(
+      "acceptanceCriteria",
+    );
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+    await run(tracker, ["create", "--title", "T", "--body", "Prose only", "--skip-body-validation"]);
+    expect(tracker.createTicket).toHaveBeenCalledOnce();
+    output.mockRestore();
+  });
+
   it('rejects "get --section" with an unknown section name listing every valid slug', async () => {
     const tracker = makeTracker();
     await expect(run(tracker, ["get", "7", "--section", "bogus"])).rejects.toThrow(
@@ -370,8 +412,12 @@ describe("ticket command", () => {
   it("creates a standalone ticket when --epic-id is omitted", async () => {
     const tracker = makeTracker();
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    await run(tracker, ["create", "--title", "T", "--body", "B"]);
-    expect(tracker.createTicket).toHaveBeenCalledWith({ title: "T", body: "B", labels: [] });
+    await run(tracker, ["create", "--title", "T", "--body", layeredBody("B")]);
+    expect(tracker.createTicket).toHaveBeenCalledWith({
+      title: "T",
+      body: layeredBody("B"),
+      labels: [],
+    });
     expect(vi.mocked(tracker.createTicket).mock.calls[0]?.[0]).not.toHaveProperty("epicId");
     expect(output).toHaveBeenCalledWith(JSON.stringify(mockTicket) + "\n");
     output.mockRestore();
@@ -571,7 +617,7 @@ describe("ticket comment command", () => {
   const mockComment: Comment = {
     id: "c1",
     body: "hello",
-    author: "SethAngell",
+    author: "alice",
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
   };

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { CommanderError } from 'commander'
 import type { TaskTracker, Epic, Ticket } from '../../../task-tracker/task-tracker.js'
 import type { PullRequestHost, OpenPullRequest } from '../../../../pr/pull-request-host/pull-request-host.js'
+import { layeredBody } from '../../../body-validation/__tests__/valid-bodies.js'
 import { createEpicCommand } from '../command.js'
 
 const mockEpic: Epic = {
@@ -92,8 +93,12 @@ describe('epic command', () => {
   it('calls createEpic and prints JSON for "create"', async () => {
     const tracker = makeTracker()
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
-    await run(tracker, ['create', '--title', 'My Epic', '--body', 'Epic body'])
-    expect(tracker.createEpic).toHaveBeenCalledWith({ title: 'My Epic', body: 'Epic body', labels: [] })
+    await run(tracker, ['create', '--title', 'My Epic', '--body', layeredBody('Epic body')])
+    expect(tracker.createEpic).toHaveBeenCalledWith({
+      title: 'My Epic',
+      body: layeredBody('Epic body'),
+      labels: [],
+    })
     expect(output).toHaveBeenCalledWith(JSON.stringify(mockEpic) + '\n')
     output.mockRestore()
   })
@@ -101,8 +106,8 @@ describe('epic command', () => {
   it('splits --labels on comma', async () => {
     const tracker = makeTracker()
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
-    await run(tracker, ['create', '--title', 'T', '--body', 'B', '--labels', 'bug,feature'])
-    expect(tracker.createEpic).toHaveBeenCalledWith({ title: 'T', body: 'B', labels: ['bug', 'feature'] })
+    await run(tracker, ['create', '--title', 'T', '--body', layeredBody('B'), '--labels', 'bug,feature'])
+    expect(tracker.createEpic).toHaveBeenCalledWith({ title: 'T', body: layeredBody('B'), labels: ['bug', 'feature'] })
     output.mockRestore()
   })
 
@@ -128,8 +133,8 @@ describe('epic command', () => {
   it('calls updateEpicDescription and prints JSON for "edit"', async () => {
     const tracker = makeTracker()
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
-    await run(tracker, ['edit', '42', '--body', 'Rewritten body'])
-    expect(tracker.updateEpicDescription).toHaveBeenCalledWith('42', { body: 'Rewritten body' })
+    await run(tracker, ['edit', '42', '--body', layeredBody('Rewritten body')])
+    expect(tracker.updateEpicDescription).toHaveBeenCalledWith('42', { body: layeredBody('Rewritten body') })
     expect(output).toHaveBeenCalledWith(JSON.stringify(mockEpic) + '\n')
     output.mockRestore()
   })
@@ -137,9 +142,9 @@ describe('epic command', () => {
   it('passes --title and comma-split --labels through "edit"', async () => {
     const tracker = makeTracker()
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
-    await run(tracker, ['edit', '42', '--body', 'B', '--title', 'New Title', '--labels', 'bug,ui'])
+    await run(tracker, ['edit', '42', '--body', layeredBody('B'), '--title', 'New Title', '--labels', 'bug,ui'])
     expect(tracker.updateEpicDescription).toHaveBeenCalledWith('42', {
-      body: 'B',
+      body: layeredBody('B'),
       title: 'New Title',
       labels: ['bug', 'ui'],
     })
@@ -157,7 +162,13 @@ describe('epic command', () => {
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     await run(tracker, ['get', '42'])
     expect(tracker.getEpic).toHaveBeenCalledWith('42')
-    expect(output).toHaveBeenCalledWith(JSON.stringify(mockEpic) + '\n')
+    const printed = JSON.parse(String(output.mock.calls.at(-1)?.[0]))
+    expect(printed).toMatchObject({ ...mockEpic, bodyValidation: { format: 'layered-body', ok: false } })
+    expect(printed.bodyValidation.problems.map((problem: { section: string }) => problem.section)).toEqual([
+      'problemStatement',
+      'solution',
+      'acceptanceCriteria',
+    ])
     output.mockRestore()
   })
 

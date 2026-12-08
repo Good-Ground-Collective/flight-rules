@@ -20,12 +20,14 @@ type CreateInitiativeOptions = {
   body?: string;
   bodyFile?: string;
   allowLocalPaths?: boolean;
+  skipBodyValidation?: boolean;
 };
 type EditInitiativeOptions = {
   body?: string;
   bodyFile?: string;
   title?: string;
   allowLocalPaths?: boolean;
+  skipBodyValidation?: boolean;
 };
 
 export function createInitiativeCommand(
@@ -60,6 +62,10 @@ export function createInitiativeCommand(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
     )
+    .option(
+      "--skip-body-validation",
+      "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
+    )
     .action(async (opts: CreateInitiativeOptions) => {
       const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
       const result = await operations.invoke(
@@ -68,6 +74,7 @@ export function createInitiativeCommand(
           title: opts.title,
           body,
           allowLocalPaths: opts.allowLocalPaths ?? false,
+          skipBodyValidation: opts.skipBodyValidation ?? false,
         },
         z.unknown(),
       );
@@ -85,6 +92,10 @@ export function createInitiativeCommand(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
     )
+    .option(
+      "--skip-body-validation",
+      "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
+    )
     .action(async (id: string, opts: EditInitiativeOptions) => {
       const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
       const result = await operations.invoke(
@@ -94,6 +105,7 @@ export function createInitiativeCommand(
           body,
           ...(opts.title !== undefined ? { title: opts.title } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
+          skipBodyValidation: opts.skipBodyValidation ?? false,
         },
         z.unknown(),
       );

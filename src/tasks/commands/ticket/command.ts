@@ -18,6 +18,7 @@ type CreateTicketOptions = {
   labels?: string;
   assignee?: string;
   allowLocalPaths?: boolean;
+  skipBodyValidation?: boolean;
 };
 
 type EditTicketOptions = {
@@ -27,6 +28,7 @@ type EditTicketOptions = {
   labels?: string;
   attach: string[];
   allowLocalPaths?: boolean;
+  skipBodyValidation?: boolean;
 };
 
 export function createTicketCommand(
@@ -57,6 +59,10 @@ export function createTicketCommand(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
     )
+    .option(
+      "--skip-body-validation",
+      "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
+    )
     .action(async (opts: CreateTicketOptions) => {
       const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
       const result = await operations.invoke(
@@ -68,6 +74,7 @@ export function createTicketCommand(
           ...(opts.epicId !== undefined ? { epicId: opts.epicId } : {}),
           ...(opts.assignee !== undefined ? { assignee: opts.assignee } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
+          skipBodyValidation: opts.skipBodyValidation ?? false,
         },
         z.unknown(),
       );
@@ -87,6 +94,10 @@ export function createTicketCommand(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
     )
+    .option(
+      "--skip-body-validation",
+      "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
+    )
     .action(async (id: string, opts: EditTicketOptions) => {
       const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
       const result = await operations.invoke(
@@ -98,6 +109,7 @@ export function createTicketCommand(
           ...(opts.labels !== undefined ? { labels: opts.labels.split(",") } : {}),
           attach: opts.attach,
           allowLocalPaths: opts.allowLocalPaths ?? false,
+          skipBodyValidation: opts.skipBodyValidation ?? false,
         },
         z.unknown(),
       );

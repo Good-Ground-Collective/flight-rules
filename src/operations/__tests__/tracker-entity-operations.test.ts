@@ -9,6 +9,7 @@ import { createTddCommand } from "../../tasks/commands/tdd/command.js";
 import { createTicketCommand } from "../../tasks/commands/ticket/command.js";
 import type { TaskTracker } from "../../tasks/task-tracker/task-tracker.js";
 import { TaskTrackerPartialWriteError } from "../../tasks/task-tracker/task-tracker.js";
+import { bugReportBody, layeredBody } from "../../tasks/body-validation/__tests__/valid-bodies.js";
 import { LaunchOperationAccessPolicy } from "../operation-registry.js";
 import { DefaultTrackerEntityOperations } from "../tracker-entity-operations.js";
 
@@ -170,14 +171,14 @@ describe("tracker entity operations", () => {
   it.each([
     {
       id: "epic-create",
-      input: { title: "A portable epic", body: "Epic body", labels: [" epic ", "epic", " "] },
+      input: { title: "A portable epic", body: layeredBody("Epic body"), labels: [" epic ", "epic", " "] },
       args: [
         "epic",
         "create",
         "--title",
         "A portable epic",
         "--body",
-        "Epic body",
+        layeredBody("Epic body"),
         "--labels",
         " epic ,epic, ",
       ],
@@ -185,8 +186,8 @@ describe("tracker entity operations", () => {
     },
     {
       id: "epic-edit",
-      input: { id: "EPIC-1", body: "Revised epic", title: "Renamed" },
-      args: ["epic", "edit", "EPIC-1", "--body", "Revised epic", "--title", "Renamed"],
+      input: { id: "EPIC-1", body: layeredBody("Revised epic"), title: "Renamed" },
+      args: ["epic", "edit", "EPIC-1", "--body", layeredBody("Revised epic"), "--title", "Renamed"],
       result: epic,
     },
     {
@@ -197,21 +198,21 @@ describe("tracker entity operations", () => {
     },
     {
       id: "initiative-create",
-      input: { title: "Initiative", body: "Initiative body" },
-      args: ["initiative", "create", "--title", "Initiative", "--body", "Initiative body"],
+      input: { title: "Initiative", body: layeredBody("Initiative body") },
+      args: ["initiative", "create", "--title", "Initiative", "--body", layeredBody("Initiative body")],
       result: initiative,
     },
     {
       id: "initiative-edit",
-      input: { id: "INIT-1", body: "Updated initiative", title: "Updated" },
-      args: ["initiative", "edit", "INIT-1", "--body", "Updated initiative", "--title", "Updated"],
+      input: { id: "INIT-1", body: layeredBody("Updated initiative"), title: "Updated" },
+      args: ["initiative", "edit", "INIT-1", "--body", layeredBody("Updated initiative"), "--title", "Updated"],
       result: initiative,
     },
     {
       id: "ticket-create",
       input: {
         title: "Ticket",
-        body: "Ticket body",
+        body: layeredBody("Ticket body"),
         epicId: "EPIC-1",
         labels: [" bug ", "feature"],
         assignee: "alice",
@@ -222,7 +223,7 @@ describe("tracker entity operations", () => {
         "--title",
         "Ticket",
         "--body",
-        "Ticket body",
+        layeredBody("Ticket body"),
         "--epic-id",
         "EPIC-1",
         "--labels",
@@ -234,8 +235,8 @@ describe("tracker entity operations", () => {
     },
     {
       id: "ticket-edit",
-      input: { id: "TICKET-1", body: "Edited ticket" },
-      args: ["ticket", "edit", "TICKET-1", "--body", "Edited ticket"],
+      input: { id: "TICKET-1", body: layeredBody("Edited ticket") },
+      args: ["ticket", "edit", "TICKET-1", "--body", layeredBody("Edited ticket")],
       result: ticket,
     },
     {
@@ -328,7 +329,7 @@ describe("tracker entity operations", () => {
     await expect(
       registry.invoke("ticket-edit", {
         id: "TICKET-1",
-        body: "No attachment marker yet",
+        body: layeredBody("No attachment marker yet"),
         attach: [escape],
       }),
     ).resolves.toMatchObject({
@@ -352,13 +353,13 @@ describe("tracker entity operations", () => {
     await expect(
       registry.invoke("ticket-edit", {
         id: "TICKET-1",
-        body: `![proof](${image})`,
+        body: `${layeredBody("Proof")}\n![proof](${image})`,
         attach: [image],
       }),
     ).resolves.toMatchObject({ status: "success" });
     expect(tracker.addAttachment).toHaveBeenCalledOnce();
     expect(tracker.updateTicketDescription).toHaveBeenCalledWith("TICKET-1", {
-      body: "![proof](attachment:proof.png)",
+      body: `${layeredBody("Proof")}\n![proof](attachment:proof.png)`,
     });
   });
 
@@ -375,7 +376,7 @@ describe("tracker entity operations", () => {
     await expect(
       registry.invoke("ticket-edit", {
         id: "TICKET-1",
-        body: "Unrelated context: /Users/alice/private/notes.md",
+        body: layeredBody("Unrelated context: /Users/alice/private/notes.md"),
         attach: [image],
       }),
     ).resolves.toMatchObject({
@@ -400,7 +401,7 @@ describe("tracker entity operations", () => {
     await expect(
       registry.invoke("ticket-edit", {
         id: "TICKET-1",
-        body: `![proof](${unrelated})`,
+        body: `${layeredBody("Proof")}\n![proof](${unrelated})`,
         attach: [attachment],
       }),
     ).resolves.toMatchObject({
@@ -425,13 +426,13 @@ describe("tracker entity operations", () => {
     }).registry(new LaunchOperationAccessPolicy({ allowedEffects: ["write", "network"] }));
 
     await expect(
-      registry.invoke("ticket-edit", { id: "TICKET-1", body: "Evidence", attach: [image] }),
+      registry.invoke("ticket-edit", { id: "TICKET-1", body: layeredBody("Evidence"), attach: [image] }),
     ).resolves.toEqual({
       status: "partial",
       data: {
         id: "TICKET-1",
         attachments: [{ id: "ATT-1", filename: "proof.png", mimeType: "image/png" }],
-        body: "Evidence\n\n![proof.png](attachment:proof.png)",
+        body: `${layeredBody("Evidence")}\n\n![proof.png](attachment:proof.png)`,
       },
       error: { name: "Error", message: "tracker write failed" },
     });
@@ -455,7 +456,7 @@ describe("tracker entity operations", () => {
     await expect(
       registry.invoke("ticket-create", {
         title: "Created once",
-        body: "Portable body",
+        body: layeredBody("Portable body"),
         epicId: "EPIC-77",
       }),
     ).resolves.toEqual({
@@ -475,8 +476,8 @@ describe("tracker entity operations", () => {
           .mockRejectedValueOnce(
             new TaskTrackerPartialWriteError({ id: "EPIC-901", cause: new Error("read failed") }),
           ),
-      input: { title: "Created epic", body: "Body" },
-      data: { id: "EPIC-901", title: "Created epic", body: "Body" },
+      input: { title: "Created epic", body: layeredBody("Body") },
+      data: { id: "EPIC-901", title: "Created epic", body: layeredBody("Body") },
     },
     {
       id: "epic-edit",
@@ -486,8 +487,8 @@ describe("tracker entity operations", () => {
           .mockRejectedValueOnce(
             new TaskTrackerPartialWriteError({ id: "EPIC-1", cause: new Error("read failed") }),
           ),
-      input: { id: "EPIC-1", body: "Edited epic" },
-      data: { id: "EPIC-1", body: "Edited epic" },
+      input: { id: "EPIC-1", body: layeredBody("Edited epic") },
+      data: { id: "EPIC-1", body: layeredBody("Edited epic") },
     },
     {
       id: "initiative-create",
@@ -497,8 +498,8 @@ describe("tracker entity operations", () => {
           .mockRejectedValueOnce(
             new TaskTrackerPartialWriteError({ id: "INIT-901", cause: new Error("read failed") }),
           ),
-      input: { title: "Created initiative", body: "Body" },
-      data: { id: "INIT-901", title: "Created initiative", body: "Body" },
+      input: { title: "Created initiative", body: layeredBody("Body") },
+      data: { id: "INIT-901", title: "Created initiative", body: layeredBody("Body") },
     },
     {
       id: "initiative-edit",
@@ -508,8 +509,8 @@ describe("tracker entity operations", () => {
           .mockRejectedValueOnce(
             new TaskTrackerPartialWriteError({ id: "INIT-1", cause: new Error("read failed") }),
           ),
-      input: { id: "INIT-1", body: "Edited initiative" },
-      data: { id: "INIT-1", body: "Edited initiative" },
+      input: { id: "INIT-1", body: layeredBody("Edited initiative") },
+      data: { id: "INIT-1", body: layeredBody("Edited initiative") },
     },
     {
       id: "ticket-edit",
@@ -519,8 +520,8 @@ describe("tracker entity operations", () => {
           .mockRejectedValueOnce(
             new TaskTrackerPartialWriteError({ id: "TICKET-1", cause: new Error("read failed") }),
           ),
-      input: { id: "TICKET-1", body: "Edited ticket" },
-      data: { id: "TICKET-1", attachments: [], body: "Edited ticket" },
+      input: { id: "TICKET-1", body: layeredBody("Edited ticket") },
+      data: { id: "TICKET-1", attachments: [], body: layeredBody("Edited ticket") },
     },
     {
       id: "tdd-edit",
@@ -578,7 +579,7 @@ describe("tracker entity operations", () => {
     await expect(
       registry.invoke("ticket-edit", {
         id: "TICKET-1",
-        body: "Evidence",
+        body: layeredBody("Evidence"),
         attach: [first, second],
       }),
     ).resolves.toEqual({
@@ -586,7 +587,7 @@ describe("tracker entity operations", () => {
       data: {
         id: "TICKET-1",
         attachments: [{ id: "ATT-1", filename: "first.png", mimeType: "image/png" }],
-        body: "Evidence",
+        body: layeredBody("Evidence"),
       },
       error: { name: "Error", message: "upload failed" },
     });
@@ -776,5 +777,105 @@ describe("tracker entity operations", () => {
       ).resolves.toMatchObject({ status: "error" });
       expect(tracker.addTechnicalDesignAttachment).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("tracker entity body validation", () => {
+  const offFormat = "Just a paragraph with no sections.";
+  const writer = () => {
+    const tracker = makeTracker();
+    const registry = new DefaultTrackerEntityOperations({
+      getTracker: () => tracker,
+      cwd: makeRoot(),
+    }).registry(new LaunchOperationAccessPolicy({ allowedEffects: ["write", "network"] }));
+    return { tracker, registry };
+  };
+
+  it("rejects a ticket create missing Acceptance Criteria before any tracker call, naming the section", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: "## Problem Statement\n\nA.\n\n## Solution\n\nB.\n",
+      }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { message: expect.stringContaining("acceptanceCriteria") },
+    });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("creates the same ticket when skipBodyValidation is set", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", { title: "T", body: offFormat, skipBodyValidation: true }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(tracker.createTicket).toHaveBeenCalledOnce();
+  });
+
+  it("validates a ticket whose metadata kind is bug as a bug report", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: layeredBody("Looks fine as a story"),
+        metadata: { kind: "bug" },
+      }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { message: expect.stringMatching(/bug-report format[\s\S]*symptom/) },
+    });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: bugReportBody("It crashes"),
+        metadata: { kind: "bug" },
+      }),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
+  it("validates a ticket body that opens with a Symptom heading as a bug report on edit", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-edit", { id: "TICKET-1", body: "## Symptom\n\nIt crashes.\n" }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { message: expect.stringContaining("stepsToReproduce") },
+    });
+    expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { id: "ticket-edit", input: { id: "TICKET-1" }, write: "updateTicketDescription" },
+    { id: "epic-create", input: { title: "E" }, write: "createEpic" },
+    { id: "epic-edit", input: { id: "EPIC-1" }, write: "updateEpicDescription" },
+    { id: "initiative-create", input: { title: "I" }, write: "createInitiative" },
+    { id: "initiative-edit", input: { id: "INIT-1" }, write: "updateInitiativeDescription" },
+  ] as const)("rejects an off-format body on $id and accepts it with skipBodyValidation", async ({ id, input, write }) => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke(id, { ...input, body: offFormat })).resolves.toMatchObject({
+      status: "error",
+      error: { message: expect.stringContaining("problemStatement") },
+    });
+    expect(tracker[write]).not.toHaveBeenCalled();
+    await expect(
+      registry.invoke(id, { ...input, body: offFormat, skipBodyValidation: true }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(tracker[write]).toHaveBeenCalledOnce();
+  });
+
+  it("does not validate technical design bodies", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("tdd-create", { title: "D", body: offFormat, epicId: "EPIC-1" }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(tracker.createTechnicalDesign).toHaveBeenCalledOnce();
   });
 });
