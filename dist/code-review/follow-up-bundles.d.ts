@@ -1,17 +1,18 @@
-import { z } from "zod";
-import type { NewFinding } from "./review.schema.js";
-export declare const FollowUpEntrySchema: z.ZodObject<{
-    fingerprint: z.ZodString;
-    path: z.ZodString;
-    start_line: z.ZodOptional<z.ZodNumber>;
-    line: z.ZodNumber;
-    severity: z.ZodOptional<z.ZodEnum<{
+import { OptionalNitpicks } from "./optional-nitpicks.js";
+import type { OptionalNitpickBundle, OptionalNitpickEntry } from "./optional-nitpicks.js";
+/** @deprecated Use `OptionalNitpickEntrySchema`; removed in the next major release. */
+export declare const FollowUpEntrySchema: import("zod").ZodObject<{
+    fingerprint: import("zod").ZodString;
+    path: import("zod").ZodString;
+    start_line: import("zod").ZodOptional<import("zod").ZodNumber>;
+    line: import("zod").ZodNumber;
+    severity: import("zod").ZodOptional<import("zod").ZodEnum<{
         critical: "critical";
         major: "major";
         minor: "minor";
         trivial: "trivial";
     }>>;
-    category: z.ZodOptional<z.ZodEnum<{
+    category: import("zod").ZodOptional<import("zod").ZodEnum<{
         docs: "docs";
         security: "security";
         correctness: "correctness";
@@ -22,23 +23,24 @@ export declare const FollowUpEntrySchema: z.ZodObject<{
         performance: "performance";
         readability: "readability";
     }>>;
-    subject: z.ZodString;
-    details: z.ZodOptional<z.ZodString>;
-}, z.core.$strict>;
-export declare const FollowUpBundleSchema: z.ZodObject<{
-    version: z.ZodLiteral<1>;
-    entries: z.ZodArray<z.ZodObject<{
-        fingerprint: z.ZodString;
-        path: z.ZodString;
-        start_line: z.ZodOptional<z.ZodNumber>;
-        line: z.ZodNumber;
-        severity: z.ZodOptional<z.ZodEnum<{
+    subject: import("zod").ZodString;
+    details: import("zod").ZodOptional<import("zod").ZodString>;
+}, import("zod/v4/core").$strict>;
+/** @deprecated Use `OptionalNitpickBundleSchema`; removed in the next major release. */
+export declare const FollowUpBundleSchema: import("zod").ZodObject<{
+    version: import("zod").ZodLiteral<1>;
+    entries: import("zod").ZodArray<import("zod").ZodObject<{
+        fingerprint: import("zod").ZodString;
+        path: import("zod").ZodString;
+        start_line: import("zod").ZodOptional<import("zod").ZodNumber>;
+        line: import("zod").ZodNumber;
+        severity: import("zod").ZodOptional<import("zod").ZodEnum<{
             critical: "critical";
             major: "major";
             minor: "minor";
             trivial: "trivial";
         }>>;
-        category: z.ZodOptional<z.ZodEnum<{
+        category: import("zod").ZodOptional<import("zod").ZodEnum<{
             docs: "docs";
             security: "security";
             correctness: "correctness";
@@ -49,15 +51,14 @@ export declare const FollowUpBundleSchema: z.ZodObject<{
             performance: "performance";
             readability: "readability";
         }>>;
-        subject: z.ZodString;
-        details: z.ZodOptional<z.ZodString>;
-    }, z.core.$strict>>;
-}, z.core.$strict>;
-export type FollowUpEntry = z.infer<typeof FollowUpEntrySchema>;
-export type FollowUpBundle = z.infer<typeof FollowUpBundleSchema>;
-/** Fingerprints, converts and merges findings held back for a later bundle. */
-export declare class FollowUpBundles {
-    fingerprint(finding: NewFinding): string;
-    entry(finding: NewFinding): FollowUpEntry;
-    merge(existing: FollowUpBundle, incoming: FollowUpEntry[]): FollowUpBundle;
+        subject: import("zod").ZodString;
+        details: import("zod").ZodOptional<import("zod").ZodString>;
+    }, import("zod/v4/core").$strict>>;
+}, import("zod/v4/core").$strict>;
+/** @deprecated Use `OptionalNitpickEntry`; removed in the next major release. */
+export type FollowUpEntry = OptionalNitpickEntry;
+/** @deprecated Use `OptionalNitpickBundle`; removed in the next major release. */
+export type FollowUpBundle = OptionalNitpickBundle;
+/** @deprecated Use `OptionalNitpicks`; removed in the next major release. */
+export declare class FollowUpBundles extends OptionalNitpicks {
 }

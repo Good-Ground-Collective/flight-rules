@@ -190,7 +190,18 @@ If the answer requires implementation (for example, "keep support read-only, rem
 
 ### 5.4 Late findings
 
-A later pass should not post a finding on lines that were already in the PR at the last reviewed head. The rule: defer a new finding only when the last reviewed head is known, every line of its range is unchanged since then, its line is not 0, and its severity is below the consumer's threshold (default `critical`); informational findings defer when the location test passes. Otherwise it posts. Deferred findings go into a follow-up bundle keyed by a fingerprint of path, category and subject. Bundles live outside the review state marker, so `schema_revision` is unchanged; the consumer persists them in its own marker.
+A later pass should not post a finding on lines that were already in the PR at the last reviewed head. The rule: defer a new finding only when the last reviewed head is known, every line of its range is unchanged since then, its line is not 0, and its severity is below the consumer's threshold (default `critical`); informational findings defer when the location test passes. Otherwise it posts. Deferred findings become **optional nitpicks**: findings the author may fix in this PR, not follow-up tickets. They are bundled under a fingerprint of path, category and subject. Bundles live outside the review state marker, so `schema_revision` is unchanged; the consumer persists them in its own marker. (Earlier versions called them potential follow-up issues.)
+
+### 5.5 Nit-fix round
+
+When a review is `APPROVED` and leaves optional nitpicks, the author may push fixes for them. The next review is a **nit-fix round**, and there is only one:
+
+- **Entering.** The previous outcome was `APPROVED`, it left optional nitpicks, no nit-fix round has been reviewed yet, and commits have arrived since that reviewed head.
+- **Scope.** The round reviews only the fixes. A finding whose range is not wholly on lines changed since the last reviewed head is dropped, not deferred. A PR-wide finding (line 0) cannot be scoped, so it is dropped too. A `critical` finding is kept wherever it is, matching the late-finding rule.
+- **High bar.** A kept finding requests changes only when it is blocking and its severity is at or above the consumer's threshold (default `major`). Everything else posts as non-blocking, and the round bundles no new optional nitpicks. Informational findings never block.
+- **One round.** The consumer counts reviewed rounds in its own state, beside the head SHA the nitpicks were issued at. Once one round has been reviewed, every later push is past its round: nothing below `critical` blocks, so the outcome stays `APPROVED` unless a critical blocking finding appears.
+
+The reviewer reports findings as usual. In a nit-fix round, or once past it, the poster applies these rules in place of the late-finding rule.
 
 ## 6. Review outcome
 

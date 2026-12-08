@@ -17,6 +17,10 @@ export type { ReviewExtensionPolicy, FlightRulesExtension, FlightRulesExtensionO
 export { ReviewEnsemble, VerdictSchema } from "./review-ensemble.js";
 export type { MergeTrace, Verdict, EnsembleMerge, VerdictApplication } from "./review-ensemble.js";
 export { LateFindingGate } from "./late-finding-gate.js";
-export type { LateFindingDisposition, LateFindingOptions, } from "./late-finding-gate.js";
-export { FollowUpBundles, FollowUpBundleSchema, FollowUpEntrySchema, } from "./follow-up-bundles.js";
+export type { LateFindingDisposition, LateFindingOptions } from "./late-finding-gate.js";
+export { NitFixRoundGate, NitFixRoundStateSchema } from "./nit-fix-round-gate.js";
+export type { NitFixDisposition, NitFixPhase, NitFixRoundOptions, NitFixRoundState, } from "./nit-fix-round-gate.js";
+export { OptionalNitpicks, OptionalNitpickBundleSchema, OptionalNitpickEntrySchema, } from "./optional-nitpicks.js";
+export type { OptionalNitpickBundle, OptionalNitpickEntry } from "./optional-nitpicks.js";
+export { FollowUpBundles, FollowUpBundleSchema, FollowUpEntrySchema } from "./follow-up-bundles.js";
 export type { FollowUpBundle, FollowUpEntry } from "./follow-up-bundles.js";

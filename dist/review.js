@@ -1714,26 +1714,74 @@ var LateFindingGate = class _LateFindingGate {
   };
 };
 
-// src/code-review/follow-up-bundles.ts
-import { createHash as createHash3 } from "node:crypto";
+// src/code-review/nit-fix-round-gate.ts
 import { z as z12 } from "zod";
-var FollowUpEntrySchema = z12.strictObject({
-  fingerprint: z12.string().regex(/^[a-f0-9]{16}$/).describe("Stable across passes for the same path, category and subject."),
-  path: ReviewPathSchema,
-  start_line: z12.number().int().positive().optional(),
-  line: z12.number().int().nonnegative(),
-  severity: SeveritySchema.optional().describe(
-    "Absent for informational findings."
-  ),
-  category: CategorySchema.optional(),
-  subject: z12.string(),
-  details: z12.string().optional().describe("The finding's details, or its discussion when it has none.")
-});
-var FollowUpBundleSchema = z12.strictObject({
+var NitFixRoundStateSchema = z12.strictObject({
   version: z12.literal(1),
-  entries: z12.array(FollowUpEntrySchema)
+  rounds: z12.number().int().nonnegative().describe("Nit-fix rounds already reviewed on this PR."),
+  nitpicks_head_sha: HeadShaSchema.optional().describe(
+    "Absent until an APPROVED review leaves optional nitpicks."
+  )
 });
-var FollowUpBundles = class {
+var NitFixRoundGate = class _NitFixRoundGate {
+  phase(options) {
+    const rounds = z12.number().int().nonnegative().parse(options.rounds);
+    if (rounds >= 1) {
+      return "capped";
+    }
+    if (options.approvedWithNitpicks && options.changes !== void 0) {
+      return "nit-fix";
+    }
+    return "none";
+  }
+  classify(finding, options) {
+    const phase = this.phase(options);
+    if (phase === "none") {
+      return void 0;
+    }
+    const parsed = NewFindingSchema.parse(finding);
+    const threshold = phase === "capped" ? "critical" : SeveritySchema.parse(options.threshold ?? "major");
+    const severe = "severity" in parsed && LateFindingGate.RANK[parsed.severity] >= LateFindingGate.RANK[threshold];
+    const critical = "severity" in parsed && parsed.severity === "critical";
+    if (!critical && !_NitFixRoundGate.inScope(options.changes, parsed.path, parsed.line, parsed.start_line)) {
+      return "drop";
+    }
+    return parsed.blocking && severe ? "block" : "post-non-blocking";
+  }
+  static inScope(changes, path, line, startLine) {
+    if (changes === void 0) {
+      return true;
+    }
+    if (line <= 0) {
+      return false;
+    }
+    for (let at = startLine ?? line; at <= line; at += 1) {
+      if (!changes.touches(path, at)) {
+        return false;
+      }
+    }
+    return true;
+  }
+};
+
+// src/code-review/optional-nitpicks.ts
+import { createHash as createHash3 } from "node:crypto";
+import { z as z13 } from "zod";
+var OptionalNitpickEntrySchema = z13.strictObject({
+  fingerprint: z13.string().regex(/^[a-f0-9]{16}$/).describe("Stable across passes for the same path, category and subject."),
+  path: ReviewPathSchema,
+  start_line: z13.number().int().positive().optional(),
+  line: z13.number().int().nonnegative(),
+  severity: SeveritySchema.optional().describe("Absent for informational findings."),
+  category: CategorySchema.optional(),
+  subject: z13.string(),
+  details: z13.string().optional().describe("The finding's details, or its discussion when it has none.")
+});
+var OptionalNitpickBundleSchema = z13.strictObject({
+  version: z13.literal(1),
+  entries: z13.array(OptionalNitpickEntrySchema)
+});
+var OptionalNitpicks = class {
   fingerprint(finding) {
     const parsed = NewFindingSchema.parse(finding);
     const subject = parsed.subject.trim().toLowerCase().replace(/\s+/g, " ");
@@ -1741,7 +1789,7 @@ var FollowUpBundles = class {
   }
   entry(finding) {
     const parsed = NewFindingSchema.parse(finding);
-    return FollowUpEntrySchema.parse({
+    return OptionalNitpickEntrySchema.parse({
       fingerprint: this.fingerprint(parsed),
       path: parsed.path,
       ...parsed.start_line === void 0 ? {} : { start_line: parsed.start_line },
@@ -1753,11 +1801,9 @@ var FollowUpBundles = class {
     });
   }
   merge(existing, incoming) {
-    const bundle = FollowUpBundleSchema.parse(existing);
-    const entries = new Map(
-      bundle.entries.map((entry) => [entry.fingerprint, entry])
-    );
-    for (const fresh of z12.array(FollowUpEntrySchema).parse(incoming)) {
+    const bundle = OptionalNitpickBundleSchema.parse(existing);
+    const entries = new Map(bundle.entries.map((entry) => [entry.fingerprint, entry]));
+    for (const fresh of z13.array(OptionalNitpickEntrySchema).parse(incoming)) {
       const seen = entries.get(fresh.fingerprint);
       if (seen === void 0) {
         entries.set(fresh.fingerprint, fresh);
@@ -1776,6 +1822,12 @@ var FollowUpBundles = class {
     }
     return { version: 1, entries: [...entries.values()] };
   }
+};
+
+// src/code-review/follow-up-bundles.ts
+var FollowUpEntrySchema = OptionalNitpickEntrySchema;
+var FollowUpBundleSchema = OptionalNitpickBundleSchema;
+var FollowUpBundles = class extends OptionalNitpicks {
 };
 export {
   ActionableFindingSchema,
@@ -1799,6 +1851,11 @@ export {
   MandateCoverageSchema,
   MandateStateSchema,
   NewFindingSchema,
+  NitFixRoundGate,
+  NitFixRoundStateSchema,
+  OptionalNitpickBundleSchema,
+  OptionalNitpickEntrySchema,
+  OptionalNitpicks,
   PriorFindingSchema,
   ReviewEnsemble,
   ReviewEvidenceSchema,
