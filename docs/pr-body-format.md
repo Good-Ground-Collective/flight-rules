@@ -9,7 +9,8 @@ It serves two readers at once:
    built what was asked.
 
 The skeleton is rendered deterministically by
-`src/git/pr-template/pr-template.ts` — headings, the `<details>` wrapper, the
+`src/git/pr-template/pr-template.ts`, through the pull request body builder and
+renderer of `@good-ground-collective/agentic-communication-standards` — headings, the `<details>` wrapper, the
 bullet formatting, and the length budget are guaranteed by the schema. The
 **content** of the prose sections is authored by the `tech-writer` agent
 (author mode), so every PR body reads like a human wrote it and passes the same

@@ -17,8 +17,10 @@ the fix, all from the same document.
    round-trips through `BodyMetadataService.parse` / `splice` (see
    `src/tasks/body-metadata/body-metadata.ts`).
 
-The section reader is `src/tasks/body-sections/body-sections.ts`. It matches
-level-2 heading text byte for byte, so the heading strings below are the contract:
+The section reader is `src/tasks/body-sections/body-sections.ts`, which reads
+the body with the bug report parser of
+`@good-ground-collective/agentic-communication-standards`. It matches level-2
+heading text ignoring case, so the heading strings below are the contract:
 change one and its section stops parsing.
 
 ## Skeleton
