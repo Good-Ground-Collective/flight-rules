@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MissionMarkerStore } from "../../mission-marker/mission-marker-store.js";
+import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
 import type { MissionAction, MissionItem, MissionStatus } from "../../../tasks/mission-status/mission-status.schema.js";
 import { MissionStopHook, type MissionStatusFunction } from "../mission-stop-hook.js";
 
@@ -38,8 +39,11 @@ const status = (buckets: Buckets, complete = false): MissionStatus => {
     cycles: [],
     crossEpicEdges: [],
     warnings: [],
+    run: null,
   };
 };
+
+const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", subset: null };
 
 const stopPayload = { session_id: "s1", hook_event_name: "Stop", stop_hook_active: false };
 
@@ -47,6 +51,7 @@ const setup = (statusFn: MissionStatusFunction, armed = true) => {
   const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
   directories.push(state);
   const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state } });
   if (armed) {
     markers.write({
       v: 1,
@@ -60,7 +65,7 @@ const setup = (statusFn: MissionStatusFunction, armed = true) => {
       lastFingerprint: null,
     });
   }
-  return { markers, hook: new MissionStopHook({ markers, status: statusFn, deadlineMs: 50 }) };
+  return { markers, runs, hook: new MissionStopHook({ markers, runs, status: statusFn, deadlineMs: 50 }) };
 };
 
 describe("MissionStopHook", () => {
@@ -117,11 +122,33 @@ describe("MissionStopHook", () => {
     expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
   });
 
-  it("removes the marker when the mission is complete", async () => {
-    const { hook, markers } = setup(() => Promise.resolve(status({}, true)));
+  it("removes the marker and the stored run when the mission is complete", async () => {
+    const { hook, markers, runs } = setup(() => Promise.resolve(status({}, true)));
+    runs.write({ v: 1, repositoryRoot: "/repo", scope: "epic", id: "100", goAhead, settled: [] });
     expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
     expect(markers.read("claude-code", "s1")).toBeUndefined();
-    expect(readdirSync(markers.folder())).toEqual([]);
+    expect(runs.read({ repositoryRoot: "/repo", scope: "epic", id: "100" })).toBeUndefined();
+    expect(readdirSync(markers.folder())).toEqual(["runs"]);
+  });
+
+  it("leaves holding settled items and tickets outside the subset out of the block", async () => {
+    const withRun = (settledHolds: boolean, subset: string[] | null): MissionStatus => ({
+      ...status({ mergeable: [item("7", "merge")], startable: [item("8", "start")] }),
+      run: {
+        goAhead: { ...goAhead, subset },
+        settled: [{ ticket: "7", action: "merge", headSha: null, reason: "merge queued", settledAt: goAhead.givenAt, holds: settledHolds }],
+      },
+    });
+
+    const held = setup(() => Promise.resolve(withRun(true, null)));
+    expect(await held.hook.handle("claude-code", stopPayload)).toEqual({ decision: "block", reason: expect.not.stringContaining("#7") as unknown });
+    expect((await setup(() => Promise.resolve(withRun(true, null))).hook.handle("claude-code", stopPayload))?.reason).toContain("#8 start");
+
+    const released = setup(() => Promise.resolve(withRun(false, null)));
+    expect((await released.hook.handle("claude-code", stopPayload))?.reason).toContain("#7 merge");
+
+    const outside = setup(() => Promise.resolve(withRun(true, ["7"])));
+    expect(await outside.hook.handle("claude-code", stopPayload)).toBeUndefined();
   });
 
   it("allows after three consecutive blocks with an unchanged fingerprint and resets the count", async () => {

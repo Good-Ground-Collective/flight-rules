@@ -38,6 +38,35 @@ export const MissionReasonCodeSchema = z.enum([
 
 const TicketIdSchema = z.string().min(1).max(64)
 
+/** Most review logins a go-ahead trusts. */
+export const missionTrustedLoginLimit = 50
+/** Most tickets a go-ahead's subset names. */
+export const missionSubsetLimit = 200
+/** Most settled items a run keeps. */
+export const missionSettledLimit = 200
+/** Longest settle reason, in characters. */
+export const missionSettleReasonLength = 500
+
+export const MissionGoAheadSchema = z.object({
+  givenAt: z.string().min(1).max(64).describe('When `mission start` recorded the go-ahead, as an ISO 8601 UTC time.'),
+  trustedLogins: z.array(z.string().min(1).max(100)).max(missionTrustedLoginLimit).describe('Review logins whose threads remediation may fix.'),
+  baseBranch: z.string().min(1).max(256).nullable().describe('The branch every ticket branches from; null when none was given.'),
+  subset: z
+    .array(TicketIdSchema)
+    .min(1)
+    .max(missionSubsetLimit)
+    .nullable()
+    .describe('The tickets the go-ahead covers; null means the whole scope.'),
+})
+
+export const MissionSettledItemSchema = z.object({
+  ticket: TicketIdSchema,
+  action: MissionActionSchema.describe('The action the item reported when it was settled.'),
+  headSha: z.string().min(1).max(64).nullable().describe('The pull request head when it was settled; null without a pull request.'),
+  reason: z.string().min(1).max(missionSettleReasonLength),
+  settledAt: z.string().min(1).max(64),
+})
+
 export const MissionItemSchema = z.object({
   ticket: z.object({
     id: TicketIdSchema,
@@ -78,12 +107,25 @@ export const MissionCrossEpicEdgeSchema = TrackerDependencyPlanSchema.shape.cros
   justification: z.string().max(1000).nullable(),
 })
 
+export const MissionRunViewSchema = z.object({
+  goAhead: MissionGoAheadSchema,
+  settled: z
+    .array(
+      MissionSettledItemSchema.extend({
+        holds: z.boolean().describe('True while the ticket still reports the same action and pull request head; only a holding item is left out of `next`.'),
+      }),
+    )
+    .max(missionSettledLimit),
+})
+
 export const MissionStatusSchema = z.object({
   v: z.literal(1),
   scope: z.object({ kind: z.enum(['epic', 'initiative']), id: TicketIdSchema, title: z.string().min(1).max(500) }),
   epicInFlight: TicketIdSchema.nullable().describe('Null when no epic has open tickets.'),
   complete: z.boolean().describe('True only when every ticket is done.'),
-  next: z.array(z.enum(missionAgentActions)).describe('The sorted set of `start`, `merge`, `remediate` and `close` present.'),
+  next: z
+    .array(z.enum(missionAgentActions))
+    .describe('The sorted set of `start`, `merge`, `remediate` and `close` present, leaving out settled items and tickets outside the subset.'),
   counts: z.object({
     startable: z.number().int().min(0),
     inFlight: z.number().int().min(0),
@@ -104,9 +146,13 @@ export const MissionStatusSchema = z.object({
     .describe('One sorted id list per strongly connected component of the blocked-by graph among open tickets, ordered by first id.'),
   crossEpicEdges: z.array(MissionCrossEpicEdgeSchema).max(missionBucketLimit),
   warnings: z.array(z.string().max(missionWarningLength)).max(missionWarningLimit),
+  run: MissionRunViewSchema.nullable().describe('The stored go-ahead and settled items of a started mission in this checkout; null when none is stored.'),
 })
 
 export type MissionAction = z.infer<typeof MissionActionSchema>
 export type MissionReasonCode = z.infer<typeof MissionReasonCodeSchema>
 export type MissionItem = z.infer<typeof MissionItemSchema>
 export type MissionStatus = z.infer<typeof MissionStatusSchema>
+export type MissionGoAhead = z.infer<typeof MissionGoAheadSchema>
+export type MissionSettledItem = z.infer<typeof MissionSettledItemSchema>
+export type MissionRunView = z.infer<typeof MissionRunViewSchema>

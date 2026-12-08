@@ -10,8 +10,8 @@ const redirectWithTarget = /^\d*(?:>>?|<)&?\S+$/;
 const redirectAwaitingTarget = /^\d*(?:>>?|<)$/;
 
 /**
- * Finds `flight-rules mission start <scope> <id>` and `flight-rules mission
- * stop` in a shell command line, in command order. Only the overall exit
+ * Finds `flight-rules mission start <scope> <id> [--options]` and
+ * `flight-rules mission stop` in a shell command line, in command order. Only the overall exit
  * status is known, so a command counts only when its success is implied by
  * it: no `||` anywhere, and only `&&` between it and the end of the line.
  * Words inside quotes and heredoc bodies are never commands.
@@ -36,7 +36,8 @@ export class MissionCommandDetector {
     const [binary, noun, verb, ...rest] = this.withoutRedirects(this.withoutLeadingAssignments(words));
     if (binary === undefined || !commandName.test(binary) || noun !== "mission") return undefined;
     if (verb === "stop" && rest.length === 0) return { kind: "stop" };
-    if (verb !== "start" || rest.length !== 2) return undefined;
+    if (verb !== "start" || rest.length < 2) return undefined;
+    if (rest.length > 2 && !(rest[2] ?? "").startsWith("--")) return undefined;
 
     const scope = MissionScopeSchema.safeParse(rest[0]);
     const id = MissionIdSchema.safeParse(rest[1]);

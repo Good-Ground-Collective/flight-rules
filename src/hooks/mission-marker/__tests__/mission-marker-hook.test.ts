@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHookCommand } from "../../commands/hook/command.js";
 import { MissionMarkerHook } from "../mission-marker-hook.js";
 import { MissionMarkerStore } from "../mission-marker-store.js";
+import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
 
 const directories: string[] = [];
 const temporary = (): string => {
@@ -24,7 +25,8 @@ const setup = () => {
   const repository = temporary();
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   const store = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
-  return { store, hook: new MissionMarkerHook({ store }), repository, state };
+  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state } });
+  return { store, runs, hook: new MissionMarkerHook({ store, runs }), repository, state };
 };
 
 const payload = (cwd: string, command: string, extra: Record<string, unknown> = {}) => ({
@@ -74,6 +76,20 @@ describe("MissionMarkerHook", () => {
     hook.handle("claude-code", payload(repository, "flight-rules mission stop"));
 
     expect(store.read("claude-code", "session-1")).toBeUndefined();
+  });
+
+  it("removes the run stored for the marker's checkout and scope on stop, and no other run", () => {
+    const { store, runs, hook, repository } = setup();
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", subset: null };
+    runs.write({ v: 1, repositoryRoot: repository, scope: "epic", id: "352", goAhead, settled: [] });
+    runs.write({ v: 1, repositoryRoot: repository, scope: "epic", id: "400", goAhead, settled: [] });
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352 --resume"));
+    expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop"));
+
+    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeUndefined();
+    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "400" })).toBeDefined();
   });
 
   it("applies every transition in order so the marker reflects the final state", () => {

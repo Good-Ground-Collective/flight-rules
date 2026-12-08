@@ -2,13 +2,15 @@ import type { MergeBlocker, MergeBlockerCode, MergeDecision } from '../../pr/mer
 import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request-signals.schema.js'
 import { TicketStatusClassifier, type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js'
 import type { DependencyPlan } from '../dependency-planner/dependency-planner.js'
+import type { MissionRun } from '../mission-run/mission-run.schema.js'
+import { MissionNextItemSelector } from './mission-next-items.js'
 import {
   MissionStatusSchema,
-  missionAgentActions,
   missionBucketLimit,
   missionCycleLimit,
   MissionCrossEpicEdgeSchema,
   missionBuckets,
+  type MissionRunView,
   missionDetailLimit,
   missionReasonLimit,
   missionWarningLength,
@@ -52,6 +54,8 @@ export interface MissionClassifierInput {
    * `unconfigured` when there is no host, so open tickets wait but `todo` ones may still start. Defaults to `available`.
    */
   prSignals?: PullRequestSignalsState
+  /** The stored go-ahead and settled items of this mission in this checkout, when one was started. */
+  run?: MissionRun | null
 }
 
 const remediableCodes: ReadonlySet<MergeBlockerCode> = new Set([
@@ -121,8 +125,8 @@ export class MissionClassifier {
     const grouped: Record<MissionBucket, MissionItem[]> = { startable: [], inFlight: [], mergeable: [], awaitingHuman: [], blocked: [], done: [] }
     for (const item of items) grouped[this.bucketFor(item)].push(item)
 
-    const present = new Set(items.map((item) => item.action))
-    const next = missionAgentActions.filter((action) => present.has(action)).sort()
+    const run = this.runView(input.run ?? null, items)
+    const next = [...new Set(new MissionNextItemSelector().select({ ...grouped, run }).map((item) => item.action))].sort()
 
     for (const name of missionBuckets) {
       if (grouped[name].length > missionBucketLimit) {
@@ -161,7 +165,22 @@ export class MissionClassifier {
       cycles: limitedCycles,
       crossEpicEdges: edges,
       warnings: this.limitWarnings([...warnings, ...input.plan.warnings]),
+      run,
     })
+  }
+
+  /** A settled item holds while its ticket reports the action and pull request head it was settled at. */
+  private runView(run: MissionRun | null, items: MissionItem[]): MissionRunView | null {
+    if (run === null) return null
+    const byTicket = new Map(items.map((item) => [item.ticket.id, item]))
+    return {
+      goAhead: run.goAhead,
+      settled: run.settled.map((entry) => {
+        const item = byTicket.get(entry.ticket)
+        const holds = item !== undefined && item.action === entry.action && (item.pr?.headSha ?? null) === entry.headSha
+        return { ...entry, holds }
+      }),
+    }
   }
 
   private decide(context: {

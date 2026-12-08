@@ -7,12 +7,37 @@ A skill can't pass the hook a session id: skills never see one, and handing one 
 ## Commands
 
 ```sh
-flight-rules mission start epic <id>
-flight-rules mission start initiative <id>
+flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch>] [--subset <ids>]
+flight-rules mission start <epic|initiative> <id> --resume
+flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text>
 flight-rules mission stop
 ```
 
-Each validates its arguments and prints a one-line JSON acknowledgement, such as `{"mission":"started","scope":"epic","id":"352"}` or `{"mission":"stopped"}`. They never read or write a marker.
+Each prints one line of JSON. None of them reads or writes a marker; the hook below does that.
+
+| Command | What it does |
+| --- | --- |
+| `mission start <scope> <id>` | Records the go-ahead as the stored run for this scope in this checkout, replacing any earlier one and its settled items: the trusted review logins (`--trust`, repeat it for more), the base branch (`--base`) and an optional comma-separated ticket subset (`--subset`). Prints `{"mission":"started","scope":…,"id":…,"goAhead":{…}}`. |
+| `mission start <scope> <id> --resume` | Reads back the run already stored for this scope in this checkout and changes nothing. It fails when none is stored, and it takes no `--trust`, `--base` or `--subset`, so a new session can never widen a go-ahead. Prints `{"mission":"resumed",…,"goAhead":{…},"settled":[…]}`. |
+| `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. It fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
+| `mission stop` | Prints `{"mission":"stopped"}`. The hook clears the marker and the stored run. |
+
+`mission start` and `mission settle` must run inside a git checkout. Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
+
+## The stored run
+
+`$XDG_STATE_HOME/flight-rules/missions/runs/` (default `~/.local/state/flight-rules/missions/runs/`), one file per run, named by a hash of the checkout's git top level, the scope and the id. The file repeats those three, and a lookup ignores a file whose recorded values differ from the ones it asked for. The folder belongs to one person, and each checkout and worktree has its own top level, so a lookup never finds another person's or another checkout's run. `mission status` returns the run as its `run` field (see `mission-status`).
+
+```json
+{
+  "v": 1,
+  "repositoryRoot": "/Users/me/Developer/repo",
+  "scope": "epic",
+  "id": "352",
+  "goAhead": { "givenAt": "2026-12-07T10:00:00Z", "trustedLogins": ["review-bot[bot]"], "baseBranch": "main", "subset": null },
+  "settled": []
+}
+```
 
 ## Where the marker lives
 
@@ -48,8 +73,8 @@ The hook sees only the overall exit status, so in a compound command a mission c
 
 | Shell command | Effect |
 | --- | --- |
-| `flight-rules mission start <scope> <id>` | Writes the session's marker, replacing any earlier one. |
-| `flight-rules mission stop` | Removes the session's marker. |
+| `flight-rules mission start <scope> <id> [options]` | Writes the session's marker, replacing any earlier one. A `--resume` that fails writes nothing. |
+| `flight-rules mission stop` | Removes the run stored for the marker's checkout, scope and id, then the session's marker. |
 
 The hook changes nothing, prints nothing and never blocks when:
 
@@ -74,10 +99,10 @@ With no marker for the payload's `session_id`, or with an `agent_id` in the payl
 | Mission status | Result |
 | --- | --- |
 | `next` has `start`, `merge`, `remediate` or `close` | Blocks: prints `{"decision":"block","reason":"…"}` and exit 0. |
-| `next` is empty: only `wait`, `human` or `blocked` items remain | Allows: prints nothing. |
-| `complete` is true | Allows and removes the marker. |
+| `next` is empty: only `wait`, `human`, `blocked`, settled or out-of-subset items remain | Allows: prints nothing. |
+| `complete` is true | Allows, and removes the stored run and the marker. |
 
-The reason names up to five items as `#<ticket> <action>`, one per line, and says to run them before stopping. Items are listed mergeable first, then in-flight (`remediate`, `close`), then startable, and within each bucket in the order mission status reports them. When more than five qualify the reason says how many more there are. Running workers show as `wait` items, so the hook does not read `background_tasks`.
+The hook works from the same items as `next`: it leaves out settled items that still hold and tickets outside the go-ahead's subset. The reason names up to five items as `#<ticket> <action>`, one per line, and says to run them before stopping. Items are listed mergeable first, then in-flight (`remediate`, `close`), then startable, and within each bucket in the order mission status reports them. When more than five qualify the reason says how many more there are. Running workers show as `wait` items, so the hook does not read `background_tasks`.
 
 ## Loop guard
 

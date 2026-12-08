@@ -5,6 +5,7 @@ import { RepositoryMergePolicySource } from '../../pr/merge-policy/repository-me
 import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-host.js'
 import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request-signals.schema.js'
 import type { TaskTracker } from '../task-tracker/task-tracker.js'
+import type { MissionRun } from '../mission-run/mission-run.schema.js'
 import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
 import { MissionClassifier, type MissionClassifierInput, type MissionTicket, type PullRequestSignalsState } from './mission-classifier.js'
 import type { MissionStatus } from './mission-status.schema.js'
@@ -28,6 +29,8 @@ export interface MissionScope {
   epicOrder: string[]
   tickets: MissionTicket[]
   plan: MissionClassifierInput['plan']
+  /** The stored run for this scope in this checkout, if one was started. */
+  run?: MissionRun | null
 }
 
 interface PullRequestReadout {
@@ -71,6 +74,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
       prs: readout.prs,
       decisions: readout.decisions,
       prSignals: readout.prSignals,
+      run: scope.run ?? null,
     })
   }
 

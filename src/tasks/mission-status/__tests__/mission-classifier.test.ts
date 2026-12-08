@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import type { MissionRun } from '../../mission-run/mission-run.schema.js'
 import { MissionClassifier, type MissionClassifierInput, type MissionTicket } from '../mission-classifier.js'
 import { MissionStatusSchema, type MissionStatus } from '../mission-status.schema.js'
 import type { PullRequestSignals } from '../../../pr/pull-request-host/pull-request-signals.schema.js'
@@ -204,5 +205,64 @@ describe('MissionClassifier with real merge decisions', () => {
     const decision = new MergePolicyEvaluator().evaluate(policy, signals)
     const status = run([ticket('1', 'in-review')], [['1']], { prs: [signals], decisions: { 5: decision } })
     expect(only(status)?.action).toBe(action)
+  })
+})
+
+describe('MissionClassifier with a stored run', () => {
+  const goAhead = { givenAt: '2026-12-07T10:00:00Z', trustedLogins: ['reviewer'], baseBranch: 'main', subset: null }
+  const settledAt = '2026-12-07T11:00:00Z'
+  const stored = (settled: MissionRun['settled'], subset: string[] | null = null): MissionRun => ({
+    v: 1,
+    repositoryRoot: '/work/repo',
+    scope: 'epic',
+    id: 'E1',
+    goAhead: { ...goAhead, subset },
+    settled,
+  })
+
+  it('reports no run when none is stored', () => {
+    expect(run([ticket('1')], [['1']]).run).toBeNull()
+  })
+
+  it('returns the go-ahead and leaves a holding settled item out of next', () => {
+    const tickets = [ticket('1'), ticket('2', 'in-review')]
+    const status = run(tickets, [['1', '2']], {
+      prs: [pr('2', 5)],
+      decisions: { 5: ready() },
+      run: stored([{ ticket: '2', action: 'merge', headSha: 'a'.repeat(40), reason: 'merge queued', settledAt }]),
+    })
+
+    expect(status.run?.goAhead).toEqual(goAhead)
+    expect(status.run?.settled).toEqual([{ ticket: '2', action: 'merge', headSha: 'a'.repeat(40), reason: 'merge queued', settledAt, holds: true }])
+    expect(status.mergeable.map((item) => item.ticket.id)).toEqual(['2'])
+    expect(status.next).toEqual(['start'])
+    expect(MissionStatusSchema.parse(status)).toEqual(status)
+  })
+
+  it('puts a settled item back in next once its action or pull request head changes, keeping the reason', () => {
+    const tickets = [ticket('2', 'in-review')]
+    const newHead = { ...pr('2', 5), headSha: 'b'.repeat(40) }
+    const settled = [{ ticket: '2', action: 'remediate' as const, headSha: 'a'.repeat(40), reason: 'remediation did not clear it', settledAt }]
+
+    const sameHead = run(tickets, [['2']], { prs: [pr('2', 5)], decisions: { 5: blocked(blocker('unresolved-threads')) }, run: stored(settled) })
+    expect(sameHead.next).toEqual([])
+    expect(sameHead.run?.settled[0]?.holds).toBe(true)
+
+    const movedHead = run(tickets, [['2']], { prs: [newHead], decisions: { 5: blocked(blocker('unresolved-threads')) }, run: stored(settled) })
+    expect(movedHead.next).toEqual(['remediate'])
+    expect(movedHead.run?.settled[0]).toMatchObject({ reason: 'remediation did not clear it', holds: false })
+
+    const newAction = run(tickets, [['2']], { prs: [pr('2', 5)], decisions: { 5: ready() }, run: stored(settled) })
+    expect(newAction.next).toEqual(['merge'])
+    expect(newAction.run?.settled[0]?.holds).toBe(false)
+  })
+
+  it('leaves tickets outside the subset out of next but still lists them', () => {
+    const tickets = [ticket('1'), ticket('2')]
+    const status = run(tickets, [['1', '2']], { run: stored([], ['2']), prs: [] })
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['1', '2'])
+
+    const onlyFirst = run([ticket('1', 'in-review'), ticket('2')], [['1', '2']], { prs: [pr('1', 5)], decisions: { 5: ready() }, run: stored([], ['2']) })
+    expect(onlyFirst.next).toEqual(['start'])
   })
 })

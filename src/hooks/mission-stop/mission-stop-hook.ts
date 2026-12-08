@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { missionAgentActions, type MissionAction, type MissionItem, type MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import type { MissionItem, MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import { MissionNextItemSelector } from "../../tasks/mission-status/mission-next-items.js";
+import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
 import type { MissionMarker, MissionScope } from "../mission-marker/mission-marker.schema.js";
@@ -15,6 +17,7 @@ export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: strin
 
 const MissionStopHookPropsSchema = z.object({
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   status: z.custom<MissionStatusFunction>((value) => typeof value === "function"),
   deadlineMs: z.number().int().positive().default(20_000),
   maxConsecutiveBlocks: z.number().int().positive().default(3),
@@ -36,13 +39,15 @@ class MissionStatusDeadlineError extends Error {
  * allowed to stop before any status is computed. With one, the stop is
  * blocked while mission status names work an agent can move: items are listed
  * in the order mergeable, in-flight (remediate or close), then startable, and
- * within a bucket as the status reports them. A guard allows the stop after
+ * within a bucket as the status reports them, leaving out settled items and
+ * tickets outside the go-ahead's subset, as `next` does. A guard allows the stop after
  * the same next-items blocked it several times in a row, so an item that
  * cannot actually move never traps the session. Any failure allows the stop.
  */
 export class MissionStopHook {
-  private readonly agentActions = new Set<string>(missionAgentActions);
+  private readonly nextItemSelector = new MissionNextItemSelector();
   private readonly markers: MissionMarkerStore;
+  private readonly runs: MissionRunStore;
   private readonly status: MissionStatusFunction;
   private readonly deadlineMs: number;
   private readonly maxConsecutiveBlocks: number;
@@ -51,6 +56,7 @@ export class MissionStopHook {
   constructor(props: MissionStopHookProps) {
     const parsed = MissionStopHookPropsSchema.parse(props);
     this.markers = parsed.markers;
+    this.runs = parsed.runs;
     this.status = parsed.status;
     this.deadlineMs = parsed.deadlineMs;
     this.maxConsecutiveBlocks = parsed.maxConsecutiveBlocks;
@@ -75,16 +81,17 @@ export class MissionStopHook {
 
     const status = await this.statusWithinDeadline(marker);
     if (status.complete) {
+      this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
       this.markers.remove(harness, sessionId);
       return undefined;
     }
 
-    if (status.next.length === 0) {
+    const items = this.nextItems(status);
+    if (items.length === 0) {
       this.resetGuard(harness, marker);
       return undefined;
     }
 
-    const items = this.nextItems(status);
     const fingerprint = this.fingerprint(items);
     const blocks = fingerprint === marker.lastFingerprint ? marker.consecutiveBlocks : 0;
     if (blocks >= this.maxConsecutiveBlocks) {
@@ -114,12 +121,7 @@ export class MissionStopHook {
   }
 
   private nextItems(status: MissionStatus): MissionItem[] {
-    const ordered = [...status.mergeable, ...status.inFlight, ...status.startable];
-    return ordered.filter((item) => this.isAgentAction(item.action));
-  }
-
-  private isAgentAction(action: MissionAction): boolean {
-    return this.agentActions.has(action);
+    return this.nextItemSelector.select(status);
   }
 
   private fingerprint(items: MissionItem[]): string {
@@ -131,7 +133,7 @@ export class MissionStopHook {
     const listed = items.slice(0, this.listedItemLimit).map((item) => `#${item.ticket.id} ${item.action}`);
     const more = items.length - listed.length;
     const header = `Mission ${marker.scope} ${marker.id} still has work an agent can move.`;
-    const lines = listed.length > 0 ? listed.join("\n") : `Run \`flight-rules mission status ${marker.scope} ${marker.id}\` to see it.`;
+    const lines = listed.join("\n");
     const tail = more > 0 ? `\nand ${more} more; run \`flight-rules mission status ${marker.scope} ${marker.id}\` for the rest.` : "";
     return `${header} Run these before stopping:\n${lines}${tail}`;
   }

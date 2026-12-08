@@ -1,34 +1,222 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { createMissionCommand } from "../command.js";
+import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../../operations/operation-registry.js";
+import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
+import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
+import { MissionClassifier, type MissionClassifierInput, type MissionTicket } from "../../../mission-status/mission-classifier.js";
+import { MissionStatusSchema, type MissionStatus } from "../../../mission-status/mission-status.schema.js";
+import type { PullRequestSignals } from "../../../../pr/pull-request-host/pull-request-signals.schema.js";
 
 const unused = (): never => {
-  throw new Error("not used by start and stop");
+  throw new Error("not used by these commands");
 };
 
-const run = async (args: string[]): Promise<string> => {
-  const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-  try {
-    await createMissionCommand(unused, unused).parseAsync(args, { from: "user" });
-    return write.mock.calls.map(([chunk]) => String(chunk)).join("");
-  } finally {
-    write.mockRestore();
-  }
+const directories: string[] = [];
+const temporary = (prefix: string): string => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  directories.push(directory);
+  return directory;
 };
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
 
-describe("createMissionCommand", () => {
-  it("acknowledges a start for an epic and an initiative", async () => {
-    expect(JSON.parse(await run(["start", "epic", "352"]))).toEqual({ mission: "started", scope: "epic", id: "352" });
-    expect(JSON.parse(await run(["start", "initiative", "FRT-9"]))).toEqual({ mission: "started", scope: "initiative", id: "FRT-9" });
+const pr = (ticket: string, headSha: string): PullRequestSignals => ({
+  ticket,
+  number: 41,
+  url: "https://example.test/pull/41",
+  title: `feat(${ticket}): x`,
+  state: "open",
+  isDraft: false,
+  headSha,
+  headRefName: `feat/${ticket}-x`,
+  baseRefName: "main",
+  labels: [],
+  mergeable: "MERGEABLE",
+  mergeStateStatus: "CLEAN",
+  checks: [],
+  checksTruncated: false,
+  unresolvedThreads: 0,
+  reviewerVerdict: null,
+});
+
+/** A mission over one epic whose status runs the real classifier against the run stored for the checkout. */
+const setup = () => {
+  const state = temporary("flight-rules-mission-state-");
+  const repository = temporary("flight-rules-mission-repo-");
+  execFileSync("git", ["init", "--quiet"], { cwd: repository });
+  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state } });
+  const world = { cwd: repository, head: "a".repeat(40) };
+  const tickets: MissionTicket[] = [
+    { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", blockedBy: [] },
+    { id: "354", title: "Ready to start", status: "todo", epicId: "352", blockedBy: [] },
+  ];
+  const status = (scope: "epic" | "initiative", id: string): MissionStatus => {
+    const input: MissionClassifierInput = {
+      scope: { kind: scope, id, title: "Epic" },
+      epicOrder: ["352"],
+      plan: { waves: [tickets.map((ticket) => ({ id: ticket.id, status: ticket.status, blockedBy: [] }))], crossEpicEdges: [], warnings: [] },
+      tickets,
+      externalBlockerStatus: {},
+      prs: [pr("353", world.head)],
+      decisions: { 41: { status: "ready", headSha: world.head, method: "squash", deleteBranch: true } },
+      run: runs.read({ repositoryRoot: new GitRepositoryRootFinder().find(world.cwd) ?? "", scope, id }) ?? null,
+    };
+    return new MissionClassifier().classify(input);
+  };
+  const registry = new MapOperationRegistry({
+    operations: [
+      {
+        id: "mission-status",
+        description: "mission status over the stored run",
+        effects: ["read"],
+        cli: { path: ["mission", "status"], aliases: [] },
+        inputSchema: z.object({ scope: z.enum(["epic", "initiative"]), id: z.string() }),
+        outputSchema: MissionStatusSchema,
+        handler: ({ scope, id }: { scope: "epic" | "initiative"; id: string }) => status(scope, id),
+      },
+    ],
+    policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read"] }),
   });
 
-  it("acknowledges a stop", async () => {
-    expect(JSON.parse(await run(["stop"]))).toEqual({ mission: "stopped" });
+  const run = async (args: string[]): Promise<Record<string, unknown>> => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const command = createMissionCommand(unused, unused, () => ({}), registry, {
+        runs,
+        cwd: () => world.cwd,
+        now: () => new Date("2026-12-07T10:00:00.123Z"),
+      });
+      await command.parseAsync(args, { from: "user" });
+      return JSON.parse(write.mock.calls.map(([chunk]) => String(chunk)).join("")) as Record<string, unknown>;
+    } finally {
+      write.mockRestore();
+    }
+  };
+  return { run, runs, repository, world };
+};
+
+describe("createMissionCommand", () => {
+  it("records the go-ahead with trusted logins, the base branch and a subset, and status returns it", async () => {
+    const { run } = setup();
+
+    const started = await run(["start", "epic", "352", "--trust", "reviewer", "--trust", "bot[bot]", "--trust", "reviewer", "--base", "main", "--subset", "353, 354,"]);
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: ["reviewer", "bot[bot]"], baseBranch: "main", subset: ["353", "354"] };
+    expect(started).toEqual({ mission: "started", scope: "epic", id: "352", goAhead });
+
+    const status = await run(["status", "epic", "352"]);
+    expect(status["run"]).toEqual({ goAhead, settled: [] });
+  });
+
+  it("records a bare start as a go-ahead for the whole scope, and acknowledges a stop", async () => {
+    const { run } = setup();
+    expect(await run(["start", "initiative", "FRT-9"])).toEqual({
+      mission: "started",
+      scope: "initiative",
+      id: "FRT-9",
+      goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: null, subset: null },
+    });
+    expect(await run(["stop"])).toEqual({ mission: "stopped" });
+  });
+
+  it("reports no run before a start", async () => {
+    const { run } = setup();
+    expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
+  });
+
+  it("settles an item at its current action and head, leaves it out of next, and keeps settled items across a resume", async () => {
+    const { run } = setup();
+    await run(["start", "epic", "352", "--base", "main"]);
+    expect((await run(["status", "epic", "352"]))["next"]).toEqual(["merge", "start"]);
+
+    const settled = await run(["settle", "epic", "352", "353", "--reason", "  merge queued  "]);
+    const entry = { ticket: "353", action: "merge", headSha: "a".repeat(40), reason: "merge queued", settledAt: "2026-12-07T10:00:00Z" };
+    expect(settled).toEqual({ mission: "settled", scope: "epic", id: "352", settled: entry });
+    expect((await run(["status", "epic", "352"]))["next"]).toEqual(["start"]);
+
+    await run(["settle", "epic", "352", "353", "--reason", "merge queued again"]);
+    const resumed = await run(["start", "epic", "352", "--resume"]);
+    expect(resumed).toMatchObject({ mission: "resumed", goAhead: { baseBranch: "main" }, settled: [{ ...entry, reason: "merge queued again" }] });
+  });
+
+  it("puts a settled item back in next when its pull request head moves", async () => {
+    const { run, world } = setup();
+    await run(["start", "epic", "352"]);
+    await run(["settle", "epic", "352", "353", "--reason", "remediation did not clear it"]);
+
+    world.head = "b".repeat(40);
+    const status = await run(["status", "epic", "352"]);
+    expect(status["next"]).toEqual(["merge", "start"]);
+    expect(status["run"]).toMatchObject({ settled: [{ ticket: "353", holds: false, reason: "remediation did not clear it" }] });
+  });
+
+  it("starts a new go-ahead over a stored one, dropping its settled items", async () => {
+    const { run } = setup();
+    await run(["start", "epic", "352", "--trust", "reviewer"]);
+    await run(["settle", "epic", "352", "354", "--reason", "parked"]);
+
+    await run(["start", "epic", "352"]);
+    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ goAhead: { trustedLogins: [] }, settled: [] });
+  });
+
+  it("refuses to resume without a stored go-ahead, or to widen one", async () => {
+    const { run } = setup();
+    await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(/no go-ahead is stored for epic 352/);
+
+    await run(["start", "epic", "352", "--trust", "reviewer"]);
+    await expect(run(["start", "epic", "352", "--resume", "--trust", "someone"])).rejects.toThrow(/takes no --trust/);
+    await expect(run(["start", "epic", "352", "--resume", "--subset", "353"])).rejects.toThrow(/takes no --trust/);
+    await expect(run(["start", "initiative", "352", "--resume"])).rejects.toThrow(/no go-ahead is stored/);
+  });
+
+  it("never resumes a run stored by another checkout", async () => {
+    const { run, world } = setup();
+    await run(["start", "epic", "352", "--trust", "reviewer"]);
+
+    const other = temporary("flight-rules-mission-other-");
+    execFileSync("git", ["init", "--quiet"], { cwd: other });
+    world.cwd = other;
+    await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(/no go-ahead is stored/);
+    expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
+    await expect(run(["settle", "epic", "352", "353", "--reason", "x"])).rejects.toThrow(/no go-ahead is stored/);
+  });
+
+  it("resolves the checkout from a subdirectory to the same run", async () => {
+    const { run, repository, world } = setup();
+    await run(["start", "epic", "352", "--base", "main"]);
+    const nested = join(repository, "src");
+    execFileSync("mkdir", [nested]);
+    world.cwd = nested;
+    expect(await run(["start", "epic", "352", "--resume"])).toMatchObject({ mission: "resumed", goAhead: { baseBranch: "main" } });
+  });
+
+  it("rejects a settle without a reason or for a ticket outside the mission", async () => {
+    const { run } = setup();
+    await run(["start", "epic", "352"]);
+    await expect(run(["settle", "epic", "352", "353"])).rejects.toThrow();
+    await expect(run(["settle", "epic", "352", "353", "--reason", "   "])).rejects.toThrow(/--reason must be/);
+    await expect(run(["settle", "epic", "352", "999", "--reason", "x"])).rejects.toThrow(/ticket 999 is not listed/);
+  });
+
+  it("rejects a start outside a git checkout, an invalid subset and an invalid login", async () => {
+    const { run, world } = setup();
+    await expect(run(["start", "epic", "352", "--subset", " , "])).rejects.toThrow(/list is empty/);
+    await expect(run(["start", "epic", "352", "--trust", "two words"])).rejects.toThrow(/invalid --trust login/);
+
+    world.cwd = temporary("flight-rules-mission-nogit-");
+    await expect(run(["start", "epic", "352"])).rejects.toThrow(/inside a git checkout/);
   });
 
   it("rejects an unknown scope, a missing id and an invalid id", async () => {
-    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const { run } = setup();
     await expect(run(["start", "sprint", "1"])).rejects.toThrow();
     await expect(run(["start", "epic"])).rejects.toThrow();
     await expect(run(["start", "epic", "a b"])).rejects.toThrow(/Invalid mission id/);
