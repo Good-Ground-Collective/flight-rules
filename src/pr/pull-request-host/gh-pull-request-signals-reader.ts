@@ -33,7 +33,7 @@ const pullRequestFragment = `fragment PullRequestSignals on PullRequest {
   }
   reviewThreads(first: 100) {
     pageInfo { hasNextPage endCursor }
-    nodes { isResolved }
+    nodes { isResolved isOutdated }
   }
   reviews(last: 100) {
     pageInfo { hasPreviousPage startCursor }
@@ -61,7 +61,7 @@ const remainingThreadsQuery = `query($owner: String!, $name: String!, $number: I
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { isResolved }
+        nodes { isResolved isOutdated }
       }
     }
   }
@@ -75,7 +75,7 @@ const BodyPageSchema = z.object({
 })
 const ThreadPageSchema = z.object({
   pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-  nodes: z.array(z.object({ isResolved: z.boolean() })),
+  nodes: z.array(z.object({ isResolved: z.boolean(), isOutdated: z.boolean() })),
 })
 
 const CheckContextSchema = z.discriminatedUnion('type', [
@@ -224,7 +224,7 @@ ${pullRequestFragment}`
 
   private async toStatus(node: GhPullRequestNode, options: PullRequestSignalsOptions): Promise<PullRequestStatus> {
     const contexts = node.commits.nodes[0]?.commit.statusCheckRollup?.contexts
-    const unresolvedThreads = await this.countUnresolvedThreads(node)
+    const { unresolvedThreads, outdatedThreads } = await this.countUnresolvedThreads(node)
     const bodies = [...(await this.readAllBodies(node, 'reviews')), ...(await this.readAllBodies(node, 'comments'))]
 
     return {
@@ -242,6 +242,7 @@ ${pullRequestFragment}`
       checks: (contexts?.nodes ?? []).map((context) => this.toCheck(context)),
       checksTruncated: contexts?.pageInfo.hasNextPage ?? false,
       unresolvedThreads,
+      outdatedThreads,
       reviewerVerdict: this.readVerdict(bodies, options.reviewer),
     }
   }
@@ -256,8 +257,8 @@ ${pullRequestFragment}`
     return { name: context.context, status: 'completed', conclusion }
   }
 
-  private async countUnresolvedThreads(node: GhPullRequestNode): Promise<number> {
-    let unresolved = node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length
+  private async countUnresolvedThreads(node: GhPullRequestNode): Promise<{ unresolvedThreads: number; outdatedThreads: number }> {
+    const unresolved = [...node.reviewThreads.nodes.filter((thread) => !thread.isResolved)]
     let page = node.reviewThreads.pageInfo
 
     while (page.hasNextPage && page.endCursor !== null) {
@@ -276,11 +277,11 @@ ${pullRequestFragment}`
         `endCursor=${page.endCursor}`,
       ])
       const threads = GhRemainingThreadsSchema.parse(JSON.parse(stdout)).data.repository.pullRequest.reviewThreads
-      unresolved += threads.nodes.filter((thread) => !thread.isResolved).length
+      unresolved.push(...threads.nodes.filter((thread) => !thread.isResolved))
       page = threads.pageInfo
     }
 
-    return unresolved
+    return { unresolvedThreads: unresolved.length, outdatedThreads: unresolved.filter((thread) => thread.isOutdated).length }
   }
 
   private async readAllBodies(node: GhPullRequestNode, connection: BodyConnection): Promise<GhAuthoredBody[]> {

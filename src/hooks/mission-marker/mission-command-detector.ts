@@ -11,7 +11,7 @@ const redirectAwaitingTarget = /^\d*(?:>>?|<)$/;
 
 /**
  * Finds `flight-rules mission start <scope> <id> [--options]` and
- * `flight-rules mission stop` in a shell command line, in command order. Only the overall exit
+ * `flight-rules mission stop [<scope> <id>]` in a shell command line, in command order. Only the overall exit
  * status is known, so a command counts only when its success is implied by
  * it: no `||` anywhere, and only `&&` between it and the end of the line.
  * Words inside quotes and heredoc bodies are never commands.
@@ -35,13 +35,17 @@ export class MissionCommandDetector {
   private match(words: string[]): MissionCommand | undefined {
     const [binary, noun, verb, ...rest] = this.withoutRedirects(this.withoutLeadingAssignments(words));
     if (binary === undefined || !commandName.test(binary) || noun !== "mission") return undefined;
-    if (verb === "stop" && rest.length === 0) return { kind: "stop" };
+    if (verb === "stop") return rest.length === 0 || (rest.length === 2 && this.isScopeAndId(rest)) ? { kind: "stop" } : undefined;
     if (verb !== "start" || rest.length < 2) return undefined;
     if (rest.length > 2 && !(rest[2] ?? "").startsWith("--")) return undefined;
 
     const scope = MissionScopeSchema.safeParse(rest[0]);
     const id = MissionIdSchema.safeParse(rest[1]);
     return scope.success && id.success ? { kind: "start", scope: scope.data, id: id.data } : undefined;
+  }
+
+  private isScopeAndId(words: string[]): boolean {
+    return MissionScopeSchema.safeParse(words[0]).success && MissionIdSchema.safeParse(words[1]).success;
   }
 
   private withoutLeadingAssignments(words: string[]): string[] {

@@ -30,6 +30,7 @@ const pr = (ticketId: string, number: number, state: PullRequestSignals['state']
   checks: [],
   checksTruncated: false,
   unresolvedThreads: 0,
+  outdatedThreads: 0,
   reviewerVerdict: null,
 })
 
@@ -201,6 +202,24 @@ describe('MissionClassifier with real merge decisions', () => {
     ['INCOMPLETE', 'wait'],
   ] as const)('a %s verdict from MergePolicyEvaluator maps to %s', (outcome, action) => {
     const signals = { ...pr('1', 5), checks: [{ name: 'ci', status: 'completed', conclusion: 'success' }], reviewerVerdict: { sha: 'a'.repeat(40), outcome } }
+    const policy = MergePolicySchema.parse({ v: 1, mode: 'when-ready', reviewer: 'review-bot' })
+    const decision = new MergePolicyEvaluator().evaluate(policy, signals)
+    const status = run([ticket('1', 'in-review')], [['1']], { prs: [signals], decisions: { 5: decision } })
+    expect(only(status)?.action).toBe(action)
+  })
+
+  it.each<[string, Partial<PullRequestSignals>, string]>([
+    ['pending checks on a blocked branch', { mergeStateStatus: 'BLOCKED', checks: [{ name: 'ci', status: 'in_progress', conclusion: null }] }, 'wait'],
+    ['open threads on a blocked branch', { mergeStateStatus: 'BLOCKED', unresolvedThreads: 1 }, 'remediate'],
+    ['a blocked branch with nothing else to explain it', { mergeStateStatus: 'BLOCKED' }, 'human'],
+    ['outdated threads only', { unresolvedThreads: 1, outdatedThreads: 1 }, 'human'],
+  ])('%s maps to %s', (_name, patch, action) => {
+    const signals: PullRequestSignals = {
+      ...pr('1', 5),
+      checks: [{ name: 'ci', status: 'completed', conclusion: 'success' }],
+      reviewerVerdict: { sha: 'a'.repeat(40), outcome: 'APPROVED' },
+      ...patch,
+    }
     const policy = MergePolicySchema.parse({ v: 1, mode: 'when-ready', reviewer: 'review-bot' })
     const decision = new MergePolicyEvaluator().evaluate(policy, signals)
     const status = run([ticket('1', 'in-review')], [['1']], { prs: [signals], decisions: { 5: decision } })

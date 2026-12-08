@@ -22,6 +22,7 @@ const clean: PullRequestStatus = {
   checks: [{ name: 'build', status: 'completed', conclusion: 'success' }],
   checksTruncated: false,
   unresolvedThreads: 0,
+  outdatedThreads: 0,
   reviewerVerdict: { sha, outcome: 'APPROVED' },
 }
 
@@ -46,11 +47,16 @@ const cases: Array<[string, typeof policy, Partial<PullRequestStatus>, string, '
   ['skipped check named for the reviewer login', gatekeeperPolicy, { checks: [{ name: 'Gatekeeper / verdict', status: 'completed', conclusion: 'skipped' }] }, 'checks-failed', 'agent'],
   ['checks-truncated', policy, { checksTruncated: true }, 'checks-truncated', 'agent'],
   ['unresolved-threads', policy, { unresolvedThreads: 2 }, 'unresolved-threads', 'agent'],
+  ['outdated-threads', policy, { unresolvedThreads: 2, outdatedThreads: 2 }, 'outdated-threads', 'human'],
   ['conflicting', policy, { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }, 'conflicting', 'agent'],
   ['dirty alone', policy, { mergeStateStatus: 'DIRTY' }, 'conflicting', 'agent'],
   ['merge-state-unknown mergeable', policy, { mergeable: 'UNKNOWN' }, 'merge-state-unknown', 'agent'],
   ['merge-state-unknown status', policy, { mergeStateStatus: 'UNKNOWN' }, 'merge-state-unknown', 'agent'],
   ['merge-state-blocked', policy, { mergeStateStatus: 'BLOCKED' }, 'merge-state-blocked', 'human'],
+  ['merge-state-blocked with a hold label', policy, { mergeStateStatus: 'BLOCKED', labels: ['hold'] }, 'merge-state-blocked', 'human'],
+  ['merge-state-blocked while checks run', policy, { mergeStateStatus: 'BLOCKED', checks: [{ name: 'build', status: 'pending', conclusion: null }] }, 'merge-state-blocked', 'agent'],
+  ['merge-state-blocked by a stale verdict', policy, { mergeStateStatus: 'BLOCKED', reviewerVerdict: { sha: 'b'.repeat(40), outcome: 'APPROVED' } }, 'merge-state-blocked', 'agent'],
+  ['merge-state-blocked by open threads', policy, { mergeStateStatus: 'BLOCKED', unresolvedThreads: 1 }, 'merge-state-blocked', 'agent'],
   ['behind', policy, { mergeStateStatus: 'BEHIND' }, 'behind', 'agent'],
   ['unstable', policy, { mergeStateStatus: 'UNSTABLE' }, 'checks-failed', 'agent'],
 ]
@@ -82,6 +88,14 @@ describe('MergePolicyEvaluator', () => {
   it('covers every blocker code', () => {
     const seen = new Set(cases.map(([, , , code]) => code))
     expect([...seen].sort()).toEqual([...MergeBlockerCodeSchema.options].sort())
+  })
+
+  it('splits outdated threads from the ones remediation can work', () => {
+    const decision = evaluator.evaluate(policy, { ...clean, unresolvedThreads: 3, outdatedThreads: 1 })
+    expect(decision.status === 'blocked' ? decision.reasons : []).toEqual([
+      { code: 'unresolved-threads', detail: '2 unresolved review thread(s)', clearedBy: 'agent' },
+      expect.objectContaining({ code: 'outdated-threads', clearedBy: 'human' }),
+    ])
   })
 
   it('lists every failed rule', () => {

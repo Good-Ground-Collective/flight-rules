@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -36,14 +36,8 @@ export class MissionRunStore {
   }
 
   read(key: MissionRunKey): MissionRun | undefined {
-    try {
-      const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync(this.pathFor(key), 'utf-8')))
-      if (!parsed.success) return undefined
-      const run = parsed.data
-      return run.repositoryRoot === key.repositoryRoot && run.scope === key.scope && run.id === key.id ? run : undefined
-    } catch {
-      return undefined
-    }
+    const run = this.readFile(this.pathFor(key))
+    return run !== undefined && run.repositoryRoot === key.repositoryRoot && run.scope === key.scope && run.id === key.id ? run : undefined
   }
 
   write(run: MissionRun): void {
@@ -63,6 +57,34 @@ export class MissionRunStore {
 
   remove(key: MissionRunKey): void {
     rmSync(this.pathFor(key), { force: true })
+  }
+
+  /** Removes every run stored for one checkout and returns the keys it removed; a malformed file is left alone. */
+  removeCheckout(repositoryRoot: string): MissionRunKey[] {
+    let files: string[]
+    try {
+      files = readdirSync(this.folder()).filter((file) => file.endsWith('.json'))
+    } catch {
+      return []
+    }
+    const removed: MissionRunKey[] = []
+    for (const file of files) {
+      const path = join(this.folder(), file)
+      const run = this.readFile(path)
+      if (run === undefined || run.repositoryRoot !== repositoryRoot) continue
+      rmSync(path, { force: true })
+      removed.push({ repositoryRoot: run.repositoryRoot, scope: run.scope, id: run.id })
+    }
+    return removed
+  }
+
+  private readFile(file: string): MissionRun | undefined {
+    try {
+      const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync(file, 'utf-8')))
+      return parsed.success ? parsed.data : undefined
+    } catch {
+      return undefined
+    }
   }
 
   private pathFor(key: MissionRunKey): string {
