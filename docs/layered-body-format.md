@@ -9,7 +9,8 @@ must follow. It serves three readers from one document:
 3. **Machines** — read the structured YAML in the *LLM Context* block.
 
 The skill writes the prose directly. `src/tasks/body-sections/body-sections.ts`
-reads it back, splitting the body into its named sections and the Acceptance
+reads it back with the layered body parser of
+`@good-ground-collective/agentic-communication-standards`, splitting the body into its named sections and the Acceptance
 Criteria checklist for `ticket get --section`. The YAML round-trips separately
 through `BodyMetadataService.parse` / `splice` (see
 `src/tasks/body-metadata/body-metadata.ts`).

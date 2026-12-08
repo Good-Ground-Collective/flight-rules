@@ -7,6 +7,7 @@ import { FileInstructionCatalog } from "../sdk/instruction-catalog.js";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dist = new URL("../../dist/", import.meta.url);
 const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+const bundledStandards = "@good-ground-collective/agentic-communication-standards";
 
 describe("built library smoke test", () => {
   it("resolves the package in Node with the release version and working services", () => {
@@ -48,7 +49,9 @@ describe("built library smoke test", () => {
   it("keeps dependency imports external to the ESM bundle", () => {
     const bundle = readFileSync(new URL("index.js", dist), "utf8");
     expect(bundle).toMatch(/from ["']zod["']/);
-    expect(bundle).not.toContain("node_modules/");
+    // The standards package is a devDependency, so the build bundles it in on purpose.
+    expect(bundle.replaceAll(`node_modules/${bundledStandards}/`, "")).not.toContain("node_modules/");
+    expect(bundle).not.toContain(`from "${bundledStandards}`);
     expect(bundle).not.toContain("class ZodError");
   });
 

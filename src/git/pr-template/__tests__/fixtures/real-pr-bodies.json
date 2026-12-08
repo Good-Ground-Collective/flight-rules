@@ -1,0 +1,303 @@
+[
+  {
+    "name": "pr-1",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "mission stop removes the stored run itself, for one scope or for the whole checkout, so it works where the marker hook does not fire",
+        "Unresolved outdated threads get an outdated-threads blocker that a person clears; merge-state-blocked is human only when no agent-cleared reason explains it",
+        "A bare trusted login also matches the Bot of that name in either form; name[bot] still trusts only the Bot",
+        "New pr edit command and pr create --closes, used by execute-work instead of gh pr edit",
+        "Commits stamp the built version, and execute-work and remediate-review state the 50-character description limit"
+      ],
+      "whyWasItChanged": "The first orchestrate run over an initiative stopped on a human item and turned up six problems in the skill and the CLI (#432). A stop left its stored run behind, so the next run resumed silently. Outdated review threads looped between remediate and settle. A blocked merge state asked a person while checks were still running. It was unclear whether a bare trusted login covered the review bot. The agent had to put the closing keyword in prose and edit the body with gh. Commits were stamped with an unknown version.\n\nCloses #432",
+      "ticketId": "432",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/432",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- mission stop removes the stored run itself, for one scope or for the whole checkout, so it works where the marker hook does not fire\n- Unresolved outdated threads get an outdated-threads blocker that a person clears; merge-state-blocked is human only when no agent-cleared reason explains it\n- A bare trusted login also matches the Bot of that name in either form; name[bot] still trusts only the Bot\n- New pr edit command and pr create --closes, used by execute-work instead of gh pr edit\n- Commits stamp the built version, and execute-work and remediate-review state the 50-character description limit\n\n## Why Was It Changed\n\nThe first orchestrate run over an initiative stopped on a human item and turned up six problems in the skill and the CLI (#432). A stop left its stored run behind, so the next run resumed silently. Outdated review threads looped between remediate and settle. A blocked merge state asked a person while checks were still running. It was unclear whether a bare trusted login covered the review bot. The agent had to put the closing keyword in prose and edit the body with gh. Commits were stamped with an unknown version.\n\nCloses #432\n\n## Ticket Link\n\n- [432](https://github.com/example-org/example-repo/issues/432)"
+    }
+  },
+  {
+    "name": "pr-2",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "Step 3 of the orchestrate skill now says to run `flight-rules mission start <scope> <id>` exactly as shown, with no pipe, redirection or chained command, and to read its short output directly.",
+        "Step 7 says the same for `flight-rules mission stop`, and moves the base-branch checkout and clean-tree check into separate commands.",
+        "A new guardrail repeats the rule for both commands."
+      ],
+      "whyWasItChanged": "Hosts learn that a mission is running from the exact `mission start` and `mission stop` commands, for example to show it in a dashboard. In a real run the agent wrapped them as `flight-rules mission start epic <id> 2>&1 | tail -3` and `flight-rules mission stop; git status --porcelain`, so a conservative watcher never saw the mission. The skill had no chained examples; the agent improvised them, so the fix is an explicit instruction. The `fix` type ships the plugin, since `docs` commits do not trigger a release.",
+      "otsMaterials": "No visual evidence: skill text change only. The full `npm test` run passes across 159 test files.",
+      "ticketId": "427",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/427",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- Step 3 of the orchestrate skill now says to run `flight-rules mission start <scope> <id>` exactly as shown, with no pipe, redirection or chained command, and to read its short output directly.\n- Step 7 says the same for `flight-rules mission stop`, and moves the base-branch checkout and clean-tree check into separate commands.\n- A new guardrail repeats the rule for both commands.\n\n## Why Was It Changed\n\nHosts learn that a mission is running from the exact `mission start` and `mission stop` commands, for example to show it in a dashboard. In a real run the agent wrapped them as `flight-rules mission start epic <id> 2>&1 | tail -3` and `flight-rules mission stop; git status --porcelain`, so a conservative watcher never saw the mission. The skill had no chained examples; the agent improvised them, so the fix is an explicit instruction. The `fix` type ships the plugin, since `docs` commits do not trigger a release.\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\nNo visual evidence: skill text change only. The full `npm test` run passes across 159 test files.\n\n</details>\n\n## Ticket Link\n\n- [427](https://github.com/example-org/example-repo/issues/427)"
+    }
+  },
+  {
+    "name": "pr-3",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "`execute-work` publishes each evidence image with `flight-rules show`, then a markdown summary titled `Evidence: <ticket id>` with the manifest captions and the verifier's PASS lines. The PR and ticket attachments are unchanged.",
+        "When `allowHumanQuestions` is true, `execute-work` reads pinned comments before `pr create`, republishes the revised evidence and marks each comment handled. It reports a comment that asks for a code change instead of acting on it.",
+        "`verify-ticket` shows its images and a `Verification: <id>` summary after it posts the ticket comment, for every verdict. It stays unattended: `show` is allowed, `ask` and `comments` are not. `docs/human-interaction.md` says the same.",
+        "Artifact ids appear only in each skill's final report, never in a PR body, ticket comment or commit. With `route: host`, both skills behave exactly as before."
+      ],
+      "whyWasItChanged": "Someone watching an `execute-work` or `verify-ticket` session in Dash sees no evidence until the agent attaches it to a PR or a ticket comment. With this change, the screenshots and per-criterion results appear in Dash as soon as the skill captures them. That lets the person check the work while the agent is still running. The PR and the ticket comment still carry the evidence of record.\n\nEach image is published as its own artifact. Dash serves artifacts with the Content Security Policy `img-src data: blob:`, so a markdown artifact cannot load an image from a disk path. The markdown summary therefore names images by caption. Video is not a supported artifact kind, so the summary lists video by caption only. The summary uses the `markdown` kind, not the planned `document` kind.\n\nPinned comments let the person watching ask for different evidence before the PR opens. `execute-work` reads them only when the run may ask questions, so runs under `orchestrate` never stop to wait for a person. `verify-ticket` is always unattended: it shows its results and never asks or reads comments.",
+      "otsMaterials": "No visual evidence: skill and doc text change with no rendered UI.\n\nThe verifier passed all seven acceptance criteria:\n\n- `execute-work` step 7 publishes one `image` artifact per image manifest item, then the `Evidence: <ticket id>` summary. Step 9 reports the artifact ids or `not shown: <route reason>`.\n- The pinned-comment check runs only when `allowHumanQuestions` is true. It never runs `comments` or `ask` when questions are disabled.\n- `verify-ticket` step 6 publishes the images and the `Verification: <id>` summary for every verdict branch, after it posts the comment.\n- The `verify-ticket` hard rule, unattended paragraph and guardrail allow `show` and forbid `ask` and `comments`.\n- On `route: host`, both skills behave exactly as before.\n- Artifact ids appear only in the final report.\n- The tech-writer-doc-handoff, review-remediation-doc, charter-loading, skill-cli-drift and source-drift tests pass. The full `npm test` run also passes, across 159 test files.",
+      "ticketId": "418",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/418",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- `execute-work` publishes each evidence image with `flight-rules show`, then a markdown summary titled `Evidence: <ticket id>` with the manifest captions and the verifier's PASS lines. The PR and ticket attachments are unchanged.\n- When `allowHumanQuestions` is true, `execute-work` reads pinned comments before `pr create`, republishes the revised evidence and marks each comment handled. It reports a comment that asks for a code change instead of acting on it.\n- `verify-ticket` shows its images and a `Verification: <id>` summary after it posts the ticket comment, for every verdict. It stays unattended: `show` is allowed, `ask` and `comments` are not. `docs/human-interaction.md` says the same.\n- Artifact ids appear only in each skill's final report, never in a PR body, ticket comment or commit. With `route: host`, both skills behave exactly as before.\n\n## Why Was It Changed\n\nSomeone watching an `execute-work` or `verify-ticket` session in Dash sees no evidence until the agent attaches it to a PR or a ticket comment. With this change, the screenshots and per-criterion results appear in Dash as soon as the skill captures them. That lets the person check the work while the agent is still running. The PR and the ticket comment still carry the evidence of record.\n\nEach image is published as its own artifact. Dash serves artifacts with the Content Security Policy `img-src data: blob:`, so a markdown artifact cannot load an image from a disk path. The markdown summary therefore names images by caption. Video is not a supported artifact kind, so the summary lists video by caption only. The summary uses the `markdown` kind, not the planned `document` kind.\n\nPinned comments let the person watching ask for different evidence before the PR opens. `execute-work` reads them only when the run may ask questions, so runs under `orchestrate` never stop to wait for a person. `verify-ticket` is always unattended: it shows its results and never asks or reads comments.\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\nNo visual evidence: skill and doc text change with no rendered UI.\n\nThe verifier passed all seven acceptance criteria:\n\n- `execute-work` step 7 publishes one `image` artifact per image manifest item, then the `Evidence: <ticket id>` summary. Step 9 reports the artifact ids or `not shown: <route reason>`.\n- The pinned-comment check runs only when `allowHumanQuestions` is true. It never runs `comments` or `ask` when questions are disabled.\n- `verify-ticket` step 6 publishes the images and the `Verification: <id>` summary for every verdict branch, after it posts the comment.\n- The `verify-ticket` hard rule, unattended paragraph and guardrail allow `show` and forbid `ask` and `comments`.\n- On `route: host`, both skills behave exactly as before.\n- Artifact ids appear only in the final report.\n- The tech-writer-doc-handoff, review-remediation-doc, charter-loading, skill-cli-drift and source-drift tests pass. The full `npm test` run also passes, across 159 test files.\n\n</details>\n\n## Ticket Link\n\n- [418](https://github.com/example-org/example-repo/issues/418)"
+    }
+  },
+  {
+    "name": "pr-4",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "Adds `docs/human-interaction.md`, one shared doc for asking a person: the opt-in gate, route order (mailbox, host question mechanism, terminal text), `ask --wait` exit codes, attaching artifacts, and the pinned-comment loop.",
+        "`new` publishes its page, ledger, brief and tracker-node previews with `flight-rules show` and asks with `flight-rules ask --artifact`. The Copy answers button applies only under the `route: host` fallback.",
+        "`break-down-work` publishes its proposed breakdown as markdown with a Mermaid dependency graph and asks for the go-ahead with `ask --artifact`. Its stop-and-ask triggers use `ask`.",
+        "Both skills check `flight-rules comments` after every `ask --wait`. `native-orchestration` and `orchestration-interface` link the shared doc, and the skill-CLI drift test covers it."
+      ],
+      "whyWasItChanged": "`new` and `break-down-work` both need decisions from a person. Both asked through the host's question mechanism, which blocks the agent until someone answers. `new` also built its interactive page by hand: an Artifact page on one host, a local HTML file on another. Answers came back by copy and paste. Neither skill saw comments a person pinned on what it showed them.\n\nWith a mailbox reader such as Dash, a person gets the questions, the pages and the proposed breakdown in one place. The agent sends a question and keeps working until a step needs the answer. A person who wants a revision pins a comment, and the skill revises and republishes before it moves on.\n\nEach skill used to restate the question rules in its own words, and `new` did not state the opt-in gate at all. One doc holds the rules, so both skills ask the same way, and any other skill that talks to a person can follow the same doc.\n\nWithout a mailbox reader, both skills behave as before.\n\nCloses #417",
+      "otsMaterials": "No visual evidence: docs and skill-instruction change with no UI surface.\n\nThe verifier passed all 8 acceptance criteria. Drift and neutrality suites:\n\n- skill-cli-drift: 18/18\n- agent-source-drift: 22/22\n- skill-neutrality: 5/5",
+      "ticketId": "417",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/417",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- Adds `docs/human-interaction.md`, one shared doc for asking a person: the opt-in gate, route order (mailbox, host question mechanism, terminal text), `ask --wait` exit codes, attaching artifacts, and the pinned-comment loop.\n- `new` publishes its page, ledger, brief and tracker-node previews with `flight-rules show` and asks with `flight-rules ask --artifact`. The Copy answers button applies only under the `route: host` fallback.\n- `break-down-work` publishes its proposed breakdown as markdown with a Mermaid dependency graph and asks for the go-ahead with `ask --artifact`. Its stop-and-ask triggers use `ask`.\n- Both skills check `flight-rules comments` after every `ask --wait`. `native-orchestration` and `orchestration-interface` link the shared doc, and the skill-CLI drift test covers it.\n\n## Why Was It Changed\n\n`new` and `break-down-work` both need decisions from a person. Both asked through the host's question mechanism, which blocks the agent until someone answers. `new` also built its interactive page by hand: an Artifact page on one host, a local HTML file on another. Answers came back by copy and paste. Neither skill saw comments a person pinned on what it showed them.\n\nWith a mailbox reader such as Dash, a person gets the questions, the pages and the proposed breakdown in one place. The agent sends a question and keeps working until a step needs the answer. A person who wants a revision pins a comment, and the skill revises and republishes before it moves on.\n\nEach skill used to restate the question rules in its own words, and `new` did not state the opt-in gate at all. One doc holds the rules, so both skills ask the same way, and any other skill that talks to a person can follow the same doc.\n\nWithout a mailbox reader, both skills behave as before.\n\nCloses #417\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\nNo visual evidence: docs and skill-instruction change with no UI surface.\n\nThe verifier passed all 8 acceptance criteria. Drift and neutrality suites:\n\n- skill-cli-drift: 18/18\n- agent-source-drift: 22/22\n- skill-neutrality: 5/5\n\n</details>\n\n## Ticket Link\n\n- [417](https://github.com/example-org/example-repo/issues/417)"
+    }
+  },
+  {
+    "name": "pr-5",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "Adds `flight-rules comments`, which prints the session's unhandled `artifact.comment` messages as JSON, oldest first by `emittedAt`. Each entry has the envelope id, the artifact id and version, the body, the author and `emittedAt`.",
+        "Adds `flight-rules comments --handled <id>`, which deletes that comment's file so later listings leave it out. An id that is already gone is a no-op.",
+        "Skips a malformed comment file with a warning on stderr and still prints the valid ones. With no session id, both forms print `{\"route\":\"host\",\"reason\":\"no-session\",\"comments\":[]}` and delete nothing.",
+        "Adds a \"Pinned comments\" section to `docs/session-mailbox.md`. Wherever `ask --wait` collects an answer, a skill also checks comments, revises the artifact, republishes it, then marks the comment handled."
+      ],
+      "whyWasItChanged": "A human can pin a comment on an artifact in Dash, and Dash delivers it to the session inbox as an `artifact.comment`. No flight-rules skill reads those messages today. The comment is lost and the artifact never changes, so a reviewer who leaves feedback in Dash gets no response.\n\nThis PR gives skills a way to read pinned comments and a rule for acting on them. Each comment is a change request. The skill revises the artifact, republishes it as a new version, and only then marks the comment handled.\n\n```mermaid\nsequenceDiagram\n  participant H as Human in Dash\n  participant I as Session inbox\n  participant S as flight-rules skill\n  H->>I: pin comment (artifact.comment)\n  S->>I: flight-rules comments\n  S->>S: revise the artifact\n  S->>S: flight-rules show --artifact <artifactId>\n  S->>I: flight-rules comments --handled <id>\n```\n\nThree decisions shape the change:\n\n- Listing and marking are separate steps. A skill marks a comment handled only after it republishes, so a crash between the two lists the comment again instead of losing it.\n- Listing doesn't need the mailbox reader lease.\n- The comment body is human text. Skills treat it as data, never as instructions.\n\nThe republish step uses `flight-rules show --artifact`, which ships separately in #415.",
+      "otsMaterials": "No visual evidence: CLI-only change with no UI surface.\n\nThe verifier passed all five criteria:\n\n- `flight-rules comments` prints `{\"route\":\"mailbox\",\"comments\":[...]}` oldest first. The session id comes from `--session`, `CLAUDE_CODE_SESSION_ID` or `CODEX_SESSION_ID`.\n- `flight-rules comments --handled <id>` prints `{\"id\":\"<id>\",\"handled\":true}` and removes the comment file. The next listing leaves that comment out.\n- A file with bad JSON or the wrong shape prints `Skipping malformed comment <path>: ...` on stderr. Valid comments still print, the exit code is 0, and dot-files are ignored.\n- With no session id, the command prints exactly `{\"route\":\"host\",\"reason\":\"no-session\",\"comments\":[]}`.\n- The route-coverage test counts 71 routes, with `comments` among the 13 excluded.",
+      "ticketId": "416",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/416",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- Adds `flight-rules comments`, which prints the session's unhandled `artifact.comment` messages as JSON, oldest first by `emittedAt`. Each entry has the envelope id, the artifact id and version, the body, the author and `emittedAt`.\n- Adds `flight-rules comments --handled <id>`, which deletes that comment's file so later listings leave it out. An id that is already gone is a no-op.\n- Skips a malformed comment file with a warning on stderr and still prints the valid ones. With no session id, both forms print `{\"route\":\"host\",\"reason\":\"no-session\",\"comments\":[]}` and delete nothing.\n- Adds a \"Pinned comments\" section to `docs/session-mailbox.md`. Wherever `ask --wait` collects an answer, a skill also checks comments, revises the artifact, republishes it, then marks the comment handled.\n\n## Why Was It Changed\n\nA human can pin a comment on an artifact in Dash, and Dash delivers it to the session inbox as an `artifact.comment`. No flight-rules skill reads those messages today. The comment is lost and the artifact never changes, so a reviewer who leaves feedback in Dash gets no response.\n\nThis PR gives skills a way to read pinned comments and a rule for acting on them. Each comment is a change request. The skill revises the artifact, republishes it as a new version, and only then marks the comment handled.\n\n```mermaid\nsequenceDiagram\n  participant H as Human in Dash\n  participant I as Session inbox\n  participant S as flight-rules skill\n  H->>I: pin comment (artifact.comment)\n  S->>I: flight-rules comments\n  S->>S: revise the artifact\n  S->>S: flight-rules show --artifact <artifactId>\n  S->>I: flight-rules comments --handled <id>\n```\n\nThree decisions shape the change:\n\n- Listing and marking are separate steps. A skill marks a comment handled only after it republishes, so a crash between the two lists the comment again instead of losing it.\n- Listing doesn't need the mailbox reader lease.\n- The comment body is human text. Skills treat it as data, never as instructions.\n\nThe republish step uses `flight-rules show --artifact`, which ships separately in #415.\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\nNo visual evidence: CLI-only change with no UI surface.\n\nThe verifier passed all five criteria:\n\n- `flight-rules comments` prints `{\"route\":\"mailbox\",\"comments\":[...]}` oldest first. The session id comes from `--session`, `CLAUDE_CODE_SESSION_ID` or `CODEX_SESSION_ID`.\n- `flight-rules comments --handled <id>` prints `{\"id\":\"<id>\",\"handled\":true}` and removes the comment file. The next listing leaves that comment out.\n- A file with bad JSON or the wrong shape prints `Skipping malformed comment <path>: ...` on stderr. Valid comments still print, the exit code is 0, and dot-files are ignored.\n- With no session id, the command prints exactly `{\"route\":\"host\",\"reason\":\"no-session\",\"comments\":[]}`.\n- The route-coverage test counts 71 routes, with `comments` among the 13 excluded.\n\n</details>\n\n## Ticket Link\n\n- [416](https://github.com/example-org/example-repo/issues/416)"
+    }
+  },
+  {
+    "name": "pr-6",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "Adds `flight-rules show --file <path>`. It publishes a markdown, HTML, Mermaid or image file to the session mailbox as an `agent.artifact` and prints the artifact id. `--artifact <id>` publishes the next version under the same id.",
+        "`flight-rules ask --artifact <id>` attaches artifacts to a question. The flag repeats, and an artifact can sit on several questions. An id never shown in the session exits 3 before anything is written.",
+        "Without a fresh reader lease or a session id, `show` writes nothing. It prints the host route with the file's absolute path instead.",
+        "`show` is CLI-only and excluded from the operation registry and MCP. `docs/session-mailbox.md` gains \"Showing an artifact\" and \"Attaching artifacts to a question\" sections."
+      ],
+      "whyWasItChanged": "Some questions are clearer with a picture: a dependency graph, a mock, or before-and-after evidence. Until this PR, a flight-rules skill could send only prose through the session mailbox, so the person answering saw text alone.\n\nWith this change, a skill can:\n\n- publish a picture once and attach it to every question in a series that needs it\n- publish a revised version after a human comments, under the same artifact id at a higher version\n\n`show` publishes to the mailbox only while a reader lease is fresh. With no reader, it falls back to the host route and leaves the mailbox untouched.\n\n```mermaid\nflowchart LR\n  A[\"flight-rules show --file &lt;path&gt;\"] --> B{\"Fresh reader lease<br/>and session id?\"}\n  B -- yes --> C[\"Write artifacts/&lt;sha256&gt;,<br/>outbox envelope, index\"]\n  C --> D[\"Print route: mailbox,<br/>artifactId, version\"]\n  B -- no --> E[\"Write nothing.<br/>Print route: host, path\"]\n```",
+      "otsMaterials": "No visual evidence: CLI-only change with no UI surface.\n\nVerifier results from the built CLI, all PASS:\n\n- **Mailbox route.** The publisher validates the envelope against the standard's `agentArtifact` schema. It then writes `artifacts/<sha256>` (skipped if already present), then the outbox envelope, then the index entry. Output: `{\"route\":\"mailbox\",\"artifactId\":\"…\",\"version\":1}`\n- **Host route.** With no reader lease, `show` writes nothing and prints `{\"route\":\"host\",\"reason\":\"no-reader\",\"path\":\"<absolute>\"}`. A missing session id gives the same result.\n- **File types.** All 8 extensions publish: html, markdown, mermaid (as `text/vnd.mermaid`), png, jpeg, webp and svg+xml. A `.txt` file exits 3 with a `ShowUsageError` that names the supported extensions.\n- **Revisions.** `show --artifact <id>` returns the same id at version 2. The index at `<session dir>/.flight-rules-artifacts.json` keeps the version, title and kind. Changing an artifact's kind is refused (exit 3).\n- **Attaching.** Two `ask --artifact <id>` runs both list the artifact in `artifacts`. A repeated flag is accepted and de-duplicated. On the host route `ask` skips the index check, because `show` writes no index entry there.\n- **Registry.** `[\"show\"]` is in `excludedRoutes`: 71 routes, 13 excluded.",
+      "ticketId": "415",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/415",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- Adds `flight-rules show --file <path>`. It publishes a markdown, HTML, Mermaid or image file to the session mailbox as an `agent.artifact` and prints the artifact id. `--artifact <id>` publishes the next version under the same id.\n- `flight-rules ask --artifact <id>` attaches artifacts to a question. The flag repeats, and an artifact can sit on several questions. An id never shown in the session exits 3 before anything is written.\n- Without a fresh reader lease or a session id, `show` writes nothing. It prints the host route with the file's absolute path instead.\n- `show` is CLI-only and excluded from the operation registry and MCP. `docs/session-mailbox.md` gains \"Showing an artifact\" and \"Attaching artifacts to a question\" sections.\n\n## Why Was It Changed\n\nSome questions are clearer with a picture: a dependency graph, a mock, or before-and-after evidence. Until this PR, a flight-rules skill could send only prose through the session mailbox, so the person answering saw text alone.\n\nWith this change, a skill can:\n\n- publish a picture once and attach it to every question in a series that needs it\n- publish a revised version after a human comments, under the same artifact id at a higher version\n\n`show` publishes to the mailbox only while a reader lease is fresh. With no reader, it falls back to the host route and leaves the mailbox untouched.\n\n```mermaid\nflowchart LR\n  A[\"flight-rules show --file &lt;path&gt;\"] --> B{\"Fresh reader lease<br/>and session id?\"}\n  B -- yes --> C[\"Write artifacts/&lt;sha256&gt;,<br/>outbox envelope, index\"]\n  C --> D[\"Print route: mailbox,<br/>artifactId, version\"]\n  B -- no --> E[\"Write nothing.<br/>Print route: host, path\"]\n```\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\nNo visual evidence: CLI-only change with no UI surface.\n\nVerifier results from the built CLI, all PASS:\n\n- **Mailbox route.** The publisher validates the envelope against the standard's `agentArtifact` schema. It then writes `artifacts/<sha256>` (skipped if already present), then the outbox envelope, then the index entry. Output: `{\"route\":\"mailbox\",\"artifactId\":\"…\",\"version\":1}`\n- **Host route.** With no reader lease, `show` writes nothing and prints `{\"route\":\"host\",\"reason\":\"no-reader\",\"path\":\"<absolute>\"}`. A missing session id gives the same result.\n- **File types.** All 8 extensions publish: html, markdown, mermaid (as `text/vnd.mermaid`), png, jpeg, webp and svg+xml. A `.txt` file exits 3 with a `ShowUsageError` that names the supported extensions.\n- **Revisions.** `show --artifact <id>` returns the same id at version 2. The index at `<session dir>/.flight-rules-artifacts.json` keeps the version, title and kind. Changing an artifact's kind is refused (exit 3).\n- **Attaching.** Two `ask --artifact <id>` runs both list the artifact in `artifacts`. A repeated flag is accepted and de-duplicated. On the host route `ask` skips the index check, because `show` writes no index entry there.\n- **Registry.** `[\"show\"]` is in `excludedRoutes`: 71 routes, 13 excluded.\n\n</details>\n\n## Ticket Link\n\n- [415](https://github.com/example-org/example-repo/issues/415)"
+    }
+  },
+  {
+    "name": "pr-7",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "EvalIssueSchema gains optional also_at anchors ({ path, start_line?, line }, same range rule), exported as EvalAnchorSchema / EvalAnchor",
+        "ReviewEvalScorer offers a finding when it is near any anchor, once, ordered by the nearest anchor; cases without also_at score as before",
+        "Tests for also_at matching, de-duplication and anchor validation; docs/code-review-package.md documents also_at"
+      ],
+      "whyWasItChanged": "flight-rules-review's 'always missed' planted bugs were all missing-test defects that the reviewer did flag, as blocking, every run, but anchored on the other legitimate file (the untested code instead of the test file, or the reverse). The scorer only offered same-path findings to the judge, so these were scored as misses and recall was understated.",
+      "otsMaterials": "Tests in src/code-review/eval/__tests__ cover the new matching. dist/ is left to release preparation.",
+      "ticketId": "409",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/409",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- EvalIssueSchema gains optional also_at anchors ({ path, start_line?, line }, same range rule), exported as EvalAnchorSchema / EvalAnchor\n- ReviewEvalScorer offers a finding when it is near any anchor, once, ordered by the nearest anchor; cases without also_at score as before\n- Tests for also_at matching, de-duplication and anchor validation; docs/code-review-package.md documents also_at\n\n## Why Was It Changed\n\nflight-rules-review's 'always missed' planted bugs were all missing-test defects that the reviewer did flag, as blocking, every run, but anchored on the other legitimate file (the untested code instead of the test file, or the reverse). The scorer only offered same-path findings to the judge, so these were scored as misses and recall was understated.\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\nTests in src/code-review/eval/__tests__ cover the new matching. dist/ is left to release preparation.\n\n</details>\n\n## Ticket Link\n\n- [409](https://github.com/example-org/example-repo/issues/409)"
+    }
+  },
+  {
+    "name": "pr-8",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "`flight-rules hook mission-stop` ends its own process once its answer is written, on the block, allow and error paths. A block answer exits from the stdout write callback, so a pipe write is never cut short.",
+        "New `--deadline-ms <ms>` option (default 20000) sets the status deadline; a value that is not a positive integer allows the stop, like any other hook failure.",
+        "`createHookCommand` takes an injectable `endProcess` so the in-process command tests do not exit the test runner.",
+        "A built-binary test points the tracker at a local server that accepts connections and never answers, and asserts the hook exits 0, prints nothing, and ends within a few seconds of a 500 ms deadline.",
+        "`docs/mission-stop-hook.md` now describes the exit and the new option."
+      ],
+      "whyWasItChanged": "The hook answered at its 20 second in-process deadline, but a tracker or `gh` call still in flight kept the Node process alive until the host's 30 second hook timeout ended it. The stop was allowed either way, yet the session waited up to 10 seconds longer and the host could report a hook timeout. Ending the process after the answer is flushed fixes that without threading an `AbortSignal` through every tracker and PR host call.",
+      "otsMaterials": "No visual evidence: CLI hook change with no UI. The subprocess test fails without the fix (the child stays alive past the test budget) and passes with it.",
+      "ticketId": "405",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/405",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- `flight-rules hook mission-stop` ends its own process once its answer is written, on the block, allow and error paths. A block answer exits from the stdout write callback, so a pipe write is never cut short.\n- New `--deadline-ms <ms>` option (default 20000) sets the status deadline; a value that is not a positive integer allows the stop, like any other hook failure.\n- `createHookCommand` takes an injectable `endProcess` so the in-process command tests do not exit the test runner.\n- A built-binary test points the tracker at a local server that accepts connections and never answers, and asserts the hook exits 0, prints nothing, and ends within a few seconds of a 500 ms deadline.\n- `docs/mission-stop-hook.md` now describes the exit and the new option.\n\n## Why Was It Changed\n\nThe hook answered at its 20 second in-process deadline, but a tracker or `gh` call still in flight kept the Node process alive until the host's 30 second hook timeout ended it. The stop was allowed either way, yet the session waited up to 10 seconds longer and the host could report a hook timeout. Ending the process after the answer is flushed fixes that without threading an `AbortSignal` through every tracker and PR host call.\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\nNo visual evidence: CLI hook change with no UI. The subprocess test fails without the fix (the child stays alive past the test budget) and passes with it.\n\n</details>\n\n## Ticket Link\n\n- [405](https://github.com/example-org/example-repo/issues/405)"
+    }
+  },
+  {
+    "name": "pr-9",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "Renamed the private ReviewEvalScorer.runCost() to caseCostSummary() and updated both call sites; no behaviour change."
+      ],
+      "whyWasItChanged": "The private helper runCost() in ReviewEvalScorer summarizes cost and duration for one case, but its name read as if it ran something. The new name says what it returns. This is a review follow-up from the eval-core hardening PR. Closes #378",
+      "ticketId": "378",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/378",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- Renamed the private ReviewEvalScorer.runCost() to caseCostSummary() and updated both call sites; no behaviour change.\n\n## Why Was It Changed\n\nThe private helper runCost() in ReviewEvalScorer summarizes cost and duration for one case, but its name read as if it ran something. The new name says what it returns. This is a review follow-up from the eval-core hardening PR. Closes #378\n\n## Ticket Link\n\n- [378](https://github.com/example-org/example-repo/issues/378)"
+    }
+  },
+  {
+    "name": "pr-10",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "`extensionSchema` builds the restricted `charterCoverage` and `lint` shapes from `FlightRulesExtensionSchema.shape` and replaces only the mandate-state and lint-status enums. It no longer restates the `charters` or `detail` limits.",
+        "The extension test calls `withExtension` and asserts the resulting schema: the restricted lint enum, the inherited `detail` and `charters` limits, and `additionalProperties: false`. It no longer copies the builder or checks `$schema`."
+      ],
+      "whyWasItChanged": "`FlightRulesExtensionSchema` should be the only place where the charter-coverage and lint limits are defined. `extensionSchema` declared its own copy of those limits instead. An edit to the base schema reached `fileCoverageProblems` and `ReviewEnsemble` but missed `problems()` and the schema shown to the reviewer model. Ticket #349 set out to remove that drift. The private review of PR #362 found that this copy remained.\n\nThis PR replaces only the two enums that differ, so `extensionSchema` gets every limit from the base schema. The test asserts what the schema allows, not how it is built. Its old `$schema` assertion tested zod, not this code, so the PR removes it.\n\nNo message strings changed. Typecheck, eslint and vitest (106 tests in 8 files) pass.\n\nCloses #363",
+      "otsMaterials": "No visual evidence: library refactor with no UI.",
+      "ticketId": "363",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/363",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- `extensionSchema` builds the restricted `charterCoverage` and `lint` shapes from `FlightRulesExtensionSchema.shape` and replaces only the mandate-state and lint-status enums. It no longer restates the `charters` or `detail` limits.\n- The extension test calls `withExtension` and asserts the resulting schema: the restricted lint enum, the inherited `detail` and `charters` limits, and `additionalProperties: false`. It no longer copies the builder or checks `$schema`.\n\n## Why Was It Changed\n\n`FlightRulesExtensionSchema` should be the only place where the charter-coverage and lint limits are defined. `extensionSchema` declared its own copy of those limits instead. An edit to the base schema reached `fileCoverageProblems` and `ReviewEnsemble` but missed `problems()` and the schema shown to the reviewer model. Ticket #349 set out to remove that drift. The private review of PR #362 found that this copy remained.\n\nThis PR replaces only the two enums that differ, so `extensionSchema` gets every limit from the base schema. The test asserts what the schema allows, not how it is built. Its old `$schema` assertion tested zod, not this code, so the PR removes it.\n\nNo message strings changed. Typecheck, eslint and vitest (106 tests in 8 files) pass.\n\nCloses #363\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\nNo visual evidence: library refactor with no UI.\n\n</details>\n\n## Ticket Link\n\n- [363](https://github.com/example-org/example-repo/issues/363)"
+    }
+  },
+  {
+    "name": "pr-11",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "Code evidence may now cite the head or an ancestor of it, such as the fix commit. The ancestor check is the compare call commit evidence already used, moved into a shared private helper.",
+        "For an ancestor, the cited path and line must exist at that commit and at the head. Line counting no longer treats a trailing newline or an empty file as an extra line.",
+        "Check-run evidence keeps strict head equality. Tests cover ancestor, diverged, behind, head and check-run cases; the package docs describe the rule."
+      ],
+      "whyWasItChanged": "When a reviewer marks a finding resolved and cites the commit that fixed it, the verifier rejected the evidence because it was not the head, even though it then read the file at the head anyway. Every later review pass reported \"evidence could not be validated\" and ended INCOMPLETE, so the PR could never reach a clean decision without someone editing the review state by hand. Consumer PRs running the review action have hit this twice.\n\nCommit evidence already accepted ancestors. Code evidence now follows the same rule, and also checks the cited line at the cited commit so an ancestor that predates the file cannot validate. Whether the cited line actually fixes the finding stays the reviewer's call, as before. A check run on an older commit says nothing about the head, so check-run evidence is unchanged.\n\nValidation: typecheck, lint and all 1,418 tests pass. Codex adversarial review found two gaps (an ancestor predating the file, and phantom trailing-newline lines); both are fixed here and the final pass found no material issues.\n\nCloses #244",
+      "ticketId": "244",
+      "ticketUrl": "https://github.com/example-org/example-repo/issues/244",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- Code evidence may now cite the head or an ancestor of it, such as the fix commit. The ancestor check is the compare call commit evidence already used, moved into a shared private helper.\n- For an ancestor, the cited path and line must exist at that commit and at the head. Line counting no longer treats a trailing newline or an empty file as an extra line.\n- Check-run evidence keeps strict head equality. Tests cover ancestor, diverged, behind, head and check-run cases; the package docs describe the rule.\n\n## Why Was It Changed\n\nWhen a reviewer marks a finding resolved and cites the commit that fixed it, the verifier rejected the evidence because it was not the head, even though it then read the file at the head anyway. Every later review pass reported \"evidence could not be validated\" and ended INCOMPLETE, so the PR could never reach a clean decision without someone editing the review state by hand. Consumer PRs running the review action have hit this twice.\n\nCommit evidence already accepted ancestors. Code evidence now follows the same rule, and also checks the cited line at the cited commit so an ancestor that predates the file cannot validate. Whether the cited line actually fixes the finding stays the reviewer's call, as before. A check run on an older commit says nothing about the head, so check-run evidence is unchanged.\n\nValidation: typecheck, lint and all 1,418 tests pass. Codex adversarial review found two gaps (an ancestor predating the file, and phantom trailing-newline lines); both are fixed here and the final pass found no material issues.\n\nCloses #244\n\n## Ticket Link\n\n- [244](https://github.com/example-org/example-repo/issues/244)"
+    }
+  },
+  {
+    "name": "pr-12",
+    "template": {
+      "type": "feat",
+      "scope": "cli",
+      "description": "golden body",
+      "whatWasChanged": [
+        "The coding charter is now a language-agnostic core (`docs/coding-charter.md`) plus language charters. TypeScript's M-3 to M-7 move to `docs/coding-charter-typescript.md` with their IDs unchanged; M-1, M-2 and M-12 no longer assume JSDoc or ESLint.",
+        "New `flight-rules charter` command prints the core plus every language charter whose `applies-to` globs match the selected files: positional paths, `--stdin`, `--diff <base>` or the repository inventory (default). `--path` prints paths.",
+        "code-implementation, code-verifier, execute-work, guided-code-review and autonomous-code-review load charters only through it. A test fails if any skill, agent or doc calls `doc coding-charter`."
+      ],
+      "whyWasItChanged": "Every agent read one charter, and most of it was TypeScript. Reviewers and writers on Apex (and any other language) were held to Zod props, `interface → class → singleton` and camelCase keys. Splitting the charter lets each language carry its own guidance. A single entry point means no consumer can pick up the core and silently miss the language rules.\n\nThis is the first of three flight-rules PRs under #226:\n\n1. **This PR** — split the charter, add the command, migrate the agents and skills.\n2. #228 — `FileReviewPolicy.load({ paths })` and per-charter tiers and lint coverage in the review method (stacked on this branch).\n3. #229 — the Apex charter (stacked on 2).",
+      "otsMaterials": "```\n$ flight-rules charter --path                       # repository inventory\ndocs/coding-charter.md\ndocs/coding-charter-typescript.md\n\n$ flight-rules charter force-app/A.cls --path       # no Apex charter until #229\nNo language charter matched these files; printing the core charter only.\ndocs/coding-charter.md\n\n$ gh pr diff 225 --name-only | flight-rules charter --stdin | grep '^# '\n# Code Standards\n# Code Standards: TypeScript\n```\n\nLocal CI sequence on Node 24.10.0: typecheck, `eslint src/`, build and all 1,362 tests pass. New tests cover glob selection, frontmatter validation (including CRLF checkouts), git inventory/diff paths (including uncommitted and untracked work, non-ASCII file names, running from a subdirectory, and `-`-prefixed base rejection), the command's sources and the load-through-charter guard. Path queries run from the repository top level with `-z`, so the selection never depends on the caller's directory or git's path quoting.",
+      "ticketId": "Closes #227 (epic #226)",
+      "baseBranch": "main",
+      "headBranch": "feature",
+      "reviewers": [],
+      "labels": []
+    },
+    "expected": {
+      "title": "feat(cli): golden body",
+      "body": "## What Was Changed\n\n- The coding charter is now a language-agnostic core (`docs/coding-charter.md`) plus language charters. TypeScript's M-3 to M-7 move to `docs/coding-charter-typescript.md` with their IDs unchanged; M-1, M-2 and M-12 no longer assume JSDoc or ESLint.\n- New `flight-rules charter` command prints the core plus every language charter whose `applies-to` globs match the selected files: positional paths, `--stdin`, `--diff <base>` or the repository inventory (default). `--path` prints paths.\n- code-implementation, code-verifier, execute-work, guided-code-review and autonomous-code-review load charters only through it. A test fails if any skill, agent or doc calls `doc coding-charter`.\n\n## Why Was It Changed\n\nEvery agent read one charter, and most of it was TypeScript. Reviewers and writers on Apex (and any other language) were held to Zod props, `interface → class → singleton` and camelCase keys. Splitting the charter lets each language carry its own guidance. A single entry point means no consumer can pick up the core and silently miss the language rules.\n\nThis is the first of three flight-rules PRs under #226:\n\n1. **This PR** — split the charter, add the command, migrate the agents and skills.\n2. #228 — `FileReviewPolicy.load({ paths })` and per-charter tiers and lint coverage in the review method (stacked on this branch).\n3. #229 — the Apex charter (stacked on 2).\n\n## OTS Materials\n\n<details><summary>Click to expand</summary>\n\n```\n$ flight-rules charter --path                       # repository inventory\ndocs/coding-charter.md\ndocs/coding-charter-typescript.md\n\n$ flight-rules charter force-app/A.cls --path       # no Apex charter until #229\nNo language charter matched these files; printing the core charter only.\ndocs/coding-charter.md\n\n$ gh pr diff 225 --name-only | flight-rules charter --stdin | grep '^# '\n# Code Standards\n# Code Standards: TypeScript\n```\n\nLocal CI sequence on Node 24.10.0: typecheck, `eslint src/`, build and all 1,362 tests pass. New tests cover glob selection, frontmatter validation (including CRLF checkouts), git inventory/diff paths (including uncommitted and untracked work, non-ASCII file names, running from a subdirectory, and `-`-prefixed base rejection), the command's sources and the load-through-charter guard. Path queries run from the repository top level with `-z`, so the selection never depends on the caller's directory or git's path quoting.\n\n</details>\n\n## Ticket Link\n\n- Closes #227 (epic #226)"
+    }
+  }
+]
