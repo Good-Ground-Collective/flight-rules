@@ -5,7 +5,6 @@ import {
   validateLayeredBody,
 } from '@good-ground-collective/agentic-communication-standards/bodies'
 import type { BodyFormat } from '../body-sections/body-sections.js'
-import { inlineCodeDetailsMask, type InlineCodeDetailsMask } from '../body-sections/inline-code-details-mask.js'
 
 export interface BodyProblem {
   section: string
@@ -32,12 +31,10 @@ export interface BodyValidationGuard {
  * guard (docs/layered-body-format.md, "Validation").
  */
 export class StandardsBodyValidationGuard implements BodyValidationGuard {
-  private readonly detailsMask: InlineCodeDetailsMask = inlineCodeDetailsMask
-
   validate(body: string, format: BodyFormat): BodyValidation {
-    const { body: masked } = this.detailsMask.mask(body.replaceAll('\r\n', '\n'))
+    const normalized = body.replaceAll('\r\n', '\n')
     const { ok, problems } =
-      format === 'bug-report' ? validateBugReport(parseBugReport(masked)) : validateLayeredBody(parseLayeredBody(masked))
+      format === 'bug-report' ? validateBugReport(parseBugReport(normalized)) : validateLayeredBody(parseLayeredBody(normalized))
     return { format, ok, problems: problems.map(({ section, message }) => ({ section, message })) }
   }
 
