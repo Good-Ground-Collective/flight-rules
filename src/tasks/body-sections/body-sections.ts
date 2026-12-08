@@ -3,6 +3,7 @@ import {
   parseBugReport,
   parseLayeredBody,
 } from '@good-ground-collective/agentic-communication-standards/bodies'
+import { inlineCodeDetailsMask, type InlineCodeDetailsMask } from './inline-code-details-mask.js'
 
 /** Section keys backed by prose or a checklist; every one is an optional string on BodySections. */
 const stringSectionKeys: SectionKey[] = [
@@ -93,21 +94,25 @@ export interface SectionSource {
  * planned sibling.
  */
 export class BlobSectionSource implements SectionSource {
+  private readonly detailsMask: InlineCodeDetailsMask = inlineCodeDetailsMask
+
   /** Both details blocks are read in either format, as this reader always has: a Bug-typed ticket written as a layered body keeps its Guided Walkthrough. */
   read(input: SectionSourceInput): BodySections {
-    const body = input.body.replaceAll('\r\n', '\n')
+    const { body, unmask } = this.detailsMask.mask(input.body.replaceAll('\r\n', '\n'))
     const format = input.format ?? this.sniff(body)
     const layered = parseLayeredBody(body)
     const bug = parseBugReport(body)
 
     return format === 'bug-report'
       ? this.withSections(
-          { format, acceptanceCriteriaItems: [], fixedWhenItems: bug.fixedWhenItems },
+          { format, acceptanceCriteriaItems: [], fixedWhenItems: this.items(bug.fixedWhenItems, unmask) },
           { ...bug.sections, guidedWalkthrough: layered.sections.guidedWalkthrough },
+          unmask,
         )
       : this.withSections(
-          { format, acceptanceCriteriaItems: layered.acceptanceCriteriaItems, fixedWhenItems: [] },
+          { format, acceptanceCriteriaItems: this.items(layered.acceptanceCriteriaItems, unmask), fixedWhenItems: [] },
           { ...layered.sections, reproductionNotes: bug.sections.reproductionNotes },
+          unmask,
         )
   }
 
@@ -116,14 +121,19 @@ export class BlobSectionSource implements SectionSource {
     return bodyParser.formatOf(body) === 'bug-report' ? 'bug-report' : 'layered-body'
   }
 
+  private items(items: AcceptanceCriterion[], unmask: (text: string) => string): AcceptanceCriterion[] {
+    return items.map(({ text, done }) => ({ text: unmask(text), done }))
+  }
+
   /** Copies the non-empty prose sections the parser found onto the result; a section the format does not carry stays absent. */
   private withSections(
     sections: BodySections,
     found: Partial<Record<SectionKey, string | undefined>>,
+    unmask: (text: string) => string,
   ): BodySections {
     for (const key of stringSectionKeys) {
       const value = found[key]
-      if (value !== undefined && value.length > 0) sections[key] = value
+      if (value !== undefined && value.length > 0) sections[key] = unmask(value)
     }
 
     return sections
