@@ -4,6 +4,7 @@ import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionCommandDetector, type MissionCommand } from "./mission-command-detector.js";
 import { MissionMarkerStore } from "./mission-marker-store.js";
 import { GitRepositoryRootFinder } from "./repository-root-finder.js";
+import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 
 const shellToolNames = new Set(["bash", "shell", "local_shell", "exec_command"]);
 
@@ -37,11 +38,13 @@ const exitCodeInText = /exit(?:ed with)? code:?\s*(-?\d+)/i;
 const MissionMarkerHookPropsSchema = z.object({
   store: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
+  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
 });
 export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema>;
 
 /**
- * PostToolUse handler that arms and disarms a session's mission marker. It
+ * PostToolUse handler that arms and disarms a session's mission marker; on
+ * stop it also removes the run stored for the marker's checkout and scope. It
  * acts only on a successful `flight-rules mission start` or `mission stop`
  * run by the session itself; a sub-agent, any other command, a failed one or
  * a malformed payload changes nothing. It never throws.
@@ -49,12 +52,14 @@ export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema
 export class MissionMarkerHook {
   private readonly store: MissionMarkerStore;
   private readonly repositoryRoots: GitRepositoryRootFinder;
+  private readonly runs: MissionRunStore;
   private readonly detector = new MissionCommandDetector();
 
   constructor(props: MissionMarkerHookProps = {}) {
     const parsed = MissionMarkerHookPropsSchema.parse(props);
     this.store = parsed.store;
     this.repositoryRoots = parsed.repositoryRoots;
+    this.runs = parsed.runs;
   }
 
   handle(harness: SubagentHarness, payload: unknown): void {
@@ -82,6 +87,8 @@ export class MissionMarkerHook {
 
   private applyCommand(harness: SubagentHarness, sessionId: string, cwd: string | undefined, command: MissionCommand): void {
     if (command.kind === "stop") {
+      const marker = this.store.read(harness, sessionId);
+      if (marker !== undefined) this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
       this.store.remove(harness, sessionId);
       return;
     }

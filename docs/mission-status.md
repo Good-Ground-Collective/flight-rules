@@ -17,6 +17,8 @@ It is also the `mission-status` operation, available through the SDK and MCP wit
 
 Exit status is non-zero when the status lists a dependency cycle, after the JSON has been printed.
 
+The status also carries the run stored for this scope in the current checkout (see [The stored run](#the-stored-run)), so a session that lost its context to compaction gets everything it needs back from this one command.
+
 Without a pull request host (no `repo` in config) or when the host fails, the command still runs: every `pr` is `null`, a warning says `PR signals were unavailable` with the reason, and every in-progress or in-review ticket waits with `merge-state-unknown`. When a configured host fails, `todo` tickets wait too, because a pull request already opened for one cannot be ruled out; with no host configured they can still start.
 
 The status of each blocker outside the mission (from `crossEpicEdges`) is read from the tracker; while a blocker is open, its dependents stay blocked.
@@ -39,7 +41,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
   "done": [],
   "cycles": [],
   "crossEpicEdges": [],
-  "warnings": []
+  "warnings": [],
+  "run": null
 }
 ```
 
@@ -47,14 +50,15 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | --- | --- |
 | `v` | Always `1`. |
 | `scope` | `kind` is `epic` or `initiative`; `id` and `title` are as the tracker reports them. |
-| `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. |
+| `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. With a subset, a started ticket counts wherever it is, but only an open subset ticket opens a new epic. |
 | `complete` | True only when every ticket is done. |
-| `next` | The sorted set of agent actions present in any item: `close`, `merge`, `remediate`, `start`. |
+| `next` | The sorted set of agent actions (`close`, `merge`, `remediate`, `start`) present in any item whose `excludedBy` is `null`. It names actions only; pick the tickets from the buckets. |
 | `counts` | The number of items listed in each bucket. |
 | `startable`, `inFlight`, `mergeable`, `awaitingHuman`, `blocked`, `done` | Buckets of items; every ticket is in exactly one. |
 | `cycles` | One sorted id list per dependency cycle among open tickets, ordered by first id. |
 | `crossEpicEdges` | `{ ticket, ticketEpic, blockedBy, blockerEpic, justification }` for each blocked-by link that crosses an epic boundary; `blockerEpic` and `justification` may be `null`. |
 | `warnings` | Human-readable notes, such as unavailable pull request signals or truncated lists. |
+| `run` | The stored go-ahead and settled items for this scope in this checkout, or `null` when none is stored. |
 
 ### Item
 
@@ -71,7 +75,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
     "headSha": "0123456789abcdef0123456789abcdef01234567",
     "baseRefName": "main"
   },
-  "reasons": [{ "code": "policy-ready", "detail": "#401 is ready to merge at 0123456789abcdef0123456789abcdef01234567" }]
+  "reasons": [{ "code": "policy-ready", "detail": "#401 is ready to merge at 0123456789abcdef0123456789abcdef01234567" }],
+  "excludedBy": null
 }
 ```
 
@@ -82,6 +87,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `action` | One of the actions below. |
 | `pr` | `null` when no pull request matches the ticket. With several matches an open one beats a merged one, then the highest number wins; closed pull requests never match. `state` is `open`, `merged` or `closed`. |
 | `reasons` | One to eight coded reasons for the action. |
+| `excludedBy` | `null` when the item counts toward `next`. `settled` for a holding settled item, `subset` for a ticket outside the go-ahead's subset. The item keeps its bucket and action either way. |
 
 ## Actions
 
@@ -112,13 +118,50 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `policy-ready` | `merge` | The merge policy allows the merge at the head sha. |
 | `policy-never`, `not-open`, `draft`, `hold-label`, `no-reviewer-verdict`, `verdict-not-approved`, `verdict-stale`, `checks-pending`, `checks-failed`, `checks-truncated`, `unresolved-threads`, `conflicting`, `merge-state-unknown`, `merge-state-blocked`, `behind` | `remediate`, `wait`, `human` | The merge-policy blockers described in `merge-policy`. |
 
+## The stored run
+
+`flight-rules mission start` records the go-ahead a person gave for a mission, and `flight-rules mission settle` records the items a run has given up on. Both are stored per person and per checkout, so a run survives the session's context being compacted, and a new session in the same checkout can resume it. See `mission-stop-hook` for the commands and where the file lives.
+
+```json
+{
+  "goAhead": {
+    "givenAt": "2026-12-07T10:00:00Z",
+    "trustedLogins": ["review-bot[bot]"],
+    "baseBranch": "main",
+    "subset": ["353", "354"]
+  },
+  "settled": [
+    {
+      "ticket": "353",
+      "action": "merge",
+      "headSha": "0123456789abcdef0123456789abcdef01234567",
+      "reason": "pr merge returned queued",
+      "settledAt": "2026-12-07T11:00:00Z",
+      "holds": true
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `goAhead.givenAt` | When `mission start` recorded the go-ahead, in UTC. |
+| `goAhead.trustedLogins` | Review logins whose threads remediation may fix. At most 50. |
+| `goAhead.baseBranch` | The branch every ticket branches from, or `null` when none was given. |
+| `goAhead.subset` | The tickets the go-ahead covers, or `null` for the whole scope. At most 200. Tickets outside it stay in their buckets but are left out of `next`. |
+| `settled[].ticket`, `action`, `headSha` | The ticket, and the action and pull request head it reported when it was settled. `headSha` is `null` without a pull request. |
+| `settled[].reason`, `settledAt` | Why and when it was settled. The reason is at most 500 characters. |
+| `settled[].holds` | True while the ticket still reports the same action and head. Only a holding item is left out of `next`. When the item changes, for example a new push or a merge, it returns to `next` and keeps its reason, so a fixed cause never hides an item for good. |
+
+A run keeps at most 200 settled items, one per ticket. Settling a ticket again replaces its entry.
+
 ## Ordering
 
 Items in every bucket are sorted by `wave`, then by ticket id: numerically when both ids are all digits, otherwise lexically. `next`, `cycles` and each cycle's ids are sorted. `crossEpicEdges` keep the planner's order.
 
 ## Limits
 
-A reader may rely on these bounds; the command enforces them and adds a warning when it truncates.
+A reader may rely on these bounds; the command enforces them and adds a warning when it truncates. A truncated bucket keeps, in its own order, the items `next` counts first, then other items whose `excludedBy` is `null`, then excluded ones, so it never hides work `next` names.
 
 | Bound | Value |
 | --- | --- |

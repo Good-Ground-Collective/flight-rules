@@ -236,7 +236,12 @@ const excludedRoutes = [
   {
     path: ["mission", "start"],
     aliases: [],
-    reason: "Announces a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never arm a marker.",
+    reason: "Records the go-ahead in the local state folder for the calling shell's checkout and announces the mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never arm a marker.",
+  },
+  {
+    path: ["mission", "settle"],
+    aliases: [],
+    reason: "Writes the settled list of the run that mission start stored for the calling shell's checkout; like mission start, it is the session's own bookkeeping, not a tracker operation.",
   },
   {
     path: ["mission", "stop"],

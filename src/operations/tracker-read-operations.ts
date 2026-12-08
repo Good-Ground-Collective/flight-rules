@@ -19,6 +19,8 @@ import {
 import { edgeResult, TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
 import { TrackerMissionStatusReader } from "../tasks/mission-status/mission-status-reader.js";
 import { MissionStatusSchema } from "../tasks/mission-status/mission-status.schema.js";
+import { MissionRunStore } from "../tasks/mission-run/mission-run-store.js";
+import { GitRepositoryRootFinder } from "../hooks/mission-marker/repository-root-finder.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import {
   LaunchOperationAccessPolicy,
@@ -36,6 +38,8 @@ const propsSchema = z.object({
     )
     .optional(),
   cwd: z.string().min(1).default(() => process.cwd()),
+  missionRuns: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
 });
 
 const sectionNames = [
@@ -282,12 +286,15 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
 
   private async missionStatus(input: z.infer<typeof missionStatusInput>) {
     const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input);
+    const repositoryRoot = this.props.repositoryRoots.find(this.props.cwd);
+    const run =
+      repositoryRoot === undefined ? undefined : this.props.missionRuns.read({ repositoryRoot, scope: input.scope, id: input.id });
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
       ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
       ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
       cwd: this.props.cwd,
-    }).read({ ...loaded, kind: input.scope, plan: { waves: plan.waves, crossEpicEdges, warnings } });
+    }).read({ ...loaded, kind: input.scope, plan: { waves: plan.waves, crossEpicEdges, warnings }, run: run ?? null });
   }
 
   private async loadScope(input: z.infer<typeof missionStatusInput>) {

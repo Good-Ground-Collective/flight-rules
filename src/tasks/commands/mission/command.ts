@@ -1,12 +1,25 @@
-import { Argument, Command } from "commander";
+import { Argument, Command, Option } from "commander";
+import { z } from "zod";
 import type { PullRequestHost } from "../../../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../../../shared/config.js";
-import { MissionStatusSchema } from "../../mission-status/mission-status.schema.js";
+import {
+  MissionActionSchema,
+  MissionStatusSchema,
+  missionSettledLimit,
+  missionSettleReasonLength,
+  missionSubsetLimit,
+  missionTrustedLoginLimit,
+  type MissionItem,
+  type MissionStatus,
+} from "../../mission-status/mission-status.schema.js";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
 import { DefaultTrackerReadOperations } from "../../../operations/tracker-read-operations.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
-import { MissionIdSchema, MissionScopeSchema } from "../../../hooks/mission-marker/mission-marker.schema.js";
+import { MissionIdSchema, MissionScopeSchema, type MissionScope } from "../../../hooks/mission-marker/mission-marker.schema.js";
+import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
+import { MissionRunStore } from "../../mission-run/mission-run-store.js";
+import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
 
 export class InvalidMissionIdError extends Error {
   override name = "InvalidMissionIdError";
@@ -16,26 +29,85 @@ export class MissionCycleError extends Error {
   override name = "MissionCycleError";
 }
 
+export class MissionRunError extends Error {
+  override name = "MissionRunError";
+}
+
+const MissionCommandLocalPropsSchema = z.object({
+  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
+  cwd: z.custom<() => string>((value) => typeof value === "function").default(() => () => process.cwd()),
+  now: z.custom<() => Date>((value) => typeof value === "function").default(() => () => new Date()),
+});
+export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSchema>;
+
+const LoginSchema = z.string().regex(/^\S{1,100}$/);
+const TicketIdSchema = z.string().regex(/^\S{1,64}$/);
+
+interface StartOptions {
+  trust: string[];
+  base?: string;
+  subset?: string;
+  resume?: boolean;
+}
+
 /**
- * `mission status` prints a mission's classified state as JSON.
- * `mission start` and `mission stop` only acknowledge. The session's
- * mission-marker hook sees the command in the shell payload and records or
- * clears the marker, so a skill never handles a session id.
+ * `mission status` prints a mission's classified state as JSON, with the run
+ * stored for this checkout. `mission start` records the go-ahead for the
+ * scope in this checkout, or with `--resume` reads back the one already
+ * stored. `mission settle` records an item the run has given up on. The
+ * session's mission-marker hook sees `mission start` and `mission stop` in the
+ * shell payload and records or clears the session's marker and, on stop, the
+ * run, so a skill never handles a session id.
  */
 export function createMissionCommand(
   getTracker: () => TaskTracker,
   getPrHost: () => PullRequestHost,
   getConfig: () => Pick<Config, "inProgressStatus" | "inReviewStatus"> = () => ({}),
   registry?: OperationRegistry,
+  localProps: MissionCommandLocalProps = {},
 ): Command {
-  const mission = new Command("mission").description("read a mission's status and mark its start and end for this session");
+  const local = MissionCommandLocalPropsSchema.parse(localProps);
+  const mission = new Command("mission").description("read a mission's status, record its go-ahead and settled items, and mark its start and end for this session");
   const operations = new RegistryCommandOperationClient({
     registry: registry ?? new DefaultTrackerReadOperations({ getTracker, getPrHost, getConfig }).registry(),
   });
 
+  const timestamp = (): string => local.now().toISOString().replace(/\.\d{3}Z$/, "Z");
+  const missionId = (id: string): string => {
+    const parsed = MissionIdSchema.safeParse(id);
+    if (!parsed.success) throw new InvalidMissionIdError(`Invalid mission id "${id}": use letters, digits, ".", "_" and "-"`);
+    return parsed.data;
+  };
+  const runKey = (scope: MissionScope, id: string): MissionRunKey => {
+    const repositoryRoot = local.repositoryRoots.find(local.cwd());
+    if (repositoryRoot === undefined) throw new MissionRunError("a mission runs inside a git checkout; run this from the repository");
+    return { repositoryRoot, scope, id };
+  };
+  const findItem = (status: MissionStatus, ticket: string): MissionItem | undefined => {
+    const buckets = [status.startable, status.inFlight, status.mergeable, status.awaitingHuman, status.blocked, status.done];
+    return buckets.flat().find((item) => item.ticket.id === ticket);
+  };
+  const parseList = (values: string[], schema: z.ZodType<string>, limit: number, label: string, requireOne = false): string[] => {
+    const list = [...new Set(values.map((value) => value.trim()).filter((value) => value !== ""))];
+    for (const value of list) {
+      if (!schema.safeParse(value).success) throw new MissionRunError(`invalid ${label} "${value}"`);
+    }
+    if (requireOne && list.length === 0) throw new MissionRunError(`${label} list is empty`);
+    if (list.length > limit) throw new MissionRunError(`at most ${limit} values for ${label}`);
+    return list;
+  };
+  const storedRun = (key: MissionRunKey): MissionRun => {
+    const run = local.runs.read(key);
+    if (run === undefined) {
+      throw new MissionRunError(`no go-ahead is stored for ${key.scope} ${key.id} in this checkout; ask for one and run \`flight-rules mission start ${key.scope} ${key.id}\``);
+    }
+    return run;
+  };
+
   mission
     .command("status")
-    .description("print the next action for every ticket of an epic or an initiative as JSON")
+    .description("print the next action for every ticket of an epic or an initiative, and the run stored for it in this checkout, as JSON")
     .addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options))
     .argument("<id>", "the epic or initiative id")
     .exitOverride()
@@ -50,19 +122,78 @@ export function createMissionCommand(
 
   mission
     .command("start")
-    .description("announce that this session is running a mission over an epic or an initiative")
+    .description("record the go-ahead for a mission over an epic or an initiative in this checkout, or resume the stored one, and announce it to this session")
     .addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options))
     .argument("<id>", "the epic or initiative id")
+    .addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value: string, previous: string[]) => [...previous, value]).default([]))
+    .option("--base <branch>", "the branch every ticket branches from")
+    .option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope")
+    .option("--resume", "read back the go-ahead already stored for this scope in this checkout instead of recording a new one")
     .exitOverride()
-    .action((scope: string, id: string) => {
-      const parsed = MissionIdSchema.safeParse(id);
-      if (!parsed.success) throw new InvalidMissionIdError(`Invalid mission id "${id}": use letters, digits, ".", "_" and "-"`);
-      process.stdout.write(JSON.stringify({ mission: "started", scope, id: parsed.data }) + "\n");
+    .action((scope: MissionScope, id: string, opts: StartOptions) => {
+      const key = runKey(scope, missionId(id));
+      if (opts.resume === true) {
+        if (opts.trust.length > 0 || opts.base !== undefined || opts.subset !== undefined) {
+          throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
+        }
+        const run = storedRun(key);
+        process.stdout.write(JSON.stringify({ mission: "resumed", scope, id: key.id, goAhead: run.goAhead, settled: run.settled }) + "\n");
+        return;
+      }
+
+      const run: MissionRun = {
+        v: 1,
+        ...key,
+        goAhead: {
+          givenAt: timestamp(),
+          trustedLogins: parseList(opts.trust, LoginSchema, missionTrustedLoginLimit, "--trust login"),
+          baseBranch: opts.base ?? null,
+          subset: opts.subset === undefined ? null : parseList(opts.subset.split(","), TicketIdSchema, missionSubsetLimit, "--subset ticket id", true),
+        },
+        settled: [],
+      };
+      local.runs.write(run);
+      process.stdout.write(JSON.stringify({ mission: "started", scope, id: key.id, goAhead: run.goAhead }) + "\n");
+    });
+
+  mission
+    .command("settle")
+    .description("record that this run has given up on a ticket's current item, so `next` leaves it out until its action or pull request head changes")
+    .addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options))
+    .argument("<id>", "the epic or initiative id")
+    .argument("<ticket>", "the ticket id")
+    .requiredOption("--reason <text>", `why the item is settled, at most ${missionSettleReasonLength} characters`)
+    .addOption(new Option("--action <action>", "the action that was attempted; the settle fails if the ticket now reports another").choices(MissionActionSchema.options))
+    .option("--head <sha>", "the pull request head that was attempted, or `none`; the settle fails if the ticket now reports another")
+    .exitOverride()
+    .action(async (scope: MissionScope, id: string, ticket: string, opts: { reason: string; action?: string; head?: string }) => {
+      const key = runKey(scope, missionId(id));
+      const reason = opts.reason.trim();
+      if (reason === "" || reason.length > missionSettleReasonLength) {
+        throw new MissionRunError(`--reason must be 1 to ${missionSettleReasonLength} characters`);
+      }
+      storedRun(key);
+
+      const status = await operations.invoke("mission-status", { scope, id: key.id }, MissionStatusSchema);
+      const item = findItem(status, ticket);
+      if (item === undefined) throw new MissionRunError(`ticket ${ticket} is not listed in ${scope} ${key.id}`);
+      const head = item.pr?.headSha ?? null;
+      const expectedHead = opts.head === undefined ? head : opts.head === "none" ? null : opts.head;
+      if ((opts.action !== undefined && opts.action !== item.action) || expectedHead !== head) {
+        throw new MissionRunError(`ticket ${ticket} now reports ${item.action} at ${head ?? "no pull request"}, not what was attempted; re-read mission status instead of settling`);
+      }
+
+      const run = storedRun(key);
+      const entry = { ticket, action: item.action, headSha: head, reason, settledAt: timestamp() };
+      const settled = [...run.settled.filter((existing) => existing.ticket !== ticket), entry];
+      if (settled.length > missionSettledLimit) throw new MissionRunError(`a run keeps at most ${missionSettledLimit} settled items`);
+      local.runs.write({ ...run, settled });
+      process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
     });
 
   mission
     .command("stop")
-    .description("announce that this session's mission has ended")
+    .description("announce that this session's mission has ended; the session's hook clears its marker and the stored run")
     .exitOverride()
     .action(() => {
       process.stdout.write(JSON.stringify({ mission: "stopped" }) + "\n");
@@ -70,3 +201,4 @@ export function createMissionCommand(
 
   return mission;
 }
+

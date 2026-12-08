@@ -2,13 +2,15 @@ import type { MergeBlocker, MergeBlockerCode, MergeDecision } from '../../pr/mer
 import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request-signals.schema.js'
 import { TicketStatusClassifier, type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js'
 import type { DependencyPlan } from '../dependency-planner/dependency-planner.js'
+import type { MissionRun } from '../mission-run/mission-run.schema.js'
+import { MissionNextItemSelector } from './mission-next-items.js'
 import {
   MissionStatusSchema,
-  missionAgentActions,
   missionBucketLimit,
   missionCycleLimit,
   MissionCrossEpicEdgeSchema,
   missionBuckets,
+  type MissionRunView,
   missionDetailLimit,
   missionReasonLimit,
   missionWarningLength,
@@ -52,6 +54,8 @@ export interface MissionClassifierInput {
    * `unconfigured` when there is no host, so open tickets wait but `todo` ones may still start. Defaults to `available`.
    */
   prSignals?: PullRequestSignalsState
+  /** The stored go-ahead and settled items of this mission in this checkout, when one was started. */
+  run?: MissionRun | null
 }
 
 const remediableCodes: ReadonlySet<MergeBlockerCode> = new Set([
@@ -97,7 +101,8 @@ export class MissionClassifier {
     input.plan.waves.forEach((wave, index) => wave.forEach((planned) => waveOf.set(planned.id, index)))
     const cycleWave = input.plan.waves.length
 
-    const epicInFlight = this.epicInFlight(input, statusOf)
+    const subset = input.run?.goAhead.subset ?? null
+    const epicInFlight = this.epicInFlight(input, statusOf, subset === null ? null : new Set(subset))
     const cycles = this.cycles(input.tickets, new Set(openIds))
     const items: MissionItem[] = input.tickets.map((ticket) => {
       const status = statusOf.get(ticket.id) ?? 'todo'
@@ -113,21 +118,28 @@ export class MissionClassifier {
             ? null
             : { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft, headSha: pr.headSha, baseRefName: pr.baseRefName },
         reasons: reasons.slice(0, missionReasonLimit).map((reason) => ({ code: reason.code, detail: this.fit(reason.detail, missionDetailLimit, reason.code) })),
+        excludedBy: null,
       }
     })
+
+    const run = this.runView(input.run ?? null, items)
+    const held = new Set((run?.settled ?? []).filter((entry) => entry.holds).map((entry) => entry.ticket))
+    for (const item of items) {
+      if (held.has(item.ticket.id)) item.excludedBy = 'settled'
+      else if (subset !== null && !subset.includes(item.ticket.id)) item.excludedBy = 'subset'
+    }
 
     items.sort((a, b) => a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id))
 
     const grouped: Record<MissionBucket, MissionItem[]> = { startable: [], inFlight: [], mergeable: [], awaitingHuman: [], blocked: [], done: [] }
     for (const item of items) grouped[this.bucketFor(item)].push(item)
 
-    const present = new Set(items.map((item) => item.action))
-    const next = missionAgentActions.filter((action) => present.has(action)).sort()
+    const next = [...new Set(new MissionNextItemSelector().select(grouped).map((item) => item.action))].sort()
 
     for (const name of missionBuckets) {
       if (grouped[name].length > missionBucketLimit) {
-        warnings.push(`bucket ${name} has ${grouped[name].length} tickets; only the first ${missionBucketLimit} are listed`)
-        grouped[name] = grouped[name].slice(0, missionBucketLimit)
+        warnings.push(`bucket ${name} has ${grouped[name].length} tickets; only ${missionBucketLimit} are listed, counted items first`)
+        grouped[name] = this.truncate(grouped[name])
       }
     }
 
@@ -161,7 +173,34 @@ export class MissionClassifier {
       cycles: limitedCycles,
       crossEpicEdges: edges,
       warnings: this.limitWarnings([...warnings, ...input.plan.warnings]),
+      run,
     })
+  }
+
+  /**
+   * Keeps the bucket limit in the bucket's own order, preferring the items `next` counts, then other
+   * items `next` does not exclude, then excluded ones, so a truncated bucket never hides work `next` names.
+   */
+  private truncate(bucket: MissionItem[]): MissionItem[] {
+    const counted = new Set(new MissionNextItemSelector().select({ mergeable: bucket, inFlight: [], startable: [] }))
+    const rank = (item: MissionItem): number => (counted.has(item) ? 0 : item.excludedBy === null ? 1 : 2)
+    const preferred = [0, 1, 2].flatMap((level) => bucket.filter((item) => rank(item) === level))
+    const kept = new Set(preferred.slice(0, missionBucketLimit))
+    return bucket.filter((item) => kept.has(item))
+  }
+
+  /** A settled item holds while its ticket reports the action and pull request head it was settled at. */
+  private runView(run: MissionRun | null, items: MissionItem[]): MissionRunView | null {
+    if (run === null) return null
+    const byTicket = new Map(items.map((item) => [item.ticket.id, item]))
+    return {
+      goAhead: run.goAhead,
+      settled: run.settled.map((entry) => {
+        const item = byTicket.get(entry.ticket)
+        const holds = item !== undefined && item.action === entry.action && (item.pr?.headSha ?? null) === entry.headSha
+        return { ...entry, holds }
+      }),
+    }
   }
 
   private decide(context: {
@@ -228,8 +267,11 @@ export class MissionClassifier {
     return best
   }
 
-  /** The earliest epic with a started-but-open ticket, else the first epic with an open ticket. */
-  private epicInFlight(input: MissionClassifierInput, statusOf: Map<string, string>): string | null {
+  /**
+   * The earliest epic with a started-but-open ticket, else the first epic with an open ticket. A started
+   * ticket counts wherever it is; with a subset, only a subset ticket can open a new epic.
+   */
+  private epicInFlight(input: MissionClassifierInput, statusOf: Map<string, string>, subset: Set<string> | null): string | null {
     const order = [...input.epicOrder]
     for (const epic of [...new Set(input.tickets.map((ticket) => ticket.epicId))].sort((a, b) => this.compareIds(a, b))) {
       if (!order.includes(epic)) order.push(epic)
@@ -237,9 +279,12 @@ export class MissionClassifier {
     const open = (epic: string, started: boolean): boolean =>
       input.tickets.some((ticket) => {
         const status = statusOf.get(ticket.id)
-        return ticket.epicId === epic && (started ? status === 'in-progress' || status === 'in-review' : status !== 'done')
+        if (ticket.epicId !== epic) return false
+        if (started) return status === 'in-progress' || status === 'in-review'
+        return status !== 'done' && (subset === null || subset.has(ticket.id))
       })
-    return order.find((epic) => open(epic, true)) ?? order.find((epic) => open(epic, false)) ?? null
+    const anyOpen = (epic: string): boolean => input.tickets.some((ticket) => ticket.epicId === epic && statusOf.get(ticket.id) !== 'done')
+    return order.find((epic) => open(epic, true)) ?? order.find((epic) => open(epic, false)) ?? order.find(anyOpen) ?? null
   }
 
   /** Tarjan's strongly connected components over blocked-by edges among open tickets; keeps real cycles only. */
