@@ -127,6 +127,7 @@ const createProgram = (
       () => ({
         createPullRequest: vi.fn(),
         commentOnPullRequest: vi.fn(),
+        editPullRequest: vi.fn(),
         listOpenPullRequestsForTickets: vi.fn().mockResolvedValue([]),
         defaultBranch: vi.fn().mockResolvedValue("main"),
         pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),
@@ -146,6 +147,7 @@ const createProgram = (
       () => ({
         createPullRequest: vi.fn(),
         commentOnPullRequest: vi.fn(),
+        editPullRequest: vi.fn(),
         listOpenPullRequestsForTickets: vi.fn().mockResolvedValue([]),
         defaultBranch: vi.fn().mockResolvedValue("main"),
         pullRequestSignalsForTickets: vi.fn().mockResolvedValue([]),

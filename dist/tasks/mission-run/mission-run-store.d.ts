@@ -21,6 +21,9 @@ export declare class MissionRunStore {
     read(key: MissionRunKey): MissionRun | undefined;
     write(run: MissionRun): void;
     remove(key: MissionRunKey): void;
+    /** Removes every run stored for one checkout and returns the keys it removed; a malformed file is left alone. */
+    removeCheckout(repositoryRoot: string): MissionRunKey[];
+    private readFile;
     private pathFor;
 }
 export {};

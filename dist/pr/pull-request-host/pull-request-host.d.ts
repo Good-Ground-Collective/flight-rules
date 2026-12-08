@@ -64,7 +64,7 @@ export interface ListReviewThreadsOptions {
     /**
      * Authors whose root comments may carry finding markers; with none, no marker is parsed.
      * An entry ending in `[bot]` (e.g. `coderabbit[bot]`) trusts only the Bot with that login;
-     * any other entry trusts only the User with that exact login.
+     * any other entry trusts the User and the Bot with that exact login.
      */
     trustedAuthors: readonly string[];
 }
@@ -85,6 +85,14 @@ export interface MergePullRequestOptions {
     expectedHeadOid: string;
     deleteBranch: boolean;
 }
+export interface PullRequestEdit {
+    title?: string;
+    body?: string;
+}
+export interface EditedPullRequest {
+    number: number;
+    url: string;
+}
 /** Files to attach beside a PR or comment body, each formatted as `<path>#<caption>` and passed straight through to the hosting CLI. */
 export interface PullRequestAttachOptions {
     attach?: readonly string[];
@@ -98,6 +106,8 @@ export interface PullRequestAttachOptions {
 export interface PullRequestHost {
     createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest>;
     commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment>;
+    /** Replaces the title, the body or both of an existing pull request; whatever is not given stays as it is. */
+    editPullRequest(number: number, changes: PullRequestEdit): Promise<EditedPullRequest>;
     /** Returns every open PR matched to each ticket id, so a ticket with several PRs shows all of them. */
     listOpenPullRequestsForTickets(ticketIds: readonly string[]): Promise<OpenPullRequest[]>;
     /**

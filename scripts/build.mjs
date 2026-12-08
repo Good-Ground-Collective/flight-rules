@@ -40,21 +40,6 @@ const assertNoIntegrationImports = (name, metafile) => {
   if (leaked.length > 0)
     throw new Error(`${name} imports optional model integration packages: ${leaked.join(", ")}`);
 };
-// Library entries leave packages to the consumer's install, except the
-// standards package: it is a devDependency, so it is bundled in like the CLI
-// bundles everything. Its own dependencies (zod, yaml) stay external and are
-// flight-rules dependencies.
-const bundledPackages = ["@good-ground-collective/agentic-communication-standards"];
-const externalPackages = {
-  name: "external-packages",
-  setup(build) {
-    build.onResolve({ filter: /^[^./#]/ }, ({ path: specifier }) =>
-      bundledPackages.some((name) => specifier === name || specifier.startsWith(`${name}/`))
-        ? undefined
-        : { path: specifier, external: true },
-    );
-  },
-};
 // Release preparation owns these trees. Rebuild from sources so removed
 // modules/resources cannot survive an earlier build.
 for (const resource of ["../bin/", "../dist/"]) {
@@ -102,7 +87,7 @@ const rootBuild = await esbuild.build({
   bundle: true,
   platform: "node",
   format: "esm",
-  plugins: [externalPackages],
+  packages: "external",
   outfile: fileURLToPath(new URL("../dist/index.js", import.meta.url)),
   metafile: true,
   define: { _appVersion: JSON.stringify(pkg.version) },
@@ -114,7 +99,7 @@ const sdkBuild = await esbuild.build({
   bundle: true,
   platform: "node",
   format: "esm",
-  plugins: [externalPackages],
+  packages: "external",
   outfile: fileURLToPath(new URL("../dist/sdk.js", import.meta.url)),
   metafile: true,
 });
@@ -125,7 +110,7 @@ await esbuild.build({
   bundle: true,
   platform: "node",
   format: "esm",
-  plugins: [externalPackages],
+  packages: "external",
   outfile: fileURLToPath(new URL("../dist/sdk-deepagents.js", import.meta.url)),
 });
 
@@ -134,7 +119,7 @@ await esbuild.build({
   bundle: true,
   platform: "node",
   format: "esm",
-  plugins: [externalPackages],
+  packages: "external",
   outfile: fileURLToPath(new URL("../dist/sdk-claude-agent.js", import.meta.url)),
 });
 
@@ -143,7 +128,7 @@ const mcpBuild = await esbuild.build({
   bundle: true,
   platform: "node",
   format: "esm",
-  plugins: [externalPackages],
+  packages: "external",
   outfile: fileURLToPath(new URL("../dist/mcp.js", import.meta.url)),
   metafile: true,
 });
@@ -154,7 +139,7 @@ const reviewBuild = await esbuild.build({
   bundle: true,
   platform: "node",
   format: "esm",
-  plugins: [externalPackages],
+  packages: "external",
   outfile: fileURLToPath(new URL("../dist/review.js", import.meta.url)),
   metafile: true,
 });
@@ -164,7 +149,7 @@ const reviewEvalBuild = await esbuild.build({
   bundle: true,
   platform: "node",
   format: "esm",
-  plugins: [externalPackages],
+  packages: "external",
   outfile: fileURLToPath(new URL("../dist/review-eval.js", import.meta.url)),
   metafile: true,
 });

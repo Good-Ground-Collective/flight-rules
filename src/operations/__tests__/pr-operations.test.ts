@@ -25,6 +25,7 @@ afterEach(async () => {
 const hostFixture = (): PullRequestHost => ({
   createPullRequest: vi.fn().mockResolvedValue({ number: 12, url: "https://github.com/o/r/pull/12" }),
   commentOnPullRequest: vi.fn().mockResolvedValue({ url: "https://github.com/o/r/pull/12#issuecomment-2" }),
+  editPullRequest: vi.fn().mockResolvedValue({ number: 12, url: "https://github.com/o/r/pull/12" }),
   listOpenPullRequestsForTickets: vi.fn().mockResolvedValue([
     { ticket: "KAN-31", number: 12, url: "https://github.com/o/r/pull/12", headRefName: "feat/KAN-31-x", baseRefName: "main", title: "feat(KAN-31): x" },
   ]),
@@ -44,13 +45,14 @@ const registryFor = (cwd: string, host: PullRequestHost, allowedEffects: Array<"
   });
 
 describe("shared PR operations", () => {
-  it("exposes all eight routes and uses the existing host for create, comment, and list", async () => {
+  it("exposes all nine routes and uses the existing host for create, comment, and list", async () => {
     const cwd = await makeRoot();
     const host = hostFixture();
     const registry = registryFor(cwd, host);
     expect(registry.list().map(({ id, cli }) => [id, cli.path])).toEqual([
       ["pr-create", ["pr", "create"]],
       ["pr-comment", ["pr", "comment"]],
+      ["pr-edit", ["pr", "edit"]],
       ["pr-list", ["pr", "list"]],
       ["pr-threads", ["pr", "threads"]],
       ["pr-thread-reply", ["pr", "thread-reply"]],
@@ -84,6 +86,8 @@ describe("shared PR operations", () => {
     const registry = registryFor(cwd, host);
     for (const [id, input] of [
       ["pr-comment", { number: 0, body: "x" }],
+      ["pr-edit", { number: 12 }],
+      ["pr-edit", { number: 12, title: "  " }],
       ["pr-request-review", { number: 2, reviewer: [] }],
       ["pr-request-review", { number: -1, reviewer: ["alice"] }],
       ["pr-threads", { number: 0 }],
@@ -187,7 +191,7 @@ const readySignals = {
   headSha: "abc123", headRefName: "feat/x", baseRefName: "main", labels: [],
   mergeable: "MERGEABLE" as const, mergeStateStatus: "CLEAN" as const,
   checks: [{ name: "ci", status: "completed", conclusion: "success" }], checksTruncated: false,
-  unresolvedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const },
+  unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const },
 };
 
 const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "github.com/o/r") => {

@@ -4,5 +4,8 @@
  */
 declare const _appVersion: string
 
+/** The version an un-bundled run reports. */
+export const devAppVersion = '0.0.0-dev'
+
 export const appVersion: string =
-  typeof _appVersion === 'undefined' ? '0.0.0-dev' : _appVersion
+  typeof _appVersion === 'undefined' ? devAppVersion : _appVersion

@@ -23,6 +23,7 @@ export declare const CommitMessageHeaderSchema: z.ZodPreprocess<z.ZodTemplateLit
 export declare const CommitMessageBuilderPropsSchema: z.ZodObject<{
     binPath: z.ZodString;
     agentEnv: z.ZodOptional<z.ZodString>;
+    appVersion: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export type CommitMessageInput = z.infer<typeof CommitMessageInputSchema>;
 export type CommitMessageBuilderProps = z.infer<typeof CommitMessageBuilderPropsSchema>;

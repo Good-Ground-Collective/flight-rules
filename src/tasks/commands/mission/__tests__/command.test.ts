@@ -44,6 +44,7 @@ const pr = (ticket: string, headSha: string): PullRequestSignals => ({
   checks: [],
   checksTruncated: false,
   unresolvedThreads: 0,
+  outdatedThreads: 0,
   reviewerVerdict: null,
 });
 
@@ -124,7 +125,19 @@ describe("createMissionCommand", () => {
       id: "FRT-9",
       goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: null, subset: null },
     });
-    expect(await run(["stop"])).toEqual({ mission: "stopped" });
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "initiative", id: "FRT-9" }] });
+    expect((await run(["status", "initiative", "FRT-9"]))["run"]).toBeNull();
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [] });
+  });
+
+  it("stops one scope's run and keeps another scope's run in the same checkout", async () => {
+    const { run } = setup();
+    await run(["start", "epic", "352"]);
+    await run(["start", "initiative", "11"]);
+
+    expect(await run(["stop", "epic", "352"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
+    expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
+    expect((await run(["status", "initiative", "11"]))["run"]).not.toBeNull();
   });
 
   it("reports no run before a start", async () => {

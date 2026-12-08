@@ -26,10 +26,11 @@ export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSc
  * `mission status` prints a mission's classified state as JSON, with the run
  * stored for this checkout. `mission start` records the go-ahead for the
  * scope in this checkout, or with `--resume` reads back the one already
- * stored. `mission settle` records an item the run has given up on. The
- * session's mission-marker hook sees `mission start` and `mission stop` in the
- * shell payload and records or clears the session's marker and, on stop, the
- * run, so a skill never handles a session id.
+ * stored. `mission settle` records an item the run has given up on.
+ * `mission stop` removes the stored run itself, so a stop clears it even where
+ * no hook fires, such as in a sub-agent. The session's mission-marker hook sees
+ * `mission start` and `mission stop` in the shell payload and records or clears
+ * the session's marker, so a skill never handles a session id.
  */
 export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
 export {};

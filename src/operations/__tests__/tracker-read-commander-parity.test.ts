@@ -122,6 +122,7 @@ const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => ({
 const makeHost = (): PullRequestHost => ({
   createPullRequest: vi.fn(),
   commentOnPullRequest: vi.fn(),
+  editPullRequest: vi.fn(),
   listOpenPullRequestsForTickets: vi.fn().mockResolvedValue([
     {
       ticket: "PROJ-11",

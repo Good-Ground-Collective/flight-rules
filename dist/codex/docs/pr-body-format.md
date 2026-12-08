@@ -75,6 +75,12 @@ verify the work, not a data dump.>
 - **`ticketId` / `ticketUrl`** — when both are present the section renders a
   markdown link; with only an id it renders the bare id; with neither the whole
   section is omitted.
+- **`closes`** — `pr create --closes <issue>`, repeatable: `432`, `#432` or
+  `owner/repo#432`. Each renders as its own `Closes #432` line at the end of the
+  Ticket Link section, which is then present even without a ticket link, so
+  GitHub closes the issue when the PR merges. Never put the keyword in `--why`.
+  To change an existing PR's body, render the new one to a file and run
+  `flight-rules pr edit <number> --body-file <path>`.
 
 ## Rules
 

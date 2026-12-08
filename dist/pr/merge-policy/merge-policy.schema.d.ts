@@ -26,6 +26,7 @@ export declare const MergeBlockerCodeSchema: z.ZodEnum<{
     "checks-failed": "checks-failed";
     "checks-truncated": "checks-truncated";
     "unresolved-threads": "unresolved-threads";
+    "outdated-threads": "outdated-threads";
     conflicting: "conflicting";
     "merge-state-unknown": "merge-state-unknown";
     "merge-state-blocked": "merge-state-blocked";
@@ -44,6 +45,7 @@ export declare const MergeBlockerSchema: z.ZodObject<{
         "checks-failed": "checks-failed";
         "checks-truncated": "checks-truncated";
         "unresolved-threads": "unresolved-threads";
+        "outdated-threads": "outdated-threads";
         conflicting: "conflicting";
         "merge-state-unknown": "merge-state-unknown";
         "merge-state-blocked": "merge-state-blocked";
@@ -79,6 +81,7 @@ export declare const MergeDecisionSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             "checks-failed": "checks-failed";
             "checks-truncated": "checks-truncated";
             "unresolved-threads": "unresolved-threads";
+            "outdated-threads": "outdated-threads";
             conflicting: "conflicting";
             "merge-state-unknown": "merge-state-unknown";
             "merge-state-blocked": "merge-state-blocked";

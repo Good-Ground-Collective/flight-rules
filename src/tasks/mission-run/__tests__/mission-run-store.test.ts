@@ -74,6 +74,22 @@ describe('MissionRunStore', () => {
     expect(runs.read({ repositoryRoot: '/work/repo', scope: 'epic', id: '400' })).toBeDefined()
   })
 
+  it("removes every run of one checkout and leaves other checkouts' runs and malformed files", () => {
+    const runs = store()
+    runs.write(run())
+    runs.write(run({ scope: 'initiative', id: '11' }))
+    runs.write(run({ repositoryRoot: '/work/repo-wt-other' }))
+    writeFileSync(join(runs.folder(), 'broken.json'), '{ not json')
+
+    const removed = runs.removeCheckout('/work/repo')
+
+    expect(removed.map((key) => `${key.scope}:${key.id}`).sort()).toEqual(['epic:352', 'initiative:11'])
+    expect(runs.read({ repositoryRoot: '/work/repo', scope: 'epic', id: '352' })).toBeUndefined()
+    expect(runs.read({ repositoryRoot: '/work/repo-wt-other', scope: 'epic', id: '352' })).toBeDefined()
+    expect(readdirSync(runs.folder())).toContain('broken.json')
+    expect(store().removeCheckout('/work/repo')).toEqual([])
+  })
+
   it('rejects an invalid run without writing it', () => {
     const runs = store()
     expect(() => runs.write(run({ id: 'a b' }))).toThrow()

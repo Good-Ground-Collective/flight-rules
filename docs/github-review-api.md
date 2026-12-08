@@ -158,7 +158,7 @@ stating that the diff exceeded the guard and was not reviewed, carrying an
 Prefer `flight-rules pr threads <number> [--trusted-author <login>]` for the
 review threads: it returns resolved/outdated flags and finding markers parsed
 only from root comments by trusted authors (`name[bot]` trusts a Bot, a bare
-`name` a User). The raw query below stays for what the command does not cover:
+`name` the User and the Bot of that name). The raw query below stays for what the command does not cover:
 the viewer, labels, reviews and conversation comments.
 
 Used by `guided-code-review` in self-review mode. One GraphQL call fetches the

@@ -37,6 +37,7 @@ export declare const MissionReasonCodeSchema: z.ZodEnum<{
     "checks-failed": "checks-failed";
     "checks-truncated": "checks-truncated";
     "unresolved-threads": "unresolved-threads";
+    "outdated-threads": "outdated-threads";
     conflicting: "conflicting";
     "merge-state-unknown": "merge-state-unknown";
     "merge-state-blocked": "merge-state-blocked";
@@ -127,6 +128,7 @@ export declare const MissionItemSchema: z.ZodObject<{
             "checks-failed": "checks-failed";
             "checks-truncated": "checks-truncated";
             "unresolved-threads": "unresolved-threads";
+            "outdated-threads": "outdated-threads";
             conflicting: "conflicting";
             "merge-state-unknown": "merge-state-unknown";
             "merge-state-blocked": "merge-state-blocked";
@@ -252,6 +254,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
                 "unresolved-threads": "unresolved-threads";
+                "outdated-threads": "outdated-threads";
                 conflicting: "conflicting";
                 "merge-state-unknown": "merge-state-unknown";
                 "merge-state-blocked": "merge-state-blocked";
@@ -320,6 +323,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
                 "unresolved-threads": "unresolved-threads";
+                "outdated-threads": "outdated-threads";
                 conflicting: "conflicting";
                 "merge-state-unknown": "merge-state-unknown";
                 "merge-state-blocked": "merge-state-blocked";
@@ -388,6 +392,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
                 "unresolved-threads": "unresolved-threads";
+                "outdated-threads": "outdated-threads";
                 conflicting: "conflicting";
                 "merge-state-unknown": "merge-state-unknown";
                 "merge-state-blocked": "merge-state-blocked";
@@ -456,6 +461,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
                 "unresolved-threads": "unresolved-threads";
+                "outdated-threads": "outdated-threads";
                 conflicting: "conflicting";
                 "merge-state-unknown": "merge-state-unknown";
                 "merge-state-blocked": "merge-state-blocked";
@@ -524,6 +530,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
                 "unresolved-threads": "unresolved-threads";
+                "outdated-threads": "outdated-threads";
                 conflicting: "conflicting";
                 "merge-state-unknown": "merge-state-unknown";
                 "merge-state-blocked": "merge-state-blocked";
@@ -592,6 +599,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
                 "unresolved-threads": "unresolved-threads";
+                "outdated-threads": "outdated-threads";
                 conflicting: "conflicting";
                 "merge-state-unknown": "merge-state-unknown";
                 "merge-state-blocked": "merge-state-blocked";

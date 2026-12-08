@@ -2976,7 +2976,7 @@ var TrackerDependencyPlanSchema = dependencyPlan.extend({
 import { z as z27 } from "zod";
 
 // src/pr/merge-policy/merge-policy-evaluator.ts
-var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "merge-state-blocked"]);
+var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
 var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
 var MergePolicyEvaluator = class {
   evaluate(policy, signals) {
@@ -3008,17 +3008,25 @@ var MergePolicyEvaluator = class {
       block("checks-failed", `checks did not succeed: ${failed.map((check) => `${check.name} (${check.conclusion})`).join(", ")}`);
     }
     if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
-    if (signals.unresolvedThreads > 0) block("unresolved-threads", `${signals.unresolvedThreads} unresolved review thread(s)`);
+    const outdated = Math.min(signals.outdatedThreads, signals.unresolvedThreads);
+    const current = signals.unresolvedThreads - outdated;
+    if (current > 0) block("unresolved-threads", `${current} unresolved review thread(s)`);
+    if (outdated > 0) {
+      block("outdated-threads", `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`);
+    }
     if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
     if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
       block("merge-state-unknown", "GitHub has not computed the merge state yet");
     }
     const state = signals.mergeStateStatus;
     if (state === "BEHIND") block("behind", "branch is behind its base");
-    if (state === "BLOCKED") block("merge-state-blocked", "branch protection blocks the merge");
     if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
     if (state === "UNSTABLE" && failed.length === 0) block("checks-failed", "merge state is UNSTABLE");
     if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
+    if (state === "BLOCKED") {
+      const explained = reasons.some((reason) => reason.clearedBy === "agent");
+      block("merge-state-blocked", "branch protection blocks the merge", !explained);
+    }
     if (reasons.length > 0) return { status: "blocked", reasons };
     return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
   }
@@ -3064,6 +3072,7 @@ var MergeBlockerCodeSchema = z24.enum([
   "checks-failed",
   "checks-truncated",
   "unresolved-threads",
+  "outdated-threads",
   "conflicting",
   "merge-state-unknown",
   "merge-state-blocked",
@@ -3615,7 +3624,7 @@ var TrackerMissionStatusReader = class {
 
 // src/tasks/mission-run/mission-run-store.ts
 import { createHash as createHash2, randomBytes as randomBytes2 } from "node:crypto";
-import { mkdirSync, readFileSync as readFileSync5, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync as readdirSync3, readFileSync as readFileSync5, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join as join5 } from "node:path";
 import { z as z32 } from "zod";
@@ -3722,14 +3731,8 @@ var MissionRunStore = class {
     return join5(base, "flight-rules", "missions", "runs");
   }
   read(key) {
-    try {
-      const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync5(this.pathFor(key), "utf-8")));
-      if (!parsed.success) return void 0;
-      const run3 = parsed.data;
-      return run3.repositoryRoot === key.repositoryRoot && run3.scope === key.scope && run3.id === key.id ? run3 : void 0;
-    } catch {
-      return void 0;
-    }
+    const run3 = this.readFile(this.pathFor(key));
+    return run3 !== void 0 && run3.repositoryRoot === key.repositoryRoot && run3.scope === key.scope && run3.id === key.id ? run3 : void 0;
   }
   write(run3) {
     const valid = MissionRunSchema.parse(run3);
@@ -3746,6 +3749,32 @@ var MissionRunStore = class {
   }
   remove(key) {
     rmSync(this.pathFor(key), { force: true });
+  }
+  /** Removes every run stored for one checkout and returns the keys it removed; a malformed file is left alone. */
+  removeCheckout(repositoryRoot) {
+    let files;
+    try {
+      files = readdirSync3(this.folder()).filter((file) => file.endsWith(".json"));
+    } catch {
+      return [];
+    }
+    const removed = [];
+    for (const file of files) {
+      const path = join5(this.folder(), file);
+      const run3 = this.readFile(path);
+      if (run3 === void 0 || run3.repositoryRoot !== repositoryRoot) continue;
+      rmSync(path, { force: true });
+      removed.push({ repositoryRoot: run3.repositoryRoot, scope: run3.scope, id: run3.id });
+    }
+    return removed;
+  }
+  readFile(file) {
+    try {
+      const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync5(file, "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
   }
   pathFor(key) {
     const digest = createHash2("sha256").update(JSON.stringify([key.repositoryRoot, key.scope, key.id])).digest("hex");
@@ -4902,6 +4931,7 @@ var PullRequestTemplateSchema = z37.object({
   otsMaterials: z37.string().min(1).optional(),
   ticketId: z37.string().min(1).optional(),
   ticketUrl: z37.url().optional(),
+  closes: z37.array(z37.string().regex(/^(?:[\w.-]+\/[\w.-]+)?#\d+$/, "expected #<number> or <owner>/<repo>#<number>")).optional().describe("Issues the pull request closes on merge, each rendered after a `Closes` keyword."),
   baseBranch: z37.string().min(1),
   headBranch: z37.string().min(1),
   reviewers: z37.array(z37.string()).default([]),
@@ -4933,8 +4963,11 @@ var DefaultPullRequestBuilder = class {
       );
     }
     const ticketLink = this.renderTicketLink(parsed.ticketId, parsed.ticketUrl);
-    if (ticketLink !== void 0) {
-      sections.push("", "## Ticket Link", "", `- ${ticketLink}`);
+    const closes = parsed.closes ?? [];
+    if (ticketLink !== void 0 || closes.length > 0) {
+      sections.push("", "## Ticket Link");
+      if (ticketLink !== void 0) sections.push("", `- ${ticketLink}`);
+      if (closes.length > 0) sections.push("", ...closes.map((issue) => `Closes ${issue}`));
     }
     return { title, body: sections.join("\n") };
   }
@@ -4969,6 +5002,7 @@ var createInput = z38.strictObject({
   head: z38.string().min(1),
   ticketId: z38.string().min(1).optional(),
   ticketUrl: z38.url().optional(),
+  closes: z38.array(z38.string().min(1)).default([]),
   reviewer: z38.array(z38.string()).default([]),
   label: z38.array(z38.string()).default([]),
   attach: z38.array(z38.string()).default([])
@@ -4978,6 +5012,12 @@ var commentInput2 = z38.strictObject({
   body: z38.string(),
   attach: z38.array(z38.string()).default([])
 });
+var editInput = z38.strictObject({
+  number: z38.number().int().positive(),
+  title: z38.string().trim().min(1).optional(),
+  body: z38.string().min(1).optional()
+}).refine((input) => input.title !== void 0 || input.body !== void 0, { message: "give a title, a body or both" });
+var editResultSchema = z38.object({ number: z38.number().int().positive(), url: z38.string() });
 var listInput = z38.strictObject({ ticket: z38.array(z38.string().min(1)).min(1) });
 var reviewInput2 = z38.strictObject({
   number: z38.number().int().positive(),
@@ -5091,6 +5131,7 @@ var DefaultPrOperations = class {
           ...input.ots === void 0 ? {} : { otsMaterials: input.ots },
           ...input.ticketId === void 0 ? {} : { ticketId: input.ticketId },
           ...input.ticketUrl === void 0 ? {} : { ticketUrl: input.ticketUrl },
+          closes: input.closes.map((issue) => /^\d+$/.test(issue) ? `#${issue}` : issue),
           reviewers: input.reviewer,
           labels: input.label
         });
@@ -5101,6 +5142,18 @@ var DefaultPrOperations = class {
         this.validateAttachments(input.attach);
         return this.getHost().commentOnPullRequest(input.number, input.body, { attach: input.attach });
       }),
+      this.descriptor(
+        "pr-edit",
+        "Replace a pull request's title or body.",
+        effects,
+        ["pr", "edit"],
+        editInput,
+        editResultSchema,
+        (input) => this.getHost().editPullRequest(input.number, {
+          ...input.title === void 0 ? {} : { title: input.title },
+          ...input.body === void 0 ? {} : { body: input.body }
+        })
+      ),
       this.descriptor("pr-list", "List open pull requests matched to ticket identifiers.", ["read", "network", "process"], ["pr", "list"], listInput, z38.array(openPullRequestSchema), (input) => this.getHost().listOpenPullRequestsForTickets(input.ticket)),
       this.descriptor("pr-threads", "List a pull request's review threads with trusted finding markers.", ["read", "network", "process"], ["pr", "threads"], threadsInput, pullRequestThreadsSchema, (input) => this.getHost().listReviewThreads(input.number, { trustedAuthors: input.trustedAuthors })),
       this.descriptor("pr-thread-reply", "Reply in an existing pull request review thread.", ["write", "network", "process"], ["pr", "thread-reply"], threadReplyInput, threadReplyResultSchema, (input) => this.getHost().replyToReviewThread(input.threadId, input.body)),
@@ -5506,7 +5559,7 @@ var pullRequestFragment = `fragment PullRequestSignals on PullRequest {
   }
   reviewThreads(first: 100) {
     pageInfo { hasNextPage endCursor }
-    nodes { isResolved }
+    nodes { isResolved isOutdated }
   }
   reviews(last: 100) {
     pageInfo { hasPreviousPage startCursor }
@@ -5532,7 +5585,7 @@ var remainingThreadsQuery = `query($owner: String!, $name: String!, $number: Int
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { isResolved }
+        nodes { isResolved isOutdated }
       }
     }
   }
@@ -5545,7 +5598,7 @@ var BodyPageSchema = z40.object({
 });
 var ThreadPageSchema = z40.object({
   pageInfo: z40.object({ hasNextPage: z40.boolean(), endCursor: z40.string().nullable() }),
-  nodes: z40.array(z40.object({ isResolved: z40.boolean() }))
+  nodes: z40.array(z40.object({ isResolved: z40.boolean(), isOutdated: z40.boolean() }))
 });
 var CheckContextSchema = z40.discriminatedUnion("type", [
   z40.object({ type: z40.literal("CheckRun"), name: z40.string(), status: z40.string(), conclusion: z40.string().nullable() }),
@@ -5659,7 +5712,7 @@ ${pullRequestFragment}`;
   }
   async toStatus(node, options) {
     const contexts = node.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
-    const unresolvedThreads = await this.countUnresolvedThreads(node);
+    const { unresolvedThreads, outdatedThreads } = await this.countUnresolvedThreads(node);
     const bodies = [...await this.readAllBodies(node, "reviews"), ...await this.readAllBodies(node, "comments")];
     return {
       number: node.number,
@@ -5676,6 +5729,7 @@ ${pullRequestFragment}`;
       checks: (contexts?.nodes ?? []).map((context) => this.toCheck(context)),
       checksTruncated: contexts?.pageInfo.hasNextPage ?? false,
       unresolvedThreads,
+      outdatedThreads,
       reviewerVerdict: this.readVerdict(bodies, options.reviewer)
     };
   }
@@ -5689,7 +5743,7 @@ ${pullRequestFragment}`;
     return { name: context.context, status: "completed", conclusion };
   }
   async countUnresolvedThreads(node) {
-    let unresolved = node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length;
+    const unresolved = [...node.reviewThreads.nodes.filter((thread) => !thread.isResolved)];
     let page = node.reviewThreads.pageInfo;
     while (page.hasNextPage && page.endCursor !== null) {
       const { stdout } = await this.execFile("gh", [
@@ -5707,10 +5761,10 @@ ${pullRequestFragment}`;
         `endCursor=${page.endCursor}`
       ]);
       const threads = GhRemainingThreadsSchema.parse(JSON.parse(stdout)).data.repository.pullRequest.reviewThreads;
-      unresolved += threads.nodes.filter((thread) => !thread.isResolved).length;
+      unresolved.push(...threads.nodes.filter((thread) => !thread.isResolved));
       page = threads.pageInfo;
     }
-    return unresolved;
+    return { unresolvedThreads: unresolved.length, outdatedThreads: unresolved.filter((thread) => thread.isOutdated).length };
   }
   async readAllBodies(node, connection) {
     const first = node[connection];
@@ -5941,6 +5995,13 @@ var GhPullRequestHost = class {
     );
     return { url: stdout.trim() };
   }
+  async editPullRequest(number, changes) {
+    const title = changes.title === void 0 ? [] : ["--title", changes.title];
+    const edit = (bodyArgs) => this.execFile("gh", ["pr", "edit", String(number), "--repo", this.repo, ...title, ...bodyArgs]);
+    const { stdout } = changes.body === void 0 ? await edit([]) : await this.withBodyFile(changes.body, (bodyFile) => edit(["--body-file", bodyFile]));
+    const url = stdout.trim().split("\n").at(-1)?.trim() ?? "";
+    return { number, url: url === "" ? `https://github.com/${this.repo}/pull/${number}` : url };
+  }
   async listOpenPullRequestsForTickets(ticketIds) {
     const { stdout } = await this.execFile("gh", [
       "pr",
@@ -6094,7 +6155,7 @@ var GhPullRequestHost = class {
     const root = comments[0];
     let finding = null;
     let markerError = null;
-    if (root !== void 0 && trusted.has(root.authorType === "Bot" ? `${root.authorLogin}[bot]` : root.authorLogin)) {
+    if (root !== void 0 && this.isTrusted(root, trusted)) {
       try {
         finding = this.codec.parseFinding(root.body);
       } catch (err) {
@@ -6113,6 +6174,14 @@ var GhPullRequestHost = class {
       finding,
       markerError
     };
+  }
+  /**
+   * GitHub reports a Bot author as `name` in GraphQL and `name[bot]` in REST, so a Bot matches either form of its
+   * login; a `name[bot]` entry never matches a User.
+   */
+  isTrusted(author, trusted) {
+    if (trusted.has(author.authorLogin)) return true;
+    return author.authorType === "Bot" && trusted.has(`${author.authorLogin}[bot]`);
   }
   describeFailure(err) {
     const stderr = this.readStringProperty(err, "stderr")?.trim();
@@ -10432,6 +10501,10 @@ ${line.trim()}`) === "";
   }
 };
 
+// src/version.ts
+var devAppVersion = "0.0.0-dev";
+var appVersion = typeof _appVersion === "undefined" ? devAppVersion : _appVersion;
+
 // src/git/commit-message-builder/commit-message.schema.ts
 import { z as z58 } from "zod";
 var CommitMessageInputSchema = z58.object({
@@ -10451,7 +10524,9 @@ var CommitMessageHeaderSchema = z58.preprocess(
 );
 var CommitMessageBuilderPropsSchema = z58.object({
   binPath: z58.string().min(1),
-  agentEnv: z58.string().optional()
+  agentEnv: z58.string().optional(),
+  /** The version the bundle was built as; defaults to the built-in one. */
+  appVersion: z58.string().min(1).optional()
 });
 
 // src/git/commit-message-builder/commit-message-builder.ts
@@ -10461,7 +10536,7 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
   stripper = new AttributionStripper();
   constructor(props) {
     const parsed = CommitMessageBuilderPropsSchema.parse(props);
-    this.pluginVersion = _DefaultCommitMessageBuilder.readPluginVersion(parsed.binPath);
+    this.pluginVersion = _DefaultCommitMessageBuilder.readPluginVersion(parsed.binPath, parsed.appVersion ?? appVersion);
     this.harnessVersion = _DefaultCommitMessageBuilder.parseHarnessVersion(parsed.agentEnv);
   }
   build(input) {
@@ -10487,7 +10562,12 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
     sections.push(trailers.join("\n"));
     return sections.join("\n");
   }
-  static readPluginVersion(binPath) {
+  /**
+   * The version built into the bundle, since an installed plugin ships no package.json beside its binary; a run
+   * from source has only the dev placeholder, so it falls back to the package.json above the binary.
+   */
+  static readPluginVersion(binPath, builtVersion) {
+    if (builtVersion !== devAppVersion) return builtVersion;
     try {
       const pkgPath = join11(dirname11(binPath), "..", "package.json");
       const parsed = JSON.parse(readFileSync11(pkgPath, "utf-8"));
@@ -11005,13 +11085,13 @@ var DefaultFlightRules = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync11, readFileSync as readFileSync13, readdirSync as readdirSync4, realpathSync as realpathSync9, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync11, readFileSync as readFileSync13, readdirSync as readdirSync5, realpathSync as realpathSync9, statSync as statSync7 } from "node:fs";
 import { basename as basename5, dirname as dirname13, isAbsolute as isAbsolute8, join as join14, relative as relative7, resolve as resolve12, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 import { z as z62 } from "zod";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync12, readdirSync as readdirSync3 } from "node:fs";
+import { readFileSync as readFileSync12, readdirSync as readdirSync4 } from "node:fs";
 import { basename as basename4, join as join13 } from "node:path";
 import { z as z61 } from "zod";
 
@@ -11050,7 +11130,7 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync3(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+    const agents = readdirSync4(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
       const markdown = readFileSync12(join13(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
@@ -11131,7 +11211,7 @@ var FileInstructionCatalog = class {
     );
   }
   listSkills() {
-    return readdirSync4(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join14(entry.parentPath, entry.name)).split(sep4)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync5(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join14(entry.parentPath, entry.name)).split(sep4)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);

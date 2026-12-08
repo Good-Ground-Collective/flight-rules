@@ -92,6 +92,31 @@ describe("MissionMarkerHook", () => {
     expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "400" })).toBeDefined();
   });
 
+  it("keeps the session's marker and run when a stop names another scope, and clears them when it names this one", () => {
+    const { store, runs, hook, repository } = setup();
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", subset: null };
+    runs.write({ v: 1, repositoryRoot: repository, scope: "epic", id: "352", goAhead, settled: [] });
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352 --resume"));
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop initiative 11"));
+    expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
+    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeDefined();
+
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "flight-rules-other-checkout-")));
+    execFileSync("git", ["init", "--quiet"], { cwd: other });
+    try {
+      hook.handle("claude-code", payload(other, "flight-rules mission stop epic 352"));
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+    expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
+    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeDefined();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop epic 352"));
+    expect(store.read("claude-code", "session-1")).toBeUndefined();
+    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeUndefined();
+  });
+
   it("applies every transition in order so the marker reflects the final state", () => {
     const { store, hook, repository } = setup();
 

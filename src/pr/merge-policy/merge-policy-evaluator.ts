@@ -1,7 +1,7 @@
 import type { PullRequestStatus } from '../pull-request-host/pull-request-signals.schema.js'
 import type { MergeBlocker, MergeBlockerCode, MergeDecision, MergePolicy } from './merge-policy.schema.js'
 
-const humanCodes: ReadonlySet<MergeBlockerCode> = new Set(['policy-never', 'hold-label', 'merge-state-blocked'])
+const humanCodes: ReadonlySet<MergeBlockerCode> = new Set(['policy-never', 'hold-label', 'outdated-threads', 'merge-state-blocked'])
 const passingConclusions = new Set(['success', 'neutral', 'skipped'])
 
 /** Turns a merge policy and a pull request's signals into `ready` or `blocked`; performs no I/O. */
@@ -44,7 +44,12 @@ export class MergePolicyEvaluator {
     }
     if (signals.checksTruncated) block('checks-truncated', 'the head commit has more checks than were read')
 
-    if (signals.unresolvedThreads > 0) block('unresolved-threads', `${signals.unresolvedThreads} unresolved review thread(s)`)
+    const outdated = Math.min(signals.outdatedThreads, signals.unresolvedThreads)
+    const current = signals.unresolvedThreads - outdated
+    if (current > 0) block('unresolved-threads', `${current} unresolved review thread(s)`)
+    if (outdated > 0) {
+      block('outdated-threads', `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`)
+    }
 
     if (signals.mergeable === 'CONFLICTING') block('conflicting', 'pull request has merge conflicts')
     if (signals.mergeable === 'UNKNOWN' || signals.mergeStateStatus === 'UNKNOWN') {
@@ -52,10 +57,15 @@ export class MergePolicyEvaluator {
     }
     const state = signals.mergeStateStatus
     if (state === 'BEHIND') block('behind', 'branch is behind its base')
-    if (state === 'BLOCKED') block('merge-state-blocked', 'branch protection blocks the merge')
     if (state === 'DIRTY' && signals.mergeable !== 'CONFLICTING') block('conflicting', 'merge state is DIRTY')
     if (state === 'UNSTABLE' && failed.length === 0) block('checks-failed', 'merge state is UNSTABLE')
     if (state === 'DRAFT' && !signals.isDraft) block('draft', 'merge state is DRAFT')
+    if (state === 'BLOCKED') {
+      // Branch protection also reports BLOCKED while checks run or threads stay open, so it needs a person only
+      // when no reason an agent or waiting clears explains it.
+      const explained = reasons.some((reason) => reason.clearedBy === 'agent')
+      block('merge-state-blocked', 'branch protection blocks the merge', !explained)
+    }
 
     if (reasons.length > 0) return { status: 'blocked', reasons }
     return { status: 'ready', headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch }

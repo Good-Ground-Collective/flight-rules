@@ -10,17 +10,18 @@ A skill can't pass the hook a session id: skills never see one, and handing one 
 flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch>] [--subset <ids>]
 flight-rules mission start <epic|initiative> <id> --resume
 flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--action <action>] [--head <sha|none>]
-flight-rules mission stop
+flight-rules mission stop [<epic|initiative> <id>]
 ```
 
-Each prints one line of JSON. None of them reads or writes a marker; the hook below does that.
+Each prints one line of JSON. None of them reads or writes a marker; the hook below does that. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
 
 | Command | What it does |
 | --- | --- |
 | `mission start <scope> <id>` | Records the go-ahead as the stored run for this scope in this checkout, replacing any earlier one and its settled items: the trusted review logins (`--trust`, repeat it for more), the base branch (`--base`) and an optional comma-separated ticket subset (`--subset`). Prints `{"mission":"started","scope":…,"id":…,"goAhead":{…}}`. |
 | `mission start <scope> <id> --resume` | Reads back the run already stored for this scope in this checkout and changes nothing. It fails when none is stored, and it takes no `--trust`, `--base` or `--subset`, so a new session can never widen a go-ahead. Prints `{"mission":"resumed",…,"goAhead":{…},"settled":[…]}`. |
 | `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. `--action` and `--head` (`none` for no pull request) name what was attempted; when the ticket now reports something else the settle fails and records nothing, so an item that moved on, such as a queued merge that landed, is never settled under its new action. It also fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
-| `mission stop` | Prints `{"mission":"stopped"}`. The hook clears the marker and the stored run. |
+| `mission stop <scope> <id>` | Removes the run stored for this scope in this checkout. Prints `{"mission":"stopped","cleared":[{"scope":…,"id":…}]}`, with an empty `cleared` when none was stored. The hook clears the session's marker. |
+| `mission stop` | Removes every run stored for this checkout, for when the scope is unknown. Outside a git checkout it removes nothing. Same output. |
 
 `mission start` and `mission settle` must run inside a git checkout. Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
 
@@ -74,7 +75,7 @@ The hook sees only the overall exit status, so in a compound command a mission c
 | Shell command | Effect |
 | --- | --- |
 | `flight-rules mission start <scope> <id> [options]` | Writes the session's marker, replacing any earlier one. A `--resume` that fails writes nothing. |
-| `flight-rules mission stop` | Removes the run stored for the marker's checkout, scope and id, then the session's marker. |
+| `flight-rules mission stop [<scope> <id>]` | Removes the run stored for the marker's checkout, scope and id, then the session's marker. A stop that names another scope changes neither. |
 
 The hook changes nothing, prints nothing and never blocks when:
 

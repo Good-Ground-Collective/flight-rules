@@ -1,5 +1,6 @@
 import {
   buildPullRequestBody,
+  type PullRequestBody,
   pullRequestBodyFieldsSchema,
   renderPullRequestBody,
 } from '@good-ground-collective/agentic-communication-standards/bodies'
@@ -23,6 +24,10 @@ export const PullRequestTemplateSchema = z.object({
   scope: z.string().min(1),
   description: z.string().min(1),
   ...pullRequestBodyFieldsSchema.shape,
+  closes: z
+    .array(z.string().regex(/^(?:[\w.-]+\/[\w.-]+)?#\d+$/, 'expected #<number> or <owner>/<repo>#<number>'))
+    .optional()
+    .describe('Issues the pull request closes on merge, each rendered after a `Closes` keyword.'),
   baseBranch: z.string().min(1),
   headBranch: z.string().min(1),
   reviewers: z.array(z.string()).default([]),
@@ -48,24 +53,47 @@ export interface PullRequestBuilder {
  * present (their fields are required); "OTS Materials" and "Ticket Link"
  * appear only when their fields are supplied. The ticket link is a markdown
  * link when a URL is present, the bare id when only an id is, and the bare URL
- * when only a URL is.
+ * when only a URL is. Each closed issue gets its own `Closes` line under
+ * "Ticket Link", so the host closes it when the pull request merges.
  */
 export class DefaultPullRequestBuilder implements PullRequestBuilder {
   build(input: PullRequestTemplate): RenderedPullRequest {
     const parsed = PullRequestTemplateSchema.parse(input)
 
     const title = `${parsed.type}(${parsed.scope}): ${parsed.description}`
-    const body = renderPullRequestBody(
-      buildPullRequestBody({
-        whatWasChanged: parsed.whatWasChanged,
-        whyWasItChanged: parsed.whyWasItChanged,
-        ...(parsed.otsMaterials === undefined ? {} : { otsMaterials: parsed.otsMaterials }),
-        ...(parsed.ticketId === undefined ? {} : { ticketId: parsed.ticketId }),
-        ...(parsed.ticketUrl === undefined ? {} : { ticketUrl: parsed.ticketUrl }),
-      }),
-    )
+    const built = buildPullRequestBody({
+      whatWasChanged: parsed.whatWasChanged,
+      whyWasItChanged: parsed.whyWasItChanged,
+      ...(parsed.otsMaterials === undefined ? {} : { otsMaterials: parsed.otsMaterials }),
+      ...(parsed.ticketId === undefined ? {} : { ticketId: parsed.ticketId }),
+      ...(parsed.ticketUrl === undefined ? {} : { ticketUrl: parsed.ticketUrl }),
+    })
+    const body = renderPullRequestBody(this.withCloses(built, parsed.closes ?? []))
 
     return { title, body }
+  }
+
+  /**
+   * The standards body has no field for closing keywords, so each `Closes` line
+   * is written into the Ticket Link block, which gains its heading when the
+   * template has no ticket. The renderer keeps block text it does not model.
+   */
+  private withCloses(body: PullRequestBody, closes: string[]): PullRequestBody {
+    if (closes.length === 0) return body
+
+    const lines = closes.map((issue) => `Closes ${issue}`).join('\n')
+    const blocks = body.blocks.map((block) => ({ ...block }))
+    const ticketLink = blocks.find((block) => block.kind === 'ticketLink')
+    const last = blocks.at(-1)
+
+    if (ticketLink !== undefined) {
+      ticketLink.markdown = `${ticketLink.markdown}\n\n${lines}`
+    } else {
+      if (last !== undefined) last.markdown = `${last.markdown}\n\n`
+      blocks.push({ kind: 'ticketLink', heading: 'Ticket Link', markdown: `## Ticket Link\n\n${lines}` })
+    }
+
+    return { ...body, blocks }
   }
 }
 

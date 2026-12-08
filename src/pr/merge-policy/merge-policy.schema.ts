@@ -26,6 +26,7 @@ export const MergeBlockerCodeSchema = z.enum([
   'checks-failed',
   'checks-truncated',
   'unresolved-threads',
+  'outdated-threads',
   'conflicting',
   'merge-state-unknown',
   'merge-state-blocked',

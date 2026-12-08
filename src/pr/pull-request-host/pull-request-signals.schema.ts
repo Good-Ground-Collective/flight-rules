@@ -23,6 +23,11 @@ export const PullRequestSignalsSchema = z.object({
   checks: z.array(PullRequestCheckSchema).describe('Check runs and status contexts on the head commit.'),
   checksTruncated: z.boolean().describe('True when the head commit has more checks than were read, so a passing list proves nothing.'),
   unresolvedThreads: z.number().int().nonnegative().describe('Every unresolved review thread, outdated ones included.'),
+  outdatedThreads: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe('The unresolved review threads that are outdated, counted in `unresolvedThreads` too; remediation skips them, so a person resolves them.'),
   reviewerVerdict: z
     .object({ sha: z.string(), outcome: ReviewOutcomeSchema })
     .nullable()

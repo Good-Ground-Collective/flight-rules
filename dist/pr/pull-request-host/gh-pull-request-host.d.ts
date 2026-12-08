@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { type PullRequestBuilder, type PullRequestTemplate } from '../../git/pr-template/pr-template.js';
-import type { CreatedPullRequest, ListReviewThreadsOptions, MergeOutcome, MergePullRequestOptions, OpenPullRequest, PullRequestAttachOptions, PullRequestComment, PullRequestHost, PullRequestThreads, ReviewerRequestResult, ReviewThreadReply } from './pull-request-host.js';
+import type { CreatedPullRequest, EditedPullRequest, ListReviewThreadsOptions, MergeOutcome, MergePullRequestOptions, OpenPullRequest, PullRequestAttachOptions, PullRequestComment, PullRequestEdit, PullRequestHost, PullRequestThreads, ReviewerRequestResult, ReviewThreadReply } from './pull-request-host.js';
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js';
 type ExecFileFn = (file: string, args: readonly string[]) => Promise<{
     stdout: string;
@@ -37,6 +37,7 @@ export declare class GhPullRequestHost implements PullRequestHost {
     constructor(props: GhPullRequestHostProps);
     createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest>;
     commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment>;
+    editPullRequest(number: number, changes: PullRequestEdit): Promise<EditedPullRequest>;
     listOpenPullRequestsForTickets(ticketIds: readonly string[]): Promise<OpenPullRequest[]>;
     pullRequestSignalsForTickets(ticketIds: readonly string[], options: PullRequestSignalsOptions): Promise<PullRequestSignals[]>;
     pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus>;
@@ -47,6 +48,11 @@ export declare class GhPullRequestHost implements PullRequestHost {
     replyToReviewThread(threadId: string, body: string): Promise<ReviewThreadReply>;
     private pullRequestQuery;
     private toReviewThread;
+    /**
+     * GitHub reports a Bot author as `name` in GraphQL and `name[bot]` in REST, so a Bot matches either form of its
+     * login; a `name[bot]` entry never matches a User.
+     */
+    private isTrusted;
     private describeFailure;
     private listPullRequestsByState;
     private matchTickets;

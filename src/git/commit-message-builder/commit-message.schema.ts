@@ -19,7 +19,9 @@ export const CommitMessageHeaderSchema = z.preprocess((arg: unknown) => {
 
 export const CommitMessageBuilderPropsSchema = z.object({
     binPath: z.string().min(1),
-    agentEnv: z.string().optional()
+    agentEnv: z.string().optional(),
+    /** The version the bundle was built as; defaults to the built-in one. */
+    appVersion: z.string().min(1).optional()
 })
 
 export type CommitMessageInput= z.infer<typeof CommitMessageInputSchema>
