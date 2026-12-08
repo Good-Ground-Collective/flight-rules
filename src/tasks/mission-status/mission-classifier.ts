@@ -177,9 +177,14 @@ export class MissionClassifier {
     })
   }
 
-  /** Keeps the bucket limit, preferring items `next` counts over excluded ones, in the bucket's own order. */
+  /**
+   * Keeps the bucket limit in the bucket's own order, preferring the items `next` counts, then other
+   * items `next` does not exclude, then excluded ones, so a truncated bucket never hides work `next` names.
+   */
   private truncate(bucket: MissionItem[]): MissionItem[] {
-    const preferred = [...bucket.filter((item) => item.excludedBy === null), ...bucket.filter((item) => item.excludedBy !== null)]
+    const counted = new Set(new MissionNextItemSelector().select({ mergeable: bucket, inFlight: [], startable: [] }))
+    const rank = (item: MissionItem): number => (counted.has(item) ? 0 : item.excludedBy === null ? 1 : 2)
+    const preferred = [0, 1, 2].flatMap((level) => bucket.filter((item) => rank(item) === level))
     const kept = new Set(preferred.slice(0, missionBucketLimit))
     return bucket.filter((item) => kept.has(item))
   }
