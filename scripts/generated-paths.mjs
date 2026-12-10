@@ -1,9 +1,10 @@
-const generatedFiles = [
-  "contracts/code-review/review.v1.schema.json",
-  "contracts/code-review/review.v1.transport.schema.json",
+export const generatedDirectories = ["bin", "dist", "contracts/code-review"];
+
+export const generatedFiles = [
   ".claude-plugin/marketplace.json",
   ".claude-plugin/plugin.json",
   ".agents/plugins/marketplace.json",
 ];
 
-export const generated = (path) => path.startsWith("bin/") || path.startsWith("dist/") || generatedFiles.includes(path);
+export const generated = (path) =>
+  generatedDirectories.some((directory) => path.startsWith(`${directory}/`)) || generatedFiles.includes(path);

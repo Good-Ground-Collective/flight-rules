@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { generated, generatedDirectories, generatedFiles } from "./generated-paths.mjs";
 
 const home = dirname(dirname(fileURLToPath(import.meta.url)));
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "flight-rules-release-proof-")));
@@ -18,8 +19,6 @@ const run = (program, args, cwd = repository) => execFileSync(program, args, { c
 const git = (...args) => run("git", args).trim();
 const files = (directory) => readdirSync(directory, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(repository.length + 1));
-const generated = (path) => path.startsWith("bin/") || path.startsWith("dist/") || path.startsWith("contracts/code-review/") ||
-  [".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"].includes(path);
 const version = "99.0.0-release-proof";
 const report = { version, networkPush: false, registryPublish: false, modelTurns: 0 };
 
@@ -49,7 +48,10 @@ try {
   run(process.execPath, [join(repository, "scripts/set-version.mjs"), version]);
   run("npm", ["run", "build"]);
   for (const path of stale) assert.equal(existsSync(join(repository, path)), false, `stale output remains: ${path}`);
-  const artifacts = [...["bin", "dist", "contracts/code-review"].flatMap((path) => files(join(repository, path))), ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"];
+  const artifacts = [
+    ...generatedDirectories.flatMap((path) => files(join(repository, path))),
+    ...generatedFiles.filter((path) => existsSync(join(repository, path))),
+  ];
   const manifests = ["dist/claude/.claude-plugin/plugin.json", "dist/codex/.codex-plugin/plugin.json"];
   for (const path of manifests) assert.equal(JSON.parse(readFileSync(join(repository, path), "utf8")).version, version);
   for (const path of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
