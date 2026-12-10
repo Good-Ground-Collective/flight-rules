@@ -229,6 +229,9 @@ var ConfigSchema = z6.object({
   maxTicketsInFlight: z6.coerce.number().int().positive().optional().describe(
     "Most tickets in flight per mission, counting tickets being built and tickets with an open PR; defaults to 3"
   ),
+  worktreeRoot: z6.string().min(1).optional().describe(
+    "Directory, relative to the main checkout, that holds one git worktree per ticket; defaults to .claude/worktrees"
+  ),
   defaultLabels: z6.array(z6.string()).default([]),
   rfcStorage: z6.enum(["local", "global"]).default("local"),
   rfcStoragePath: z6.string().optional(),
@@ -7518,11 +7521,16 @@ var NodeGitExecutor = class {
   async startBranch(spec, from) {
     const branch = branchNamer.name(spec);
     const current = await this.getCurrentBranch();
+    if (current === branch) return { branch, renamedFrom: null };
     if (await this.isDisposableWorktreeBranch(current, from)) {
       await this.run(["branch", "-m", branch]);
       return { branch, renamedFrom: current };
     }
     return { branch: await this.checkout(spec, from), renamedFrom: null };
+  }
+  async abandonBranch(branch, returnTo) {
+    await this.run(returnTo === "HEAD" ? ["checkout", "--detach"] : ["checkout", returnTo]);
+    await this.run(["branch", "-D", branch]);
   }
   async getCurrentBranch() {
     const { stdout } = await this.run(["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -7561,6 +7569,71 @@ var NodeGitExecutor = class {
       );
     }
     await this.run(["commit", "--no-edit"]);
+  }
+  async fetch(remote, ref) {
+    await this.run(["fetch", remote, ref]);
+  }
+  async worktreeAdd(path, branch, from) {
+    if (await this.succeeds(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])) {
+      await this.run(["worktree", "add", path, branch]);
+      return;
+    }
+    if (await this.succeeds(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) {
+      await this.run(["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`]);
+      return;
+    }
+    await this.run(["worktree", "add", "--no-track", "-b", branch, path, from]);
+  }
+  async worktreeRemove(path) {
+    await this.run(["worktree", "remove", path]);
+  }
+  async worktreePrune() {
+    await this.run(["worktree", "prune"]);
+  }
+  async worktreeList() {
+    const { stdout } = await this.run(["worktree", "list", "--porcelain"]);
+    return stdout.split("\n\n").map((block) => block.trim()).filter((block) => block !== "").map((block) => {
+      const fields2 = new Map(
+        block.split("\n").map((line) => {
+          const space = line.indexOf(" ");
+          return space === -1 ? [line, ""] : [line.slice(0, space), line.slice(space + 1)];
+        })
+      );
+      const ref = fields2.get("branch");
+      return {
+        path: fields2.get("worktree") ?? "",
+        branch: ref === void 0 ? null : ref.replace(/^refs\/heads\//, ""),
+        head: fields2.get("HEAD") ?? ""
+      };
+    });
+  }
+  async isClean(cwd) {
+    const { stdout } = await this.run(["status", "--porcelain"], cwd);
+    return stdout.trim() === "";
+  }
+  async unpushedCommits(cwd, base) {
+    const hasUpstream = await this.succeeds(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], cwd);
+    const range = hasUpstream ? ["@{u}..HEAD"] : ["HEAD", "--not", `origin/${base}`];
+    const { stdout } = await this.run(["rev-list", "--count", ...range], cwd);
+    return Number(stdout.trim());
+  }
+  async changedPaths(cwd) {
+    const { stdout } = await this.run(["status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd);
+    const entries = stdout.split("\0").filter((entry) => entry !== "");
+    const paths = [];
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index] ?? "";
+      paths.push(entry.slice(3));
+      if (entry[0] === "R" || entry[0] === "C" || entry[1] === "R" || entry[1] === "C") {
+        index += 1;
+        const origin = entries[index];
+        if (origin !== void 0) paths.push(origin);
+      }
+    }
+    return paths;
+  }
+  async isIgnored(path) {
+    return this.succeeds(["check-ignore", "-q", "--no-index", path]);
   }
   mergeInProgress() {
     return this.succeeds(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
@@ -7620,16 +7693,16 @@ var NodeGitExecutor = class {
       return false;
     }
   }
-  async succeeds(args) {
+  async succeeds(args, cwd) {
     try {
-      await this.run(args);
+      await this.run(args, cwd);
       return true;
     } catch {
       return false;
     }
   }
-  run(args) {
-    return this.execFile("git", args, { cwd: this.cwd, env: this.env });
+  run(args, cwd = this.cwd) {
+    return this.execFile("git", args, { cwd, env: this.env });
   }
 };
 

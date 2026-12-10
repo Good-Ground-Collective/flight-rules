@@ -13,6 +13,7 @@ export declare const ConfigSchema: z.ZodObject<{
     inProgressStatus: z.ZodOptional<z.ZodString>;
     inReviewStatus: z.ZodOptional<z.ZodString>;
     maxTicketsInFlight: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
+    worktreeRoot: z.ZodOptional<z.ZodString>;
     defaultLabels: z.ZodDefault<z.ZodArray<z.ZodString>>;
     rfcStorage: z.ZodDefault<z.ZodEnum<{
         local: "local";

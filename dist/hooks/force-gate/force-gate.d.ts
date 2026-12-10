@@ -9,6 +9,10 @@ export interface ForceGateDecision {
 declare const ForceGatePropsSchema: z.ZodObject<{
     env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
 }, z.core.$strip>;
+export interface GitVerb {
+    name: string;
+    args: string[];
+}
 /**
  * Keeps history rewrites a human decision. An agent's `flight-rules git push
  * --force` or `flight-rules git commit --amend --force` asks the human for
@@ -21,6 +25,8 @@ export declare class ForceGate {
     private readonly env;
     constructor(props?: z.input<typeof ForceGatePropsSchema>);
     decide(payload: unknown): ForceGateDecision | undefined;
+    /** The flight-rules git verbs one simple command runs, looking through the same wrappers `decide` does. */
+    verbsOf(tokens: string[]): GitVerb[];
     private gitVerbs;
     /**
      * The flight-rules git verbs a simple command runs, looking through the

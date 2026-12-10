@@ -19,8 +19,8 @@ export declare const MissionRunSchema: z.ZodObject<{
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
-            human: "human";
             start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";

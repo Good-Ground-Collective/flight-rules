@@ -1,14 +1,20 @@
 import { z } from "zod";
 import type { MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
+import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
 import type { MissionScope } from "../mission-marker/mission-marker.schema.js";
+export type StartSweepFunction = (scope: MissionScope, id: string, repositoryRoot: string) => void;
 export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionStatus>;
 declare const MissionStopHookPropsSchema: z.ZodObject<{
     markers: z.ZodDefault<z.ZodInstanceOf<MissionMarkerStore>>;
     runs: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
+    leases: z.ZodDefault<z.ZodInstanceOf<RepositoryLeaseStore>>;
+    holders: z.ZodDefault<z.ZodInstanceOf<SessionLeaseHolders>>;
     status: z.ZodCustom<MissionStatusFunction, MissionStatusFunction>;
+    startSweep: z.ZodDefault<z.ZodCustom<StartSweepFunction, StartSweepFunction>>;
     deadlineMs: z.ZodDefault<z.ZodNumber>;
     maxConsecutiveBlocks: z.ZodDefault<z.ZodNumber>;
     listedItemLimit: z.ZodDefault<z.ZodNumber>;
@@ -26,13 +32,17 @@ export interface MissionStopBlock {
  * within a bucket as the status reports them, leaving out settled items and
  * tickets outside the go-ahead's subset, as `next` does. A guard allows the stop after
  * the same next-items blocked it several times in a row, so an item that
- * cannot actually move never traps the session. Any failure allows the stop.
+ * cannot actually move never traps the session. Any failure allows the stop. A complete mission also releases the
+ * scope lease the session holds, then starts a detached sweep of the mission's worktrees.
  */
 export declare class MissionStopHook {
     private readonly nextItemSelector;
     private readonly markers;
     private readonly runs;
+    private readonly leases;
+    private readonly holders;
     private readonly status;
+    private readonly startSweep;
     private readonly deadlineMs;
     private readonly maxConsecutiveBlocks;
     private readonly listedItemLimit;

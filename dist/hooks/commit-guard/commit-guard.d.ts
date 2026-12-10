@@ -6,6 +6,8 @@ export declare const PreToolUseInputSchema: z.ZodObject<{
         command: z.ZodOptional<z.ZodString>;
     }, z.core.$loose>>;
     cwd: z.ZodOptional<z.ZodString>;
+    session_id: z.ZodOptional<z.ZodString>;
+    agent_id: z.ZodOptional<z.ZodString>;
 }, z.core.$loose>;
 export interface PreToolUseDecision {
     hookSpecificOutput: {

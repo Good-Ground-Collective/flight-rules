@@ -8,6 +8,7 @@ import { MissionMarkerStore } from "../../../hooks/mission-marker/mission-marker
 import { type HostSession } from "../../../session-mailbox/host-session/host-session.js";
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
+import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 export declare class InvalidMissionIdError extends Error {
     name: string;
 }
@@ -21,6 +22,7 @@ declare const MissionCommandLocalPropsSchema: z.ZodObject<{
     runs: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
     repositoryRoots: z.ZodDefault<z.ZodInstanceOf<GitRepositoryRootFinder>>;
     markers: z.ZodDefault<z.ZodInstanceOf<MissionMarkerStore>>;
+    leases: z.ZodDefault<z.ZodInstanceOf<RepositoryLeaseStore>>;
     session: z.ZodDefault<z.ZodCustom<HostSession, HostSession>>;
     env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
     cwd: z.ZodDefault<z.ZodCustom<() => string, () => string>>;
@@ -35,7 +37,10 @@ export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSc
  * `mission stop` removes the stored run itself, so a stop clears it even where
  * no hook fires, such as in a sub-agent. The session's mission-marker hook sees
  * `mission start` and `mission stop` in the shell payload and records or clears
- * the session's marker, so a skill never handles a session id.
+ * the session's marker, so a skill never handles a session id. `mission start`
+ * also takes the scope's lease, which another live session holding it refuses,
+ * and `mission stop` releases it, then sweeps the mission's worktrees and
+ * reports what the sweep did.
  */
 export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
 export {};

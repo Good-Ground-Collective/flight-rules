@@ -118,3 +118,58 @@ The hook allows the stop, printing nothing and exiting 0, on any error: a malfor
 Claude Code caps consecutive Stop-hook continuations at 8 and resets the count on each tool call. `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` changes the cap. The hook's own guard of 3 is lower, so it is the one that normally ends a stuck loop. Codex documents no cap, which is why the hook carries its own.
 
 Claude Code's Stop payload carries `session_id`, `stop_hook_active`, `cwd` and `background_tasks`; Codex's carries `session_id`, `turn_id` and `stop_hook_active`. The hook reads only `session_id` and the event name. Both hosts accept the block decision on stdout with exit 0.
+
+## Leases
+
+Two sessions must not drive one mission, or change the main checkout at once. A lease records who holds a scope or the main checkout and when it lapses. Leases live in `<git common dir>/flight-rules/leases/`, which the main checkout, every linked worktree and any container mounting the repository share. Liveness is a renewed time limit, never a process id: a process id means nothing across containers. A holder is a session id, a harness and a host name; paths are never part of it, because a host and a container mount the repository at different paths.
+
+| Lease | File | Taken by | Time limit |
+| --- | --- | --- | --- |
+| Mission scope | `scope-<hash of scope and id>.json` | `mission start <scope> <id>`, with or without `--resume` | 10 minutes, renewed by the heartbeat |
+| Main checkout | `checkout.json` | `flight-rules git checkout`, `merge`, `commit` and `push` run in the main checkout, for the length of the command | 2 minutes, renewed every 30 seconds while the command runs |
+
+```json
+{
+  "v": 1,
+  "kind": "scope",
+  "scope": "epic",
+  "id": "449",
+  "holder": { "sessionId": "fb8583e4-97fb-4c10-83a9-5decbb6e3fe9", "harness": "claude-code", "host": "build-box" },
+  "acquiredAt": "2026-12-10T10:00:00.000Z",
+  "renewedAt": "2026-12-10T10:04:30.000Z",
+  "expiresAt": "2026-12-10T10:14:30.000Z"
+}
+```
+
+A lease whose `expiresAt` has passed, or lies more than 24 hours ahead, no longer excludes anyone. Files appear whole or not at all, and an expired lease is taken over under a short-lived `.break` guard file beside it, so two sessions racing for it cannot both win.
+
+### Mission start and stop
+
+`mission start` is refused when another live session holds the scope, naming that session's id, harness, host and expiry, and the two ways out: wait for it to expire, or run `flight-rules mission stop <scope> <id>` in that session. The session that holds a scope can run `mission start` or `mission start --resume` again; the lease is renewed. A session that finds an expired lease takes it over. Its output gains a `lease` field with the holder and expiry. Without a session id the lease is taken as session `unknown`, and the output says so in `leaseNote`; every session without an id shares that holder.
+
+The scope lease held by the session is released by `mission stop` (both forms), by the mission-marker hook when it sees a successful `mission stop`, and by this hook when mission status is complete. A stop by a session that does not hold the lease leaves it alone.
+
+### Heartbeat
+
+The same PostToolUse `*` invocation of `flight-rules hook subagent-status` that keeps sub-agent status renews the lease; there is no second hook. For a session with a mission marker, a tool call renews the scope lease when it was last renewed 30 or more seconds ago. A sub-agent's tool call carries its parent's session id and renews too, so a parent waiting on a long ticket keeps its lease. A session with no marker does no lease work. It reads the git directory without starting git and never fails the hook.
+
+### Checkout lease
+
+Commands that change the main checkout take its lease, renew it every 30 seconds while they run so a long command keeps its hold, and release it when they end, whether they succeed or fail. Another live holder fails the command, naming that holder. A command run in a linked worktree, or outside a repository, takes no lease.
+
+### Clearing a stuck lease
+
+A lease frees itself: a crashed session's scope lease lapses within 10 minutes of its last tool call, and a checkout lease within 2 minutes. To clear one sooner, run `flight-rules mission stop <scope> <id>` in the holding session, or delete the file from `<git common dir>/flight-rules/leases/` (`git rev-parse --git-common-dir` prints the directory). A leftover `*.break` file older than 10 seconds is ignored and replaced; each session writes its own token into the guard and only ever removes a guard that still holds that token.
+
+## Worktree sweep and live sessions
+
+A sweep never removes a worktree with `--force`, never removes one held by a live mission scope lease, and never removes one that contains the working directory of a live session. Two records back the last rule:
+
+| Record | Covers |
+| --- | --- |
+| Session directories: `$XDG_STATE_HOME/flight-rules/sessions/<harness>-<session>-<agent or main>.json` (default `~/.local/state/flight-rules/sessions/`), written by the same PostToolUse `*` invocation of `flight-rules hook subagent-status`, with the session's and each sub-agent's `cwd` and the time of its last tool call | Every session and sub-agent on this host, including the one whose Stop hook started the detached sweep, and the process running `worktree sweep` or `worktree prune` itself |
+| The mission scope lease | A session on another host or in a container, whose state files this host cannot see |
+
+A record is rewritten at most every 30 seconds unless its directory changed, `SessionEnd` removes the session's records, and `SubagentStop` clears that sub-agent's presence, so a worktree whose only occupant was a finished sub-agent is no longer spared. A record counts while its last tool call is less than 30 minutes old: three times the 10 minute scope lease, because removing a directory out from under a session costs more than keeping a worktree a little longer, so an idle session is still spared while a person reads its answer. A crashed session lapses after the same 30 minutes, and records older than a day are deleted.
+
+The limit: a live session that is silent for more than 30 minutes, or whose state lives on another host or container and whose lease has lapsed, is not protected by either record. Git itself still refuses to remove a worktree with uncommitted changes, and the sweep parks dirty work on a local branch first, so such a session loses its directory, not its work.

@@ -21,8 +21,8 @@ export declare const missionWaveLimit = 1000;
 export declare const MissionActionSchema: z.ZodEnum<{
     merge: "merge";
     none: "none";
-    human: "human";
     start: "start";
+    human: "human";
     remediate: "remediate";
     close: "close";
     wait: "wait";
@@ -74,8 +74,8 @@ export declare const MissionSettledItemSchema: z.ZodObject<{
     action: z.ZodEnum<{
         merge: "merge";
         none: "none";
-        human: "human";
         start: "start";
+        human: "human";
         remediate: "remediate";
         close: "close";
         wait: "wait";
@@ -100,8 +100,8 @@ export declare const MissionItemSchema: z.ZodObject<{
     action: z.ZodEnum<{
         merge: "merge";
         none: "none";
-        human: "human";
         start: "start";
+        human: "human";
         remediate: "remediate";
         close: "close";
         wait: "wait";
@@ -173,8 +173,8 @@ export declare const MissionRunViewSchema: z.ZodObject<{
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
-            human: "human";
             start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
@@ -227,8 +227,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
-            human: "human";
             start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
@@ -297,8 +297,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
-            human: "human";
             start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
@@ -367,8 +367,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
-            human: "human";
             start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
@@ -437,8 +437,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
-            human: "human";
             start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
@@ -507,8 +507,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
-            human: "human";
             start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
@@ -577,8 +577,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
-            human: "human";
             start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
@@ -652,8 +652,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
             action: z.ZodEnum<{
                 merge: "merge";
                 none: "none";
-                human: "human";
                 start: "start";
+                human: "human";
                 remediate: "remediate";
                 close: "close";
                 wait: "wait";

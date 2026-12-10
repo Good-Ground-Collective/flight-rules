@@ -1168,6 +1168,9 @@ var ConfigSchema = z13.object({
   maxTicketsInFlight: z13.coerce.number().int().positive().optional().describe(
     "Most tickets in flight per mission, counting tickets being built and tickets with an open PR; defaults to 3"
   ),
+  worktreeRoot: z13.string().min(1).optional().describe(
+    "Directory, relative to the main checkout, that holds one git worktree per ticket; defaults to .claude/worktrees"
+  ),
   defaultLabels: z13.array(z13.string()).default([]),
   rfcStorage: z13.enum(["local", "global"]).default("local"),
   rfcStoragePath: z13.string().optional(),
@@ -2073,6 +2076,31 @@ var excludedRoutes = [
     path: ["git", "force-grant"],
     aliases: [],
     reason: "Records the human's force grant in the repository's git dir; deliberately not an operation so an agent can never create one over MCP."
+  },
+  {
+    path: ["worktree", "add"],
+    aliases: [],
+    reason: "Creates a git worktree, runs the repository's package manager and records the worktree in the git dir; a local action on the caller's checkout that an MCP or SDK client has no checkout to run in."
+  },
+  {
+    path: ["worktree", "list"],
+    aliases: [],
+    reason: "Reads the worktree registry in the repository's git dir; it describes the caller's local checkout, so it is not served over MCP."
+  },
+  {
+    path: ["worktree", "remove"],
+    aliases: [],
+    reason: "Deletes a worktree directory from the caller's checkout; a destructive local action deliberately kept off MCP."
+  },
+  {
+    path: ["worktree", "sweep"],
+    aliases: [],
+    reason: "Commits unfinished work to a local park branch and deletes worktree directories from the caller's checkout; a destructive local action deliberately kept off MCP."
+  },
+  {
+    path: ["worktree", "prune"],
+    aliases: [],
+    reason: "Drops registry entries and deletes abandoned worktree directories from the caller's checkout; a destructive local action deliberately kept off MCP."
   },
   {
     path: ["hook", "pre-bash"],
