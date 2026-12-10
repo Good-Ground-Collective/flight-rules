@@ -27,8 +27,9 @@ export type RegistryWorktreeSweeperProps = z.input<typeof RegistryWorktreeSweepe
 /**
  * Sweeps the worktrees recorded in a `WorktreeRegistry`. Dirty work, untracked
  * files included, is committed to a local `chore/<ticket>-park-<timestamp>`
- * branch through `NodeGitExecutor`, never pushed. Removal never forces, so git
- * itself is the last guard against losing anything; a worktree that cannot be
+ * branch through `NodeGitExecutor`, never pushed. A failed park returns the
+ * worktree to its original branch and deletes the empty park branch. Removal
+ * never forces, so git itself is the last guard against losing anything; a worktree that cannot be
  * removed is reported as skipped and left registered.
  */
 export class RegistryWorktreeSweeper implements WorktreeSweeper {
@@ -115,11 +116,16 @@ export class RegistryWorktreeSweeper implements WorktreeSweeper {
 
   private async parkChanges(inside: GitExecutor, record: WorktreeRecord, from: string, changed: string[]): Promise<string> {
     const parkBranch = await this.startParkBranch(inside, record);
-    await inside.stage(changed);
-    await inside.commit({
-      message: this.commitMessages.build({ type: "chore", scope: record.ticket.slice(0, 32), description: "park unverified work", body: `Parked from ${from} when its worktree was swept.`, footers: [] }),
-      files: changed,
-    });
+    try {
+      await inside.stage(changed);
+      await inside.commit({
+        message: this.commitMessages.build({ type: "chore", scope: record.ticket.slice(0, 32), description: "park unverified work", body: `Parked from ${from} when its worktree was swept.`, footers: [] }),
+        files: changed,
+      });
+    } catch (error) {
+      await inside.abandonBranch(parkBranch, from);
+      throw error;
+    }
     return parkBranch;
   }
 

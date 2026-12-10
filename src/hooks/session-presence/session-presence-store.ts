@@ -32,7 +32,7 @@ export const SessionPresenceSchema = z.looseObject({
 export type SessionPresence = z.infer<typeof SessionPresenceSchema>;
 
 const ToolCallPayloadSchema = z.looseObject({
-  hook_event_name: z.enum(["PostToolUse", "PostToolUseFailure", "SessionEnd"]),
+  hook_event_name: z.enum(["PostToolUse", "PostToolUseFailure", "SessionEnd", "SubagentStop"]),
   session_id: z.string().min(1),
   agent_id: z.string().optional(),
   cwd: z.string().optional(),
@@ -49,7 +49,7 @@ export type SessionPresenceStoreProps = z.input<typeof SessionPresenceStoreProps
  * Records the directory each session and sub-agent last worked in, one JSON
  * file per harness, session and agent under `$XDG_STATE_HOME/flight-rules/sessions/`
  * (default `~/.local/state/flight-rules/sessions/`), written from the
- * PostToolUse hook and removed by SessionEnd. The worktree sweeper treats
+ * PostToolUse hook and removed by SessionEnd, or for a sub-agent by its SubagentStop. The worktree sweeper treats
  * every record seen within `sessionPresenceWindowMs` as a directory in use, so
  * a sweep run by another process, such as the detached sweep the Stop hook
  * starts, still spares the directories of live sessions on this host. It sees
@@ -81,6 +81,10 @@ export class SessionPresenceStore {
       const input = parsed.data;
       if (input.hook_event_name === "SessionEnd") {
         this.forget(harness, input.session_id);
+        return;
+      }
+      if (input.hook_event_name === "SubagentStop") {
+        if (input.agent_id !== undefined) rmSync(this.pathFor(harness, input.session_id, input.agent_id), { force: true });
         return;
       }
       if (input.cwd === undefined || !isAbsolute(input.cwd)) return;

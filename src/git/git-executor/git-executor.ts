@@ -98,6 +98,12 @@ export interface GitExecutor {
    * stacking a second branch on it.
    */
   startBranch(spec: BranchSpec, from?: string): Promise<BranchStart>;
+  /**
+   * Undoes `checkout` of a branch that gained no commits: returns to
+   * `returnTo` (a detached HEAD when it is `HEAD`) and deletes `branch`.
+   * Working tree and index changes stay where they were.
+   */
+  abandonBranch(branch: string, returnTo: string): Promise<void>;
   getCurrentBranch(): Promise<string>;
   push(spec: PushSpec): Promise<void>;
   /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
@@ -210,6 +216,11 @@ export class NodeGitExecutor implements GitExecutor {
       return { branch, renamedFrom: current };
     }
     return { branch: await this.checkout(spec, from), renamedFrom: null };
+  }
+
+  async abandonBranch(branch: string, returnTo: string): Promise<void> {
+    await this.run(returnTo === "HEAD" ? ["checkout", "--detach"] : ["checkout", returnTo]);
+    await this.run(["branch", "-D", branch]);
   }
 
   async getCurrentBranch(): Promise<string> {

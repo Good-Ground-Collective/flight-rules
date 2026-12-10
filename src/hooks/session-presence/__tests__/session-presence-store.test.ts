@@ -70,6 +70,27 @@ describe("SessionPresenceStore", () => {
     expect(store.activeDirectories()).toEqual(["/work/a"]);
   });
 
+  it("drops only the stopping sub-agent on SubagentStop, leaving the main session and sibling agents", () => {
+    const { store } = setup();
+    store.handle("claude-code", toolCall("s1", "/work/main"));
+    store.handle("claude-code", toolCall("s1", "/work/a", "agent-1"));
+    store.handle("claude-code", toolCall("s1", "/work/b", "agent-2"));
+
+    store.handle("claude-code", { hook_event_name: "SubagentStop", session_id: "s1", agent_id: "agent-1" });
+
+    expect(store.activeDirectories().sort()).toEqual(["/work/b", "/work/main"]);
+  });
+
+  it("removes nothing on a SubagentStop without an agent id", () => {
+    const { store } = setup();
+    store.handle("claude-code", toolCall("s1", "/work/main"));
+    store.handle("claude-code", toolCall("s1", "/work/a", "agent-1"));
+
+    store.handle("claude-code", { hook_event_name: "SubagentStop", session_id: "s1" });
+
+    expect(store.activeDirectories().sort()).toEqual(["/work/a", "/work/main"]);
+  });
+
   it("drops a session and its sub-agents on SessionEnd, leaving other sessions", () => {
     const { store } = setup();
     store.handle("claude-code", toolCall("s1", "/work/a"));

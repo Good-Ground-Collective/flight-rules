@@ -59,6 +59,7 @@ const executor = (observe: () => void): GitExecutor => ({
   unpushedCommits: vi.fn().mockResolvedValue(0),
   changedPaths: vi.fn().mockResolvedValue([]),
   isIgnored: vi.fn().mockResolvedValue(false),
+  abandonBranch: vi.fn().mockResolvedValue(undefined),
 });
 
 const commands: { name: string; args: string[] }[] = [

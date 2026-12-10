@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -178,6 +178,55 @@ describe("RegistryWorktreeSweeper against real repos", () => {
     const result = await sweeper().sweep({ ticket: "T-1" }, caller);
 
     expect(result.removed).toHaveLength(1);
+  });
+
+  it("removes a worktree whose only occupant was a sub-agent that has stopped", async () => {
+    const path = await addWorktree("T-1");
+    sessions.handle("claude-code", { hook_event_name: "PostToolUse", session_id: "s", agent_id: "a1", cwd: path });
+    sessions.handle("claude-code", { hook_event_name: "SubagentStop", session_id: "s", agent_id: "a1" });
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(result.removed).toHaveLength(1);
+  });
+
+  it("returns a worktree to its branch and deletes the park branch when the park commit fails", async () => {
+    const path = await addWorktree("T-1");
+    const hook = join(git(path, "rev-parse", "--git-path", "hooks"), "pre-commit");
+    mkdirSync(join(hook, ".."), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\necho rejected >&2\nexit 1\n");
+    chmodSync(hook, 0o755);
+    writeFileSync(join(path, "notes.txt"), "unverified");
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+      expect(result.removed).toEqual([]);
+      expect(result.parked).toEqual([]);
+      expect(result.skipped).toHaveLength(1);
+      expect(result.skipped[0]?.ticket).toBe("T-1");
+      expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/T-1-thing");
+      expect(git(main, "branch", "--list", "chore/*park*")).toBe("");
+      expect(git(path, "status", "--porcelain")).toContain("notes.txt");
+      expect(existsSync(path)).toBe(true);
+      expect(registry.list()).toHaveLength(1);
+    }
+  });
+
+  it("returns a detached worktree to detached HEAD when the park commit fails", async () => {
+    const path = await addWorktree("T-1");
+    git(path, "checkout", "-q", "--detach");
+    const hook = join(git(path, "rev-parse", "--git-path", "hooks"), "pre-commit");
+    mkdirSync(join(hook, ".."), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+    chmodSync(hook, 0o755);
+    writeFileSync(join(path, "notes.txt"), "unverified");
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(result.skipped).toHaveLength(1);
+    expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+    expect(git(main, "branch", "--list", "chore/*park*")).toBe("");
   });
 
   it("never removes a worktree a session is working inside", async () => {
