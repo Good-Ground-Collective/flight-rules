@@ -47,11 +47,9 @@ describe("MissionLeaseHeartbeat", () => {
   it("does no lease work for a session without a mission marker", () => {
     const { heartbeat, leases, repository, payload } = setup();
     const renew = vi.spyOn(leases, "renew");
-    const read = vi.spyOn(leases, "read");
 
     heartbeat.handle("claude-code", payload());
 
-    expect(read).not.toHaveBeenCalled();
     expect(renew).not.toHaveBeenCalled();
     expect(leases.read(repository, key)).toBeUndefined();
   });
@@ -103,13 +101,13 @@ describe("MissionLeaseHeartbeat", () => {
     execFileSync("git", ["init", "--quiet"], { cwd: other });
     armSession("s1");
     leases.acquire(repository, key, holder, 10 * 60 * second);
-    const read = vi.spyOn(leases, "read");
+    const list = vi.spyOn(leases, "listScopes");
 
     vi.setSystemTime(new Date("2026-12-10T10:05:00Z"));
     heartbeat.handle("claude-code", payload({ cwd: other }));
 
     expect(leases.read(repository, key)?.renewedAt).toBe("2026-12-10T10:05:00.000Z");
-    expect(read.mock.calls.every(([cwd]) => cwd === repository)).toBe(true);
+    expect(list.mock.calls.every(([cwd]) => cwd === repository)).toBe(true);
     expect(existsSync(join(other, ".git", "flight-rules"))).toBe(false);
   });
 
@@ -129,7 +127,7 @@ describe("MissionLeaseHeartbeat", () => {
   it("ignores events that are not tool calls and malformed payloads, and never throws", () => {
     const { heartbeat, leases, armSession } = setup();
     armSession("s1");
-    const read = vi.spyOn(leases, "read");
+    const read = vi.spyOn(leases, "listScopes");
 
     expect(() => heartbeat.handle("claude-code", { hook_event_name: "SubagentStart", session_id: "s1" })).not.toThrow();
     expect(() => heartbeat.handle("claude-code", "nonsense")).not.toThrow();
@@ -139,6 +137,39 @@ describe("MissionLeaseHeartbeat", () => {
       throw new Error("disk");
     });
     expect(() => heartbeat.handle("claude-code", { hook_event_name: "PostToolUse", session_id: "s1" })).not.toThrow();
+  });
+
+  it("renews every lease the session holds from its tool call's repository when it has no marker, and no other", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    const { heartbeat, leases, holder, holders, repository, payload } = setup();
+    const second: LeaseKey = { kind: "scope", scope: "epic", id: "450" };
+    const foreign: LeaseKey = { kind: "scope", scope: "initiative", id: "9" };
+    leases.acquire(repository, key, holder, 10 * 60 * 1000);
+    leases.acquire(repository, second, holder, 10 * 60 * 1000);
+    leases.acquire(repository, foreign, holders.forSession("codex", "s2"), 10 * 60 * 1000);
+
+    vi.setSystemTime(new Date("2026-12-10T10:05:00Z"));
+    heartbeat.handle("claude-code", payload());
+
+    expect(leases.read(repository, key)?.renewedAt).toBe("2026-12-10T10:05:00.000Z");
+    expect(leases.read(repository, second)?.renewedAt).toBe("2026-12-10T10:05:00.000Z");
+    expect(leases.read(repository, foreign)?.renewedAt).toBe("2026-12-10T10:00:00.000Z");
+  });
+
+  it("finds a markerless session's leases from a linked worktree", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    const { heartbeat, leases, holder, repository, payload } = setup();
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-q", "-m", "root"], { cwd: repository });
+    const worktree = join(temporary(), "wt");
+    execFileSync("git", ["worktree", "add", "-q", "-b", "side", worktree], { cwd: repository });
+    leases.acquire(repository, key, holder, 10 * 60 * 1000);
+
+    vi.setSystemTime(new Date("2026-12-10T10:05:00Z"));
+    heartbeat.handle("claude-code", payload({ cwd: worktree }));
+
+    expect(leases.read(repository, key)?.renewedAt).toBe("2026-12-10T10:05:00.000Z");
   });
 
   it("runs from the subagent-status hook command on the same payload", async () => {

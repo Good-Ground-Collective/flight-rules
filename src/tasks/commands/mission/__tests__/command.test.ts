@@ -457,4 +457,49 @@ describe("createMissionCommand", () => {
       expect(started["leaseNote"]).toEqual(expect.stringContaining("no session id"));
     });
   });
+
+  describe("mission lease", () => {
+    it("acquires the scope lease without writing a run or a marker, and the holder can acquire again", async () => {
+      const { run, runs, world, repository } = setup();
+
+      const acquired = await run(["lease", "acquire", "epic", "352"]);
+      expect(acquired).toMatchObject({ action: "acquired", scope: "epic", id: "352", lease: { sessionId: "session-1", harness: "claude-code" } });
+      expect(runs.read({ repositoryRoot: new GitRepositoryRootFinder().findMain(repository) ?? "", scope: "epic", id: "352" })).toBeUndefined();
+      expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await expect(run(["start", "epic", "352"])).rejects.toThrow(MissionRunError);
+    });
+
+    it("refuses while another live session holds it, naming the holder", async () => {
+      const { run, world } = setup();
+      const held = await run(["lease", "acquire", "epic", "352"]);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await expect(run(["lease", "acquire", "epic", "352"])).rejects.toThrow(`session session-1 (harness claude-code, host ${(held["lease"] as { host: string }).host})`);
+    });
+
+    it("refuses without a session id and leaves no lease behind", async () => {
+      const { run, world } = setup();
+      world.env = {};
+      await expect(run(["lease", "acquire", "epic", "352"])).rejects.toThrow(/no session id.*CLAUDE_CODE_SESSION_ID/);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+    });
+
+    it("releases only a lease this session holds and says what it did", async () => {
+      const { run, world } = setup();
+      await run(["lease", "acquire", "epic", "352"]);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "not held", scope: "epic", id: "352" });
+      await expect(run(["lease", "acquire", "epic", "352"])).rejects.toThrow(MissionRunError);
+
+      world.env = { CLAUDE_CODE_SESSION_ID: "session-1" };
+      expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "released", scope: "epic", id: "352" });
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+    });
+  });
 });
