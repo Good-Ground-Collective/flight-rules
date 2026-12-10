@@ -23,6 +23,9 @@ import type { SubagentHarness } from "../../../hooks/subagent-status/subagent-st
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
+import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
+import { scopeLeaseTtlMs, type LeaseHolder, type RepositoryLease } from "../../../git/repository-lease/repository-lease.schema.js";
 
 export class InvalidMissionIdError extends Error {
   override name = "InvalidMissionIdError";
@@ -40,6 +43,7 @@ const MissionCommandLocalPropsSchema = z.object({
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   session: z.custom<HostSession>((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
   env: z.record(z.string(), z.string().optional()).default(() => process.env),
   cwd: z.custom<() => string>((value) => typeof value === "function").default(() => () => process.cwd()),
@@ -67,7 +71,9 @@ interface StartOptions {
  * `mission stop` removes the stored run itself, so a stop clears it even where
  * no hook fires, such as in a sub-agent. The session's mission-marker hook sees
  * `mission start` and `mission stop` in the shell payload and records or clears
- * the session's marker, so a skill never handles a session id.
+ * the session's marker, so a skill never handles a session id. `mission start`
+ * also takes the scope's lease, which another live session holding it refuses,
+ * and `mission stop` releases it.
  */
 export function createMissionCommand(
   getTracker: () => TaskTracker,
@@ -82,6 +88,7 @@ export function createMissionCommand(
     registry: registry ?? new DefaultTrackerReadOperations({ getTracker, getPrHost, getConfig }).registry(),
   });
 
+  const holders = new SessionLeaseHolders({ session: local.session });
   const timestamp = (): string => local.now().toISOString().replace(/\.\d{3}Z$/, "Z");
   const missionId = (id: string): string => {
     const parsed = MissionIdSchema.safeParse(id);
@@ -105,6 +112,24 @@ export function createMissionCommand(
     if (requireOne && list.length === 0) throw new MissionRunError(`${label} list is empty`);
     if (list.length > limit) throw new MissionRunError(`at most ${limit} values for ${label}`);
     return list;
+  };
+  const scopeLease = (key: MissionRunKey) => ({ kind: "scope", scope: key.scope, id: key.id }) as const;
+  const acquireScopeLease = (key: MissionRunKey): { lease: RepositoryLease; holder: LeaseHolder; sessionKnown: boolean } => {
+    const { holder, sessionKnown } = holders.fromEnvironment(local.env);
+    const result = local.leases.acquire(local.cwd(), scopeLease(key), holder, scopeLeaseTtlMs);
+    if (!result.acquired) {
+      throw new MissionRunError(
+        `${key.scope} ${key.id} is already being run by ${holders.describeHolder(result.lease)}; wait for it to expire or run \`flight-rules mission stop ${key.scope} ${key.id}\` in that session`,
+      );
+    }
+    return { lease: result.lease, holder, sessionKnown };
+  };
+  const leaseReport = (acquired: { lease: RepositoryLease; sessionKnown: boolean }) => ({
+    lease: { ...acquired.lease.holder, expiresAt: acquired.lease.expiresAt },
+    ...(acquired.sessionKnown ? {} : { leaseNote: "no session id; the lease is held as session `unknown`, so any session without an id shares it" }),
+  });
+  const releaseScopeLease = (key: MissionRunKey): void => {
+    local.leases.release(local.cwd(), scopeLease(key), holders.fromEnvironment(local.env).holder);
   };
   const storedRun = (key: MissionRunKey): MissionRun => {
     const run = local.runs.read(key);
@@ -146,7 +171,8 @@ export function createMissionCommand(
           throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
         }
         const run = storedRun(key);
-        process.stdout.write(JSON.stringify({ mission: "resumed", scope, id: key.id, goAhead: run.goAhead, settled: run.settled }) + "\n");
+        const acquired = acquireScopeLease(key);
+        process.stdout.write(JSON.stringify({ mission: "resumed", scope, id: key.id, goAhead: run.goAhead, settled: run.settled, ...leaseReport(acquired) }) + "\n");
         return;
       }
 
@@ -161,8 +187,9 @@ export function createMissionCommand(
         },
         settled: [],
       };
+      const acquired = acquireScopeLease(key);
       local.runs.write(run);
-      process.stdout.write(JSON.stringify({ mission: "started", scope, id: key.id, goAhead: run.goAhead }) + "\n");
+      process.stdout.write(JSON.stringify({ mission: "started", scope, id: key.id, goAhead: run.goAhead, ...leaseReport(acquired) }) + "\n");
     });
 
   mission
@@ -212,6 +239,7 @@ export function createMissionCommand(
         const key = runKey(scope, missionId(id));
         const cleared = local.runs.read(key) === undefined ? [] : [{ scope, id: key.id }];
         local.runs.remove(key);
+        releaseScopeLease(key);
         process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
         return;
       }
@@ -226,7 +254,11 @@ export function createMissionCommand(
       const marker = local.markers.read(harness, session.sessionId);
       const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
       const ownsRun = marker !== undefined && repositoryRoot !== undefined && marker.repositoryRoot === repositoryRoot;
-      if (ownsRun) local.runs.remove({ repositoryRoot, scope: marker.scope, id: marker.id });
+      if (ownsRun) {
+        const key = { repositoryRoot, scope: marker.scope, id: marker.id };
+        local.runs.remove(key);
+        releaseScopeLease(key);
+      }
       const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
       process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
     });

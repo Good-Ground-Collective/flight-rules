@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createMissionCommand } from "../command.js";
+import { MissionRunError, createMissionCommand } from "../command.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../../operations/operation-registry.js";
 import { MissionMarkerStore } from "../../../../hooks/mission-marker/mission-marker-store.js";
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
@@ -26,6 +26,7 @@ const temporary = (prefix: string): string => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
@@ -128,7 +129,7 @@ describe("createMissionCommand", () => {
 
     const started = await run(["start", "epic", "352", "--trust", "reviewer", "--trust", "bot[bot]", "--trust", "reviewer", "--base", "main", "--subset", "353, 354,"]);
     const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: ["reviewer", "bot[bot]"], baseBranch: "main", subset: ["353", "354"] };
-    expect(started).toEqual({ mission: "started", scope: "epic", id: "352", goAhead });
+    expect(started).toEqual({ mission: "started", scope: "epic", id: "352", goAhead, lease: expect.objectContaining({ sessionId: "session-1", harness: "claude-code" }) });
 
     const status = await run(["status", "epic", "352"]);
     expect(status["run"]).toEqual({ goAhead, settled: [] });
@@ -141,6 +142,7 @@ describe("createMissionCommand", () => {
       scope: "initiative",
       id: "FRT-9",
       goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: null, subset: null },
+      lease: expect.objectContaining({ sessionId: "session-1", harness: "claude-code" }),
     });
     markSession("session-1", "initiative", "FRT-9");
     expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "initiative", id: "FRT-9" }] });
@@ -333,5 +335,93 @@ describe("createMissionCommand", () => {
     await expect(run(["start", "sprint", "1"])).rejects.toThrow();
     await expect(run(["start", "epic"])).rejects.toThrow();
     await expect(run(["start", "epic", "a b"])).rejects.toThrow(/Invalid mission id/);
+  });
+
+  describe("scope leases", () => {
+    it("refuses a second session's start on a held scope, naming the holder's session, harness, host and expiry", async () => {
+      const { run, world } = setup();
+      const started = await run(["start", "epic", "352"]);
+      const lease = started["lease"] as { host: string; expiresAt: string };
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      const refusal = run(["start", "epic", "352"]);
+      await expect(refusal).rejects.toThrow(MissionRunError);
+      await expect(refusal).rejects.toThrow(`session session-1 (harness claude-code, host ${lease.host}) until ${lease.expiresAt}`);
+      await expect(refusal).rejects.toThrow("flight-rules mission stop epic 352");
+    });
+
+    it("lets a second session take a different scope", async () => {
+      const { run, world } = setup();
+      await run(["start", "epic", "352"]);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["start", "epic", "353"]))["mission"]).toBe("started");
+    });
+
+    it("lets the holding session start again and resume a scope it holds", async () => {
+      const { run } = setup();
+      await run(["start", "epic", "352", "--base", "main"]);
+
+      expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
+      expect((await run(["start", "epic", "352", "--resume"]))["mission"]).toBe("resumed");
+    });
+
+    it("lets another session take over once the lease has expired, and resume with the stored go-ahead", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-07T10:00:00Z"));
+      const { run, world } = setup();
+      await run(["start", "epic", "352"]);
+
+      vi.setSystemTime(new Date("2026-12-07T10:11:00Z"));
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      const resumed = await run(["start", "epic", "352", "--resume"]);
+      expect(resumed["lease"]).toEqual(expect.objectContaining({ sessionId: "session-2", harness: "codex" }));
+    });
+
+    it("keeps the holder's lease while the resumer is refused, without changing the stored run", async () => {
+      const { run, world } = setup();
+      await run(["start", "epic", "352", "--base", "main"]);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await expect(run(["start", "epic", "352", "--base", "other"])).rejects.toThrow(MissionRunError);
+      await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(MissionRunError);
+
+      world.env = { CLAUDE_CODE_SESSION_ID: "session-1" };
+      const status = await run(["status", "epic", "352"]);
+      expect(status["run"]).toEqual(expect.objectContaining({ goAhead: expect.objectContaining({ baseBranch: "main" }) }));
+    });
+
+    it("releases the lease on a scoped stop by the holder, but not on one by another session", async () => {
+      const { run, world } = setup();
+      await run(["start", "epic", "352"]);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await run(["stop", "epic", "352"]);
+      await expect(run(["start", "epic", "352"])).rejects.toThrow(MissionRunError);
+
+      world.env = { CLAUDE_CODE_SESSION_ID: "session-1" };
+      await run(["stop", "epic", "352"]);
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
+    });
+
+    it("releases the lease on a bare stop by the session that owns the run", async () => {
+      const { run, world, markSession } = setup();
+      await run(["start", "epic", "352"]);
+      markSession("session-1", "epic", "352");
+      await run(["stop"]);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
+    });
+
+    it("starts without a session id under an unknown holder and says so", async () => {
+      const { run, world } = setup();
+      world.env = {};
+
+      const started = await run(["start", "epic", "352"]);
+      expect(started["lease"]).toEqual(expect.objectContaining({ sessionId: "unknown", harness: "unknown" }));
+      expect(started["leaseNote"]).toEqual(expect.stringContaining("no session id"));
+    });
   });
 });
