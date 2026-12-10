@@ -125,7 +125,7 @@ export class MissionClassifier {
       }
     })
 
-    this.applyWorkInProgressCap(items, input.maxTicketsInFlight ?? missionMaxTicketsInFlightDefault, subset === null ? null : new Set(subset))
+    this.applyWorkInProgressCap(items, input.maxTicketsInFlight ?? missionMaxTicketsInFlightDefault, subset === null ? null : new Set(subset), input.run ?? null)
 
     const run = this.runView(input.run ?? null, items)
     const held = new Set((run?.settled ?? []).filter((entry) => entry.holds).map((entry) => entry.ticket))
@@ -197,9 +197,9 @@ export class MissionClassifier {
   /**
    * Keeps at most `cap` tickets in flight: a ticket is in flight when it is open and has an open pull request,
    * or is in progress or in review without one. Startable tickets beyond the free slots stop with `wip-limit`,
-   * the earliest wave and id first, subset tickets before the rest.
+   * the earliest wave and id first, subset tickets before the rest, and starts a settled entry would hold last.
    */
-  private applyWorkInProgressCap(items: MissionItem[], cap: number, subset: Set<string> | null): void {
+  private applyWorkInProgressCap(items: MissionItem[], cap: number, subset: Set<string> | null, storedRun: MissionRun | null): void {
     const inFlight = items.filter((item) => {
       if (item.ticket.status === 'done') return false
       if (item.pr !== null) return item.pr.state === 'open'
@@ -207,7 +207,11 @@ export class MissionClassifier {
     }).length
 
     const slots = Math.max(0, cap - inFlight)
-    const rank = (item: MissionItem): number => (subset === null || subset.has(item.ticket.id) ? 0 : 1)
+    const settledStarts = new Set((storedRun?.settled ?? []).filter((entry) => entry.action === 'start' && entry.headSha === null).map((entry) => entry.ticket))
+    const rank = (item: MissionItem): number => {
+      if (settledStarts.has(item.ticket.id)) return 2
+      return subset === null || subset.has(item.ticket.id) ? 0 : 1
+    }
     const starts = items
       .filter((item) => item.action === 'start')
       .sort((a, b) => rank(a) - rank(b) || a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id))

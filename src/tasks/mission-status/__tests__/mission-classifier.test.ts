@@ -271,6 +271,20 @@ describe('MissionClassifier work-in-progress cap', () => {
     expect(status.blocked.map((item) => item.ticket.id)).toEqual(['3'])
   })
 
+  it('gives the free slot to a start that is not already settled', () => {
+    const open = openPrs(['1', '2'])
+    const settled = [{ ticket: '3', action: 'start' as const, headSha: null, reason: 'start requested', settledAt: '2026-12-07T11:00:00Z' }]
+    const status = run([...open.tickets, ticket('3'), ticket('4')], [['1', '2', '3', '4']], {
+      prs: open.prs,
+      decisions: open.decisions,
+      maxTicketsInFlight: 3,
+      run: { ...stored(null), settled },
+    })
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['4'])
+    expect(status.next).toContain('start')
+    expect(status.blocked.map((item) => [item.ticket.id, item.action, item.reasons[0]?.code])).toEqual([['3', 'none', 'wip-limit']])
+  })
+
   it('counts a settled pull request and one outside the subset', () => {
     const open = openPrs(['1', '2', '3'])
     const settled = [{ ticket: '1', action: 'wait' as const, headSha: 'a'.repeat(40), reason: 'parked', settledAt: '2026-12-07T11:00:00Z' }]
