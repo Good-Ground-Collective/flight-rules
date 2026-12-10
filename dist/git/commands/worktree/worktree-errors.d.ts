@@ -21,3 +21,8 @@ export declare class WorktreeMissionError extends Error {
     name: string;
     constructor(values: string[]);
 }
+/** `worktree add` was given `--branch` together with the options that name a new branch, or neither. */
+export declare class WorktreeBranchOptionsError extends Error {
+    name: string;
+    constructor(message: string);
+}

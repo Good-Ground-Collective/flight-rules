@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type BranchSpec } from "../branch-namer/branch-namer.js";
 export type { BranchSpec } from "../branch-namer/branch-namer.js";
 export { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
+export { MissingBranchError } from "./missing-branch-error.js";
 type ExecFileFn = (file: string, args: readonly string[], options?: {
     cwd?: string;
     env?: NodeJS.ProcessEnv;
@@ -95,6 +96,13 @@ export interface GitExecutor {
      * the first push sets the upstream.
      */
     worktreeAdd(path: string, branch: string, from: string): Promise<void>;
+    /**
+     * Opens the existing `branch` in a new worktree at `path`: the local branch
+     * when there is one, otherwise `origin/<branch>` with tracking. Never creates
+     * a branch from anywhere else; throws `MissingBranchError` when the branch
+     * exists neither locally nor on `origin`, before touching the worktrees.
+     */
+    worktreeCheckout(path: string, branch: string): Promise<void>;
     /** Removes the worktree at `path`; never forces, so git refuses a worktree with local changes. */
     worktreeRemove(path: string): Promise<void>;
     /** Forgets worktrees whose directory no longer exists. */
@@ -128,6 +136,7 @@ export declare class NodeGitExecutor implements GitExecutor {
     continueMerge(): Promise<void>;
     fetch(remote: string, ref: string): Promise<void>;
     worktreeAdd(path: string, branch: string, from: string): Promise<void>;
+    worktreeCheckout(path: string, branch: string): Promise<void>;
     worktreeRemove(path: string): Promise<void>;
     worktreePrune(): Promise<void>;
     worktreeList(): Promise<WorktreeEntry[]>;

@@ -7431,6 +7431,14 @@ var DetachedHeadMergeError = class extends Error {
   }
 };
 
+// src/git/git-executor/missing-branch-error.ts
+var MissingBranchError = class extends Error {
+  name = "MissingBranchError";
+  constructor(branch) {
+    super(`branch ${branch} exists neither locally nor on origin; \`--branch\` only checks out an existing branch`);
+  }
+};
+
 // src/git/git-executor/git-executor.ts
 var NodeGitExecutorPropsSchema = z49.object({
   cwd: z49.string().min(1).optional(),
@@ -7583,6 +7591,17 @@ var NodeGitExecutor = class {
       return;
     }
     await this.run(["worktree", "add", "--no-track", "-b", branch, path, from]);
+  }
+  async worktreeCheckout(path, branch) {
+    if (await this.succeeds(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])) {
+      await this.run(["worktree", "add", path, branch]);
+      return;
+    }
+    if (await this.succeeds(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) {
+      await this.run(["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`]);
+      return;
+    }
+    throw new MissingBranchError(branch);
   }
   async worktreeRemove(path) {
     await this.run(["worktree", "remove", path]);

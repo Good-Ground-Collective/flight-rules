@@ -30534,6 +30534,14 @@ var DetachedHeadMergeError = class extends Error {
   }
 };
 
+// src/git/git-executor/missing-branch-error.ts
+var MissingBranchError = class extends Error {
+  name = "MissingBranchError";
+  constructor(branch) {
+    super(`branch ${branch} exists neither locally nor on origin; \`--branch\` only checks out an existing branch`);
+  }
+};
+
 // src/git/git-executor/git-executor.ts
 var NodeGitExecutorPropsSchema = external_exports.object({
   cwd: external_exports.string().min(1).optional(),
@@ -30686,6 +30694,17 @@ var NodeGitExecutor = class {
       return;
     }
     await this.run(["worktree", "add", "--no-track", "-b", branch, path5, from]);
+  }
+  async worktreeCheckout(path5, branch) {
+    if (await this.succeeds(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])) {
+      await this.run(["worktree", "add", path5, branch]);
+      return;
+    }
+    if (await this.succeeds(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) {
+      await this.run(["worktree", "add", "--track", "-b", branch, path5, `origin/${branch}`]);
+      return;
+    }
+    throw new MissingBranchError(branch);
   }
   async worktreeRemove(path5) {
     await this.run(["worktree", "remove", path5]);
@@ -51847,7 +51866,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.32.0";
+var appVersion = false ? devAppVersion : "3.33.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -58042,24 +58061,28 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     return list2;
   };
   const scopeLease = (key) => ({ kind: "scope", scope: key.scope, id: key.id });
-  const acquireScopeLease = (key) => {
-    const { holder, sessionKnown } = holders.fromEnvironment(local.env);
+  const startHolder = (flag) => {
+    const session = local.session.resolve({ flag, env: { ...local.env } });
+    if (session === void 0) {
+      throw new MissionRunError("no session id; run `mission start` from a Claude Code or Codex session, or pass `--session <id>`");
+    }
+    return holders.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
+  };
+  const acquireScopeLease = (key, holder) => {
     const result = local.leases.acquire(local.cwd(), scopeLease(key), holder, scopeLeaseTtlMs);
     if (!result.acquired) {
       throw new MissionRunError(
         `${key.scope} ${key.id} is already being run by ${holders.describeHolder(result.lease)}; wait for it to expire or run \`flight-rules mission stop ${key.scope} ${key.id}\` in that session`
       );
     }
-    return { lease: result.lease, holder, sessionKnown };
+    return result.lease;
   };
-  const leaseReport = (acquired) => ({
-    lease: { ...acquired.lease.holder, expiresAt: acquired.lease.expiresAt },
-    ...acquired.sessionKnown ? {} : { leaseNote: "no session id; the lease is held as session `unknown`, so any session without an id shares it" }
-  });
-  const releaseScopeLease = (key) => {
-    local.leases.release(local.cwd(), scopeLease(key), holders.fromEnvironment(local.env).holder);
+  const leaseReport = (lease) => ({ lease: { ...lease.holder, expiresAt: lease.expiresAt } });
+  const stopHolder = (flag) => flag === void 0 ? holders.fromEnvironment(local.env).holder : startHolder(flag);
+  const releaseScopeLease = (key, holder) => {
+    local.leases.release(local.cwd(), scopeLease(key), holder);
   };
-  const sweepWorktrees = async (key) => {
+  const sweepWorktrees = async (key, holder) => {
     try {
       const sweeper = new RegistryWorktreeSweeper({
         repositoryRoot: key.repositoryRoot,
@@ -58067,7 +58090,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
         leases: local.leases,
         occupiedDirectories: [local.cwd()]
       });
-      const sweep = await sweeper.sweep({ mission: { scope: key.scope, id: key.id } }, holders.fromEnvironment(local.env).holder);
+      const sweep = await sweeper.sweep({ mission: { scope: key.scope, id: key.id } }, holder);
       return { sweep };
     } catch (error62) {
       return { sweepError: error62 instanceof Error ? error62.message : String(error62) };
@@ -58088,14 +58111,15 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       throw new MissionCycleError(`dependency cycle detected among tickets: ${status.cycles.map((cycle) => cycle.join(", ")).join("; ")}`);
     }
   });
-  mission.command("start").description("record the go-ahead for a mission over an epic or an initiative in this checkout, or resume the stored one, and announce it to this session").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])).option("--base <branch>", "the branch every ticket branches from").option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope").option("--resume", "read back the go-ahead already stored for this scope in this checkout instead of recording a new one").exitOverride().action((scope, id, opts) => {
+  mission.command("start").description("record the go-ahead for a mission over an epic or an initiative in this checkout, or resume the stored one, and announce it to this session").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])).option("--base <branch>", "the branch every ticket branches from").option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").option("--resume", "read back the go-ahead already stored for this scope in this checkout instead of recording a new one").exitOverride().action((scope, id, opts) => {
     const key = runKey(scope, missionId(id));
+    const holder = startHolder(opts.session);
     if (opts.resume === true) {
       if (opts.trust.length > 0 || opts.base !== void 0 || opts.subset !== void 0) {
         throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
       }
       const run5 = storedRun(key);
-      const acquired2 = acquireScopeLease(key);
+      const acquired2 = acquireScopeLease(key, holder);
       process.stdout.write(JSON.stringify({ mission: "resumed", scope, id: key.id, goAhead: run5.goAhead, settled: run5.settled, ...leaseReport(acquired2) }) + "\n");
       return;
     }
@@ -58110,7 +58134,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       },
       settled: []
     };
-    const acquired = acquireScopeLease(key);
+    const acquired = acquireScopeLease(key, holder);
     local.runs.write(run4);
     process.stdout.write(JSON.stringify({ mission: "started", scope, id: key.id, goAhead: run4.goAhead, ...leaseReport(acquired) }) + "\n");
   });
@@ -58136,17 +58160,18 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     local.runs.write({ ...run4, settled });
     process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
   });
-  mission.command("stop").description("end the mission: remove the run stored for the scope in this checkout, or the run this session started when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").exitOverride().action(async (scope, id) => {
+  mission.command("stop").description("end the mission: remove the run stored for the scope in this checkout, or the run this session started when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action(async (scope, id, opts) => {
+    const holder = stopHolder(opts.session);
     if (scope !== void 0 && id === void 0) throw new MissionRunError("give both the scope and its id, or neither");
     if (scope !== void 0 && id !== void 0) {
       const key = runKey(scope, missionId(id));
       const cleared2 = local.runs.read(key) === void 0 ? [] : [{ scope, id: key.id }];
       local.runs.remove(key);
-      releaseScopeLease(key);
-      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2, ...await sweepWorktrees(key) }) + "\n");
+      releaseScopeLease(key, holder);
+      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2, ...await sweepWorktrees(key, holder) }) + "\n");
       return;
     }
-    const session = local.session.resolve({ env: local.env });
+    const session = local.session.resolve({ flag: opts.session, env: { ...local.env } });
     if (session === void 0) {
       process.stdout.write(JSON.stringify({ mission: "stopped", cleared: [], reason: noSessionReason }) + "\n");
       return;
@@ -58159,8 +58184,8 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     if (ownsRun) {
       const key = { repositoryRoot, scope: marker.scope, id: marker.id };
       local.runs.remove(key);
-      releaseScopeLease(key);
-      sweep = await sweepWorktrees(key);
+      releaseScopeLease(key, holder);
+      sweep = await sweepWorktrees(key, holder);
     }
     const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
     process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");
@@ -61496,6 +61521,12 @@ var WorktreeMissionError = class extends Error {
     super(`--mission takes an epic or initiative scope followed by its id, got: ${values.join(" ")}`);
   }
 };
+var WorktreeBranchOptionsError = class extends Error {
+  name = "WorktreeBranchOptionsError";
+  constructor(message) {
+    super(message);
+  }
+};
 
 // src/git/commands/worktree/command.ts
 var defaultWorktreeRoot2 = ".claude/worktrees";
@@ -61531,8 +61562,15 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     return parsed.data;
   };
   const sweeperIn = (main) => new RegistryWorktreeSweeper({ repositoryRoot: main, registry: registryIn(main), occupiedDirectories: [local.cwd()] });
-  worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").requiredOption("--type <type>", "semantic type of the branch").requiredOption("--scope <scope>", "scope of the branch, usually the ticket id").option("--description <slug>", "branch description slug").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it").action(async (ticketArgument, opts) => {
+  worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").option("--type <type>", "semantic type of the branch; required unless --branch is given").option("--scope <scope>", "scope of the branch, usually the ticket id; required unless --branch is given").option("--description <slug>", "branch description slug").option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it").action(async (ticketArgument, opts) => {
     const ticket = WorktreeTicketSchema.parse(ticketArgument);
+    const naming = [opts.type, opts.scope, opts.description];
+    if (opts.branch !== void 0 && naming.some((value) => value !== void 0)) {
+      throw new WorktreeBranchOptionsError("--branch checks out an existing branch and cannot be combined with --type, --scope or --description");
+    }
+    if (opts.branch === void 0 && (opts.type === void 0 || opts.scope === void 0)) {
+      throw new WorktreeBranchOptionsError("give --type and --scope to name the branch, or --branch to check out an existing one");
+    }
     const main = mainCheckout();
     const registry2 = registryIn(main);
     const existing = registry2.find(ticket);
@@ -61540,13 +61578,27 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
       process.stdout.write(JSON.stringify({ worktree: "existing", ...describe3(existing) }) + "\n");
       return;
     }
-    const branch = branchNamer.name({ type: opts.type, scope: opts.scope, ...opts.description === void 0 ? {} : { description: opts.description } });
     const root = resolve20(main, getConfig().worktreeRoot ?? defaultWorktreeRoot2);
     const path5 = join26(root, ticket);
     const git = gitIn(main);
+    let branch;
+    let createWorktree;
+    if (opts.branch !== void 0) {
+      const existingBranch = opts.branch;
+      branch = existingBranch;
+      createWorktree = () => git.worktreeCheckout(path5, existingBranch);
+    } else {
+      const { type, scope, description } = opts;
+      if (type === void 0 || scope === void 0) {
+        throw new WorktreeBranchOptionsError("give --type and --scope to name the branch, or --branch to check out an existing one");
+      }
+      const named = branchNamer.name({ type, scope, ...description === void 0 ? {} : { description } });
+      branch = named;
+      createWorktree = () => git.worktreeAdd(path5, named, `origin/${opts.base}`);
+    }
     if (existing !== void 0) await git.worktreePrune();
     await git.fetch("origin", opts.base);
-    await git.worktreeAdd(path5, branch, `origin/${opts.base}`);
+    await createWorktree();
     const mission = parseMission(opts.mission);
     registry2.record({ ticket, path: path5, branch, base: opts.base, createdAt: local.now().toISOString(), ...mission === void 0 ? {} : { missionScope: mission.scope, missionId: mission.id } });
     if (!await git.isIgnored(path5)) {

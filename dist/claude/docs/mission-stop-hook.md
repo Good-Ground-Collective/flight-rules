@@ -7,10 +7,10 @@ A skill can't pass the hook a session id: skills never see one, and handing one 
 ## Commands
 
 ```sh
-flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch>] [--subset <ids>]
-flight-rules mission start <epic|initiative> <id> --resume
+flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch>] [--subset <ids>] [--session <id>]
+flight-rules mission start <epic|initiative> <id> --resume [--session <id>]
 flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--action <action>] [--head <sha|none>]
-flight-rules mission stop [<epic|initiative> <id>]
+flight-rules mission stop [<epic|initiative> <id>] [--session <id>]
 ```
 
 Each prints one line of JSON. No command writes a marker; the hook below does that. A bare `mission stop` reads the session's marker to find its run. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
@@ -20,8 +20,8 @@ Each prints one line of JSON. No command writes a marker; the hook below does th
 | `mission start <scope> <id>` | Records the go-ahead as the stored run for this scope in this checkout, replacing any earlier one and its settled items: the trusted review logins (`--trust`, repeat it for more), the base branch (`--base`) and an optional comma-separated ticket subset (`--subset`). Prints `{"mission":"started","scope":…,"id":…,"goAhead":{…}}`. |
 | `mission start <scope> <id> --resume` | Reads back the run already stored for this scope in this checkout and changes nothing. It fails when none is stored, and it takes no `--trust`, `--base` or `--subset`, so a new session can never widen a go-ahead. Prints `{"mission":"resumed",…,"goAhead":{…},"settled":[…]}`. |
 | `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. `--action` and `--head` (`none` for no pull request) name what was attempted; when the ticket now reports something else the settle fails and records nothing, so an item that moved on, such as a queued merge that landed, is never settled under its new action. It also fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
-| `mission stop <scope> <id>` | Removes the run stored for this scope in this checkout. Prints `{"mission":"stopped","cleared":[{"scope":…,"id":…}]}`, with an empty `cleared` when none was stored. The hook clears the session's marker. |
-| `mission stop` | Removes only the run this session started, found through the session's marker; the session id comes from `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. It never removes another session's run. With no session id it removes nothing and prints `{"mission":"stopped","cleared":[],"reason":"no session id; …"}`; pass the scope and id to stop a specific mission. Same output otherwise. |
+| `mission stop <scope> <id> [--session <id>]` | Removes the run stored for this scope in this checkout and releases the scope lease held by this session. `--session` names the session that started the mission, so a stop from a terminal releases a lease taken with `mission start --session`; without it the holder comes from the environment. Prints `{"mission":"stopped","cleared":[{"scope":…,"id":…}]}`, with an empty `cleared` when none was stored. The hook clears the session's marker. |
+| `mission stop [--session <id>]` | Removes only the run this session started, found through the session's marker; the session id comes from `--session`, then `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. It never removes another session's run. With no session id it removes nothing and prints `{"mission":"stopped","cleared":[],"reason":"no session id; …"}`; pass the scope and id to stop a specific mission. Same output otherwise. |
 
 `mission start` and `mission settle` must run inside a git checkout. Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
 
@@ -145,7 +145,7 @@ A lease whose `expiresAt` has passed, or lies more than 24 hours ahead, no longe
 
 ### Mission start and stop
 
-`mission start` is refused when another live session holds the scope, naming that session's id, harness, host and expiry, and the two ways out: wait for it to expire, or run `flight-rules mission stop <scope> <id>` in that session. The session that holds a scope can run `mission start` or `mission start --resume` again; the lease is renewed. A session that finds an expired lease takes it over. Its output gains a `lease` field with the holder and expiry. Without a session id the lease is taken as session `unknown`, and the output says so in `leaseNote`; every session without an id shares that holder.
+`mission start` is refused when another live session holds the scope, naming that session's id, harness, host and expiry, and the two ways out: wait for it to expire, or run `flight-rules mission stop <scope> <id>` in that session. The session that holds a scope can run `mission start` or `mission start --resume` again; the lease is renewed. A session that finds an expired lease takes it over. Its output gains a `lease` field with the holder and expiry. `mission start` and `mission start --resume` refuse when no session id can be resolved: they exit non-zero, take no lease and write no run, and the error says to run the command from a Claude Code or Codex session, or to pass `--session <id>`. The session id comes from `--session`, which wins, then `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. The checkout lease taken by `flight-rules git` keeps its `unknown` holder when no session id exists.
 
 The scope lease held by the session is released by `mission stop` (both forms), by the mission-marker hook when it sees a successful `mission stop`, and by this hook when mission status is complete. A stop by a session that does not hold the lease leaves it alone.
 
