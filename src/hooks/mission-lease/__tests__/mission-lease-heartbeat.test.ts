@@ -44,7 +44,7 @@ const setup = () => {
 };
 
 describe("MissionLeaseHeartbeat", () => {
-  it("does no lease work for a session without a mission marker", () => {
+  it("renews nothing for a session without a marker that holds no lease", () => {
     const { heartbeat, leases, repository, payload } = setup();
     const renew = vi.spyOn(leases, "renew");
 

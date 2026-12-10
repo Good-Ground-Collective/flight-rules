@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -486,6 +486,20 @@ describe("createMissionCommand", () => {
 
       world.env = { CODEX_SESSION_ID: "session-2" };
       expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+    });
+
+    it("refuses to release without a session id and leaves the lease file unchanged", async () => {
+      const { run, world, repository } = setup();
+      await run(["lease", "acquire", "epic", "352"]);
+      const file = join(repository, ".git", "flight-rules", "leases", readdirSync(join(repository, ".git", "flight-rules", "leases"))[0] ?? "");
+      const before = readFileSync(file, "utf8");
+
+      world.env = {};
+      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(MissionRunError);
+      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(/no session id.*CLAUDE_CODE_SESSION_ID/);
+
+      expect(existsSync(file)).toBe(true);
+      expect(readFileSync(file, "utf8")).toBe(before);
     });
 
     it("releases only a lease this session holds and says what it did", async () => {

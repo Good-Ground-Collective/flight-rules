@@ -309,6 +309,8 @@ export function createMissionCommand(
     .exitOverride()
     .action((scope: MissionScope, id: string) => {
       const key = { scope, id: missionId(id) };
+      if (!holders.fromEnvironment(local.env).sessionKnown) throw new MissionRunError(leaseNeedsSessionReason);
+
       const released = releaseScopeLease(key);
       process.stdout.write(JSON.stringify({ action: released ? "released" : "not held", scope, id: key.id }) + "\n");
     });
