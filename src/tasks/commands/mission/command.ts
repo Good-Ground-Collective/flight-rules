@@ -53,7 +53,7 @@ const MissionCommandLocalPropsSchema = z.object({
 });
 export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSchema>;
 
-const leaseNeedsSessionReason = "no session id, so a lease would be held as a shared `unknown` holder; run this from a Claude Code or Codex session, or set CLAUDE_CODE_SESSION_ID or CODEX_SESSION_ID";
+export const missingSessionIdMessage = "no session id; run this from a Claude Code or Codex session, or pass `--session <id>`";
 const noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 
 const LoginSchema = z.string().regex(/^\S{1,100}$/);
@@ -131,14 +131,12 @@ export function createMissionCommand(
   };
   const startHolder = (flag: string | undefined): LeaseHolder => {
     const holder = sessionHolder(flag);
-    if (holder === undefined) {
-      throw new MissionRunError("no session id; run `mission start` from a Claude Code or Codex session, or pass `--session <id>`");
-    }
+    if (holder === undefined) throw new MissionRunError(missingSessionIdMessage);
     return holder;
   };
   const leaseVerbHolder = (flag: string | undefined): LeaseHolder => {
     const holder = sessionHolder(flag);
-    if (holder === undefined) throw new MissionRunError(leaseNeedsSessionReason);
+    if (holder === undefined) throw new MissionRunError(missingSessionIdMessage);
     return holder;
   };
   const acquireScopeLease = (key: ScopeKey, holder: LeaseHolder): RepositoryLease => {
