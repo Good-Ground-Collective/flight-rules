@@ -7,8 +7,8 @@ A skill can't pass the hook a session id: skills never see one, and handing one 
 ## Commands
 
 ```sh
-flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch>] [--subset <ids>]
-flight-rules mission start <epic|initiative> <id> --resume
+flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch>] [--subset <ids>] [--session <id>]
+flight-rules mission start <epic|initiative> <id> --resume [--session <id>]
 flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--action <action>] [--head <sha|none>]
 flight-rules mission stop [<epic|initiative> <id>]
 ```
@@ -145,7 +145,7 @@ A lease whose `expiresAt` has passed, or lies more than 24 hours ahead, no longe
 
 ### Mission start and stop
 
-`mission start` is refused when another live session holds the scope, naming that session's id, harness, host and expiry, and the two ways out: wait for it to expire, or run `flight-rules mission stop <scope> <id>` in that session. The session that holds a scope can run `mission start` or `mission start --resume` again; the lease is renewed. A session that finds an expired lease takes it over. Its output gains a `lease` field with the holder and expiry. Without a session id the lease is taken as session `unknown`, and the output says so in `leaseNote`; every session without an id shares that holder.
+`mission start` is refused when another live session holds the scope, naming that session's id, harness, host and expiry, and the two ways out: wait for it to expire, or run `flight-rules mission stop <scope> <id>` in that session. The session that holds a scope can run `mission start` or `mission start --resume` again; the lease is renewed. A session that finds an expired lease takes it over. Its output gains a `lease` field with the holder and expiry. `mission start` and `mission start --resume` refuse when no session id can be resolved: they exit non-zero, take no lease and write no run, and the error says to run the command from a Claude Code or Codex session, or to pass `--session <id>`. The session id comes from `--session`, which wins, then `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. The checkout lease taken by `flight-rules git` keeps its `unknown` holder when no session id exists.
 
 The scope lease held by the session is released by `mission stop` (both forms), by the mission-marker hook when it sees a successful `mission stop`, and by this hook when mission status is complete. A stop by a session that does not hold the lease leaves it alone.
 

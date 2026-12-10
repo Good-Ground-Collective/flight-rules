@@ -63,6 +63,7 @@ interface StartOptions {
   base?: string;
   subset?: string;
   resume?: boolean;
+  session?: string;
 }
 
 /**
@@ -117,20 +118,23 @@ export function createMissionCommand(
     return list;
   };
   const scopeLease = (key: MissionRunKey) => ({ kind: "scope", scope: key.scope, id: key.id }) as const;
-  const acquireScopeLease = (key: MissionRunKey): { lease: RepositoryLease; holder: LeaseHolder; sessionKnown: boolean } => {
-    const { holder, sessionKnown } = holders.fromEnvironment(local.env);
+  const startHolder = (flag: string | undefined): LeaseHolder => {
+    const session = local.session.resolve({ flag, env: { ...local.env } });
+    if (session === undefined) {
+      throw new MissionRunError("no session id; run `mission start` from a Claude Code or Codex session, or pass `--session <id>`");
+    }
+    return holders.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
+  };
+  const acquireScopeLease = (key: MissionRunKey, holder: LeaseHolder): RepositoryLease => {
     const result = local.leases.acquire(local.cwd(), scopeLease(key), holder, scopeLeaseTtlMs);
     if (!result.acquired) {
       throw new MissionRunError(
         `${key.scope} ${key.id} is already being run by ${holders.describeHolder(result.lease)}; wait for it to expire or run \`flight-rules mission stop ${key.scope} ${key.id}\` in that session`,
       );
     }
-    return { lease: result.lease, holder, sessionKnown };
+    return result.lease;
   };
-  const leaseReport = (acquired: { lease: RepositoryLease; sessionKnown: boolean }) => ({
-    lease: { ...acquired.lease.holder, expiresAt: acquired.lease.expiresAt },
-    ...(acquired.sessionKnown ? {} : { leaseNote: "no session id; the lease is held as session `unknown`, so any session without an id shares it" }),
-  });
+  const leaseReport = (lease: RepositoryLease) => ({ lease: { ...lease.holder, expiresAt: lease.expiresAt } });
   const releaseScopeLease = (key: MissionRunKey): void => {
     local.leases.release(local.cwd(), scopeLease(key), holders.fromEnvironment(local.env).holder);
   };
@@ -179,16 +183,18 @@ export function createMissionCommand(
     .addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value: string, previous: string[]) => [...previous, value]).default([]))
     .option("--base <branch>", "the branch every ticket branches from")
     .option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope")
+    .option("--session <id>", "host session id that holds the lease; defaults to the host's environment")
     .option("--resume", "read back the go-ahead already stored for this scope in this checkout instead of recording a new one")
     .exitOverride()
     .action((scope: MissionScope, id: string, opts: StartOptions) => {
       const key = runKey(scope, missionId(id));
+      const holder = startHolder(opts.session);
       if (opts.resume === true) {
         if (opts.trust.length > 0 || opts.base !== undefined || opts.subset !== undefined) {
           throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
         }
         const run = storedRun(key);
-        const acquired = acquireScopeLease(key);
+        const acquired = acquireScopeLease(key, holder);
         process.stdout.write(JSON.stringify({ mission: "resumed", scope, id: key.id, goAhead: run.goAhead, settled: run.settled, ...leaseReport(acquired) }) + "\n");
         return;
       }
@@ -204,7 +210,7 @@ export function createMissionCommand(
         },
         settled: [],
       };
-      const acquired = acquireScopeLease(key);
+      const acquired = acquireScopeLease(key, holder);
       local.runs.write(run);
       process.stdout.write(JSON.stringify({ mission: "started", scope, id: key.id, goAhead: run.goAhead, ...leaseReport(acquired) }) + "\n");
     });

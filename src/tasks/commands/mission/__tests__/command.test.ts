@@ -448,13 +448,28 @@ describe("createMissionCommand", () => {
       expect(existsSync(path)).toBe(false);
     });
 
-    it("starts without a session id under an unknown holder and says so", async () => {
-      const { run, world } = setup();
+    it("refuses start and resume without a session id, taking no lease and writing no run", async () => {
+      const { run, runs, repository, world } = setup();
+      await run(["start", "epic", "352", "--base", "main"]);
       world.env = {};
 
-      const started = await run(["start", "epic", "352"]);
-      expect(started["lease"]).toEqual(expect.objectContaining({ sessionId: "unknown", harness: "unknown" }));
-      expect(started["leaseNote"]).toEqual(expect.stringContaining("no session id"));
+      await expect(run(["start", "epic", "353"])).rejects.toThrow("pass `--session <id>`");
+      await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow("Claude Code or Codex session");
+      await expect(run(["start", "epic", "353"])).rejects.toBeInstanceOf(MissionRunError);
+      await expect(run(["start", "epic", "353", "--session", " "])).rejects.toBeInstanceOf(MissionRunError);
+      expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "353" })).toBeUndefined();
+      world.env = { CLAUDE_CODE_SESSION_ID: "session-2" };
+      await expect(run(["start", "epic", "353"])).resolves.toEqual(expect.objectContaining({ mission: "started" }));
+    });
+
+    it("takes the session from --session ahead of the environment", async () => {
+      const { run } = setup();
+
+      const started = await run(["start", "epic", "352", "--session", "session-9"]);
+      expect(started["lease"]).toEqual(expect.objectContaining({ sessionId: "session-9" }));
+      expect(started["leaseNote"]).toBeUndefined();
+      const resumed = await run(["start", "epic", "352", "--resume", "--session", "session-9"]);
+      expect(resumed["lease"]).toEqual(expect.objectContaining({ sessionId: "session-9" }));
     });
   });
 });
