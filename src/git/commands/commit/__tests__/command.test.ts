@@ -23,6 +23,7 @@ const makeMockExecutor = (): GitExecutor => ({
   continueMerge: vi.fn().mockResolvedValue(undefined),
   fetch: vi.fn().mockResolvedValue(undefined),
   worktreeAdd: vi.fn().mockResolvedValue(undefined),
+  worktreeCheckout: vi.fn().mockResolvedValue(undefined),
   worktreeRemove: vi.fn().mockResolvedValue(undefined),
   worktreePrune: vi.fn().mockResolvedValue(undefined),
   worktreeList: vi.fn().mockResolvedValue([]),
