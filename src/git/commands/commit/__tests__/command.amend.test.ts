@@ -29,6 +29,7 @@ const makeMockExecutor = (): GitExecutor => ({
   worktreeList: vi.fn().mockResolvedValue([]),
   isClean: vi.fn().mockResolvedValue(true),
   unpushedCommits: vi.fn().mockResolvedValue(0),
+  changedPaths: vi.fn().mockResolvedValue([]),
   isIgnored: vi.fn().mockResolvedValue(false),
 });
 

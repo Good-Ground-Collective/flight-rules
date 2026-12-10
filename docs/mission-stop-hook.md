@@ -160,3 +160,16 @@ Commands that change the main checkout take its lease, renew it every 30 seconds
 ### Clearing a stuck lease
 
 A lease frees itself: a crashed session's scope lease lapses within 10 minutes of its last tool call, and a checkout lease within 2 minutes. To clear one sooner, run `flight-rules mission stop <scope> <id>` in the holding session, or delete the file from `<git common dir>/flight-rules/leases/` (`git rev-parse --git-common-dir` prints the directory). A leftover `*.break` file older than 10 seconds is ignored and replaced; each session writes its own token into the guard and only ever removes a guard that still holds that token.
+
+## Worktree sweep and live sessions
+
+A sweep never removes a worktree with `--force`, never removes one held by a live mission scope lease, and never removes one that contains the working directory of a live session. Two records back the last rule:
+
+| Record | Covers |
+| --- | --- |
+| Session directories: `$XDG_STATE_HOME/flight-rules/sessions/<harness>-<session>-<agent or main>.json` (default `~/.local/state/flight-rules/sessions/`), written by the same PostToolUse `*` invocation of `flight-rules hook subagent-status`, with the session's and each sub-agent's `cwd` and the time of its last tool call | Every session and sub-agent on this host, including the one whose Stop hook started the detached sweep, and the process running `worktree sweep` or `worktree prune` itself |
+| The mission scope lease | A session on another host or in a container, whose state files this host cannot see |
+
+A record is rewritten at most every 30 seconds unless its directory changed, and `SessionEnd` removes the session's records. A record counts while its last tool call is less than 30 minutes old: three times the 10 minute scope lease, because removing a directory out from under a session costs more than keeping a worktree a little longer, so an idle session is still spared while a person reads its answer. A crashed session lapses after the same 30 minutes, and records older than a day are deleted.
+
+The limit: a live session that is silent for more than 30 minutes, or whose state lives on another host or container and whose lease has lapsed, is not protected by either record. Git itself still refuses to remove a worktree with uncommitted changes, and the sweep parks dirty work on a local branch first, so such a session loses its directory, not its work.

@@ -1,0 +1,230 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { NodeGitExecutor } from "../../git-executor/git-executor.js";
+import { RepositoryLeaseStore } from "../../repository-lease/repository-lease-store.js";
+import type { LeaseHolder } from "../../repository-lease/repository-lease.schema.js";
+import { GitDirWorktreeRegistry } from "../../worktree-registry/git-dir-worktree-registry.js";
+import { SessionPresenceStore } from "../../../hooks/session-presence/session-presence-store.js";
+import { RegistryWorktreeSweeper } from "../registry-worktree-sweeper.js";
+
+const caller: LeaseHolder = { sessionId: "caller", harness: "claude-code", host: "h" };
+const other: LeaseHolder = { sessionId: "other", harness: "claude-code", host: "h" };
+const key = { kind: "scope", scope: "epic", id: "100" } as const;
+
+describe("RegistryWorktreeSweeper against real repos", () => {
+  let root: string;
+  let main: string;
+  let registry: GitDirWorktreeRegistry;
+  let leases: RepositoryLeaseStore;
+  let sessions: SessionPresenceStore;
+
+  const git = (cwd: string, ...args: string[]): string =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
+  const sweeper = (occupiedDirectories: string[] = []): RegistryWorktreeSweeper =>
+    new RegistryWorktreeSweeper({ repositoryRoot: main, registry, leases, sessions, occupiedDirectories });
+
+  const addWorktree = async (ticket: string, mission?: { scope: string; id: string }): Promise<string> => {
+    const path = join(main, ".claude", "worktrees", ticket);
+    const branch = `feat/${ticket}-thing`;
+    await new NodeGitExecutor({ cwd: main }).worktreeAdd(path, branch, "origin/main");
+    registry.record({
+      ticket,
+      path,
+      branch,
+      base: "main",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      ...(mission === undefined ? {} : { missionScope: mission.scope, missionId: mission.id }),
+    });
+    return path;
+  };
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "fr-sweeper-")));
+    main = join(root, "main");
+    const origin = join(root, "origin.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+    execFileSync("git", ["init", "-q", "-b", "main", main]);
+    git(main, "config", "user.name", "t");
+    git(main, "config", "user.email", "t@t");
+    git(main, "config", "commit.gpgsign", "false");
+    git(main, "commit", "-q", "--allow-empty", "-m", "root");
+    git(main, "remote", "add", "origin", origin);
+    git(main, "push", "-q", "origin", "main");
+    git(main, "fetch", "-q", "origin", "main");
+    registry = new GitDirWorktreeRegistry({ cwd: main });
+    leases = new RepositoryLeaseStore();
+    sessions = new SessionPresenceStore({ env: { XDG_STATE_HOME: join(root, "state") } });
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("removes a clean worktree and forgets it", async () => {
+    const path = await addWorktree("T-1");
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(result).toEqual({ removed: [{ ticket: "T-1", path, branch: "feat/T-1-thing" }], parked: [], kept: [], skipped: [] });
+    expect(existsSync(path)).toBe(false);
+    expect(registry.list()).toEqual([]);
+  });
+
+  it("parks a dirty worktree, untracked files included, on a local branch that outlives the worktree", async () => {
+    const path = await addWorktree("T-1");
+    writeFileSync(join(path, "notes.txt"), "unverified");
+    writeFileSync(join(root, "unrelated.txt"), "elsewhere");
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(result.removed).toHaveLength(1);
+    expect(result.parked).toHaveLength(1);
+    const parked = result.parked[0];
+    expect(parked?.branch).toMatch(/^chore\/T-1-park-\d{14}$/);
+    expect(parked?.parkedFrom).toBe("feat/T-1-thing");
+    expect(existsSync(path)).toBe(false);
+    expect(git(main, "show", `${parked?.branch ?? ""}:notes.txt`)).toBe("unverified");
+    expect(git(main, "log", "-1", "--format=%s", parked?.branch ?? "")).toBe("chore(T-1): park unverified work");
+    expect(git(main, "ls-remote", "--heads", "origin", parked?.branch ?? "")).toBe("");
+  });
+
+  it("parks modified tracked files and deletions too", async () => {
+    const path = await addWorktree("T-1");
+    writeFileSync(join(path, "a.txt"), "one");
+    git(path, "add", "a.txt");
+    git(path, "commit", "-q", "-m", "a");
+    git(path, "push", "-q", "-u", "origin", "feat/T-1-thing");
+    writeFileSync(join(path, "a.txt"), "two");
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(git(main, "show", `${result.parked[0]?.branch ?? ""}:a.txt`)).toBe("two");
+    expect(result.kept).toEqual([]);
+  });
+
+  it("keeps a branch with unpushed commits while still removing its worktree", async () => {
+    const path = await addWorktree("T-1");
+    git(path, "commit", "-q", "--allow-empty", "-m", "work");
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(result.kept).toEqual([{ ticket: "T-1", branch: "feat/T-1-thing", unpushedCommits: 1 }]);
+    expect(result.parked).toEqual([]);
+    expect(existsSync(path)).toBe(false);
+    expect(git(main, "rev-parse", "--verify", "feat/T-1-thing")).not.toBe("");
+  });
+
+  it("parks commits left on a detached HEAD so they stay reachable", async () => {
+    const path = await addWorktree("T-1");
+    git(path, "checkout", "-q", "--detach");
+    git(path, "commit", "-q", "--allow-empty", "-m", "stray");
+    const head = git(path, "rev-parse", "HEAD");
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(result.parked[0]?.branch).toMatch(/^chore\/T-1-park-/);
+    expect(git(main, "rev-parse", result.parked[0]?.branch ?? "")).toBe(head);
+  });
+
+  it("skips a worktree whose mission lease another live session holds", async () => {
+    const path = await addWorktree("T-1", { scope: "epic", id: "100" });
+    leases.acquire(main, key, other, 60_000);
+
+    const result = await sweeper().sweep({ mission: { scope: "epic", id: "100" } }, caller);
+
+    expect(result.removed).toEqual([]);
+    expect(result.skipped).toEqual([{ ticket: "T-1", path, reason: expect.stringContaining("session other") as unknown }]);
+    expect(existsSync(path)).toBe(true);
+    expect(registry.list()).toHaveLength(1);
+  });
+
+  it("sweeps worktrees of a mission whose lease the caller holds itself", async () => {
+    await addWorktree("T-1", { scope: "epic", id: "100" });
+    leases.acquire(main, key, caller, 60_000);
+
+    expect((await sweeper().sweep({ mission: { scope: "epic", id: "100" } }, caller)).removed).toHaveLength(1);
+  });
+
+  it("matches worktrees by mission and leaves other missions and tickets alone", async () => {
+    await addWorktree("T-1", { scope: "epic", id: "100" });
+    await addWorktree("T-2", { scope: "epic", id: "200" });
+    await addWorktree("T-3");
+
+    const result = await sweeper().sweep({ mission: { scope: "epic", id: "100" } }, caller);
+
+    expect(result.removed.map((entry) => entry.ticket)).toEqual(["T-1"]);
+    expect(registry.list().map((record) => record.ticket)).toEqual(["T-2", "T-3"]);
+  });
+
+  it("never removes a worktree another live session is working in, even with no lease and from a process started elsewhere", async () => {
+    const path = await addWorktree("T-1", { scope: "epic", id: "100" });
+    sessions.handle("claude-code", { hook_event_name: "PostToolUse", session_id: "elsewhere", cwd: join(path, "src") });
+
+    const result = await sweeper().sweep({ mission: { scope: "epic", id: "100" } }, caller);
+
+    expect(result.removed).toEqual([]);
+    expect(result.skipped[0]?.reason).toContain("working inside");
+    expect(existsSync(path)).toBe(true);
+  });
+
+  it("removes a worktree once the session that worked in it has ended", async () => {
+    const path = await addWorktree("T-1");
+    sessions.handle("claude-code", { hook_event_name: "PostToolUse", session_id: "elsewhere", cwd: path });
+    sessions.handle("claude-code", { hook_event_name: "SessionEnd", session_id: "elsewhere" });
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(result.removed).toHaveLength(1);
+  });
+
+  it("never removes a worktree a session is working inside", async () => {
+    const path = await addWorktree("T-1");
+
+    const result = await sweeper([join(path)]).sweep({ ticket: "T-1" }, caller);
+
+    expect(result.removed).toEqual([]);
+    expect(result.skipped[0]?.reason).toContain("working inside");
+    expect(existsSync(path)).toBe(true);
+  });
+
+  it("reports a worktree git refuses to remove as skipped and keeps it registered", async () => {
+    const path = await addWorktree("T-1");
+    git(main, "worktree", "lock", path);
+
+    const result = await sweeper().sweep({ ticket: "T-1" }, caller);
+
+    expect(result.removed).toEqual([]);
+    expect(result.skipped).toHaveLength(1);
+    expect(existsSync(path)).toBe(true);
+    expect(registry.list()).toHaveLength(1);
+  });
+
+  it("prune forgets entries whose directory is gone", async () => {
+    const path = await addWorktree("T-1");
+    rmSync(path, { recursive: true, force: true });
+
+    const result = await sweeper().prune(caller);
+
+    expect(result.forgotten).toEqual([{ ticket: "T-1", path }]);
+    expect(registry.list()).toEqual([]);
+    expect(git(main, "worktree", "list", "--porcelain")).not.toContain(path);
+  });
+
+  it("prune sweeps worktrees whose mission lease is missing or expired and spares live ones and unowned ones", async () => {
+    await addWorktree("T-1", { scope: "epic", id: "100" });
+    await addWorktree("T-2", { scope: "epic", id: "200" });
+    await addWorktree("T-3", { scope: "epic", id: "300" });
+    await addWorktree("T-4");
+    leases.acquire(main, { kind: "scope", scope: "epic", id: "200" }, other, 60_000);
+    leases.acquire(main, { kind: "scope", scope: "epic", id: "300" }, other, 1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const result = await sweeper().prune(caller);
+
+    expect(result.sweep.removed.map((entry) => entry.ticket).sort()).toEqual(["T-1", "T-3"]);
+    expect(registry.list().map((record) => record.ticket).sort()).toEqual(["T-2", "T-4"]);
+  });
+});

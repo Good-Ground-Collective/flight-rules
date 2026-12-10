@@ -22,3 +22,12 @@ export class WorktreeHasWorkError extends Error {
     );
   }
 }
+
+/** `--mission` was not a mission scope followed by its id. */
+export class WorktreeMissionError extends Error {
+  override name = "WorktreeMissionError";
+
+  constructor(values: string[]) {
+    super(`--mission takes an epic or initiative scope followed by its id, got: ${values.join(" ")}`);
+  }
+}
