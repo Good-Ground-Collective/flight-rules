@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: "Runs an epic or initiative to the end. It starts a mission, then loops on flight-rules mission status, and resumes from the stored go-ahead after compaction or in a new session. Each pass builds startable tickets with execute-work, fixes blocked PRs with remediate-review, merges ready PRs through flight-rules pr merge, and closes merged tickets. Merges only where the repository's merge policy allows it, and asks its questions in one batch only when nothing else can move. Use when you want an agent to carry a whole epic or initiative from to-do to merged without a human saying keep going."
+description: "Runs an epic or initiative to the end. It starts a mission, then loops on flight-rules mission status, and resumes from the stored go-ahead after compaction or in a new session. Each pass builds startable tickets in parallel ticket subagents, each in its own worktree and up to maxTicketsInFlight at once, fixes blocked PRs with remediate-review, merges ready PRs through flight-rules pr merge, and closes merged tickets. Merges only where the repository's merge policy allows it, and asks its questions in one batch only when nothing else can move. Use when you want an agent to carry a whole epic or initiative from to-do to merged without a human saying keep going."
 ---
 
 # Orchestrate
@@ -8,8 +8,9 @@ description: "Runs an epic or initiative to the end. It starts a mission, then l
 You are handed an **epic or initiative id**. You hand back a finished mission, or the
 exact list of what only a person can unblock, and a report of every ticket's outcome.
 
-This skill is a driver, not a builder. `execute-work` builds each ticket and
-`remediate-review` fixes each PR. `flight-rules mission status` decides what to do next.
+This skill is a driver, not a builder. A ticket subagent builds each ticket with
+`execute-work`, and `remediate-review` fixes each PR. `flight-rules mission status` decides
+what to do next.
 You act on what it says, and you decide nothing else.
 
 **The hard rule: keep going until `mission status` says `complete`, or only human items
@@ -24,20 +25,31 @@ them, such as after the host compacts the context or in a resumed session, re-re
 `mission status` and take them from `run`. Never ask for the go-ahead again while `run`
 is set.
 
-**Terminal state:** `flight-rules mission stop <scope> <id>` has run, the working tree is clean, and HEAD
-is back on the base branch. The user holds a report they can act on.
+**Terminal state:** `flight-rules mission stop <scope> <id>` has run, the main checkout is
+clean and on the base branch, and no mission worktrees are left. The user holds a report
+they can act on.
 
 ## Orchestration context
 
 Read `flight-rules doc orchestration-interface`, `flight-rules doc native-orchestration`,
 `flight-rules doc merge-policy` and `flight-rules doc mission-status`. This is a
-caller-level driver: invoke `execute-work`, `remediate-review` and other sibling skills in
-the current session, never in a wrapper subagent. Before each ticket, initialize its
-distinct run ID and task ID and attempt 1 in the caller. Pass that context to
-`execute-work`. Ticket runs stay sequential.
+caller-level driver. It builds tickets in parallel and runs `remediate-review` and other
+sibling skills in the current session.
 
-Siblings always run with human questions disabled. A sibling that asks pauses this whole
-skill, and in the SDK runtime a sibling's ask fails its parent. Only this skill asks.
+Each ticket is built by a **ticket subagent**: a general subagent, not a registered agent,
+that loads the `execute-work` skill. It exists for isolation and concurrency: its own
+worktree, its own context, and a place for tickets to run side by side. Before each
+dispatch, initialize the ticket's distinct run ID and task ID and attempt 1 here, and put
+them in the brief. A ticket subagent sits two levels below you, because it dispatches its
+own implementer and verifier. If the host cannot nest that deep, stop and say so before the
+go-ahead. The number of ticket subagents running at once is bounded by `maxTicketsInFlight`
+(default 3; set with `flight-rules config set maxTicketsInFlight <n>`). That is the
+explicit caller bound the orchestration docs ask for when the host does not expose its
+capacity. Never exceed it, and never exceed what the host reports.
+
+Ticket subagents and sibling skills always run with human questions disabled. One that
+asks pauses this whole skill, and in the SDK runtime a sibling's ask fails its parent. Only
+this skill asks.
 
 Human questions need invocation-level `allowHumanQuestions: true` and an available `ask`.
 Otherwise return the queued questions as `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`
@@ -49,10 +61,40 @@ answer, reusing answers that already authorize the work. A timeout is not an ans
 - You are handed an **epic id** or an **initiative id**.
 - Run each repository-specific command from the target **repo root**, even when the
   session started elsewhere. Give sibling skills the same path.
-- The **working tree is clean**. Checked once, here, before any mutation.
+- The **main checkout is clean**. Checked once, here, before any mutation. From then on
+  this skill never checks out a branch, merges or fast-forwards in the main checkout; the
+  base branch only changes through `git fetch`. All branch work happens in worktrees.
 - Before the first repository or tracker mutation, run `flight-rules check --workflow orchestrate`
   and require `"ok": true`. Resolve failed required checks before continuing.
 - Config carries a **`repo`** field (`owner/repo`). Settle it now, not on ticket four.
+
+## The ticket subagent
+
+`execute-wave` uses this same brief. Dispatch one general subagent per ticket in the
+background, with this brief and nothing inherited from this session's transcript:
+
+- the **ticket id**, the **run ID** and **task ID**, attempt 1, and the **base branch** as a
+  bare name;
+- the **mission scope and id**, and the **main checkout root** for the one command that runs
+  there;
+- "Read the ticket, choose the branch type and a kebab description as `execute-work` step 4
+  would, and run this first, from the main checkout root:
+
+  ```bash
+  flight-rules worktree add <ticket> --type <type> --scope <ticket> --description <slug> --base <base> --mission <scope> <id>
+  ```
+
+  It prints one JSON line with the worktree `path` and `branch`.";
+- "Load `execute-work` and run it in that worktree: the run's repository root and working
+  directory are the `path`, the base is `origin/<base>` as its `--from` value, and human
+  questions are disabled. In the worktree the branch already exists, so its branch step is a
+  no-op.";
+- "Dispatch your implementer and verifier in the foreground and wait for each to finish
+  before you continue. Never dispatch them in the background.";
+- "Never run git in the main checkout. Every git command runs with the worktree `path` as its
+  working directory. Do not remove the worktree; the orchestrator does that once the PR is
+  open.";
+- "Return `execute-work`'s report unchanged, plus the worktree `path` and `branch`."
 
 ## Process
 
@@ -85,10 +127,12 @@ State which one you resolved it as. If the id is a **ticket**, stop and point th
 flight-rules check --workflow orchestrate
 ```
 
-Confirm the working tree is clean (`git status --porcelain` is empty; read-only `git` is
+Confirm the main checkout is clean (`git status --porcelain` is empty; read-only `git` is
 fine). Confirm `repo` is in config.
 
-**Pick the base branch.** Keep the current branch. Every ticket branches from it. It is
+**Pick the base branch.** Read the current branch and keep its name. Every ticket branches
+from `origin/<base>`, which `flight-rules worktree add` fetches itself. The run stores the
+bare base name; `origin/<base>` appears only in `--from` and merge arguments. It is
 stored with the go-ahead in step 3. If it is not the repo's default branch, say so and
 confirm it as part of that go-ahead, not before. A resumed run already has an approved base
 branch in `run.goAhead.baseBranch`, so it never asks about the base again.
@@ -121,9 +165,11 @@ settled. Then run, as its own bare command:
 flight-rules mission start <scope> <id> --resume
 ```
 
-Check out `run.goAhead.baseBranch` (keep the current branch when it is `null`), confirm the
-tree is clean, and go to step 4. A resume
-never widens the go-ahead. If the user wants more tickets or more trusted logins, ask for
+Take the base from `run.goAhead.baseBranch` (the current branch when it is `null`), confirm
+the main checkout is clean, and go to step 4. Never check the base out to do this; the main
+checkout stays where it is. A resume never widens the go-ahead. Worktrees from the earlier
+session can still exist: `flight-rules worktree list` shows them, and the `remediate` and
+`close` routes below find them again. If the user wants more tickets or more trusted logins, ask for
 a new go-ahead below; a new `mission start` replaces the stored run and its settled items.
 
 Otherwise, show the counts, the `next` actions, the
@@ -139,7 +185,9 @@ adds. Only the logins the user confirms here count as trusted. A bare login such
 step 2. It covers every build, remediation,
 merge and close until the mission completes. Past five startable tickets, make the cost
 explicit. Each ticket runs an implement/verify loop of up to three iterations with two
-agents per iteration. The transcript accumulates in this session. Offer to work a subset.
+agents per iteration, and up to `maxTicketsInFlight` tickets run at the same time, so
+spend and pull requests for review arrive in parallel. Each ticket's transcript stays in
+its ticket subagent; this session holds only each ticket's report. Offer to work a subset.
 
 Never start without that go-ahead. Then record it and announce the mission, with one
 `--trust` per confirmed login, the base branch from step 2, and `--subset` only when the
@@ -211,11 +259,26 @@ Work the items in this order on each pass, because merging first unblocks the mo
 3. **`remediate`**: read the item's `reasons` first. They name what blocks the PR, and
    each reason has its own route:
 
+   The two routes below work in the ticket's worktree, never in the main checkout. Read
+   the PR's `headRefName` from `flight-rules pr threads <number>`, which names it under
+   `pullRequest`. A conventional branch is `<type>/<ticket>[-<description>]`. Recreate the
+   worktree from it; `worktree add` checks out that branch, from its local copy or from
+   `origin`, and does not cut a new one:
+
+   ```bash
+   flight-rules worktree add <ticket> --type <type> --scope <ticket> --description <slug> --base <base> --mission <scope> <id>
+   ```
+
+   Leave out `--description` when the branch has none. It prints one JSON line with the
+   worktree `path`. If the head branch does not follow that shape, settle the item and queue
+   a question naming the PR. Run every command below with that `path` as its working
+   directory, and run `flight-rules worktree remove <ticket>` when the route is done.
+
    - `unresolved-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
-     skill on the PR with human questions disabled. Pass the trusted reviewer logins from
+     skill on the PR in that worktree, with human questions disabled. The branch is already
+     checked out there at the PR head. Pass the trusted reviewer logins from
      `run.goAhead.trustedLogins`, or it skips bot-authored threads. Run it at most once per PR head.
-   - `behind` alone: fetch the base first (read-only `git fetch origin <base>`), then
-     check out the PR branch, bring it up to date, push, and return to the base branch. A
+   - `behind` alone: in the worktree, bring the PR branch up to date and push it. A
      new head reruns CI and review. Do this at most once per PR head; if the merge changes
      nothing, settle the item.
 
@@ -225,36 +288,48 @@ Work the items in this order on each pass, because merging first unblocks the mo
      ```
 
      If the merge conflicts, abort it with
-     `flight-rules git raw --reason "abort a conflicted base merge" -- merge --abort`,
-     return to the base branch, and settle the item.
+     `flight-rules git raw --reason "abort a conflicted base merge" -- merge --abort`
+     in the worktree, remove the worktree, and settle the item.
    - `conflicting`, `checks-failed` or `draft` with no review threads: `remediate-review`
      only works review threads, so it cannot clear these. Settle the item, and queue a
      question naming the PR and the reason.
    - `merge-state-blocked` next to other reasons: branch protection reports `BLOCKED` while
      checks run or threads stay open. Work the other reasons; it is not a question yet.
-4. **`start`**: first bring the base branch up to date, because merges this run land
-   only on the remote. On the base branch, fetch it (read-only `git fetch origin <base>`),
-   then fast-forward it:
-
-   ```bash
-   flight-rules git merge origin/<base>
-   ```
-
-   Then invoke `execute-work` as a sibling skill with the ticket id, its
-   caller-created run context, **the base branch from `run.goAhead.baseBranch`** and questions disabled.
-   Mirror `execute-wave` step 6: a distinct run ID and task ID per ticket, `--from` the base
-   branch, and a return to the base branch afterwards. Without the base, ticket three
-   stacks on ticket two and its PR carries the wrong commits.
+4. **`start`**: dispatch one ticket subagent per `start` item, in the background, so this
+   loop keeps running. `mission status` already limits the `start` items to the free slots
+   under `maxTicketsInFlight` and reports the rest as `wip-limit`, so never dispatch more
+   than it offers. Keep a list of the tickets whose subagents are running, and never
+   dispatch a ticket that is on it. A dispatched ticket still shows as `start` until its
+   subagent moves it to in progress, so after dispatching, wait until each one shows as in
+   flight (or its subagent has returned) before you dispatch again. Give each subagent the
+   brief in "The ticket subagent" below, with a distinct run ID and task ID.
 5. **`wait`**: nothing for an agent to do yet. See step 5.
 6. **`human`**: queue a question for the item. See step 6.
 
-Run tickets **sequentially**. One working tree supports one branch at a time.
+**Keep looping while ticket subagents run.** Do not wait on a subagent. Re-read
+`mission status` and work the other items in the order above, so merges, closes and
+remediations proceed while tickets build. A subagent's completion arrives as a
+notification; collect its report then. The report is `execute-work`'s report plus the
+worktree `path` and `branch`. Record the short outcome (ticket id, iterations, PR URL,
+review verdict, any `charterConcerns` and `openQuestions`), drop the ticket from the
+running list, and do not carry its transcript forward.
 
-**Park on failure.** When `execute-work` or `remediate-review` stops without finishing,
-follow `execute-wave` step 7. Commit unverified work to its own branch by explicit path to
-free the tree. For `remediate-review`, that is a new park branch, never the PR branch. Never push it, leave the ticket's status as it is, and keep going. Queue any
-`openQuestions` and `QUESTIONS_DISABLED` result from the sibling instead of acting on it.
-Never re-drive a parked ticket in the same run.
+**After the PR opens, remove the worktree.** When a report shows an open PR, run:
+
+```bash
+flight-rules worktree remove <ticket>
+```
+
+It refuses a worktree with uncommitted changes or unpushed commits and never forces. If it
+refuses, run `flight-rules worktree sweep --ticket <ticket>` and report what it parked.
+The `remediate` and `behind` routes recreate the worktree as above.
+
+**Park on failure.** When a ticket subagent or `remediate-review` stops without finishing,
+run `flight-rules worktree sweep --ticket <ticket>`. It parks uncommitted work on a local
+`chore/<ticket>-park-<timestamp>` branch, keeps any branch with unpushed commits, removes
+the worktree and never forces. Never push the park branch, leave the ticket's status as it
+is, and keep going. Queue any `openQuestions` and `QUESTIONS_DISABLED` result from the
+subagent instead of acting on it. Never re-drive a parked ticket in the same run.
 
 **One epic in flight.** On an initiative, work only the tickets `mission status` marks
 `start`; it already restricts them to `epicInFlight`. Never open a second epic by hand.
@@ -265,7 +340,7 @@ Go to step 7.
 
 ### 5. Wait
 
-When the unsettled `next` is empty but `wait` items exist, wait a bounded time (for
+When the unsettled `next` is empty but `wait` items exist, or ticket subagents are still running with nothing else to work, wait a bounded time (for
 example two minutes), then re-read `mission status`. Wait inside the turn, with a timed
 command or the host's background wait that notifies you. Never end the turn to wait: the
 Stop hook allows a stop when `next` is empty, so the mission would stall with its marker
@@ -316,7 +391,11 @@ Run it as its own bare command, like `mission start`. Never chain it with anythi
 session's marker, so the Stop hook no longer acts and a later session starts with a fresh
 go-ahead. Check that its output lists the run under `cleared`.
 
-Then, as separate commands, check out the base branch and confirm the tree is clean.
+`mission stop` also sweeps this mission's worktrees. Then confirm the end state with
+read-only commands: `git status --porcelain` is empty, the main checkout is still on the
+base branch, and `flight-rules worktree list` shows no worktree for this mission. Do not
+check out the base branch; if the main checkout is not on it, report that instead of
+fixing it.
 
 ### 8. Report
 
@@ -325,7 +404,7 @@ Give the user, in this order:
 - **The scope**: epic or initiative, id and title, and which you resolved it as, and whether this run resumed a stored go-ahead.
 - **The outcome**: `complete`, or why you stopped.
 - **Per ticket, one line each**: id, outcome (built, remediated, merged, closed), iterations used, PR URL.
-- **Parked tickets**: why each parked, the branch holding the work, whether you committed to free the tree, and the verifier's final evidence.
+- **Parked tickets**: why each parked, the park branch holding the work, and the verifier's final evidence.
 - **Dropped or skipped items**: every ticket you did not work, with its reason.
 - **Unanswered questions**: every queued question, verbatim, including boundary questions of the form "merge #N to unblock M tickets".
 - **Every `charterConcerns` and `openQuestions`** a sibling raised, verbatim.
@@ -341,9 +420,11 @@ Give the user, in this order:
 - **A resume never widens the go-ahead.** More tickets or more trusted logins need a new go-ahead and a new `mission start`.
 - **Every exit path runs `flight-rules mission stop <scope> <id>`.**
 - **`mission start` and `mission stop` run as bare commands.** No pipe, redirection or chained command; hosts read the exact command. Options go after the id.
-- **Siblings run with questions disabled.** Only this skill asks, and only when nothing else can move.
+- **Ticket subagents and siblings run with questions disabled.** Only this skill asks, and only when nothing else can move.
 - **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`.
-- **Never run tickets concurrently.** One working tree, one branch at a time.
+- **Never run more than `maxTicketsInFlight` ticket subagents at once**, and never two for the same ticket.
+- **Never check out a branch, merge or fast-forward the base in the main checkout.** It only gets fetched. Every branch lives in a worktree created by `flight-rules worktree add`.
+- **Every `flight-rules worktree add` passes `--mission <scope> <id>`.** Without it `worktree sweep --mission` and `worktree prune` never find the worktree.
 - **One epic in flight.** Never open a second epic by hand.
 - **Never build or fix the ticket yourself.** A parked ticket is the outcome. Hand-built work removes the verifier from the loop.
 - **Never re-drive a parked ticket** in the same run.
@@ -362,7 +443,9 @@ Give the user, in this order:
 - **`pr merge` exits with `MergeBlocked`**: re-read `mission status`; do not retry in a loop.
 - **A `remediate` item has no route that can clear it**: settle it and queue a question naming the PR and its reasons.
 - **A sibling returns `QUESTIONS_DISABLED`**: queue its question and continue with other work.
-- **A ticket parks**: record it, free the tree per `execute-wave` step 7, continue.
+- **A ticket parks**: record it, sweep its worktree with `flight-rules worktree sweep --ticket <ticket>`, continue.
+- **A ticket subagent never reports**: it keeps counting toward the cap. Say so in the report, sweep its worktree at exit, and do not start a second subagent for that ticket.
+- **The host cannot nest a ticket subagent's implementer and verifier**: stop before the go-ahead and report the depth failure with its remedy.
 
 ## What Good Looks Like
 
@@ -371,5 +454,6 @@ Give the user, in this order:
 - Merged tickets are closed, and later tickets started without a human saying keep going.
 - The user saw at most one batch of questions per time nothing could move, never one per sibling.
 - Every PR's diff contains only its own ticket's commits.
-- HEAD is on the base branch and the tree is clean.
+- Up to `maxTicketsInFlight` tickets built at once, with merging and remediation continuing meanwhile.
+- The main checkout is clean and on the base branch, and no mission worktrees are left.
 - The report names every parked ticket, every unanswered question and every merge.

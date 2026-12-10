@@ -1,6 +1,6 @@
 ---
 name: execute-wave
-description: "Drains every startable ticket under an epic or initiative, one at a time, by running execute-work on each. Reads the dependency graph through the flight-rules CLI, works only the tickets nothing is blocking, and stops at the wave boundary so a human can review and merge. Never merges and never advances to the next wave on its own. Use when you want to hand an agent a whole epic or initiative instead of one ticket."
+description: "Drains every startable ticket under an epic or initiative, up to maxTicketsInFlight at once, each in its own worktree and ticket subagent running execute-work. Reads the dependency graph through the flight-rules CLI, works only the tickets nothing is blocking, and stops at the wave boundary so a human can review and merge. Never merges and never advances to the next wave on its own. Use when you want to hand an agent a whole epic or initiative instead of one ticket."
 ---
 
 # Execute Wave
@@ -11,7 +11,7 @@ what unblocks when the human merges.
 
 This skill is a driver, not a builder. Every ticket is built by `execute-work`,
 which owns branching, the implement/verify loop, committing, the PR, and the
-tracker transition. You decide **what to work and in what order**, and you decide
+tracker transition, and which runs inside a ticket subagent in its own worktree. You decide **what to work and in what order**, and you decide
 nothing else.
 
 **The hard rule: one wave per invocation.** You drain the tickets that are
@@ -21,12 +21,12 @@ human to merge. An agent that "keeps going" past the wave boundary is an agent
 building on unreviewed work.
 
 **Terminal state:** every startable ticket has either an open PR or a recorded
-reason it parked, the working tree is clean, HEAD is back on the base branch, and
-the user is holding a report they can act on.
+reason it parked, the main checkout is clean and on the base branch with no mission
+worktrees left, and the user is holding a report they can act on.
 
 ## Orchestration context
 
-Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration`. This is a caller-level driver: invoke `execute-work` and other sibling skills in the current session, never in a wrapper subagent. Before each ticket, initialize its distinct run ID/task ID and attempt 1 in the caller while retaining the active checkout and chosen base. Pass that exact context to `execute-work`; its retries preserve it and its worker depth starts at this caller's actual depth. Ticket runs remain sequential regardless of available concurrency.
+Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration`. This is a caller-level driver. It dispatches a **ticket subagent** per ticket: a general subagent, not a registered agent, that loads `execute-work` and runs it in its own worktree. The ticket subagent exists for isolation and concurrency. Before each dispatch, initialize the ticket's distinct run ID/task ID and attempt 1 in the caller and retain the chosen base. The brief is the one in `orchestrate`'s "The ticket subagent" section: read it with the `orchestrate` skill, and give each subagent the same contents. A ticket subagent sits two levels below this caller, since it dispatches its own implementer and verifier; stop before the go-ahead if the host cannot nest that deep. At most `maxTicketsInFlight` ticket subagents run at once (default 3; set with `flight-rules config set maxTicketsInFlight <n>`). That is the explicit caller bound the orchestration docs require when the host does not expose its capacity; never exceed it or the host's own limits.
 
 Human questions require invocation-level `allowHumanQuestions: true` and available `ask`, inherited by sibling skills. Otherwise return `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE` with the unresolved question at a decision boundary; do not prompt or infer approval. When opted in, wait for an actual answer, reusing existing answers that already authorize the selected work. Use the native harness for worker dispatch and scheduling. Report a missing named worker or an actual access/capacity failure with its remedy.
 
@@ -34,7 +34,7 @@ Human questions require invocation-level `allowHumanQuestions: true` and availab
 
 - You are handed an **epic id** or an **initiative id**.
 - The session may start outside the repository, such as in `~/Developer`. Run each repository-specific command from the target **repo root**, using the tool’s working-directory option or `cd <repo> && <command>`. This includes the parent’s preflight, tracker, Git and PR commands; changing only a worker’s directory is insufficient. Initialize task context for that repository and give workers the same target path. No session restart is needed.
-- The **working tree is clean**. Checked once, here, before any mutation.
+- The **main checkout is clean**. Checked once, here, before any mutation. This skill never checks out a branch, merges or fast-forwards in the main checkout; all branch work happens in worktrees.
 - Before the first repository or tracker mutation, run `flight-rules check --workflow execute-wave` and require `"ok": true` for the workflow’s environment checks. Resolve failed required checks before continuing. Use the native harness for permissions and worker dispatch; no runtime evidence file is required.
 - Config carries a **`repo`** field (`owner/repo`). `execute-work` needs it to open each PR, and discovering it missing on ticket four means three PRs and a broken run. Settle it now.
 
@@ -72,11 +72,12 @@ per ticket:
 flight-rules check
 ```
 
-Confirm the working tree is clean (`git status --porcelain` is empty — plain
+Confirm the main checkout is clean (`git status --porcelain` is empty — plain
 read-only `git` is fine here). Confirm `repo` is in config.
 
-**Record the base branch.** Read the current branch and keep it; every ticket in
-the wave branches from it.
+**Record the base branch.** Read the current branch and keep its bare name; every
+ticket in the wave branches from `origin/<base>`, which `flight-rules worktree add`
+fetches. `origin/<base>` appears only in the `--from` value you pass `execute-work`.
 
 If the base branch is not the repo's default branch, say so and confirm before
 continuing. Draining a wave onto a feature branch is legitimate but rarely what
@@ -165,26 +166,42 @@ dropped and why. Then ask for a go-ahead.
 
 **Past five tickets, make the cost explicit** before asking. Each ticket runs an
 implement/verify loop of up to three iterations with two agents per iteration,
-and the transcript accumulates in this session for the whole run. A twelve-ticket
-wave is a very large spend and may exhaust context before it finishes. Offer to
-work a subset in that case, and let the user pick.
+and up to `maxTicketsInFlight` tickets run at once. A twelve-ticket wave is a very
+large spend. Each ticket's transcript stays in its ticket subagent and this session
+holds only its report. Offer to work a subset in that case, and let the user pick.
 
 Never start draining without an explicit go-ahead.
 
-### 6. Drain, one ticket at a time
+### 6. Drain, up to the cap
 
-For each selected ticket, in `waves[0]` order:
+Drain `waves[0]` in order, with at most `maxTicketsInFlight` ticket subagents running at
+once:
 
-1. **Invoke `execute-work` as a sibling skill** with the ticket id, its caller-created run context **and the base branch from step 2**. Preserve that context without another worker level. Passing the base is not optional: `execute-work` cuts its branch with `git checkout -b <branch> <from>`, and without `--from` it branches off current HEAD — which, after ticket one, is ticket one's branch. Omitting it silently stacks every ticket in the wave on its predecessor and puts the previous ticket's commits in the next ticket's PR diff.
-2. **Record the outcome** as a short structured entry: ticket id, iterations used, PR URL, review verdict, and any unresolved `charterConcerns` or `openQuestions`.
-3. **Move on.** Do not carry the full transcript of a finished ticket forward. The entry from (2) is the whole record you need, and context is the binding constraint on how wide a wave can go.
+1. **Dispatch a ticket subagent** for each of the first `maxTicketsInFlight` selected
+   tickets, in the background, with the brief from `orchestrate`'s "The ticket subagent"
+   section: the ticket id, a distinct run ID and task ID, the base branch from step 2, and the
+   mission scope and id: `epic` or `initiative` as the scope, with the id you were handed. Every
+   `flight-rules worktree add` the subagent runs passes `--mission <scope> <id>` so
+   `flight-rules worktree sweep --mission` and `flight-rules worktree prune` find it. The subagent passes `origin/<base>` to `execute-work` as `--from` and
+   runs it in the worktree. Passing the base is not optional: it is what keeps ticket three
+   from stacking on ticket two.
+2. **Wait for completions, then refill.** Each time a subagent returns, collect its report
+   and dispatch the next selected ticket until the wave is drained. Never exceed the cap.
+3. **Record the outcome** as a short structured entry: ticket id, iterations used, PR URL,
+   review verdict, worktree path and branch, and any unresolved `charterConcerns` or
+   `openQuestions`. Do not carry the finished subagent's transcript forward; the entry is the
+   whole record you need.
+4. **Remove the worktree once the PR is open:**
 
-Run tickets **sequentially**. `execute-work` requires a clean working tree and
-mutates the branch; two runs in one tree collide.
+   ```bash
+   flight-rules worktree remove <ticket>
+   ```
+
+   It refuses a worktree with uncommitted changes or unpushed commits and never forces.
 
 ### 7. Handle a ticket that can't finish
 
-`execute-work` stops without a PR in several states: three consecutive FAILs, an
+A ticket subagent's `execute-work` stops without a PR in several states: three consecutive FAILs, an
 `UNVERIFIABLE` verdict, a rejected push, `openQuestions` it can't answer, a ticket
 defect where the body points at something a fresh clone can't resolve.
 
@@ -195,42 +212,29 @@ Don't patch the ticket from your own machine's files.
 **Park the ticket and keep draining.** A sibling that doesn't depend on the
 failure has no reason to wait — wave 0 is independent work by definition.
 
-**Freeing the working tree.** A parked ticket leaves uncommitted work on its
-branch, and `execute-work` deliberately says to leave it there for a human. That
-is right for a single run and wrong here: a dirty tree fails the next ticket's
-preconditions, so the wave would halt on the first failure regardless of your
-intent.
-
-So when a ticket parks with a dirty tree, commit the work to its own branch
-before continuing:
+**Parking the work.** A parked ticket leaves uncommitted work in its worktree. Park it and free the worktree in one command:
 
 ```bash
-flight-rules git commit --type chore --scope <id> --description "park unverified work for handoff" --body-file "$TMPDIR/<id>-park.md" --file <path>
+flight-rules worktree sweep --ticket <id>
 ```
 
-In plain-git mode (see `execute-work`), build the same message with `flight-rules commit-message` and commit that file with `git commit -F`.
-
-Stage by explicit path, exactly as `execute-work` does. The body file says why the ticket parked and what the verifier's last failures were, so whoever checks out the branch knows what state it is in without reading this run's report. Then:
+It commits uncommitted work, untracked files included, by explicit path to a local `chore/<id>-park-<timestamp>` branch, keeps any branch with unpushed commits, removes the worktree and never forces. Then:
 
 - **Do not push it.** Do not open a PR.
 - **Leave the ticket in in-progress.** That is now true.
-- **Say so, loudly, in the report.** The commit exists to free the tree, and it contains code no verifier passed. A human resumes by checking out that branch.
+- **Say so, loudly, in the report.** The park branch contains code no verifier passed. A human resumes by checking out that branch.
 
-This is a deliberate divergence from `execute-work`'s handling, and it preserves
-the invariant that actually matters: **unverified work never reaches a PR.** It
-relaxes only the one about leaving the tree untouched, which cannot hold when
-another ticket has to run next.
+This preserves the invariant that actually matters: **unverified work never reaches a PR.** The other tickets keep running, because each has its own worktree and a parked one cannot dirty them.
 
 **Halt the whole run** — don't park — when the environment itself becomes
-untrustworthy: `flight-rules check` starts failing, a cycle appears, or the tree
-is dirty from something you didn't cause. Continuing would compound a problem you
+untrustworthy: `flight-rules check` starts failing, a cycle appears, or the main
+checkout is dirty from something you didn't cause. Let running subagents finish or sweep their worktrees first. Continuing would compound a problem you
 can't see the shape of.
 
-### 8. Return to base
+### 8. Confirm the end state
 
-When the wave is drained, check out the base branch recorded in step 2 and
-confirm the tree is clean. Leaving the user on the last ticket's branch means
-their next command runs somewhere they didn't choose.
+When the wave is drained, confirm with read-only commands that the main checkout is clean and still on the
+base branch recorded in step 2 (`git status --porcelain` is empty), and that `flight-rules worktree list` shows no worktree left for this wave. Never check the base branch out to fix this; report it instead. The main checkout never left the base branch, because every ticket's branch lived in its own worktree.
 
 ### 9. Review hand-off
 
@@ -271,7 +275,7 @@ Give the user, in this order:
 - **The node** — epic or initiative, id and title, and which you resolved it as. For an initiative, the in-flight epic and how it was picked, and any second epic you opened with the outside block that justified it.
 - **Wave size** — how many tickets were startable, out of how many open.
 - **Per ticket, one line each**: id, outcome, iterations used, PR URL.
-- **Parked tickets** — for each, why it parked, the branch holding the work, whether you committed to free the tree, and the verifier's final evidence.
+- **Parked tickets** — for each, why it parked, the park branch holding the work, and the verifier's final evidence.
 - **Every `charterConcerns` and `openQuestions`** raised across every ticket, verbatim and unanswered.
 - **Cross-epic edges** — every entry in `crossEpicEdges`, with its justification or "no justification recorded".
 - **What unblocks on merge** — read `waves[1]` from the plan and name those tickets. This is what the user gets by reviewing, and it is the reason to stop here rather than push on.
@@ -287,7 +291,8 @@ Give the user, in this order:
 - **Never merge.** This skill opens PRs and stops, exactly as `execute-work` does. Only `orchestrate` merges, and only through `flight-rules pr merge`.
 - **The review hand-off requests review only.** It never merges, never starts the next wave, and requests nothing without the human's confirmation. Blocked tickets with no matching PR are reported, not guessed, and a failed review request never stops the rest of the set.
 - **Never start without an explicit go-ahead** from step 5.
-- **Never run tickets concurrently.** One working tree, one branch at a time.
+- **Never run more than `maxTicketsInFlight` ticket subagents at once**, and never two for the same ticket.
+- **Never check out a branch, merge or fast-forward the base in the main checkout.** Every ticket's branch lives in a worktree created by `flight-rules worktree add --mission <scope> <id>`.
 - **Never build the ticket yourself.** If `execute-work` parks a ticket, that is the outcome. Picking up the implementation by hand removes the verifier from the loop, which is the only independent check in the pipeline.
 - **All git and tracker mutations go through `flight-rules`.** Read-only inspection with plain `git` is fine.
 - **Every dropped, parked, or skipped ticket reaches the user.** A wave report that mentions only successes is a false report.
@@ -297,19 +302,20 @@ Give the user, in this order:
 - **Id resolves to neither an epic nor an initiative** → stop and ask. Don't guess at the level.
 - **Id is a ticket** → point at `/execute-work` and stop.
 - **Cycle detected** → stop, show the cycle, send the user to `/break-down-work`. Never pick an arbitrary entry point.
-- **Dirty tree at preflight** → stop before any mutation. Report the dirty paths and ask the user to commit or stash.
+- **Dirty main checkout at preflight** → stop before any mutation. Report the dirty paths and ask the user to commit or stash.
 - **`flight-rules check` fails** → stop and show the report.
 - **`repo` missing from config** → settle it now, before the first ticket. Confirm the value with the user and write it into the config file.
 - **Nothing startable** → not an error. Report which of the three causes applies. When everything in wave 0 is in-review, run the review hand-off (step 9) first, then stop.
-- **A ticket parks** → record it, free the tree per step 7, continue with the next ticket.
-- **Context is running short mid-wave** → stop cleanly at the current ticket boundary rather than starting one you can't finish. Return to base, and report exactly which tickets were not attempted so the user can re-invoke for the remainder.
+- **A ticket parks** → record it, sweep its worktree per step 7, continue with the other tickets.
+- **Context is running short mid-wave** → stop dispatching, let the running ticket subagents finish, and report exactly which tickets were not attempted so the user can re-invoke for the remainder. Confirm the end state in step 8.
 
 ## What Good Looks Like
 
 - Exactly the tickets in `waves[0]` that were in the to-do status got worked — no more, no fewer. On an initiative, only the in-flight epic's tickets, unless the report names the outside block that opened a second epic.
 - Every PR's diff contains only its own ticket's commits. No accidental stacking.
 - The tracker shows each worked ticket in in-review, each parked ticket in in-progress.
-- HEAD is back on the base branch and the tree is clean.
-- The report names every parked ticket, its branch, and whether unverified work was committed to free the tree.
+- Up to `maxTicketsInFlight` tickets built at once, each in its own worktree.
+- The main checkout is clean and on the base branch, and no worktree for this wave is left.
+- The report names every parked ticket and its park branch.
 - No PR was merged, and no ticket outside wave 0 was touched.
 - The user knows what merging unblocks, and that re-invoking is how they get it.

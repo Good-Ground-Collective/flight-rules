@@ -201,6 +201,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
           cwd: this.cwd,
           env: this.env,
           timeoutMs: this.timeoutMs,
+          ...(config.worktreeRoot === undefined ? {} : { worktreeRoot: config.worktreeRoot }),
         }).inspect(options.workflow, options.evidence)),
       );
 

@@ -16,6 +16,7 @@ Run repository-specific commands in that target directory using the tool’s wor
 | `dispatchMany` | Use separate Agent calls for separate briefs | Use separate spawn calls for separate briefs |
 | Collect/release | Wait for the native completion/failure | Wait for completion/failure and close/release the thread when required |
 | Sibling skill | Invoke/read the skill in the existing caller session | Invoke/read the skill in the existing caller session |
+| Ticket subagent | Start a general subagent per ticket with the Agent tool; it loads `execute-work` in its own worktree | Spawn a general thread per ticket; it loads `execute-work` in its own worktree |
 | `ask` | Per [human-interaction](./human-interaction.md): mailbox, then the available question mechanism, only for an opted-in invocation | Per [human-interaction](./human-interaction.md): mailbox, then the available question mechanism in the current mode, only for an opted-in invocation |
 
 Use the tools and signatures exposed by the running client. Carry the dispatch ID and caller context alongside the returned native handle. Give each worker the complete brief and correct working directory. Validate identity and the role’s report before consuming it. Missing named-agent discovery is `UNKNOWN_AGENT`; missing dispatch is `DISPATCH_UNAVAILABLE`, with no inline replacement.
@@ -24,7 +25,7 @@ The native packages contain registrations; installation and host discovery are d
 
 ## Scheduling
 
-Respect the limits the harness exposes and any explicit caller batch bound. Do not require numeric limits, environment-variable inspection or a serialized capacity snapshot to begin native work. When available capacity is not exposed, run one brief at a time and wait for completion before the next launch. The harness remains responsible for enforcing its shared pool and nesting limits.
+Respect the limits the harness exposes and any explicit caller batch bound. Do not require numeric limits, environment-variable inspection or a serialized capacity snapshot to begin native work. When available capacity is not exposed, run one brief at a time and wait for completion before the next launch; ticket subagents are bounded by the mission's `maxTicketsInFlight` instead (see below). The harness remains responsible for enforcing its shared pool and nesting limits.
 
 Preserve one request per research brief, its original order, mode and analysis depth. When running a batch, track the workers you launch and wait for all of them before the next batch. Release completed workers where the host requires it. If dispatch reports capacity exhaustion, wait for an existing worker when its completion can free capacity; otherwise return the failure. Report permission or depth failures with their actual cause and remedy.
 
@@ -38,8 +39,10 @@ Validate every report and restore input order. Partial output is not a completed
 
 The verifier needs a fresh context on every attempt. On Codex’s spawn surface, select the installed `code-verifier` role and use `fork_turns: "none"` when exposed. On Claude, start a new named Agent call instead of resuming an implementer or prior verifier. If the surface cannot provide this separation, return `DISPATCH_UNAVAILABLE`. Give the verifier only the criteria and changed paths, preserving the dispatch options with its brief.
 
-Invoke `execute-work` inside `execute-wave` as a sibling skill in the same caller session. Each ticket has its own run/task identity, active checkout and fixed base. Tickets run sequentially. Implementation attempts 1/2 stay standard; only the third after two verifier FAILs escalates. Retry attempts do not imply concurrent workers or additional nesting.
+`execute-wave` and `orchestrate` run each ticket in a ticket subagent: a general subagent, not a registered agent, that loads the `execute-work` skill. The subagent creates its own worktree with `flight-rules worktree add`, so each ticket has its own run/task identity, active checkout and fixed base, and the main checkout stays on the base branch. Up to `maxTicketsInFlight` ticket subagents run at once; that setting is the explicit caller bound this document asks for when the host does not expose capacity. Implementation attempts 1/2 stay standard; only the third after two verifier FAILs escalates. Retry attempts do not imply concurrent workers or additional nesting.
 
-`orchestrate` drives `execute-work` and `remediate-review` the same way, as sibling skills in its own caller session with questions disabled, and it alone asks the human.
+A ticket subagent sits two levels below the orchestrator: the orchestrator dispatches it, and it dispatches the implementer and verifier. Check that the host's depth limit allows this before starting. Inside a ticket subagent, dispatch the implementer and verifier in the foreground and wait for each to finish; a background nested dispatch can return before its child finishes. The subagent runs with questions disabled and returns `execute-work`'s report plus its worktree path and branch.
+
+`orchestrate` dispatches a ticket subagent per startable ticket, up to `maxTicketsInFlight`, and keeps merging, closing and remediating other items while they run. Its `behind` and remediate routes recreate a ticket's worktree with `flight-rules worktree add` and work there. `remediate-review` runs as a sibling skill in the caller's own session with questions disabled, and the orchestrator alone asks the human.
 
 For `execute-work` review remediation, first dispatch a fresh `code-verifier` in `triage` mode with the review snapshot and findings. This is separate from criteria/path-only verification. Follow the private-review protocol in `orchestration-interface`: accepted findings become additional fixed criteria in one bounded follow-up run, and each subsequent verification uses a fresh context. No native binding posts the author's private review.
