@@ -33,6 +33,7 @@ The tool’s working-directory option is equivalent. The check uses the command�
 | Git remote read | `git ls-remote origin` succeeds for code workflows; read access does not prove write access |
 | Git context | The active checkout is a Git working tree and HEAD resolves to a commit |
 | Local write access | Filesystem access checks on the working directory and Git/worktree common metadata; no file or ref is written and harness restrictions still apply |
+| pnpm store filesystem | `execute-wave` and `orchestrate` only: `local:pnpm-store-filesystem` is advisory (`required: false`) and warns with `CROSS_FILESYSTEM` when `pnpm store path` and the worktree root are on different filesystems, so ticket worktree installs would copy packages instead of hard-linking them; it reports `ok: true` with a skipped detail when the repository does not use pnpm or pnpm is unavailable; bind mounts can share a device id and still refuse hard links |
 | QA tools/instructions | Required for QA workflows; existing optional/general-check behavior remains available |
 
 Code workflows are `execute-work`, `execute-wave` and `orchestrate`. They require GitHub login and push entitlement even with a Jira tracker. `remediate-review` requires config, tracker credentials and reachability, `gh` and GitHub login. It reports push entitlement as advisory (`required: false`) because GitHub omits repository permissions for App installation tokens, and it does not require the QA capture tools (`playwright-cli`, `ffmpeg`). Other workflows do not require push entitlement. QA instruction discovery is optional in a general check and required in QA workflows.
@@ -41,7 +42,7 @@ Native subprocess probes have a 10-second timeout and a bounded output buffer; t
 
 ## Native execution
 
-Use the running harness’s named agent tools and respect its permission and scheduling controls. Handle an actual dispatch or operation failure with its cause and remedy. Missing numeric limits or a permission snapshot do not prevent native execution. See [native bindings](./native-orchestration.md) for task identity, report validation and sequential execution when capacity is not exposed.
+Use the running harness’s named agent tools and respect its permission and scheduling controls. Handle an actual dispatch or operation failure with its cause and remedy. Missing numeric limits or a permission snapshot do not prevent native execution. See [native bindings](./native-orchestration.md) for task identity, report validation and ticket subagents bounded by `maxTicketsInFlight` when capacity is not exposed.
 
 `AUTHENTICATION` identifies credential/login failures; `MISSING_TOOL` identifies an absent executable. `NETWORK` covers DNS, connectivity and service failures, including connection refusal. It does not identify a sandbox. `PERMISSION_DENIED` records a known operation/account-policy denial; `TIMEOUT` identifies a probe that exceeded its deadline. Unexpected failures remain `UNKNOWN`. Diagnostics redact known credential values, authorization headers, URL credentials and common token parameters.
 

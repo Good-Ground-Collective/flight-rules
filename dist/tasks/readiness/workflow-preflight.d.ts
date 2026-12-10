@@ -4,6 +4,7 @@ declare const WorkflowPreflightPropsSchema: z.ZodObject<{
     cwd: z.ZodString;
     env: z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>;
     timeoutMs: z.ZodDefault<z.ZodInt>;
+    worktreeRoot: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export interface WorkflowPreflight {
     inspect(workflow: Workflow, evidence?: WorkflowEvidence): Promise<ReadinessCheck[]>;
@@ -13,9 +14,11 @@ export declare class NodeWorkflowPreflight implements WorkflowPreflight {
     private readonly cwd;
     private readonly env;
     private readonly timeoutMs;
+    private readonly worktreeRoot;
     constructor(props: z.input<typeof WorkflowPreflightPropsSchema>);
     inspect(workflow: Workflow, evidence?: WorkflowEvidence): Promise<ReadinessCheck[]>;
     private hostChecks;
+    private pnpmStoreFilesystem;
     private command;
     private remoteRead;
     private checkoutContext;

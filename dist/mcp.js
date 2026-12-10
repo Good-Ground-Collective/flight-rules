@@ -1,8 +1,8 @@
 // src/mcp/mcp-server.ts
 import { existsSync as existsSync12, readFileSync as readFileSync15, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
-import { dirname as dirname15, isAbsolute as isAbsolute10, relative as relative8, resolve as resolve14, sep as sep5 } from "node:path";
+import { dirname as dirname16, isAbsolute as isAbsolute10, relative as relative8, resolve as resolve15, sep as sep5 } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
-import { z as z73 } from "zod";
+import { z as z74 } from "zod";
 
 // src/bundled-docs/charter-catalog/charter-catalog.ts
 import { matchesGlob } from "node:path";
@@ -6534,12 +6534,12 @@ var DefaultTicketLifecycleOperations = class {
     const absolute = isAbsolute5(path) ? path : resolve6(this.props.cwd, path);
     if (!existsSync4(absolute)) throw new Error(`Attachment file does not exist: ${path}`);
     const realPath = realpathSync4(absolute);
-    const stat = statSync5(realPath);
+    const stat2 = statSync5(realPath);
     const contained = this.roots.some((root) => {
       const fromRoot = relative3(root, realPath);
       return fromRoot === "" || !fromRoot.startsWith("..") && !isAbsolute5(fromRoot);
     });
-    if (!contained || !stat.isFile())
+    if (!contained || !stat2.isFile())
       throw new Error(`Attachment file is outside trusted roots: ${path}`);
     return realPath;
   }
@@ -7023,12 +7023,12 @@ var DefaultTrackerEntityOperations = class {
     const absolute = isAbsolute6(path) ? path : resolve7(this.props.cwd, path);
     if (!existsSync5(absolute)) throw new Error(`Attachment file does not exist: ${path}`);
     const realPath = realpathSync5(absolute);
-    const stat = statSync6(realPath);
+    const stat2 = statSync6(realPath);
     const contained = this.roots.some((root) => {
       const fromRoot = relative4(root, realPath);
       return fromRoot === "" || !fromRoot.startsWith("..") && !isAbsolute6(fromRoot);
     });
-    if (!contained || !stat.isFile())
+    if (!contained || !stat2.isFile())
       throw new Error(`Attachment file is outside trusted roots: ${path}`);
     return realPath;
   }
@@ -7389,7 +7389,7 @@ var DefaultPrOperations = class {
 };
 
 // src/flight-rules/flight-rules.ts
-import { resolve as resolve12 } from "node:path";
+import { resolve as resolve13 } from "node:path";
 
 // src/git/git-executor/git-executor.ts
 import { execFile as execFile4 } from "node:child_process";
@@ -9638,7 +9638,7 @@ var GitHubTaskTracker = class {
     const deadline = Date.now() + this.linkVisibilityTimeoutMs;
     while (!await this.projectListsItem(projectId, contentId)) {
       if (Date.now() >= deadline) return;
-      await new Promise((resolve15) => setTimeout(resolve15, this.linkPollIntervalMs));
+      await new Promise((resolve16) => setTimeout(resolve16, this.linkPollIntervalMs));
     }
   }
   async projectListsItem(projectId, contentId) {
@@ -9907,7 +9907,7 @@ var JiraClient = class {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds;
       const jitter = 0.7 + Math.random() * 0.6;
       const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs);
-      await new Promise((resolve15) => setTimeout(resolve15, delayMs));
+      await new Promise((resolve16) => setTimeout(resolve16, delayMs));
       return this.fetchWithRetry(url, init, attempt + 1);
     }
     return res;
@@ -9985,7 +9985,7 @@ var ConfluenceClient = class {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds2;
       const jitter = 0.7 + Math.random() * 0.6;
       const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs2);
-      await new Promise((resolve15) => setTimeout(resolve15, delayMs));
+      await new Promise((resolve16) => setTimeout(resolve16, delayMs));
       return this.fetchWithRetry(url, init, attempt + 1);
     }
     return res;
@@ -11792,7 +11792,7 @@ var JiraTaskTracker = class {
   /** Caps in-flight footer-comment requests across the whole traversal; slots are held only per request. */
   async withFooterRequestSlot(task) {
     if (this.footerRequestsInFlight >= footerCommentConcurrency) {
-      await new Promise((resolve15) => this.footerRequestWaiters.push(resolve15));
+      await new Promise((resolve16) => this.footerRequestWaiters.push(resolve16));
     } else {
       this.footerRequestsInFlight += 1;
     }
@@ -12064,15 +12064,15 @@ var NodeToolProbe = class {
 var nodeToolProbe = new NodeToolProbe();
 
 // src/tasks/readiness/repository-readiness.ts
-import { z as z67 } from "zod";
+import { z as z68 } from "zod";
 
 // src/tasks/readiness/workflow-preflight.ts
-import { execFile as execFile7 } from "node:child_process";
+import { execFile as execFile8 } from "node:child_process";
 import { access, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
-import { resolve as resolve10 } from "node:path";
-import { promisify as promisify7 } from "node:util";
-import { z as z66 } from "zod";
+import { resolve as resolve11 } from "node:path";
+import { promisify as promisify8 } from "node:util";
+import { z as z67 } from "zod";
 
 // src/orchestration/orchestration-policy.ts
 import { isDeepStrictEqual } from "node:util";
@@ -12245,16 +12245,128 @@ var RegistryOrchestrationPolicy = class {
   }
 };
 
-// src/tasks/readiness/workflow-preflight.ts
-var WorkflowPreflightPropsSchema = z66.object({
+// src/tasks/readiness/pnpm-store-filesystem-check.ts
+import { execFile as execFile7 } from "node:child_process";
+import { readFile, stat } from "node:fs/promises";
+import { dirname as dirname12, join as join12, resolve as resolve10 } from "node:path";
+import { promisify as promisify7 } from "node:util";
+import { z as z66 } from "zod";
+var defaultWorktreeRoot = ".claude/worktrees";
+var checkName = "local:pnpm-store-filesystem";
+var PnpmStoreFilesystemCheckPropsSchema = z66.object({
   cwd: z66.string(),
   env: z66.record(z66.string(), z66.string().optional()),
-  timeoutMs: z66.int().positive().max(6e4).default(1e4)
+  timeoutMs: z66.int().positive().max(6e4).default(1e4),
+  worktreeRoot: z66.string().min(1).default(defaultWorktreeRoot)
+});
+var NodePnpmStoreFilesystemCheck = class {
+  cwd;
+  env;
+  timeoutMs;
+  worktreeRoot;
+  constructor(props) {
+    const input = PnpmStoreFilesystemCheckPropsSchema.parse({
+      ...props,
+      env: props.env === void 0 ? void 0 : { ...props.env }
+    });
+    this.cwd = input.cwd;
+    this.env = props.env;
+    this.timeoutMs = input.timeoutMs;
+    this.worktreeRoot = input.worktreeRoot;
+  }
+  async inspect() {
+    if (!await this.usesPnpm()) return this.skipped("not a pnpm repository");
+    const storePath = await this.storePath();
+    if (storePath === void 0) return this.skipped("pnpm store path is unavailable");
+    const main = new WorktreeLocator().mainCheckoutFor(this.cwd) ?? this.cwd;
+    const worktreeRoot = resolve10(main, this.worktreeRoot);
+    const storeDevice = await this.deviceOfNearestAncestor(storePath);
+    const worktreeDevice = await this.deviceOfNearestAncestor(worktreeRoot);
+    if (storeDevice === worktreeDevice) {
+      return {
+        name: checkName,
+        ok: true,
+        required: false,
+        code: "AVAILABLE",
+        detail: "The pnpm store and the worktree root are on the same filesystem"
+      };
+    }
+    return {
+      name: checkName,
+      ok: false,
+      required: false,
+      code: "CROSS_FILESYSTEM",
+      detail: `The pnpm store (${storePath}) and the worktree root (${worktreeRoot}) are on different filesystems, so each ticket worktree install copies packages instead of linking them`,
+      remedy: "set pnpm storeDir on the same filesystem as the worktree root, or mount both on one volume"
+    };
+  }
+  skipped(reason) {
+    return {
+      name: checkName,
+      ok: true,
+      required: false,
+      code: "SKIPPED",
+      detail: `skipped - ${reason}`
+    };
+  }
+  async usesPnpm() {
+    if (await this.exists(join12(this.cwd, "pnpm-lock.yaml"))) return true;
+    try {
+      const manifest = JSON.parse(await readFile(join12(this.cwd, "package.json"), "utf8"));
+      const parsed = z66.object({ packageManager: z66.string().startsWith("pnpm@") }).safeParse(manifest);
+      return parsed.success;
+    } catch {
+      return false;
+    }
+  }
+  async storePath() {
+    try {
+      const run3 = promisify7(execFile7);
+      const { stdout } = await run3("pnpm", ["store", "path"], {
+        cwd: this.cwd,
+        env: { ...this.env },
+        timeout: this.timeoutMs,
+        killSignal: "SIGKILL",
+        maxBuffer: 1024 * 1024
+      });
+      const path = stdout.trim();
+      return path === "" ? void 0 : resolve10(this.cwd, path);
+    } catch {
+      return void 0;
+    }
+  }
+  async exists(path) {
+    return stat(path).then(
+      () => true,
+      () => false
+    );
+  }
+  async deviceOfNearestAncestor(path) {
+    let current = path;
+    for (; ; ) {
+      try {
+        return (await stat(current, { bigint: true })).dev;
+      } catch {
+        const parent = dirname12(current);
+        if (parent === current) throw new Error(`No existing ancestor of ${path}`);
+        current = parent;
+      }
+    }
+  }
+};
+
+// src/tasks/readiness/workflow-preflight.ts
+var WorkflowPreflightPropsSchema = z67.object({
+  cwd: z67.string(),
+  env: z67.record(z67.string(), z67.string().optional()),
+  timeoutMs: z67.int().positive().max(6e4).default(1e4),
+  worktreeRoot: z67.string().min(1).optional()
 });
 var NodeWorkflowPreflight = class {
   cwd;
   env;
   timeoutMs;
+  worktreeRoot;
   constructor(props) {
     const input = WorkflowPreflightPropsSchema.parse({
       ...props,
@@ -12263,6 +12375,7 @@ var NodeWorkflowPreflight = class {
     this.cwd = input.cwd;
     this.env = props.env;
     this.timeoutMs = input.timeoutMs;
+    this.worktreeRoot = input.worktreeRoot;
   }
   async inspect(workflow, evidence) {
     const selected = WorkflowSchema.parse(workflow);
@@ -12276,13 +12389,16 @@ var NodeWorkflowPreflight = class {
       checks.push(await this.localWrite("local:workspace-write", this.cwd, diagnostics));
       checks.push(await this.gitWrite(diagnostics));
     }
+    if (selected === "execute-wave" || selected === "orchestrate") {
+      checks.push(await this.pnpmStoreFilesystem());
+    }
     return checks;
   }
   hostChecks(selected, parsed, diagnostics) {
     const codeWorkflow = CodeWorkflows.includes(selected);
     const requiredAgents = codeWorkflow ? ["code-implementation", "code-implementation-escalated", "code-verifier", "tech-writer"] : selected === "remediate-review" ? [] : selected === "break-down-work" ? ["research-agent"] : [selected === "reproduce-bug" ? "qa-engineer" : "qa-engineer-verify"];
     const checks = [];
-    const contextMatches = resolve10(parsed.context.cwd) === resolve10(this.cwd);
+    const contextMatches = resolve11(parsed.context.cwd) === resolve11(this.cwd);
     checks.push({
       name: "host:context",
       ok: contextMatches,
@@ -12355,8 +12471,16 @@ var NodeWorkflowPreflight = class {
     }
     return checks;
   }
+  async pnpmStoreFilesystem() {
+    return new NodePnpmStoreFilesystemCheck({
+      cwd: this.cwd,
+      env: this.env,
+      timeoutMs: this.timeoutMs,
+      ...this.worktreeRoot === void 0 ? {} : { worktreeRoot: this.worktreeRoot }
+    }).inspect();
+  }
   async command(args) {
-    const run3 = promisify7(execFile7);
+    const run3 = promisify8(execFile8);
     const { stdout } = await run3("git", args, {
       cwd: this.cwd,
       env: { ...this.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" },
@@ -12427,7 +12551,7 @@ var NodeWorkflowPreflight = class {
   async gitWrite(diagnostics) {
     try {
       const paths = await this.command(["rev-parse", "--git-dir", "--git-common-dir"]);
-      const directories = paths.split("\n").map((path) => resolve10(this.cwd, path));
+      const directories = paths.split("\n").map((path) => resolve11(this.cwd, path));
       if (directories.length !== 2) {
         return {
           name: "local:git-write",
@@ -12453,10 +12577,10 @@ var NodeWorkflowPreflight = class {
 };
 
 // src/tasks/readiness/repository-readiness.ts
-var RepositoryReadinessPropsSchema = z67.object({
-  cwd: z67.string().optional(),
-  env: z67.record(z67.string(), z67.string().optional()).optional(),
-  timeoutMs: z67.int().positive().max(6e4).default(1e4)
+var RepositoryReadinessPropsSchema = z68.object({
+  cwd: z68.string().optional(),
+  env: z68.record(z68.string(), z68.string().optional()).optional(),
+  timeoutMs: z68.int().positive().max(6e4).default(1e4)
 });
 var NodeRepositoryReadiness = class {
   cwd;
@@ -12609,7 +12733,8 @@ var NodeRepositoryReadiness = class {
         ...await new NodeWorkflowPreflight({
           cwd: this.cwd,
           env: this.env,
-          timeoutMs: this.timeoutMs
+          timeoutMs: this.timeoutMs,
+          ...config.worktreeRoot === void 0 ? {} : { worktreeRoot: config.worktreeRoot }
         }).inspect(options.workflow, options.evidence)
       );
     const redacted = checks.map((check) => ({
@@ -12637,16 +12762,16 @@ var NodeRepositoryReadiness = class {
 };
 
 // src/flight-rules/flight-rules.schema.ts
-import { z as z70 } from "zod";
+import { z as z71 } from "zod";
 
 // src/operations/git-config-operations.ts
 import { existsSync as existsSync10, lstatSync as lstatSync2, realpathSync as realpathSync8 } from "node:fs";
-import { dirname as dirname13, isAbsolute as isAbsolute8, join as join13, parse, relative as relative6, resolve as resolve11, sep as sep3 } from "node:path";
-import { z as z69 } from "zod";
+import { dirname as dirname14, isAbsolute as isAbsolute8, join as join14, parse, relative as relative6, resolve as resolve12, sep as sep3 } from "node:path";
+import { z as z70 } from "zod";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 import { readFileSync as readFileSync12 } from "node:fs";
-import { dirname as dirname12, join as join12 } from "node:path";
+import { dirname as dirname13, join as join13 } from "node:path";
 
 // src/shared/attribution-stripper/attribution-stripper.ts
 var trailerText = String.raw`(?:Co-Authored-By:[^\n"']*(?:Claude|anthropic\.com)[^\n"']*|Claude-Session:[^\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
@@ -12681,27 +12806,27 @@ var devAppVersion = "0.0.0-dev";
 var appVersion = typeof _appVersion === "undefined" ? devAppVersion : _appVersion;
 
 // src/git/commit-message-builder/commit-message.schema.ts
-import { z as z68 } from "zod";
-var CommitMessageInputSchema = z68.object({
+import { z as z69 } from "zod";
+var CommitMessageInputSchema = z69.object({
   type: SemanticTypeSchema,
   // Bare issue numbers make one-character scopes legitimate; 32 clears a 10-character tracker key plus a six-digit number.
-  scope: z68.string().min(1).max(32),
-  description: z68.string().min(2).max(50),
-  body: z68.string().optional(),
-  model: z68.string().max(72).optional(),
-  footers: z68.array(z68.string().regex(/^[a-zA-Z0-9-]+(: |=).*$/)).default([])
+  scope: z69.string().min(1).max(32),
+  description: z69.string().min(2).max(50),
+  body: z69.string().optional(),
+  model: z69.string().max(72).optional(),
+  footers: z69.array(z69.string().regex(/^[a-zA-Z0-9-]+(: |=).*$/)).default([])
 });
-var CommitMessageHeaderSchema = z68.preprocess(
+var CommitMessageHeaderSchema = z69.preprocess(
   (arg) => {
-    return z68.string({ error: "Git Commit headers should be 72 characters or less" }).max(72).parse(arg);
+    return z69.string({ error: "Git Commit headers should be 72 characters or less" }).max(72).parse(arg);
   },
-  z68.templateLiteral([SemanticTypeSchema, "(", z68.string(), "): ", z68.string()])
+  z69.templateLiteral([SemanticTypeSchema, "(", z69.string(), "): ", z69.string()])
 );
-var CommitMessageBuilderPropsSchema = z68.object({
-  binPath: z68.string().min(1),
-  agentEnv: z68.string().optional(),
+var CommitMessageBuilderPropsSchema = z69.object({
+  binPath: z69.string().min(1),
+  agentEnv: z69.string().optional(),
   /** The version the bundle was built as; defaults to the built-in one. */
-  appVersion: z68.string().min(1).optional()
+  appVersion: z69.string().min(1).optional()
 });
 
 // src/git/commit-message-builder/commit-message-builder.ts
@@ -12744,7 +12869,7 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
   static readPluginVersion(binPath, builtVersion) {
     if (builtVersion !== devAppVersion) return builtVersion;
     try {
-      const pkgPath = join12(dirname12(binPath), "..", "package.json");
+      const pkgPath = join13(dirname13(binPath), "..", "package.json");
       const parsed = JSON.parse(readFileSync12(pkgPath, "utf-8"));
       if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") {
         return parsed.version;
@@ -12763,21 +12888,21 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
 };
 
 // src/operations/git-config-operations.ts
-var ConfigScopeSchema = z69.enum(configScopes);
-var ConfigSetInputSchema = z69.object({
-  key: z69.string().min(1),
-  values: z69.array(z69.string()).min(1),
+var ConfigScopeSchema = z70.enum(configScopes);
+var ConfigSetInputSchema = z70.object({
+  key: z70.string().min(1),
+  values: z70.array(z70.string()).min(1),
   scope: ConfigScopeSchema.optional()
 }).strict();
-var ConfigUnsetInputSchema = z69.object({ key: z69.string().min(1), scope: ConfigScopeSchema.optional() }).strict();
+var ConfigUnsetInputSchema = z70.object({ key: z70.string().min(1), scope: ConfigScopeSchema.optional() }).strict();
 var commitMessageFields = ["type", "scope", "description", "body", "footers", "model"];
 var GitCommitInputSchema = CommitMessageInputSchema.extend({
   type: CommitMessageInputSchema.shape.type.optional(),
   scope: CommitMessageInputSchema.shape.scope.optional(),
   description: CommitMessageInputSchema.shape.description.optional(),
-  files: z69.array(z69.string()).default([]),
-  all: z69.boolean().default(false),
-  amend: z69.boolean().default(false)
+  files: z70.array(z70.string()).default([]),
+  all: z70.boolean().default(false),
+  amend: z70.boolean().default(false)
 }).strict().superRefine((input, ctx) => {
   const hasMessageFlag = commitMessageFields.some((field) => {
     const value = input[field];
@@ -12792,17 +12917,17 @@ var GitCommitInputSchema = CommitMessageInputSchema.extend({
   if (input.all && input.files.length > 0)
     ctx.addIssue({ code: "custom", path: ["all"], message: "all cannot be combined with files" });
 });
-var GitCheckoutInputSchema = z69.object({
-  type: z69.string().min(1),
-  scope: z69.string().min(1),
-  description: z69.string().optional(),
-  from: z69.string().optional()
+var GitCheckoutInputSchema = z70.object({
+  type: z70.string().min(1),
+  scope: z70.string().min(1),
+  description: z70.string().optional(),
+  from: z70.string().optional()
 }).strict();
-var GitPushInputSchema = z69.object({
-  remote: z69.string().min(1).default("origin"),
-  setUpstream: z69.boolean().default(true)
+var GitPushInputSchema = z70.object({
+  remote: z70.string().min(1).default("origin"),
+  setUpstream: z70.boolean().default(true)
 }).strict();
-var GitMergeInputSchema = z69.object({ ref: z69.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z69.boolean().default(false) }).strict().superRefine((input, ctx) => {
+var GitMergeInputSchema = z70.object({ ref: z70.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z70.boolean().default(false) }).strict().superRefine((input, ctx) => {
   if (input.ref === void 0 === !input.continue) {
     ctx.addIssue({
       code: "custom",
@@ -12810,19 +12935,19 @@ var GitMergeInputSchema = z69.object({ ref: z69.string().min(1).refine((ref) => 
     });
   }
 });
-var CommitMessageOutputSchema = z69.object({ message: z69.string() });
-var BranchNameInputSchema = z69.object({ type: z69.string().min(1), scope: z69.string().min(1), description: z69.string().optional() }).strict();
-var ConfigOperationPolicySchema = z69.object({
-  scopes: z69.array(ConfigScopeSchema).default(["project", "local"]),
-  roots: z69.array(z69.string().min(1)).default([])
+var CommitMessageOutputSchema = z70.object({ message: z70.string() });
+var BranchNameInputSchema = z70.object({ type: z70.string().min(1), scope: z70.string().min(1), description: z70.string().optional() }).strict();
+var ConfigOperationPolicySchema = z70.object({
+  scopes: z70.array(ConfigScopeSchema).default(["project", "local"]),
+  roots: z70.array(z70.string().min(1)).default([])
 }).strict();
-var GitConfigOperationsPropsSchema = z69.object({
-  cwd: z69.string().min(1),
-  configStore: z69.custom((value) => typeof value === "object" && value !== null),
-  git: z69.custom((value) => typeof value === "object" && value !== null),
+var GitConfigOperationsPropsSchema = z70.object({
+  cwd: z70.string().min(1),
+  configStore: z70.custom((value) => typeof value === "object" && value !== null),
+  git: z70.custom((value) => typeof value === "object" && value !== null),
   configPolicy: ConfigOperationPolicySchema.default({ scopes: ["project", "local"], roots: [] }),
-  binPath: z69.string().default(process.argv[1] ?? ""),
-  agentEnv: z69.string().optional()
+  binPath: z70.string().default(process.argv[1] ?? ""),
+  agentEnv: z70.string().optional()
 });
 var LaunchConfigOperationDeniedError = class extends Error {
   name = "LaunchConfigOperationDeniedError";
@@ -12848,11 +12973,11 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["config", "set"],
         ConfigSetInputSchema,
-        z69.object({
-          key: z69.string(),
+        z70.object({
+          key: z70.string(),
           scope: ConfigScopeSchema,
-          path: z69.string(),
-          warning: z69.string().optional()
+          path: z70.string(),
+          warning: z70.string().optional()
         }),
         (input) => this.setConfig(input)
       ),
@@ -12862,7 +12987,7 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["config", "unset"],
         ConfigUnsetInputSchema,
-        z69.object({ key: z69.string(), scope: ConfigScopeSchema, path: z69.string() }),
+        z70.object({ key: z70.string(), scope: ConfigScopeSchema, path: z70.string() }),
         (input) => this.unsetConfig(input)
       ),
       this.descriptor(
@@ -12871,7 +12996,7 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "commit"],
         GitCommitInputSchema,
-        z69.object({ sha: z69.string(), message: z69.string(), amended: z69.boolean() }),
+        z70.object({ sha: z70.string(), message: z70.string(), amended: z70.boolean() }),
         (input) => this.commit(input)
       ),
       this.descriptor(
@@ -12880,10 +13005,10 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "checkout"],
         GitCheckoutInputSchema,
-        z69.object({
-          branch: z69.string(),
-          from: z69.string().nullable(),
-          renamedFrom: z69.string().nullable()
+        z70.object({
+          branch: z70.string(),
+          from: z70.string().nullable(),
+          renamedFrom: z70.string().nullable()
         }),
         (input) => this.checkout(input)
       ),
@@ -12893,7 +13018,7 @@ var DefaultGitConfigOperations = class {
         ["write", "network", "process"],
         ["git", "push"],
         GitPushInputSchema,
-        z69.object({ branch: z69.string(), remote: z69.string(), setUpstream: z69.boolean() }),
+        z70.object({ branch: z70.string(), remote: z70.string(), setUpstream: z70.boolean() }),
         (input) => this.push(input)
       ),
       this.descriptor(
@@ -12902,12 +13027,12 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "merge"],
         GitMergeInputSchema,
-        z69.object({
-          ref: z69.string().nullable(),
-          sha: z69.string(),
-          fastForward: z69.boolean(),
-          upToDate: z69.boolean(),
-          continued: z69.boolean()
+        z70.object({
+          ref: z70.string().nullable(),
+          sha: z70.string(),
+          fastForward: z70.boolean(),
+          upToDate: z70.boolean(),
+          continued: z70.boolean()
         }),
         (input) => this.merge(input)
       ),
@@ -12926,7 +13051,7 @@ var DefaultGitConfigOperations = class {
         ["read", "process"],
         ["branch-name"],
         BranchNameInputSchema,
-        z69.object({ branch: z69.string() }),
+        z70.object({ branch: z70.string() }),
         (input) => ({
           branch: branchNamer.name({
             type: input.type,
@@ -12974,11 +13099,11 @@ var DefaultGitConfigOperations = class {
         `Configuration scope "${scope}" is not allowed by launch policy`
       );
     const path = this.props.configStore.pathFor(scope);
-    const absolutePath = isAbsolute8(path) ? path : resolve11(this.props.cwd, path);
+    const absolutePath = isAbsolute8(path) ? path : resolve12(this.props.cwd, path);
     this.rejectDanglingSymlinks(absolutePath);
-    let existingPath = existsSync10(absolutePath) ? absolutePath : dirname13(absolutePath);
+    let existingPath = existsSync10(absolutePath) ? absolutePath : dirname14(absolutePath);
     while (!existsSync10(existingPath)) {
-      const parent = dirname13(existingPath);
+      const parent = dirname14(existingPath);
       if (parent === existingPath)
         throw new LaunchConfigOperationDeniedError(
           `Configuration path has no existing parent: ${path}`
@@ -12986,7 +13111,7 @@ var DefaultGitConfigOperations = class {
       existingPath = parent;
     }
     const resolvedExistingPath = realpathSync8(existingPath);
-    const target = existsSync10(absolutePath) ? resolvedExistingPath : resolve11(resolvedExistingPath, relative6(existingPath, absolutePath));
+    const target = existsSync10(absolutePath) ? resolvedExistingPath : resolve12(resolvedExistingPath, relative6(existingPath, absolutePath));
     if (!this.allowedRoots.some((root) => {
       const rel = relative6(root, target);
       return rel === "" || !rel.startsWith("..") && !isAbsolute8(rel);
@@ -13000,7 +13125,7 @@ var DefaultGitConfigOperations = class {
     const root = parse(path).root;
     let current = root;
     for (const part of path.slice(root.length).split(sep3).filter(Boolean)) {
-      current = join13(current, part);
+      current = join14(current, part);
       try {
         if (!lstatSync2(current).isSymbolicLink()) continue;
       } catch {
@@ -13084,16 +13209,16 @@ var DefaultGitConfigOperations = class {
 };
 
 // src/flight-rules/flight-rules.schema.ts
-var FlightRulesPropsSchema = z70.object({
-  cwd: z70.string().optional().describe("Directory used for config discovery; defaults to process.cwd()"),
-  env: z70.record(z70.string(), z70.string().optional()).optional().describe("Live environment record; defaults to process.env"),
-  configPath: z70.string().optional().describe("Explicit config file, taking precedence over FLIGHT_RULES_CONFIG and discovery"),
+var FlightRulesPropsSchema = z71.object({
+  cwd: z71.string().optional().describe("Directory used for config discovery; defaults to process.cwd()"),
+  env: z71.record(z71.string(), z71.string().optional()).optional().describe("Live environment record; defaults to process.env"),
+  configPath: z71.string().optional().describe("Explicit config file, taking precedence over FLIGHT_RULES_CONFIG and discovery"),
   host: NativeHostSchema.optional().describe(
     "Explicit configuration host; otherwise FLIGHT_RULES_HOST, the native package host, or Claude for compatibility"
   ),
-  configWritePolicy: z70.object({
-    scopes: z70.array(ConfigScopeSchema).optional(),
-    roots: z70.array(z70.string().min(1)).optional()
+  configWritePolicy: z71.object({
+    scopes: z71.array(ConfigScopeSchema).optional(),
+    roots: z71.array(z71.string().min(1)).optional()
   }).strict().optional()
 });
 
@@ -13113,7 +13238,7 @@ var DefaultFlightRules = class {
       ...props,
       env: props.env === void 0 ? void 0 : { ...props.env }
     });
-    this.cwd = resolve12(parsed.cwd ?? process.cwd());
+    this.cwd = resolve13(parsed.cwd ?? process.cwd());
     this.env = props.env ?? process.env;
     this.launchEnv = { ...props.env ?? process.env };
     this.gitEnv = { ...props.env ?? process.env };
@@ -13261,14 +13386,14 @@ var DefaultFlightRules = class {
 
 // src/sdk/instruction-catalog-core.ts
 import { existsSync as existsSync11, readFileSync as readFileSync14, readdirSync as readdirSync5, realpathSync as realpathSync9, statSync as statSync8 } from "node:fs";
-import { basename as basename6, dirname as dirname14, isAbsolute as isAbsolute9, join as join15, relative as relative7, resolve as resolve13, sep as sep4 } from "node:path";
+import { basename as basename6, dirname as dirname15, isAbsolute as isAbsolute9, join as join16, relative as relative7, resolve as resolve14, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-import { z as z72 } from "zod";
+import { z as z73 } from "zod";
 
 // src/agents/agent-registry/agent-registry.ts
 import { readFileSync as readFileSync13, readdirSync as readdirSync4 } from "node:fs";
-import { basename as basename5, join as join14 } from "node:path";
-import { z as z71 } from "zod";
+import { basename as basename5, join as join15 } from "node:path";
+import { z as z72 } from "zod";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 import { parse as parseYaml5 } from "yaml";
@@ -13292,21 +13417,21 @@ var agentFrontmatterParser = new YamlAgentFrontmatterParser();
 
 // src/agents/agent-registry/agent-registry.ts
 var AgentNameSchema = AgentFrontmatterSchema.shape.name;
-var AgentVariantSchema = z71.strictObject({
+var AgentVariantSchema = z72.strictObject({
   name: AgentNameSchema,
   extends: AgentNameSchema,
   description: AgentFrontmatterSchema.shape.description,
   model: ModelTierSchema,
-  modelReason: z71.string().trim().min(1).optional()
+  modelReason: z72.string().trim().min(1).optional()
 });
-var AgentVariantsSchema = z71.array(AgentVariantSchema);
+var AgentVariantsSchema = z72.array(AgentVariantSchema);
 var InvalidAgentDefinitionError = class extends Error {
   name = "InvalidAgentDefinitionError";
 };
 var FileAgentRegistry = class {
   load(directory) {
     const agents = readdirSync4(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync13(join14(directory, entry.name), "utf8");
+      const markdown = readFileSync13(join15(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename5(entry.name, ".md") || body.trim() === "") {
@@ -13316,7 +13441,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync13(join14(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync13(join15(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -13338,11 +13463,11 @@ var FileAgentRegistry = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-var CatalogPropsSchema = z72.strictObject({
-  moduleUrl: z72.string().min(1),
-  env: z72.record(z72.string(), z72.string().optional())
+var CatalogPropsSchema = z73.strictObject({
+  moduleUrl: z73.string().min(1),
+  env: z73.record(z73.string(), z73.string().optional())
 });
-var ResourceNameSchema = z72.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+var ResourceNameSchema = z73.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 var UnknownInstructionError = class extends Error {
   name = "UnknownInstructionError";
 };
@@ -13357,13 +13482,13 @@ var ModulePackageHomeLocator = class {
     const parsed = CatalogPropsSchema.parse({ ...props, env: { ...props.env } });
     const override = parsed.env["FLIGHT_RULES_HOME"]?.trim();
     if (override) return override;
-    const moduleDirectory = dirname14(fileURLToPath4(parsed.moduleUrl));
-    if (basename6(moduleDirectory) === "sdk") return resolve13(moduleDirectory, "../..");
-    const bindingParent = dirname14(moduleDirectory);
-    if (basename6(bindingParent) === "sdk" && basename6(dirname14(bindingParent)) === "src") {
-      return resolve13(moduleDirectory, "../../..");
+    const moduleDirectory = dirname15(fileURLToPath4(parsed.moduleUrl));
+    if (basename6(moduleDirectory) === "sdk") return resolve14(moduleDirectory, "../..");
+    const bindingParent = dirname15(moduleDirectory);
+    if (basename6(bindingParent) === "sdk" && basename6(dirname15(bindingParent)) === "src") {
+      return resolve14(moduleDirectory, "../../..");
     }
-    return resolve13(moduleDirectory, "..");
+    return resolve14(moduleDirectory, "..");
   }
 };
 var packageHomeLocator = new ModulePackageHomeLocator();
@@ -13380,18 +13505,18 @@ var FileInstructionCatalog = class {
       "agents",
       "resources/agents"
     ]);
-    this.safePath(join15(this.agentDir, "variants.json"), this.agentDir);
+    this.safePath(join16(this.agentDir, "variants.json"), this.agentDir);
     this.agents = new Map(
       new FileAgentRegistry().load(this.agentDir).map((agent) => [agent.frontmatter.name, agent])
     );
   }
   listSkills() {
-    return readdirSync5(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join15(entry.parentPath, entry.name)).split(sep4)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync5(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join16(entry.parentPath, entry.name)).split(sep4)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
     if (!parsed.success) throw new UnsafeInstructionPathError(`Invalid skill name: ${name}`);
-    const path = join15(this.skillDir, parsed.data, "SKILL.md");
+    const path = join16(this.skillDir, parsed.data, "SKILL.md");
     return {
       name: parsed.data,
       path: this.safePath(path, this.skillDir),
@@ -13416,7 +13541,7 @@ var FileInstructionCatalog = class {
     }
     const installationRoot = realpathSync9(home);
     for (const candidate of candidates) {
-      const path = resolve13(installationRoot, candidate);
+      const path = resolve14(installationRoot, candidate);
       if (!existsSync11(path) || !statSync8(path).isDirectory()) continue;
       const realPath = realpathSync9(path);
       const relativePath = relative7(installationRoot, realPath);
@@ -13444,20 +13569,20 @@ var FileInstructionCatalog = class {
 };
 
 // src/mcp/mcp-server.ts
-var McpLaunchPropsSchema = z73.strictObject({
-  cwd: z73.string().min(1),
-  env: z73.record(z73.string(), z73.string().optional()),
-  allowedOperationIds: z73.array(z73.string()).default([]),
-  allowedEffects: z73.array(z73.enum(["read", "write", "network", "process"])).default(["read", "process", "network"]),
-  allowedConfigScopes: z73.array(z73.enum(configScopes)).default([]),
+var McpLaunchPropsSchema = z74.strictObject({
+  cwd: z74.string().min(1),
+  env: z74.record(z74.string(), z74.string().optional()),
+  allowedOperationIds: z74.array(z74.string()).default([]),
+  allowedEffects: z74.array(z74.enum(["read", "write", "network", "process"])).default(["read", "process", "network"]),
+  allowedConfigScopes: z74.array(z74.enum(configScopes)).default([]),
   ...ReviewOperationsLaunchPropsSchema.pick({
     trustedRef: true,
     owners: true,
     requireMapping: true
   }).shape
 });
-var resourceId = z73.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-var LaunchBoundQaFileSystemPropsSchema = z73.object({ root: z73.string().min(1) });
+var resourceId = z74.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+var LaunchBoundQaFileSystemPropsSchema = z74.object({ root: z74.string().min(1) });
 var LaunchCheckoutChangedError = class extends Error {
   name = "LaunchCheckoutChangedError";
 };
@@ -13483,10 +13608,10 @@ var LaunchBoundQaFileSystem = class {
     return readFileSync15(path, "utf8");
   }
   isInsideLaunch(path) {
-    const absolute = resolve14(path);
+    const absolute = resolve15(path);
     let existing = absolute;
     while (!existsSync12(existing)) {
-      const parent = dirname15(existing);
+      const parent = dirname16(existing);
       if (parent === existing) return false;
       existing = parent;
     }
@@ -13529,7 +13654,7 @@ var FlightRulesMcpServer = class {
     const server = new McpServer({ name: "flight-rules", version: "1.0.0" });
     for (const operation of registry.list()) {
       const descriptor = this.findOperation(operation.id);
-      if (!(descriptor.inputSchema instanceof z73.ZodObject)) {
+      if (!(descriptor.inputSchema instanceof z74.ZodObject)) {
         throw new Error(`MCP operation input must be an object schema: ${operation.id}`);
       }
       server.registerTool(
@@ -13685,11 +13810,11 @@ var FlightRulesMcpServer = class {
   }
   validateLocalPaths(id, input) {
     if (id !== "qa-instructions") return;
-    const parsedInput = z73.object({ from: z73.string().optional() }).safeParse(input);
+    const parsedInput = z74.object({ from: z74.string().optional() }).safeParse(input);
     if (!parsedInput.success) return;
     const from = parsedInput.data.from;
     if (typeof from !== "string") return;
-    const candidate = isAbsolute10(from) ? from : resolve14(this.cwd, from);
+    const candidate = isAbsolute10(from) ? from : resolve15(this.cwd, from);
     if (!existsSync12(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
     const realPath = realpathSync10(candidate);
     const relativePath = relative8(this.cwd, realPath);
@@ -13703,10 +13828,10 @@ var FlightRulesMcpServer = class {
 
 // src/mcp/stdio.ts
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { z as z74 } from "zod";
+import { z as z75 } from "zod";
 var StdioLaunchPropsSchema = McpLaunchPropsSchema.extend({
-  cwd: z74.string().min(1).default(process.cwd()),
-  env: z74.record(z74.string(), z74.string().optional()).default(() => ({ ...process.env }))
+  cwd: z75.string().min(1).default(process.cwd()),
+  env: z75.record(z75.string(), z75.string().optional()).default(() => ({ ...process.env }))
 });
 var StdioFlightRulesMcpTransport = class {
   launch;
