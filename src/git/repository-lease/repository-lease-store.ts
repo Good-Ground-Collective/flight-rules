@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { GitCommonDirReader } from "../../git/common-dir-reader/git-common-dir-reader.js";
@@ -88,6 +88,18 @@ export class RepositoryLeaseStore {
     return this.parse(this.readText(this.fileFor(cwd, key)));
   }
 
+  /** Every scope lease file in the repository, without creating the lease folder; a repository with none costs one failed directory read. */
+  listScopes(cwd: string): RepositoryLease[] {
+    const commonDir = this.commonDirs.find(cwd);
+    if (commonDir === undefined) return [];
+
+    const folder = join(commonDir, "flight-rules", "leases");
+    return this.scopeFileNames(folder).flatMap((name) => {
+      const lease = this.parse(this.readText(join(folder, name)));
+      return lease === undefined || lease.kind !== "scope" ? [] : [lease];
+    });
+  }
+
   isLive(lease: RepositoryLease): boolean {
     const remaining = Date.parse(lease.expiresAt) - Date.now();
     return remaining > 0 && remaining <= repositoryLeaseMaxLifetimeMs;
@@ -95,6 +107,14 @@ export class RepositoryLeaseStore {
 
   isHeldBy(lease: RepositoryLease, holder: LeaseHolder): boolean {
     return lease.holder.sessionId === holder.sessionId && lease.holder.harness === holder.harness && lease.holder.host === holder.host;
+  }
+
+  private scopeFileNames(folder: string): string[] {
+    try {
+      return readdirSync(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
+    } catch {
+      return [];
+    }
   }
 
   private claim(file: string, key: LeaseKey, holder: LeaseHolder, ttlMs: number): LeaseAcquisition | undefined {

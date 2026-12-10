@@ -8,6 +8,7 @@ import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 const ToolCallPayloadSchema = z.looseObject({
   hook_event_name: z.enum(["PostToolUse", "PostToolUseFailure"]),
   session_id: z.string().min(1),
+  cwd: z.string().min(1).optional(),
 });
 
 const MissionLeaseHeartbeatPropsSchema = z.object({
@@ -18,12 +19,14 @@ const MissionLeaseHeartbeatPropsSchema = z.object({
 export type MissionLeaseHeartbeatProps = z.input<typeof MissionLeaseHeartbeatPropsSchema>;
 
 /**
- * Keeps a running mission's scope lease alive from the session's tool calls.
- * A session without a mission marker does no lease work. The lease is renewed
- * at most every 30 seconds, and a sub-agent's tool call carries its parent's
- * session id, so a parent waiting on a long ticket keeps its lease. It never
- * throws. The lease lives in the repository the mission was started in, never
- * in whichever repository a tool call happened to run.
+ * Keeps every scope lease a session holds alive from its tool calls, whether
+ * the session started a mission or took the lease with `mission lease acquire`.
+ * Each lease is renewed at most every 30 seconds, and a sub-agent's tool call
+ * carries its parent's session id, so a parent waiting on a long ticket keeps
+ * its leases. A session that holds none costs one directory read. It never
+ * throws. A session with a mission marker renews in the repository the mission
+ * was started in, never in whichever repository a tool call happened to run;
+ * one without a marker renews in the repository its tool call ran in.
  */
 export class MissionLeaseHeartbeat {
   private readonly markers: MissionMarkerStore;
@@ -51,15 +54,14 @@ export class MissionLeaseHeartbeat {
 
     const sessionId = parsed.data.session_id;
     const marker = this.markers.read(harness, sessionId);
-    if (marker === undefined) return;
+    const cwd = marker?.repositoryRoot ?? parsed.data.cwd;
+    if (cwd === undefined) return;
 
-    const cwd = marker.repositoryRoot;
-    const key = { kind: "scope", scope: marker.scope, id: marker.id } as const;
     const holder = this.holders.forSession(harness, sessionId);
-    const lease = this.leases.read(cwd, key);
-    if (lease === undefined || !this.leases.isHeldBy(lease, holder)) return;
-    if (Date.now() - Date.parse(lease.renewedAt) < scopeLeaseHeartbeatIntervalMs) return;
-
-    this.leases.renew(cwd, key, holder, scopeLeaseTtlMs);
+    for (const lease of this.leases.listScopes(cwd)) {
+      if (lease.scope === undefined || lease.id === undefined || !this.leases.isHeldBy(lease, holder)) continue;
+      if (Date.now() - Date.parse(lease.renewedAt) < scopeLeaseHeartbeatIntervalMs) continue;
+      this.leases.renew(cwd, { kind: "scope", scope: lease.scope, id: lease.id }, holder, scopeLeaseTtlMs);
+    }
   }
 }

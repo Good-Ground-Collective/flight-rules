@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -485,6 +485,79 @@ describe("createMissionCommand", () => {
       expect(started["leaseNote"]).toBeUndefined();
       const resumed = await run(["start", "epic", "352", "--resume", "--session", "session-9"]);
       expect(resumed["lease"]).toEqual(expect.objectContaining({ sessionId: "session-9" }));
+    });
+  });
+
+  describe("mission lease", () => {
+    it("acquires the scope lease without writing a run or a marker, and the holder can acquire again", async () => {
+      const { run, runs, world, repository } = setup();
+
+      const acquired = await run(["lease", "acquire", "epic", "352"]);
+      expect(acquired).toMatchObject({ action: "acquired", scope: "epic", id: "352", lease: { sessionId: "session-1", harness: "claude-code" } });
+      expect(runs.read({ repositoryRoot: new GitRepositoryRootFinder().findMain(repository) ?? "", scope: "epic", id: "352" })).toBeUndefined();
+      expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await expect(run(["start", "epic", "352"])).rejects.toThrow(MissionRunError);
+    });
+
+    it("refuses while another live session holds it, naming the holder", async () => {
+      const { run, world } = setup();
+      const held = await run(["lease", "acquire", "epic", "352"]);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await expect(run(["lease", "acquire", "epic", "352"])).rejects.toThrow(`session session-1 (harness claude-code, host ${(held["lease"] as { host: string }).host})`);
+    });
+
+    it("refuses without a session id and leaves no lease behind", async () => {
+      const { run, world } = setup();
+      world.env = {};
+      await expect(run(["lease", "acquire", "epic", "352"])).rejects.toThrow(/no session id.*CLAUDE_CODE_SESSION_ID/);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+    });
+
+    it("refuses to release without a session id and leaves the lease file unchanged", async () => {
+      const { run, world, repository } = setup();
+      await run(["lease", "acquire", "epic", "352"]);
+      const file = join(repository, ".git", "flight-rules", "leases", readdirSync(join(repository, ".git", "flight-rules", "leases"))[0] ?? "");
+      const before = readFileSync(file, "utf8");
+
+      world.env = {};
+      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(MissionRunError);
+      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(/no session id.*CLAUDE_CODE_SESSION_ID/);
+
+      expect(existsSync(file)).toBe(true);
+      expect(readFileSync(file, "utf8")).toBe(before);
+    });
+
+    it("takes the holder from --session ahead of the environment, so a lease taken with it is released with it", async () => {
+      const { run, world } = setup();
+      world.env = {};
+
+      const acquired = await run(["lease", "acquire", "epic", "352", "--session", "session-9"]);
+      expect(acquired).toMatchObject({ action: "acquired", lease: { sessionId: "session-9" } });
+      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(/no session id/);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "not held", scope: "epic", id: "352" });
+      expect(await run(["lease", "release", "epic", "352", "--session", "session-9"])).toEqual({ action: "released", scope: "epic", id: "352" });
+      expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+    });
+
+    it("releases only a lease this session holds and says what it did", async () => {
+      const { run, world } = setup();
+      await run(["lease", "acquire", "epic", "352"]);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "not held", scope: "epic", id: "352" });
+      await expect(run(["lease", "acquire", "epic", "352"])).rejects.toThrow(MissionRunError);
+
+      world.env = { CLAUDE_CODE_SESSION_ID: "session-1" };
+      expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "released", scope: "epic", id: "352" });
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
     });
   });
 });

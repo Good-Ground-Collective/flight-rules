@@ -53,10 +53,13 @@ const MissionCommandLocalPropsSchema = z.object({
 });
 export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSchema>;
 
+const leaseNeedsSessionReason = "no session id, so a lease would be held as a shared `unknown` holder; run this from a Claude Code or Codex session, or set CLAUDE_CODE_SESSION_ID or CODEX_SESSION_ID";
 const noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 
 const LoginSchema = z.string().regex(/^\S{1,100}$/);
 const TicketIdSchema = z.string().regex(/^\S{1,64}$/);
+
+type ScopeKey = Pick<MissionRunKey, "scope" | "id">;
 
 interface StartOptions {
   trust: string[];
@@ -77,7 +80,10 @@ interface StartOptions {
  * the session's marker, so a skill never handles a session id. `mission start`
  * also takes the scope's lease, which another live session holding it refuses,
  * and `mission stop` releases it, then sweeps the mission's worktrees and
- * reports what the sweep did.
+ * reports what the sweep did. `mission lease acquire` and `mission lease
+ * release` take and release the same scope lease for the calling session
+ * without a run or a session marker, for a skill that drains a scope within one
+ * turn and must not keep the session going past it.
  */
 export function createMissionCommand(
   getTracker: () => TaskTracker,
@@ -117,15 +123,25 @@ export function createMissionCommand(
     if (list.length > limit) throw new MissionRunError(`at most ${limit} values for ${label}`);
     return list;
   };
-  const scopeLease = (key: MissionRunKey) => ({ kind: "scope", scope: key.scope, id: key.id }) as const;
-  const startHolder = (flag: string | undefined): LeaseHolder => {
+  const scopeLease = (key: ScopeKey) => ({ kind: "scope", scope: key.scope, id: key.id }) as const;
+  const sessionHolder = (flag: string | undefined): LeaseHolder | undefined => {
     const session = local.session.resolve({ flag, env: { ...local.env } });
-    if (session === undefined) {
-      throw new MissionRunError("no session id; run `mission start` from a Claude Code or Codex session, or pass `--session <id>`");
-    }
+    if (session === undefined) return undefined;
     return holders.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
   };
-  const acquireScopeLease = (key: MissionRunKey, holder: LeaseHolder): RepositoryLease => {
+  const startHolder = (flag: string | undefined): LeaseHolder => {
+    const holder = sessionHolder(flag);
+    if (holder === undefined) {
+      throw new MissionRunError("no session id; run `mission start` from a Claude Code or Codex session, or pass `--session <id>`");
+    }
+    return holder;
+  };
+  const leaseVerbHolder = (flag: string | undefined): LeaseHolder => {
+    const holder = sessionHolder(flag);
+    if (holder === undefined) throw new MissionRunError(leaseNeedsSessionReason);
+    return holder;
+  };
+  const acquireScopeLease = (key: ScopeKey, holder: LeaseHolder): RepositoryLease => {
     const result = local.leases.acquire(local.cwd(), scopeLease(key), holder, scopeLeaseTtlMs);
     if (!result.acquired) {
       throw new MissionRunError(
@@ -135,10 +151,8 @@ export function createMissionCommand(
     return result.lease;
   };
   const leaseReport = (lease: RepositoryLease) => ({ lease: { ...lease.holder, expiresAt: lease.expiresAt } });
-  const stopHolder = (flag: string | undefined): LeaseHolder => (flag === undefined ? holders.fromEnvironment(local.env).holder : startHolder(flag));
-  const releaseScopeLease = (key: MissionRunKey, holder: LeaseHolder): void => {
-    local.leases.release(local.cwd(), scopeLease(key), holder);
-  };
+  const stopHolder = (flag: string | undefined): LeaseHolder => sessionHolder(flag) ?? holders.fromEnvironment(local.env).holder;
+  const releaseScopeLease = (key: ScopeKey, holder: LeaseHolder): boolean => local.leases.release(local.cwd(), scopeLease(key), holder);
   const sweepWorktrees = async (key: MissionRunKey, holder: LeaseHolder): Promise<Record<string, unknown>> => {
     try {
       const sweeper = new RegistryWorktreeSweeper({
@@ -289,6 +303,38 @@ export function createMissionCommand(
       }
       const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
       process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");
+    });
+
+  const lease = mission.command("lease").description("take or release a scope's lease for this session without starting a mission run or arming the session's mission marker");
+
+  lease
+    .command("acquire")
+    .description("take the scope's lease for this session, or renew it when this session already holds it; refused while another live session holds it")
+    .addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options))
+    .argument("<id>", "the epic or initiative id")
+    .option("--session <id>", "host session id that holds the lease; defaults to the host's environment")
+    .exitOverride()
+    .action((scope: MissionScope, id: string, opts: { session?: string }) => {
+      const key = { scope, id: missionId(id) };
+      const holder = leaseVerbHolder(opts.session);
+
+      const acquired = acquireScopeLease(key, holder);
+      process.stdout.write(JSON.stringify({ action: "acquired", scope, id: key.id, ...leaseReport(acquired) }) + "\n");
+    });
+
+  lease
+    .command("release")
+    .description("release the scope's lease when this session holds it; a lease another session holds is left alone")
+    .addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options))
+    .argument("<id>", "the epic or initiative id")
+    .option("--session <id>", "host session id that holds the lease; defaults to the host's environment")
+    .exitOverride()
+    .action((scope: MissionScope, id: string, opts: { session?: string }) => {
+      const key = { scope, id: missionId(id) };
+      const holder = leaseVerbHolder(opts.session);
+
+      const released = releaseScopeLease(key, holder);
+      process.stdout.write(JSON.stringify({ action: released ? "released" : "not held", scope, id: key.id }) + "\n");
     });
 
   return mission;
