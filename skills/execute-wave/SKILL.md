@@ -195,7 +195,7 @@ while you drain it, and `worktree prune` never sweeps your worktrees. When anoth
 holds it, the command refuses and names the holder: stop, report that holder, and dispatch
 nothing. It does not start a mission, so no mission marker is written and the session still
 ends at the wave boundary. Release it with `flight-rules mission lease release <scope> <id>`
-on every exit path from here on (see step 7), after every ticket subagent has returned.
+on every exit path from here on (see step 8), after every ticket subagent has returned.
 
 Drain `waves[0]` in order, with at most `maxTicketsInFlight` ticket subagents running at
 once:
@@ -255,7 +255,14 @@ It commits uncommitted work, untracked files included, by explicit path to a loc
 
 This preserves the invariant that actually matters: **unverified work never reaches a PR.** The other tickets keep running, because each has its own worktree and a parked one cannot dirty them.
 
-**Release the lease on every exit path.** Whether the wave drained, a ticket parked, the run
+**Halt the whole run** — don't park — when the environment itself becomes
+untrustworthy: `flight-rules check` starts failing, a cycle appears, or the main
+checkout is dirty from something you didn't cause. Let running subagents finish or sweep their worktrees first. Continuing would compound a problem you
+can't see the shape of.
+
+### 8. Release the lease and confirm the end state
+
+**Release the lease on every exit path.** Every path reaches this step: whether the wave drained, a ticket parked, the run
 halted or an error stopped it, wait until every running ticket subagent has returned (or been
 stopped and its worktree swept), then run:
 
@@ -265,16 +272,9 @@ flight-rules mission lease release <scope> <id>
 
 Never release while a ticket subagent is still running: the lease is what keeps `worktree
 prune` and other sessions off its worktree. A lease you fail to release locks the scope for
-its 10-minute TTL. Steps 8 to 10 run after the release.
+its 10-minute TTL. Steps 9 and 10 run after the release.
 
-**Halt the whole run** — don't park — when the environment itself becomes
-untrustworthy: `flight-rules check` starts failing, a cycle appears, or the main
-checkout is dirty from something you didn't cause. Let running subagents finish or sweep their worktrees first. Continuing would compound a problem you
-can't see the shape of.
-
-### 8. Confirm the end state
-
-When the wave is drained, confirm with read-only commands that the main checkout is clean and still on the
+Then, when the wave is drained, confirm with read-only commands that the main checkout is clean and still on the
 base branch recorded in step 2 (`git status --porcelain` is empty), and that `flight-rules worktree list` shows no worktree left for this wave. Never check the base branch out to fix this; report it instead. The main checkout never left the base branch, because every ticket's branch lived in its own worktree.
 
 ### 9. Review hand-off
@@ -352,7 +352,7 @@ Give the user, in this order:
 - **`repo` missing from config** → settle it now, before the first ticket. Confirm the value with the user and write it into the config file.
 - **Nothing startable** → not an error. Report which of the three causes applies. When everything in wave 0 is in-review, run the review hand-off (step 9) first, then stop.
 - **A ticket parks** → record it, sweep its worktree per step 7, continue with the other tickets.
-- **Context is running short mid-wave** → stop dispatching, let the running ticket subagents finish, release the lease, and report exactly which tickets were not attempted so the user can re-invoke for the remainder. Confirm the end state in step 8.
+- **Context is running short mid-wave** → stop dispatching, let the running ticket subagents finish, release the lease (step 8), and report exactly which tickets were not attempted so the user can re-invoke for the remainder.
 
 ## What Good Looks Like
 
