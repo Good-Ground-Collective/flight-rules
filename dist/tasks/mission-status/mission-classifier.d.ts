@@ -41,6 +41,8 @@ export interface MissionClassifierInput {
     prSignals?: PullRequestSignalsState;
     /** The stored go-ahead and settled items of this mission in this checkout, when one was started. */
     run?: MissionRun | null;
+    /** Most tickets in flight at once, building and in review together; defaults to 3. */
+    maxTicketsInFlight?: number | undefined;
 }
 /**
  * Puts every ticket of a mission in exactly one bucket with one action and coded reasons.
@@ -55,6 +57,12 @@ export declare class MissionClassifier {
      * items `next` does not exclude, then excluded ones, so a truncated bucket never hides work `next` names.
      */
     private truncate;
+    /**
+     * Keeps at most `cap` tickets in flight: a ticket is in flight when it is open and has an open pull request,
+     * or is in progress or in review without one. Startable tickets beyond the free slots stop with `wip-limit`,
+     * the earliest wave and id first, subset tickets before the rest, and starts a settled entry would hold last.
+     */
+    private applyWorkInProgressCap;
     /** A settled item holds while its ticket reports the action and pull request head it was settled at. */
     private runView;
     private decide;

@@ -8,8 +8,8 @@ export type MissionRunStoreProps = z.input<typeof MissionRunStorePropsSchema>;
 /**
  * Keeps one JSON file per started mission under
  * `$XDG_STATE_HOME/flight-rules/missions/runs/` (default
- * `~/.local/state/flight-rules/missions/runs/`), keyed by the checkout's git
- * top level, the scope and the id. Another person has another state folder,
+ * `~/.local/state/flight-rules/missions/runs/`), keyed by the main checkout's
+ * git top level, the scope and the id. Another person has another state folder,
  * and another checkout has another top level, so a lookup never returns their
  * run. A file whose recorded key differs from the one asked for is ignored.
  */
@@ -21,8 +21,6 @@ export declare class MissionRunStore {
     read(key: MissionRunKey): MissionRun | undefined;
     write(run: MissionRun): void;
     remove(key: MissionRunKey): void;
-    /** Removes every run stored for one checkout and returns the keys it removed; a malformed file is left alone. */
-    removeCheckout(repositoryRoot: string): MissionRunKey[];
     private readFile;
     private pathFor;
 }

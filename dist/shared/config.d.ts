@@ -12,6 +12,7 @@ export declare const ConfigSchema: z.ZodObject<{
     confluenceSpaceKey: z.ZodOptional<z.ZodString>;
     inProgressStatus: z.ZodOptional<z.ZodString>;
     inReviewStatus: z.ZodOptional<z.ZodString>;
+    maxTicketsInFlight: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
     defaultLabels: z.ZodDefault<z.ZodArray<z.ZodString>>;
     rfcStorage: z.ZodDefault<z.ZodEnum<{
         local: "local";

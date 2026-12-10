@@ -4,6 +4,8 @@ import type { PullRequestHost } from "../../../pr/pull-request-host/pull-request
 import type { Config } from "../../../shared/config.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
+import { MissionMarkerStore } from "../../../hooks/mission-marker/mission-marker-store.js";
+import { type HostSession } from "../../../session-mailbox/host-session/host-session.js";
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 export declare class InvalidMissionIdError extends Error {
@@ -18,6 +20,9 @@ export declare class MissionRunError extends Error {
 declare const MissionCommandLocalPropsSchema: z.ZodObject<{
     runs: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
     repositoryRoots: z.ZodDefault<z.ZodInstanceOf<GitRepositoryRootFinder>>;
+    markers: z.ZodDefault<z.ZodInstanceOf<MissionMarkerStore>>;
+    session: z.ZodDefault<z.ZodCustom<HostSession, HostSession>>;
+    env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
     cwd: z.ZodDefault<z.ZodCustom<() => string, () => string>>;
     now: z.ZodDefault<z.ZodCustom<() => Date, () => Date>>;
 }, z.core.$strip>;
@@ -32,5 +37,5 @@ export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSc
  * `mission start` and `mission stop` in the shell payload and records or clears
  * the session's marker, so a skill never handles a session id.
  */
-export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
+export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
 export {};

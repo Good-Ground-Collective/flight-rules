@@ -14,6 +14,8 @@ export declare const missionWarningLimit = 50;
 export declare const missionWarningLength = 500;
 /** Most dependency cycles a status lists. */
 export declare const missionCycleLimit = 50;
+/** Tickets in flight at once, building and in review together, when config sets no `maxTicketsInFlight`. */
+export declare const missionMaxTicketsInFlightDefault = 3;
 /** Highest wave an item reports. */
 export declare const missionWaveLimit = 1000;
 export declare const MissionActionSchema: z.ZodEnum<{
@@ -51,6 +53,7 @@ export declare const MissionReasonCodeSchema: z.ZodEnum<{
     "epic-not-in-flight": "epic-not-in-flight";
     "waiting-on-blocker": "waiting-on-blocker";
     "merged-pending-close": "merged-pending-close";
+    "wip-limit": "wip-limit";
 }>;
 /** Most review logins a go-ahead trusts. */
 export declare const missionTrustedLoginLimit = 50;
@@ -142,6 +145,7 @@ export declare const MissionItemSchema: z.ZodObject<{
             "epic-not-in-flight": "epic-not-in-flight";
             "waiting-on-blocker": "waiting-on-blocker";
             "merged-pending-close": "merged-pending-close";
+            "wip-limit": "wip-limit";
         }>;
         detail: z.ZodString;
     }, z.core.$strip>>;
@@ -268,6 +272,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "epic-not-in-flight": "epic-not-in-flight";
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
+                "wip-limit": "wip-limit";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -337,6 +342,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "epic-not-in-flight": "epic-not-in-flight";
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
+                "wip-limit": "wip-limit";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -406,6 +412,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "epic-not-in-flight": "epic-not-in-flight";
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
+                "wip-limit": "wip-limit";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -475,6 +482,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "epic-not-in-flight": "epic-not-in-flight";
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
+                "wip-limit": "wip-limit";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -544,6 +552,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "epic-not-in-flight": "epic-not-in-flight";
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
+                "wip-limit": "wip-limit";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -613,6 +622,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "epic-not-in-flight": "epic-not-in-flight";
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
+                "wip-limit": "wip-limit";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;

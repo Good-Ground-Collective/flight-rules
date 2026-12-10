@@ -31351,20 +31351,85 @@ var LineScan = class {
     }
     return -1;
   }
-  /** How many times `literal` occurs, not overlapping. With `wordEnd`, the character after it must not continue a word. */
-  count(text6, literal2, wordEnd = false) {
-    let found = 0;
-    let index2 = 0;
-    while (index2 + literal2.length <= text6.length) {
-      const end = index2 + literal2.length;
-      if (this.literalAt(text6, index2, literal2) && !(wordEnd && /\w/.test(this.at(text6, end)))) {
-        found += 1;
-        index2 = end;
-      } else {
-        index2 += 1;
-      }
+  /** Whether a `<details` opening tag starts at `index`: any letter case, then the end of the text, `>` or whitespace. `<details/>` and `<details-x>` are not opening tags. */
+  opensDetails(text6, index2) {
+    if (!this.literalAt(text6, index2, "<details", true))
+      return false;
+    const after = this.at(text6, index2 + "<details".length);
+    return after === "" || after === ">" || /\s/.test(after);
+  }
+  /** Whether a `</details>` closing tag starts at `index`, in any letter case. */
+  closesDetails(text6, index2) {
+    return this.literalAt(text6, index2, "</details>", true);
+  }
+  /** The index of the last `</details>` closing tag, in any letter case, or -1. */
+  lastClosingDetails(text6) {
+    for (let index2 = text6.length - 1; index2 >= 0; index2 -= 1) {
+      if (this.closesDetails(text6, index2))
+        return index2;
     }
-    return found;
+    return -1;
+  }
+  /** For each backtick run in the line from `from` that opens a code span, the index just past the run that closes it, keyed by the opening run's start. A backslash escapes a backtick outside a code span, so after an odd number of backslashes the run's first backtick is literal and the rest of the run opens; inside a span a backslash escapes nothing, so a closer is the next run of exactly the opener's length. An opener with no such closer is literal. Each run is visited once, so the work is linear. */
+  codeSpans(content3, from) {
+    const runs = [];
+    const byLength = /* @__PURE__ */ new Map();
+    let index2 = from;
+    while (index2 < content3.length) {
+      if (this.at(content3, index2) !== "`") {
+        index2 += 1;
+        continue;
+      }
+      const length = this.run(content3, index2, "`");
+      const escaped = this.backslashesBefore(content3, index2, from) % 2 === 1;
+      const positions = byLength.get(length) ?? [];
+      positions.push(runs.length);
+      byLength.set(length, positions);
+      runs.push({
+        start: index2,
+        length,
+        opens: escaped ? length - 1 : length
+      });
+      index2 += length;
+    }
+    const spans = /* @__PURE__ */ new Map();
+    const cursors = /* @__PURE__ */ new Map();
+    let position2 = 0;
+    while (position2 < runs.length) {
+      const { start, opens } = runs[position2] ?? { start: 0, opens: 0 };
+      const closer = this.closerAfter(byLength, cursors, position2, opens);
+      if (closer === -1) {
+        position2 += 1;
+        continue;
+      }
+      const { start: closeStart, length } = runs[closer] ?? {
+        start: 0,
+        length: 0
+      };
+      spans.set(start, closeStart + length);
+      position2 = closer + 1;
+    }
+    return spans;
+  }
+  /** The position of the next run after `position` whose raw length is `length`, or -1. The cursor for each length only moves forward, because `position` only does. */
+  closerAfter(byLength, cursors, position2, length) {
+    const positions = byLength.get(length);
+    if (length < 1 || positions === void 0)
+      return -1;
+    let cursor = cursors.get(length) ?? 0;
+    while (cursor < positions.length && (positions[cursor] ?? 0) <= position2) {
+      cursor += 1;
+    }
+    cursors.set(length, cursor);
+    return positions[cursor] ?? -1;
+  }
+  /** How many backslashes sit directly before `index`, not looking before `from`. */
+  backslashesBefore(content3, index2, from) {
+    let count2 = 0;
+    while (index2 - count2 > from && this.at(content3, index2 - count2 - 1) === "\\") {
+      count2 += 1;
+    }
+    return count2;
   }
   isBlankChar(char) {
     return char === " " || char === "	";
@@ -31555,11 +31620,12 @@ var FenceAwareMarkdownBlocks = class {
         return;
       const baseline = depth;
       const first = this.scanner.skipWhitespace(text6);
-      if (this.scanner.literalAt(text6, first, "<details")) {
+      if (this.scanner.opensDetails(text6, first)) {
         pending.push({ line: index2, baseline });
       }
-      depth += this.scanner.count(text6, "<details", true);
-      depth = Math.max(0, depth - this.scanner.count(text6, "</details>"));
+      const tags = this.detailsTags(text6);
+      depth += tags.opens;
+      depth = Math.max(0, depth - tags.closes);
       while (pending.length > 0 && depth <= (pending.at(-1)?.baseline ?? 0)) {
         const resolved = pending.pop();
         if (resolved !== void 0)
@@ -31567,6 +31633,26 @@ var FenceAwareMarkdownBlocks = class {
       }
     });
     return ends;
+  }
+  /** How many `<details` openers and `</details>` closers the line holds outside inline code spans. A backtick run with no matching run on the line is plain text, so tags after it still count. */
+  detailsTags(text6) {
+    const spans = this.scanner.codeSpans(text6, 0);
+    const tags = { opens: 0, closes: 0 };
+    let index2 = 0;
+    while (index2 < text6.length) {
+      if (this.scanner.at(text6, index2) === "`") {
+        index2 = spans.get(index2) ?? index2 + this.scanner.run(text6, index2, "`");
+      } else if (this.scanner.opensDetails(text6, index2)) {
+        tags.opens += 1;
+        index2 += 1;
+      } else if (this.scanner.closesDetails(text6, index2)) {
+        tags.closes += 1;
+        index2 += 1;
+      } else {
+        index2 += 1;
+      }
+    }
+    return tags;
   }
   matchedSummary(details) {
     const opener = "<summary>";
@@ -31604,8 +31690,6 @@ var FenceAwareMarkdownChecklist = class {
 var markdownChecklist = new FenceAwareMarkdownChecklist();
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/bodies/markdown/markdown-details.js
-var openTag = "<details";
-var closeTag = "</details>";
 var summaryClose = "</summary>";
 var SummaryMarkdownDetails = class {
   scan = new LineScan();
@@ -31617,7 +31701,7 @@ var SummaryMarkdownDetails = class {
   detailsRange(markdown) {
     const afterSummary = markdown.search(/<\/summary>/i);
     const start = afterSummary === -1 ? markdown.indexOf(">") + 1 : afterSummary + "</summary>".length;
-    const end = markdown.lastIndexOf("</details>");
+    const end = this.scan.lastClosingDetails(markdown);
     return { start, end: end < start ? markdown.length : end };
   }
   /** The text of the leading `<details>` wrapper, matched to its own closing tag. */
@@ -31627,7 +31711,7 @@ var SummaryMarkdownDetails = class {
   }
   /** Like `detailsRange`, but the wrapper is the first `<details>` in the text and ends at its own `</details>`, counting nested `<details>` blocks, so text after it is outside the range. Tags inside inline code spans (within one line) and inside fenced code are not tags. When the tags never balance, the wrapper ends at the last `</details>` after its opening tag, or at the end of the text when there is none. It runs in one pass over the text, whose cost is linear in its length. */
   matchedDetailsRange(markdown) {
-    const opening = this.nextTag(markdown, 0, openTag);
+    const opening = this.nextOpening(markdown);
     const openEnd = markdown.indexOf(">", opening === -1 ? 0 : opening);
     const bodyStart = openEnd === -1 ? markdown.length : openEnd + 1;
     const fence = new MarkdownFence();
@@ -31645,7 +31729,7 @@ var SummaryMarkdownDetails = class {
       const from = Math.max(0, bodyStart - lineStart);
       if (from === 0 && fence.consume(content3))
         continue;
-      const spans = this.codeSpans(content3, from);
+      const spans = this.scan.codeSpans(content3, from);
       let index2 = from;
       while (index2 < content3.length && end === -1) {
         const char = this.scan.at(content3, index2);
@@ -31655,11 +31739,11 @@ var SummaryMarkdownDetails = class {
         }
         if (char === "<") {
           const at = lineStart + index2;
-          if (this.tagAt(content3, index2, closeTag)) {
+          if (this.scan.closesDetails(content3, index2)) {
             depth -= 1;
             if (depth === 0)
               end = at;
-          } else if (this.opensDetails(content3, index2)) {
+          } else if (this.scan.opensDetails(content3, index2)) {
             if (firstNested === -1)
               firstNested = at;
             depth += 1;
@@ -31673,53 +31757,23 @@ var SummaryMarkdownDetails = class {
         break;
     }
     if (end === -1) {
-      const last = markdown.lastIndexOf(closeTag);
+      const last = this.scan.lastClosingDetails(markdown);
       end = last < bodyStart ? markdown.length : last;
     }
     const summaryUsable = summary !== -1 && summary < end && (firstNested === -1 || summary < firstNested);
     const start = summaryUsable ? summary + summaryClose.length : bodyStart;
     return { start, end: Math.max(start, end) };
   }
-  /** For each backtick run in the line from `from` that is followed by a run of the same length, the index just past that closing run. */
-  codeSpans(content3, from) {
-    const runs = [];
-    let index2 = from;
-    while (index2 < content3.length) {
-      if (this.scan.at(content3, index2) === "`") {
-        const length = this.scan.run(content3, index2, "`");
-        runs.push({ start: index2, length });
-        index2 += length;
-      } else {
-        index2 += 1;
-      }
-    }
-    const spans = /* @__PURE__ */ new Map();
-    const nextStart = /* @__PURE__ */ new Map();
-    for (let position2 = runs.length - 1; position2 >= 0; position2 -= 1) {
-      const { start, length } = runs[position2] ?? { start: 0, length: 0 };
-      const closer = nextStart.get(length);
-      if (closer !== void 0)
-        spans.set(start, closer + length);
-      nextStart.set(length, start);
-    }
-    return spans;
-  }
   tagAt(markdown, index2, tag) {
     return markdown.slice(index2, index2 + tag.length).toLowerCase() === tag;
   }
-  opensDetails(markdown, index2) {
-    if (!this.tagAt(markdown, index2, openTag))
-      return false;
-    const after = markdown.charAt(index2 + openTag.length);
-    return after === "" || after === ">" || /\s/.test(after);
-  }
-  nextTag(markdown, from, tag) {
-    let cursor = from;
+  nextOpening(markdown) {
+    let cursor = 0;
     while (cursor < markdown.length) {
       const next = markdown.indexOf("<", cursor);
       if (next === -1)
         return -1;
-      if (this.tagAt(markdown, next, tag))
+      if (this.scan.opensDetails(markdown, next))
         return next;
       cursor = next + 1;
     }
@@ -32082,6 +32136,7 @@ var acceptanceCriteriaBlockEditor = new ChecklistAcceptanceCriteriaBlockEditor()
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/bodies/block-editors/metadata-block-editor.js
 var import_yaml2 = __toESM(require_dist(), 1);
 var YamlFenceMetadataBlockEditor = class {
+  scan = new LineScan();
   edit(markdown, metadata) {
     const current = markdownMetadata.metadata(markdown);
     if (!current.malformed && this.sorted(current.value) === this.sorted(metadata)) {
@@ -32112,7 +32167,7 @@ var YamlFenceMetadataBlockEditor = class {
   }
   /** Adds a yaml fence before the closing `</details>`, or at the end when there is none, and keeps every existing byte. */
   withNewFence(markdown, yaml, ending) {
-    const closing = markdown.lastIndexOf("</details>");
+    const closing = this.scan.lastClosingDetails(markdown);
     const at = closing === -1 ? markdown.length : closing;
     const before = markdown.slice(0, at);
     const unterminated = before !== "" && !before.endsWith("\n");
@@ -34012,6 +34067,9 @@ var ConfigSchema = external_exports.object({
   inReviewStatus: external_exports.string().optional().describe(
     "Tracker status meaning a PR is open; discovered and stored on first run"
   ),
+  maxTicketsInFlight: external_exports.coerce.number().int().positive().optional().describe(
+    "Most tickets in flight per mission, counting tickets being built and tickets with an open PR; defaults to 3"
+  ),
   defaultLabels: external_exports.array(external_exports.string()).default([]),
   rfcStorage: external_exports.enum(["local", "global"]).default("local"),
   rfcStoragePath: external_exports.string().optional(),
@@ -34564,7 +34622,7 @@ ${lines.join("\n")}
     if (!result.success) {
       throw new Error(`Invalid value for ${key}: ${result.error.issues.map((i) => i.message).join("; ")}`);
     }
-    return value;
+    return result.data;
   }
 };
 
@@ -34574,7 +34632,7 @@ import { basename, dirname as dirname7 } from "node:path";
 var WorktreeLocator = class {
   execFileSync;
   constructor(props = {}) {
-    this.execFileSync = props.execFileSyncFn ?? ((file2, args, cwd) => execFileSync(file2, [...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    this.execFileSync = props.execFileSyncFn ?? ((file2, args, cwd) => execFileSync(file2, [...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e3 }));
   }
   /** The main checkout's root when `cwd` is inside a linked worktree; otherwise undefined. */
   mainCheckoutFor(cwd) {
@@ -51592,7 +51650,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.29.0";
+var appVersion = false ? devAppVersion : "3.30.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -53264,20 +53322,6 @@ var TrackerEvidenceService = class {
   }
 };
 
-// src/tasks/body-sections/inline-code-details-mask.ts
-var placeholder = "\uE000";
-var codeSpan = /(`+)(.+?)(?<!`)\1(?!`)/g;
-var PlaceholderInlineCodeDetailsMask = class {
-  mask(body) {
-    if (body.includes(placeholder)) return { body, unmask: (text6) => text6 };
-    return {
-      body: body.split("\n").map((line) => line.replace(codeSpan, (span) => span.replaceAll("<", placeholder))).join("\n"),
-      unmask: (text6) => text6.replaceAll(placeholder, "<")
-    };
-  }
-};
-var inlineCodeDetailsMask = new PlaceholderInlineCodeDetailsMask();
-
 // src/tasks/body-sections/body-sections.ts
 var stringSectionKeys = [
   "problemStatement",
@@ -53295,35 +53339,29 @@ var stringSectionKeys = [
   "reproductionNotes"
 ];
 var BlobSectionSource = class {
-  detailsMask = inlineCodeDetailsMask;
   /** Both details blocks are read in either format, as this reader always has: a Bug-typed ticket written as a layered body keeps its Guided Walkthrough. */
   read(input2) {
-    const { body, unmask } = this.detailsMask.mask(input2.body.replaceAll("\r\n", "\n"));
+    const body = input2.body.replaceAll("\r\n", "\n");
     const format = input2.format ?? this.sniff(body);
     const layered = parseLayeredBody(body);
     const bug = parseBugReport(body);
     return format === "bug-report" ? this.withSections(
-      { format, acceptanceCriteriaItems: [], fixedWhenItems: this.items(bug.fixedWhenItems, unmask) },
-      { ...bug.sections, guidedWalkthrough: layered.sections.guidedWalkthrough },
-      unmask
+      { format, acceptanceCriteriaItems: [], fixedWhenItems: bug.fixedWhenItems },
+      { ...bug.sections, guidedWalkthrough: layered.sections.guidedWalkthrough }
     ) : this.withSections(
-      { format, acceptanceCriteriaItems: this.items(layered.acceptanceCriteriaItems, unmask), fixedWhenItems: [] },
-      { ...layered.sections, reproductionNotes: bug.sections.reproductionNotes },
-      unmask
+      { format, acceptanceCriteriaItems: layered.acceptanceCriteriaItems, fixedWhenItems: [] },
+      { ...layered.sections, reproductionNotes: bug.sections.reproductionNotes }
     );
   }
   /** A bug report leads with `## Symptom`; every other body, including one with no heading at all, is a layered body. */
   sniff(body) {
     return bodyParser.formatOf(body) === "bug-report" ? "bug-report" : "layered-body";
   }
-  items(items, unmask) {
-    return items.map(({ text: text6, done }) => ({ text: unmask(text6), done }));
-  }
   /** Copies the non-empty prose sections the parser found onto the result; a section the format does not carry stays absent. */
-  withSections(sections, found, unmask) {
+  withSections(sections, found) {
     for (const key of stringSectionKeys) {
       const value = found[key];
-      if (value !== void 0 && value.length > 0) sections[key] = unmask(value);
+      if (value !== void 0 && value.length > 0) sections[key] = value;
     }
     return sections;
   }
@@ -53385,10 +53423,9 @@ var bodyFormatDetector = new PrecedenceBodyFormatDetector();
 
 // src/tasks/body-validation/body-validation.ts
 var StandardsBodyValidationGuard = class {
-  detailsMask = inlineCodeDetailsMask;
   validate(body, format) {
-    const { body: masked } = this.detailsMask.mask(body.replaceAll("\r\n", "\n"));
-    const { ok: ok3, problems } = format === "bug-report" ? validateBugReport(parseBugReport(masked)) : validateLayeredBody(parseLayeredBody(masked));
+    const normalized = body.replaceAll("\r\n", "\n");
+    const { ok: ok3, problems } = format === "bug-report" ? validateBugReport(parseBugReport(normalized)) : validateLayeredBody(parseLayeredBody(normalized));
     return { format, ok: ok3, problems: problems.map(({ section: section3, message }) => ({ section: section3, message })) };
   }
   assertValid(body, opts) {
@@ -54165,6 +54202,7 @@ var missionDetailLimit = 200;
 var missionWarningLimit = 50;
 var missionWarningLength = 500;
 var missionCycleLimit = 50;
+var missionMaxTicketsInFlightDefault = 3;
 var missionWaveLimit = 1e3;
 var MissionActionSchema = external_exports.enum(missionActions);
 var MissionReasonCodeSchema = external_exports.enum([
@@ -54177,7 +54215,8 @@ var MissionReasonCodeSchema = external_exports.enum([
   "external-blocker",
   "epic-not-in-flight",
   "waiting-on-blocker",
-  "merged-pending-close"
+  "merged-pending-close",
+  "wip-limit"
 ]);
 var TicketIdSchema = external_exports.string().min(1).max(64);
 var missionTrustedLoginLimit = 50;
@@ -54316,6 +54355,7 @@ var MissionClassifier = class {
         excludedBy: null
       };
     });
+    this.applyWorkInProgressCap(items, input2.maxTicketsInFlight ?? missionMaxTicketsInFlightDefault, subset === null ? null : new Set(subset), input2.run ?? null);
     const run4 = this.runView(input2.run ?? null, items);
     const held = new Set((run4?.settled ?? []).filter((entry) => entry.holds).map((entry) => entry.ticket));
     for (const item of items) {
@@ -54374,6 +54414,29 @@ var MissionClassifier = class {
     const preferred = [0, 1, 2].flatMap((level) => bucket3.filter((item) => rank(item) === level));
     const kept = new Set(preferred.slice(0, missionBucketLimit));
     return bucket3.filter((item) => kept.has(item));
+  }
+  /**
+   * Keeps at most `cap` tickets in flight: a ticket is in flight when it is open and has an open pull request,
+   * or is in progress or in review without one. Startable tickets beyond the free slots stop with `wip-limit`,
+   * the earliest wave and id first, subset tickets before the rest, and starts a settled entry would hold last.
+   */
+  applyWorkInProgressCap(items, cap, subset, storedRun) {
+    const inFlight = items.filter((item) => {
+      if (item.ticket.status === "done") return false;
+      if (item.pr !== null) return item.pr.state === "open";
+      return item.ticket.status === "in-progress" || item.ticket.status === "in-review";
+    }).length;
+    const slots = Math.max(0, cap - inFlight);
+    const settledStarts = new Set((storedRun?.settled ?? []).filter((entry) => entry.action === "start" && entry.headSha === null).map((entry) => entry.ticket));
+    const rank = (item) => {
+      if (settledStarts.has(item.ticket.id)) return 2;
+      return subset === null || subset.has(item.ticket.id) ? 0 : 1;
+    };
+    const starts = items.filter((item) => item.action === "start").sort((a, b) => rank(a) - rank(b) || a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id));
+    for (const item of starts.slice(slots)) {
+      item.action = "none";
+      item.reasons = [{ code: "wip-limit", detail: `${inFlight} tickets in flight; maxTicketsInFlight is ${cap}` }];
+    }
   }
   /** A settled item holds while its ticket reports the action and pull request head it was settled at. */
   runView(run4, items) {
@@ -54540,7 +54603,8 @@ var TrackerMissionStatusReader = class {
       prs: readout.prs,
       decisions: readout.decisions,
       prSignals: readout.prSignals,
-      run: scope.run ?? null
+      run: scope.run ?? null,
+      maxTicketsInFlight: config2.maxTicketsInFlight
     });
   }
   async externalBlockerStatus(scope, statuses) {
@@ -54606,7 +54670,7 @@ var TrackerMissionStatusReader = class {
 
 // src/tasks/mission-run/mission-run-store.ts
 import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { join as join13 } from "node:path";
 
@@ -55138,24 +55202,6 @@ var MissionRunStore = class {
   remove(key) {
     rmSync2(this.pathFor(key), { force: true });
   }
-  /** Removes every run stored for one checkout and returns the keys it removed; a malformed file is left alone. */
-  removeCheckout(repositoryRoot) {
-    let files;
-    try {
-      files = readdirSync4(this.folder()).filter((file2) => file2.endsWith(".json"));
-    } catch {
-      return [];
-    }
-    const removed = [];
-    for (const file2 of files) {
-      const path5 = join13(this.folder(), file2);
-      const run4 = this.readFile(path5);
-      if (run4 === void 0 || run4.repositoryRoot !== repositoryRoot) continue;
-      rmSync2(path5, { force: true });
-      removed.push({ repositoryRoot: run4.repositoryRoot, scope: run4.scope, id: run4.id });
-    }
-    return removed;
-  }
   readFile(file2) {
     try {
       const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync12(file2, "utf-8")));
@@ -55173,7 +55219,14 @@ var MissionRunStore = class {
 // src/hooks/mission-marker/repository-root-finder.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
 import { isAbsolute as isAbsolute5 } from "node:path";
+var GitRepositoryRootFinderPropsSchema = external_exports.object({
+  worktrees: external_exports.instanceof(WorktreeLocator).default(() => new WorktreeLocator())
+});
 var GitRepositoryRootFinder = class {
+  worktrees;
+  constructor(props = {}) {
+    this.worktrees = GitRepositoryRootFinderPropsSchema.parse(props).worktrees;
+  }
   find(cwd) {
     if (!isAbsolute5(cwd)) return void 0;
     try {
@@ -55187,6 +55240,11 @@ var GitRepositoryRootFinder = class {
     } catch {
       return void 0;
     }
+  }
+  /** The main checkout when `cwd` is inside a linked worktree, otherwise the git top level, so every worktree of a repository shares one root. */
+  findMain(cwd) {
+    if (!isAbsolute5(cwd)) return void 0;
+    return this.worktrees.mainCheckoutFor(cwd) ?? this.find(cwd);
   }
 };
 
@@ -55441,7 +55499,7 @@ var DefaultTrackerReadOperations = class {
   }
   async missionStatus(input2) {
     const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input2);
-    const repositoryRoot = this.props.repositoryRoots.find(this.props.cwd);
+    const repositoryRoot = this.props.repositoryRoots.findMain(this.props.cwd);
     const run4 = repositoryRoot === void 0 ? void 0 : this.props.missionRuns.read({ repositoryRoot, scope: input2.scope, id: input2.id });
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
@@ -56879,6 +56937,92 @@ var RegistryCommandOperationClient = class {
   }
 };
 
+// src/hooks/mission-marker/mission-marker-store.ts
+import { randomBytes as randomBytes4 } from "node:crypto";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync14, renameSync as renameSync3, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { homedir as homedir6 } from "node:os";
+import { join as join14 } from "node:path";
+var MissionMarkerStorePropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
+  home: external_exports.string().default(() => homedir6())
+});
+var MissionMarkerStore = class {
+  env;
+  home;
+  constructor(props = {}) {
+    const parsed = MissionMarkerStorePropsSchema.parse(props);
+    this.env = parsed.env;
+    this.home = parsed.home;
+  }
+  folder() {
+    const stateHome = this.env["XDG_STATE_HOME"];
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join14(this.home, ".local", "state");
+    return join14(base, "flight-rules", "missions");
+  }
+  read(harness, sessionId) {
+    try {
+      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync14(this.pathFor(harness, sessionId), "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  write(marker) {
+    const valid = MissionMarkerSchema.parse(marker);
+    const folder = this.folder();
+    mkdirSync7(folder, { recursive: true, mode: 448 });
+    const temp = join14(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
+    try {
+      writeFileSync7(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
+      renameSync3(temp, this.pathFor(valid.harness, valid.sessionId));
+    } catch (error62) {
+      rmSync3(temp, { force: true });
+      throw error62;
+    }
+  }
+  /** Merges the loop guard fields into an existing marker; returns undefined when the session has none. */
+  update(harness, sessionId, patch) {
+    const existing = this.read(harness, sessionId);
+    if (existing === void 0) return void 0;
+    const changes = MissionMarkerPatchSchema.parse(patch);
+    const next = {
+      ...existing,
+      consecutiveBlocks: changes.consecutiveBlocks ?? existing.consecutiveBlocks,
+      lastFingerprint: changes.lastFingerprint === void 0 ? existing.lastFingerprint : changes.lastFingerprint
+    };
+    this.write(next);
+    return next;
+  }
+  remove(harness, sessionId) {
+    rmSync3(this.pathFor(harness, sessionId), { force: true });
+  }
+  pathFor(harness, sessionId) {
+    return join14(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`);
+  }
+};
+
+// src/session-mailbox/host-session/host-session.ts
+var HostSessionPropsSchema = external_exports.object({
+  flag: external_exports.string().optional().describe("The `--session` value, which wins over the environment"),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env)
+});
+var EnvHostSession = class {
+  resolve(props = {}) {
+    const parsed = HostSessionPropsSchema.parse(props);
+    const candidates = [
+      { value: parsed.flag },
+      { value: parsed.env["CLAUDE_CODE_SESSION_ID"], host: "claude" },
+      { value: parsed.env["CODEX_SESSION_ID"], host: "codex" }
+    ];
+    for (const { value, host } of candidates) {
+      if (value === void 0 || value.trim() === "") continue;
+      return host === void 0 ? { sessionId: value } : { sessionId: value, host };
+    }
+    return void 0;
+  }
+};
+var hostSession = new EnvHostSession();
+
 // src/tasks/commands/mission/command.ts
 var InvalidMissionIdError = class extends Error {
   name = "InvalidMissionIdError";
@@ -56892,9 +57036,13 @@ var MissionRunError = class extends Error {
 var MissionCommandLocalPropsSchema = external_exports.object({
   runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
+  markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  session: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
   cwd: external_exports.custom((value) => typeof value === "function").default(() => () => process.cwd()),
   now: external_exports.custom((value) => typeof value === "function").default(() => () => /* @__PURE__ */ new Date())
 });
+var noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 var LoginSchema = external_exports.string().regex(/^\S{1,100}$/);
 var TicketIdSchema2 = external_exports.string().regex(/^\S{1,64}$/);
 function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), registry2, localProps = {}) {
@@ -56910,7 +57058,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     return parsed.data;
   };
   const runKey = (scope, id) => {
-    const repositoryRoot = local.repositoryRoots.find(local.cwd());
+    const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
     if (repositoryRoot === void 0) throw new MissionRunError("a mission runs inside a git checkout; run this from the repository");
     return { repositoryRoot, scope, id };
   };
@@ -56988,25 +57136,34 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     local.runs.write({ ...run4, settled });
     process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
   });
-  mission.command("stop").description("end the mission: remove the run stored for the scope in this checkout, or every run stored here when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").exitOverride().action((scope, id) => {
+  mission.command("stop").description("end the mission: remove the run stored for the scope in this checkout, or the run this session started when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").exitOverride().action((scope, id) => {
     if (scope !== void 0 && id === void 0) throw new MissionRunError("give both the scope and its id, or neither");
-    const repositoryRoot = local.repositoryRoots.find(local.cwd());
-    let cleared = [];
     if (scope !== void 0 && id !== void 0) {
       const key = runKey(scope, missionId(id));
-      cleared = local.runs.read(key) === void 0 ? [] : [{ scope, id: key.id }];
+      const cleared2 = local.runs.read(key) === void 0 ? [] : [{ scope, id: key.id }];
       local.runs.remove(key);
-    } else if (repositoryRoot !== void 0) {
-      cleared = local.runs.removeCheckout(repositoryRoot).map((key) => ({ scope: key.scope, id: key.id }));
+      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2 }) + "\n");
+      return;
     }
+    const session = local.session.resolve({ env: local.env });
+    if (session === void 0) {
+      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: [], reason: noSessionReason }) + "\n");
+      return;
+    }
+    const harness = session.host === "codex" ? "codex" : "claude-code";
+    const marker = local.markers.read(harness, session.sessionId);
+    const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
+    const ownsRun = marker !== void 0 && repositoryRoot !== void 0 && marker.repositoryRoot === repositoryRoot;
+    if (ownsRun) local.runs.remove({ repositoryRoot, scope: marker.scope, id: marker.id });
+    const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
     process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
   });
   return mission;
 }
 
 // src/session-mailbox/commands/ask/command.ts
-import { readFileSync as readFileSync16 } from "node:fs";
-import { homedir as homedir6 } from "node:os";
+import { readFileSync as readFileSync17 } from "node:fs";
+import { homedir as homedir7 } from "node:os";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/mailbox-errors.js
 var MailboxPathError = class extends Error {
@@ -57022,7 +57179,7 @@ var readerLeaseSchema = external_exports.object({
 });
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
-import { readdirSync as readdirSync5, readFileSync as readFileSync14 } from "node:fs";
+import { readdirSync as readdirSync4, readFileSync as readFileSync15 } from "node:fs";
 import path4 from "node:path";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
@@ -57142,7 +57299,7 @@ var ReaderLeases = class _ReaderLeases {
     const directory = SessionMailbox.readersDirectory(root);
     let names;
     try {
-      names = readdirSync5(directory);
+      names = readdirSync4(directory);
     } catch {
       return false;
     }
@@ -57150,7 +57307,7 @@ var ReaderLeases = class _ReaderLeases {
   }
   static isFresh(file2, now) {
     try {
-      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync14(file2, "utf8")));
+      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync15(file2, "utf8")));
       return lease.success && Date.parse(lease.data.expiresAt) > now.getTime();
     } catch {
       return false;
@@ -57730,25 +57887,25 @@ var telemetryAttributesSchema = external_exports.object({
 import { setTimeout as sleep } from "node:timers/promises";
 
 // src/session-mailbox/mailbox-files/mailbox-files.ts
-import { randomBytes as randomBytes4 } from "node:crypto";
-import { existsSync as existsSync11, mkdirSync as mkdirSync7, readFileSync as readFileSync15, renameSync as renameSync3, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname14, join as join14 } from "node:path";
+import { randomBytes as randomBytes5 } from "node:crypto";
+import { existsSync as existsSync11, mkdirSync as mkdirSync8, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync7, writeFileSync as writeFileSync8 } from "node:fs";
+import { dirname as dirname14, join as join15 } from "node:path";
 var AtomicMailboxFiles = class {
   write(path5, contents) {
     const folder = dirname14(path5);
-    mkdirSync7(folder, { recursive: true, mode: 448 });
-    const temp = join14(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
+    mkdirSync8(folder, { recursive: true, mode: 448 });
+    const temp = join15(folder, `.${randomBytes5(6).toString("hex")}.tmp`);
     try {
-      writeFileSync7(temp, contents, { mode: 384 });
-      renameSync3(temp, path5);
+      writeFileSync8(temp, contents, { mode: 384 });
+      renameSync4(temp, path5);
     } catch (error62) {
-      rmSync3(temp, { force: true });
+      rmSync4(temp, { force: true });
       throw error62;
     }
   }
   read(path5) {
     try {
-      return readFileSync15(path5, "utf-8");
+      return readFileSync16(path5, "utf-8");
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
       throw error62;
@@ -57758,12 +57915,12 @@ var AtomicMailboxFiles = class {
     return existsSync11(path5);
   }
   remove(path5) {
-    rmSync3(path5, { force: true });
+    rmSync4(path5, { force: true });
   }
   createExclusive(path5, contents = "") {
-    mkdirSync7(dirname14(path5), { recursive: true, mode: 448 });
+    mkdirSync8(dirname14(path5), { recursive: true, mode: 448 });
     try {
-      writeFileSync7(path5, contents, { flag: "wx", mode: 384 });
+      writeFileSync8(path5, contents, { flag: "wx", mode: 384 });
       return true;
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "EEXIST") return false;
@@ -57826,7 +57983,7 @@ var answerWaiter = new PollingAnswerWaiter();
 
 // src/session-mailbox/artifact-index/artifact-index.ts
 import { randomUUID } from "node:crypto";
-import { join as join15 } from "node:path";
+import { join as join16 } from "node:path";
 
 // src/session-mailbox/errors.ts
 var ExitCodeError = class extends Error {
@@ -57949,7 +58106,7 @@ var FileArtifactIndex = class {
     }
   }
   file(target) {
-    return join15(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
+    return join16(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
   }
   read(target) {
     const file2 = this.file(target);
@@ -57969,28 +58126,6 @@ var FileArtifactIndex = class {
   }
 };
 var artifactIndex = new FileArtifactIndex();
-
-// src/session-mailbox/host-session/host-session.ts
-var HostSessionPropsSchema = external_exports.object({
-  flag: external_exports.string().optional().describe("The `--session` value, which wins over the environment"),
-  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env)
-});
-var EnvHostSession = class {
-  resolve(props = {}) {
-    const parsed = HostSessionPropsSchema.parse(props);
-    const candidates = [
-      { value: parsed.flag },
-      { value: parsed.env["CLAUDE_CODE_SESSION_ID"], host: "claude" },
-      { value: parsed.env["CODEX_SESSION_ID"], host: "codex" }
-    ];
-    for (const { value, host } of candidates) {
-      if (value === void 0 || value.trim() === "") continue;
-      return host === void 0 ? { sessionId: value } : { sessionId: value, host };
-    }
-    return void 0;
-  }
-};
-var hostSession = new EnvHostSession();
 
 // src/session-mailbox/mailbox-route/mailbox-route.ts
 var MailboxRoutePropsSchema = external_exports.object({
@@ -58080,7 +58215,7 @@ var AskOptionsSchema = external_exports.object({
 var AskCommandPropsSchema = external_exports.object({
   getHost: external_exports.custom((value) => typeof value === "function").describe("The services' host resolver, which names the harness on the envelope"),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir6()),
+  home: external_exports.string().default(() => homedir7()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   route: external_exports.custom().default(() => new LeaseMailboxRoute()),
   sender: external_exports.custom().default(() => new MailboxQuestionSender()),
@@ -58158,7 +58293,7 @@ var AskCommandFile = class {
   static read(path5) {
     let json2;
     try {
-      json2 = JSON.parse(readFileSync16(path5, "utf-8"));
+      json2 = JSON.parse(readFileSync17(path5, "utf-8"));
     } catch (error62) {
       throw new AskUsageError(`Cannot read question file ${path5}: ${error62 instanceof Error ? error62.message : String(error62)}`);
     }
@@ -58170,7 +58305,7 @@ var AskCommandFile = class {
 
 // src/session-mailbox/commands/show/command.ts
 import { resolve as resolve12 } from "node:path";
-import { homedir as homedir7 } from "node:os";
+import { homedir as homedir8 } from "node:os";
 
 // src/session-mailbox/artifact-file-kinds/artifact-file-kinds.ts
 import { extname as extname2 } from "node:path";
@@ -58197,7 +58332,7 @@ var artifactFileKinds = new ExtensionArtifactFileKinds();
 
 // src/session-mailbox/artifact-publisher/artifact-publisher.ts
 import { createHash as createHash4, randomUUID as randomUUID3 } from "node:crypto";
-import { readFileSync as readFileSync17 } from "node:fs";
+import { readFileSync as readFileSync18 } from "node:fs";
 var PublishPropsSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1),
@@ -58233,7 +58368,7 @@ var MailboxArtifactPublisher = class {
     if (title === void 0) throw new ShowUsageError("--title is required for the first version of an artifact");
     let content3;
     try {
-      content3 = readFileSync17(parsed.path);
+      content3 = readFileSync18(parsed.path);
     } catch (error62) {
       throw new ShowUsageError(`Cannot read ${parsed.path}: ${error62 instanceof Error ? error62.message : String(error62)}`);
     }
@@ -58275,7 +58410,7 @@ var ShowOptionsSchema = external_exports.object({
 });
 var ShowCommandPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir7()),
+  home: external_exports.string().default(() => homedir8()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   route: external_exports.custom().default(() => new LeaseMailboxRoute()),
   publisher: external_exports.custom().default(() => new MailboxArtifactPublisher()),
@@ -58311,11 +58446,11 @@ function createShowCommand(props = {}) {
 }
 
 // src/session-mailbox/commands/comments/command.ts
-import { homedir as homedir8 } from "node:os";
+import { homedir as homedir9 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
-import { readdirSync as readdirSync6 } from "node:fs";
-import { basename as basename5, join as join16 } from "node:path";
+import { readdirSync as readdirSync5 } from "node:fs";
+import { basename as basename5, join as join17 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1)
@@ -58343,7 +58478,7 @@ var MailboxCommentInbox = class {
     const comments = [];
     const skipped = [];
     for (const name of this.commentFileNames(mailbox.inboxDirectory)) {
-      const path5 = join16(mailbox.inboxDirectory, name);
+      const path5 = join17(mailbox.inboxDirectory, name);
       const raw = this.files.read(path5);
       if (raw === void 0) continue;
       const envelope = CommentFileSchema.safeParse(raw);
@@ -58365,7 +58500,7 @@ var MailboxCommentInbox = class {
   }
   commentFileNames(inboxDirectory) {
     try {
-      return readdirSync6(inboxDirectory).filter((name) => commentFileName.test(name));
+      return readdirSync5(inboxDirectory).filter((name) => commentFileName.test(name));
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw error62;
@@ -58380,7 +58515,7 @@ var CommentsOptionsSchema = external_exports.object({
 });
 var CommentsCommandPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir8()),
+  home: external_exports.string().default(() => homedir9()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   inbox: external_exports.custom().default(() => new MailboxCommentInbox())
 });
@@ -58422,9 +58557,9 @@ function createCommentsCommand(props = {}) {
 }
 
 // src/tasks/commands/resolve-body.ts
-import { readFileSync as readFileSync18 } from "node:fs";
+import { readFileSync as readFileSync19 } from "node:fs";
 function resolveBody(opts) {
-  if (opts.bodyFile !== void 0) return readFileSync18(opts.bodyFile, "utf8");
+  if (opts.bodyFile !== void 0) return readFileSync19(opts.bodyFile, "utf8");
   if (opts.body !== void 0) return opts.body;
   throw new Error("one of --body or --body-file is required");
 }
@@ -58837,7 +58972,7 @@ function createUsersCommand(getTracker, registry2) {
 import { text as text5 } from "node:stream/consumers";
 
 // src/hooks/commit-guard/commit-guard.ts
-import { readFileSync as readFileSync19 } from "node:fs";
+import { readFileSync as readFileSync20 } from "node:fs";
 
 // src/shared/shell-git-argv/git-argv.ts
 import { isAbsolute as isAbsolute8, resolve as resolve13 } from "node:path";
@@ -59267,7 +59402,7 @@ var CommitGuard = class {
   isCliMessage(file2) {
     if (!file2.resolved) return false;
     try {
-      return /^Flight-Rules-Version: /m.test(readFileSync19(file2.path, "utf8"));
+      return /^Flight-Rules-Version: /m.test(readFileSync20(file2.path, "utf8"));
     } catch {
       return false;
     }
@@ -59276,8 +59411,8 @@ var CommitGuard = class {
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync20, rmSync as rmSync4, writeFileSync as writeFileSync8 } from "node:fs";
-import { dirname as dirname15, join as join17 } from "node:path";
+import { mkdirSync as mkdirSync9, readFileSync as readFileSync21, rmSync as rmSync5, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname15, join as join18 } from "node:path";
 
 // src/git/force-grant/force-grant-errors.ts
 var ForceGrantRepositoryError = class extends Error {
@@ -59315,7 +59450,7 @@ var GitDirForceGrantStore = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join17(commonDir, "flight-rules", "force-grant.json");
+      return join18(commonDir, "flight-rules", "force-grant.json");
     } catch (cause) {
       throw new ForceGrantRepositoryError({ cwd: this.cwd, cause });
     }
@@ -59324,19 +59459,19 @@ var GitDirForceGrantStore = class {
     const validHours = ForceGrantHoursSchema.parse(hours);
     const file2 = this.path();
     const expiresAt = new Date(Date.now() + validHours * 36e5);
-    mkdirSync8(dirname15(file2), { recursive: true });
-    writeFileSync8(file2, JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
+    mkdirSync9(dirname15(file2), { recursive: true });
+    writeFileSync9(file2, JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
     return expiresAt;
   }
   revoke() {
     const file2 = this.path();
     const existed = this.isLive();
-    rmSync4(file2, { force: true });
+    rmSync5(file2, { force: true });
     return existed;
   }
   isLive() {
     try {
-      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync20(this.path(), "utf8")));
+      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync21(this.path(), "utf8")));
       const now = Date.now();
       return stored.expiresAt > now && stored.expiresAt - now <= maxGrantLifetimeMs;
     } catch {
@@ -59696,70 +59831,6 @@ var MissionCommandDetector = class {
   }
 };
 
-// src/hooks/mission-marker/mission-marker-store.ts
-import { randomBytes as randomBytes5 } from "node:crypto";
-import { mkdirSync as mkdirSync9, readFileSync as readFileSync21, renameSync as renameSync4, rmSync as rmSync5, writeFileSync as writeFileSync9 } from "node:fs";
-import { homedir as homedir9 } from "node:os";
-import { join as join18 } from "node:path";
-var MissionMarkerStorePropsSchema = external_exports.object({
-  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir9())
-});
-var MissionMarkerStore = class {
-  env;
-  home;
-  constructor(props = {}) {
-    const parsed = MissionMarkerStorePropsSchema.parse(props);
-    this.env = parsed.env;
-    this.home = parsed.home;
-  }
-  folder() {
-    const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join18(this.home, ".local", "state");
-    return join18(base, "flight-rules", "missions");
-  }
-  read(harness, sessionId) {
-    try {
-      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync21(this.pathFor(harness, sessionId), "utf-8")));
-      return parsed.success ? parsed.data : void 0;
-    } catch {
-      return void 0;
-    }
-  }
-  write(marker) {
-    const valid = MissionMarkerSchema.parse(marker);
-    const folder = this.folder();
-    mkdirSync9(folder, { recursive: true, mode: 448 });
-    const temp = join18(folder, `.${randomBytes5(6).toString("hex")}.tmp`);
-    try {
-      writeFileSync9(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
-      renameSync4(temp, this.pathFor(valid.harness, valid.sessionId));
-    } catch (error62) {
-      rmSync5(temp, { force: true });
-      throw error62;
-    }
-  }
-  /** Merges the loop guard fields into an existing marker; returns undefined when the session has none. */
-  update(harness, sessionId, patch) {
-    const existing = this.read(harness, sessionId);
-    if (existing === void 0) return void 0;
-    const changes = MissionMarkerPatchSchema.parse(patch);
-    const next = {
-      ...existing,
-      consecutiveBlocks: changes.consecutiveBlocks ?? existing.consecutiveBlocks,
-      lastFingerprint: changes.lastFingerprint === void 0 ? existing.lastFingerprint : changes.lastFingerprint
-    };
-    this.write(next);
-    return next;
-  }
-  remove(harness, sessionId) {
-    rmSync5(this.pathFor(harness, sessionId), { force: true });
-  }
-  pathFor(harness, sessionId) {
-    return join18(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`);
-  }
-};
-
 // src/hooks/mission-marker/mission-marker-hook.ts
 var shellToolNames = /* @__PURE__ */ new Set(["bash", "shell", "local_shell", "exec_command"]);
 var commandText = external_exports.union([
@@ -59821,7 +59892,7 @@ var MissionMarkerHook = class {
     for (const command of commands) this.applyCommand(harness, input2.session_id, input2.cwd, command);
   }
   applyCommand(harness, sessionId, cwd, command) {
-    const repositoryRoot = cwd === void 0 || !isAbsolute9(cwd) ? void 0 : this.repositoryRoots.find(cwd);
+    const repositoryRoot = cwd === void 0 || !isAbsolute9(cwd) ? void 0 : this.repositoryRoots.findMain(cwd);
     if (command.kind === "stop") {
       const marker = this.store.read(harness, sessionId);
       if (marker === void 0) return;
@@ -75913,12 +75984,12 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync12, readFileSync as readFileSync26, readdirSync as readdirSync8, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
+import { existsSync as existsSync12, readFileSync as readFileSync26, readdirSync as readdirSync7, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
 import { basename as basename7, dirname as dirname16, isAbsolute as isAbsolute11, join as join22, relative as relative7, resolve as resolve15, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync25, readdirSync as readdirSync7 } from "node:fs";
+import { readFileSync as readFileSync25, readdirSync as readdirSync6 } from "node:fs";
 import { basename as basename6, join as join21 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
@@ -75956,7 +76027,7 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync7(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+    const agents = readdirSync6(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
       const markdown = readFileSync25(join21(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
@@ -76037,7 +76108,7 @@ var FileInstructionCatalog = class {
     );
   }
   listSkills() {
-    return readdirSync8(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join22(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync7(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative7(this.skillDir, join22(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);

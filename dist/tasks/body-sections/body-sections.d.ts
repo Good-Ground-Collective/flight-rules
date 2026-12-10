@@ -50,12 +50,10 @@ export interface SectionSource {
  * planned sibling.
  */
 export declare class BlobSectionSource implements SectionSource {
-    private readonly detailsMask;
     /** Both details blocks are read in either format, as this reader always has: a Bug-typed ticket written as a layered body keeps its Guided Walkthrough. */
     read(input: SectionSourceInput): BodySections;
     /** A bug report leads with `## Symptom`; every other body, including one with no heading at all, is a layered body. */
     private sniff;
-    private items;
     /** Copies the non-empty prose sections the parser found onto the result; a section the format does not carry stays absent. */
     private withSections;
 }

@@ -24,7 +24,6 @@ export interface BodyValidationGuard {
  * guard (docs/layered-body-format.md, "Validation").
  */
 export declare class StandardsBodyValidationGuard implements BodyValidationGuard {
-    private readonly detailsMask;
     validate(body: string, format: BodyFormat): BodyValidation;
     assertValid(body: string, opts: {
         format: BodyFormat;
