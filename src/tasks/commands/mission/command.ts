@@ -129,12 +129,7 @@ export function createMissionCommand(
     if (session === undefined) return undefined;
     return holders.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
   };
-  const startHolder = (flag: string | undefined): LeaseHolder => {
-    const holder = sessionHolder(flag);
-    if (holder === undefined) throw new MissionRunError(missingSessionIdMessage);
-    return holder;
-  };
-  const leaseVerbHolder = (flag: string | undefined): LeaseHolder => {
+  const requireSessionHolder = (flag: string | undefined): LeaseHolder => {
     const holder = sessionHolder(flag);
     if (holder === undefined) throw new MissionRunError(missingSessionIdMessage);
     return holder;
@@ -201,7 +196,7 @@ export function createMissionCommand(
     .exitOverride()
     .action((scope: MissionScope, id: string, opts: StartOptions) => {
       const key = runKey(scope, missionId(id));
-      const holder = startHolder(opts.session);
+      const holder = requireSessionHolder(opts.session);
       if (opts.resume === true) {
         if (opts.trust.length > 0 || opts.base !== undefined || opts.subset !== undefined) {
           throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
@@ -314,7 +309,7 @@ export function createMissionCommand(
     .exitOverride()
     .action((scope: MissionScope, id: string, opts: { session?: string }) => {
       const key = { scope, id: missionId(id) };
-      const holder = leaseVerbHolder(opts.session);
+      const holder = requireSessionHolder(opts.session);
 
       const acquired = acquireScopeLease(key, holder);
       process.stdout.write(JSON.stringify({ action: "acquired", scope, id: key.id, ...leaseReport(acquired) }) + "\n");
@@ -329,7 +324,7 @@ export function createMissionCommand(
     .exitOverride()
     .action((scope: MissionScope, id: string, opts: { session?: string }) => {
       const key = { scope, id: missionId(id) };
-      const holder = leaseVerbHolder(opts.session);
+      const holder = requireSessionHolder(opts.session);
 
       const released = releaseScopeLease(key, holder);
       process.stdout.write(JSON.stringify({ action: released ? "released" : "not held", scope, id: key.id }) + "\n");
