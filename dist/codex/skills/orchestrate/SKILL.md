@@ -130,6 +130,15 @@ flight-rules check --workflow orchestrate
 Confirm the main checkout is clean (`git status --porcelain` is empty; read-only `git` is
 fine). Confirm `repo` is in config.
 
+Then forget and sweep worktrees a crashed session left behind, before any dispatch:
+
+```bash
+flight-rules worktree prune
+```
+
+It prints one JSON line. It only sweeps worktrees whose mission lease is missing or
+expired, so it never touches live work. Report what it forgot or swept in the final report.
+
 **Pick the base branch.** Read the current branch and keep its name. Every ticket branches
 from `origin/<base>`, which `flight-rules worktree add` fetches itself. The run stores the
 bare base name; `origin/<base>` appears only in `--from` and merge arguments. It is
@@ -264,18 +273,17 @@ Work the items in this order on each pass, because merging first unblocks the mo
 
    The two routes below work in the ticket's worktree, never in the main checkout. Read
    the PR's `headRefName` from `flight-rules pr threads <number>`, which names it under
-   `pullRequest`. A conventional branch is `<type>/<ticket>[-<description>]`. Recreate the
-   worktree from it; `worktree add` checks out that branch, from its local copy or from
+   `pullRequest`. Recreate the worktree on that branch, whatever it is called;
+   `worktree add --branch` checks out the existing branch, from its local copy or from
    `origin`, and does not cut a new one:
 
    ```bash
-   flight-rules worktree add <ticket> --type <type> --scope <ticket> --description <slug> --base <base> --mission <scope> <id>
+   flight-rules worktree add <ticket> --branch <headRefName> --base <base> --mission <scope> <id>
    ```
 
-   Leave out `--description` when the branch has none. It prints one JSON line with the
-   worktree `path`. If the head branch does not follow that shape, settle the item and queue
-   a question naming the PR. Run every command below with that `path` as its working
-   directory, and run `flight-rules worktree remove <ticket>` when the route is done.
+   It prints one JSON line with the worktree `path`. Run every command below with that
+   `path` as its working directory, and run `flight-rules worktree remove <ticket>` when
+   the route is done.
 
    - `unresolved-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
      skill on the PR in that worktree, with human questions disabled. The branch is already
@@ -432,6 +440,7 @@ Give the user, in this order:
 - **Every `charterConcerns` and `openQuestions`** a sibling raised, verbatim.
 - **Cross-epic edges**: every `crossEpicEdges` entry, with its justification or "no justification recorded".
 - **Merges**: each PR merged, its method and its result (`merged`, `queued` or `auto-merge-enabled`).
+- **Worktree prune**: what `flight-rules worktree prune` forgot or swept in preflight, or that it found nothing.
 - **The next step, plainly**: the questions to answer or PRs to merge, then run this skill again on the same id.
 
 ## Guardrails
@@ -446,6 +455,7 @@ Give the user, in this order:
 - **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`.
 - **Never run more than `maxTicketsInFlight` ticket subagents at once**, and never two for the same ticket.
 - **Never check out a branch, merge or fast-forward the base in the main checkout.** It only gets fetched. Every branch lives in a worktree created by `flight-rules worktree add`.
+- **`flight-rules worktree prune` runs in preflight, before any dispatch,** and its result goes in the report.
 - **Every `flight-rules worktree add` passes `--mission <scope> <id>`.** Without it `worktree sweep --mission` and `worktree prune` never find the worktree.
 - **One epic in flight.** Never open a second epic by hand.
 - **Never build or fix the ticket yourself.** A parked ticket is the outcome. Hand-built work removes the verifier from the loop.
@@ -465,6 +475,7 @@ Give the user, in this order:
 - **`repo` missing from config**: settle it before the first ticket.
 - **`mission status` warns that PR signals were unavailable**: items wait on `merge-state-unknown`. Wait and re-read, then report the warning.
 - **`pr merge` exits with `MergeBlocked`**: re-read `mission status`; do not retry in a loop.
+- **`worktree add --branch` fails** (the branch is gone from `origin` and local): settle the item and queue a question naming the PR.
 - **A `remediate` item has no route that can clear it**: settle it and queue a question naming the PR and its reasons.
 - **A sibling returns `QUESTIONS_DISABLED`**: queue its question and continue with other work.
 - **Parked tickets fill the cap**: not an error. Report the `wip-limit` items and the parked tickets, then exit.
@@ -475,6 +486,7 @@ Give the user, in this order:
 ## What Good Looks Like
 
 - The mission ended with `flight-rules mission stop <scope> <id>`, whatever way the run ended.
+- `worktree prune` ran in preflight and the report says what it forgot or swept.
 - Every merge went through `flight-rules pr merge`, under a policy that allowed it, with no `--admin`.
 - Merged tickets are closed, and later tickets started without a human saying keep going.
 - The user saw at most one batch of questions per time nothing could move, never one per sibling.

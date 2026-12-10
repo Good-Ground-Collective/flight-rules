@@ -51866,7 +51866,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.34.0";
+var appVersion = false ? devAppVersion : "3.35.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -58043,7 +58043,7 @@ var MissionCommandLocalPropsSchema = external_exports.object({
   cwd: external_exports.custom((value) => typeof value === "function").default(() => () => process.cwd()),
   now: external_exports.custom((value) => typeof value === "function").default(() => () => /* @__PURE__ */ new Date())
 });
-var leaseNeedsSessionReason = "no session id, so a lease would be held as a shared `unknown` holder; run this from a Claude Code or Codex session, or set CLAUDE_CODE_SESSION_ID or CODEX_SESSION_ID";
+var missingSessionIdMessage = "no session id; run this from a Claude Code or Codex session, or pass `--session <id>`";
 var noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 var LoginSchema = external_exports.string().regex(/^\S{1,100}$/);
 var TicketIdSchema2 = external_exports.string().regex(/^\S{1,64}$/);
@@ -58084,16 +58084,9 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     if (session === void 0) return void 0;
     return holders.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
   };
-  const startHolder = (flag) => {
+  const requireSessionHolder = (flag) => {
     const holder = sessionHolder(flag);
-    if (holder === void 0) {
-      throw new MissionRunError("no session id; run `mission start` from a Claude Code or Codex session, or pass `--session <id>`");
-    }
-    return holder;
-  };
-  const leaseVerbHolder = (flag) => {
-    const holder = sessionHolder(flag);
-    if (holder === void 0) throw new MissionRunError(leaseNeedsSessionReason);
+    if (holder === void 0) throw new MissionRunError(missingSessionIdMessage);
     return holder;
   };
   const acquireScopeLease = (key, holder) => {
@@ -58139,7 +58132,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
   });
   mission.command("start").description("record the go-ahead for a mission over an epic or an initiative in this checkout, or resume the stored one, and announce it to this session").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])).option("--base <branch>", "the branch every ticket branches from").option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").option("--resume", "read back the go-ahead already stored for this scope in this checkout instead of recording a new one").exitOverride().action((scope, id, opts) => {
     const key = runKey(scope, missionId(id));
-    const holder = startHolder(opts.session);
+    const holder = requireSessionHolder(opts.session);
     if (opts.resume === true) {
       if (opts.trust.length > 0 || opts.base !== void 0 || opts.subset !== void 0) {
         throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
@@ -58219,13 +58212,13 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
   const lease = mission.command("lease").description("take or release a scope's lease for this session without starting a mission run or arming the session's mission marker");
   lease.command("acquire").description("take the scope's lease for this session, or renew it when this session already holds it; refused while another live session holds it").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action((scope, id, opts) => {
     const key = { scope, id: missionId(id) };
-    const holder = leaseVerbHolder(opts.session);
+    const holder = requireSessionHolder(opts.session);
     const acquired = acquireScopeLease(key, holder);
     process.stdout.write(JSON.stringify({ action: "acquired", scope, id: key.id, ...leaseReport(acquired) }) + "\n");
   });
   lease.command("release").description("release the scope's lease when this session holds it; a lease another session holds is left alone").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action((scope, id, opts) => {
     const key = { scope, id: missionId(id) };
-    const holder = leaseVerbHolder(opts.session);
+    const holder = requireSessionHolder(opts.session);
     const released = releaseScopeLease(key, holder);
     process.stdout.write(JSON.stringify({ action: released ? "released" : "not held", scope, id: key.id }) + "\n");
   });

@@ -29,6 +29,7 @@ declare const MissionCommandLocalPropsSchema: z.ZodObject<{
     now: z.ZodDefault<z.ZodCustom<() => Date, () => Date>>;
 }, z.core.$strip>;
 export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSchema>;
+export declare const missingSessionIdMessage = "no session id; run this from a Claude Code or Codex session, or pass `--session <id>`";
 /**
  * `mission status` prints a mission's classified state as JSON, with the run
  * stored for this checkout. `mission start` records the go-ahead for the

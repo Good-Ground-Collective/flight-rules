@@ -351,7 +351,7 @@ Then confirm you committed everything:
 npm run check:source-status
 ```
 
-For flight-rules, this must pass: it ignores release-owned output and rejects remaining canonical source changes, staged or unstaged, including untracked source files. In repositories without that script, use `git status --porcelain` and reconcile remaining changes according to their artifact policy. The CLI commits with `git commit --only -- <paths>`: a path the implementer left behind, or staged without reporting, is excluded from the commit and still needs reconciliation.
+For flight-rules, this must pass: it ignores release-owned output and rejects remaining canonical source changes, staged or unstaged, including untracked source files. Once it passes, run `npm run restore:release-output` to put release-owned output back to its committed state, so the working tree is clean before execute-work returns and the worktree can be removed without manual cleanup. In repositories without these scripts, use `git status --porcelain` and reconcile remaining changes according to their artifact policy. The CLI commits with `git commit --only -- <paths>`: a path the implementer left behind, or staged without reporting, is excluded from the commit and still needs reconciliation.
 
 **Push.** The command resolves the branch from HEAD and sets upstream by default:
 

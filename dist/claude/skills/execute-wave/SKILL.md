@@ -75,6 +75,15 @@ flight-rules check
 Confirm the main checkout is clean (`git status --porcelain` is empty — plain
 read-only `git` is fine here). Confirm `repo` is in config.
 
+Then forget and sweep worktrees a crashed session left behind, before any dispatch:
+
+```bash
+flight-rules worktree prune
+```
+
+It prints one JSON line. It only sweeps worktrees whose mission lease is missing or
+expired, so it never touches live work. Report what it forgot or swept in step 10.
+
 **Record the base branch.** Read the current branch and keep its bare name; every
 ticket in the wave branches from `origin/<base>`, which `flight-rules worktree add`
 fetches. `origin/<base>` appears only in the `--from` value you pass `execute-work`.
@@ -174,6 +183,20 @@ Never start draining without an explicit go-ahead.
 
 ### 6. Drain, up to the cap
 
+**Take the scope lease first,** after the go-ahead and before the first dispatch, with the
+scope (`epic` or `initiative`) and the id you were handed:
+
+```bash
+flight-rules mission lease acquire <scope> <id>
+```
+
+It holds the same lease `orchestrate` holds, so another session cannot drive this scope
+while you drain it, and `worktree prune` never sweeps your worktrees. When another session
+holds it, the command refuses and names the holder: stop, report that holder, and dispatch
+nothing. It does not start a mission, so no mission marker is written and the session still
+ends at the wave boundary. Release it with `flight-rules mission lease release <scope> <id>`
+on every exit path from here on (see step 8), after every ticket subagent has returned.
+
 Drain `waves[0]` in order, with at most `maxTicketsInFlight` ticket subagents running at
 once:
 
@@ -237,9 +260,21 @@ untrustworthy: `flight-rules check` starts failing, a cycle appears, or the main
 checkout is dirty from something you didn't cause. Let running subagents finish or sweep their worktrees first. Continuing would compound a problem you
 can't see the shape of.
 
-### 8. Confirm the end state
+### 8. Release the lease and confirm the end state
 
-When the wave is drained, confirm with read-only commands that the main checkout is clean and still on the
+**Release the lease on every exit path.** Every path reaches this step: whether the wave drained, a ticket parked, the run
+halted or an error stopped it, wait until every running ticket subagent has returned (or been
+stopped and its worktree swept), then run:
+
+```bash
+flight-rules mission lease release <scope> <id>
+```
+
+Never release while a ticket subagent is still running: the lease is what keeps `worktree
+prune` and other sessions off its worktree. A lease you fail to release locks the scope for
+its 10-minute TTL. Steps 9 and 10 run after the release.
+
+Then, when the wave is drained, confirm with read-only commands that the main checkout is clean and still on the
 base branch recorded in step 2 (`git status --porcelain` is empty), and that `flight-rules worktree list` shows no worktree left for this wave. Never check the base branch out to fix this; report it instead. The main checkout never left the base branch, because every ticket's branch lived in its own worktree.
 
 ### 9. Review hand-off
@@ -286,6 +321,7 @@ Give the user, in this order:
 - **Cross-epic edges** — every entry in `crossEpicEdges`, with its justification or "no justification recorded".
 - **What unblocks on merge** — read `waves[1]` from the plan and name those tickets. This is what the user gets by reviewing, and it is the reason to stop here rather than push on.
 - **Review routing** — the block from step 9: the route taken (`simple`, `complex` or `incomplete`), reasons, per-PR request results, every failed login with its PR, and tickets in review with no open PR found.
+- **Worktree prune** — what `flight-rules worktree prune` forgot or swept in preflight, or that it found nothing.
 - **The next step, plainly:** review and merge these PRs, then run this skill again on the same id.
 
 ## Guardrails
@@ -297,6 +333,8 @@ Give the user, in this order:
 - **Never merge.** This skill opens PRs and stops, exactly as `execute-work` does. Only `orchestrate` merges, and only through `flight-rules pr merge`.
 - **The review hand-off requests review only.** It never merges, never starts the next wave, and requests nothing without the human's confirmation. Blocked tickets with no matching PR are reported, not guessed, and a failed review request never stops the rest of the set.
 - **Never start without an explicit go-ahead** from step 5.
+- **Hold the scope lease for the whole drain.** Take it with `flight-rules mission lease acquire <scope> <id>` before the first dispatch, stop if another session holds it, and release it with `flight-rules mission lease release <scope> <id>` on every exit path after every ticket subagent has returned. Never use `mission start`; it arms the Stop hook past the wave boundary.
+- **`flight-rules worktree prune` runs in preflight, before any dispatch.**
 - **Never run more than `maxTicketsInFlight` ticket subagents at once**, and never two for the same ticket.
 - **Never check out a branch, merge or fast-forward the base in the main checkout.** Every ticket's branch lives in a worktree created by `flight-rules worktree add --mission <scope> <id>`.
 - **Never build the ticket yourself.** If `execute-work` parks a ticket, that is the outcome. Picking up the implementation by hand removes the verifier from the loop, which is the only independent check in the pipeline.
@@ -308,12 +346,13 @@ Give the user, in this order:
 - **Id resolves to neither an epic nor an initiative** → stop and ask. Don't guess at the level.
 - **Id is a ticket** → point at `/execute-work` and stop.
 - **Cycle detected** → stop, show the cycle, send the user to `/break-down-work`. Never pick an arbitrary entry point.
+- **Another session holds the scope lease** → stop before any dispatch, name the holder `mission lease acquire` reported, and tell the user to wait for it to expire or stop that session.
 - **Dirty main checkout at preflight** → stop before any mutation. Report the dirty paths and ask the user to commit or stash.
 - **`flight-rules check` fails** → stop and show the report.
 - **`repo` missing from config** → settle it now, before the first ticket. Confirm the value with the user and write it into the config file.
 - **Nothing startable** → not an error. Report which of the three causes applies. When everything in wave 0 is in-review, run the review hand-off (step 9) first, then stop.
 - **A ticket parks** → record it, sweep its worktree per step 7, continue with the other tickets.
-- **Context is running short mid-wave** → stop dispatching, let the running ticket subagents finish, and report exactly which tickets were not attempted so the user can re-invoke for the remainder. Confirm the end state in step 8.
+- **Context is running short mid-wave** → stop dispatching, let the running ticket subagents finish, release the lease (step 8), and report exactly which tickets were not attempted so the user can re-invoke for the remainder.
 
 ## What Good Looks Like
 
@@ -322,6 +361,7 @@ Give the user, in this order:
 - The tracker shows each worked ticket in in-review, each parked ticket in in-progress.
 - Up to `maxTicketsInFlight` tickets built at once, each in its own worktree.
 - The main checkout is clean and on the base branch, and no worktree for this wave is left.
+- The scope lease was acquired before the first dispatch and released after the last ticket subagent returned, on every exit path, and `worktree prune` ran in preflight with its result reported.
 - The report names every parked ticket and its park branch.
 - No PR was merged, and no ticket outside wave 0 was touched.
 - The user knows what merging unblocks, and that re-invoking is how they get it.
