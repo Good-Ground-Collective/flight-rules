@@ -88,7 +88,7 @@ export class MissionMarkerHook {
   }
 
   private applyCommand(harness: SubagentHarness, sessionId: string, cwd: string | undefined, command: MissionCommand): void {
-    const repositoryRoot = cwd === undefined || !isAbsolute(cwd) ? undefined : this.repositoryRoots.find(cwd);
+    const repositoryRoot = cwd === undefined || !isAbsolute(cwd) ? undefined : this.repositoryRoots.findMain(cwd);
 
     if (command.kind === "stop") {
       const marker = this.store.read(harness, sessionId);

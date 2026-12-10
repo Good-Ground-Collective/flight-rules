@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createMissionCommand } from "../command.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../../operations/operation-registry.js";
+import { MissionMarkerStore } from "../../../../hooks/mission-marker/mission-marker-store.js";
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionClassifier, type MissionClassifierInput, type MissionTicket } from "../../../mission-status/mission-classifier.js";
@@ -54,7 +55,8 @@ const setup = () => {
   const repository = temporary("flight-rules-mission-repo-");
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state } });
-  const world = { cwd: repository, head: "a".repeat(40) };
+  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+  const world = { cwd: repository, head: "a".repeat(40), env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
   const tickets: MissionTicket[] = [
     { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", blockedBy: [] },
     { id: "354", title: "Ready to start", status: "todo", epicId: "352", blockedBy: [] },
@@ -68,7 +70,7 @@ const setup = () => {
       externalBlockerStatus: {},
       prs: [pr("353", world.head)],
       decisions: { 41: { status: "ready", headSha: world.head, method: "squash", deleteBranch: true } },
-      run: runs.read({ repositoryRoot: new GitRepositoryRootFinder().find(world.cwd) ?? "", scope, id }) ?? null,
+      run: runs.read({ repositoryRoot: new GitRepositoryRootFinder().findMain(world.cwd) ?? "", scope, id }) ?? null,
     };
     return new MissionClassifier().classify(input);
   };
@@ -93,6 +95,8 @@ const setup = () => {
     try {
       const command = createMissionCommand(unused, unused, () => ({}), registry, {
         runs,
+        markers,
+        env: world.env,
         cwd: () => world.cwd,
         now: () => new Date("2026-12-07T10:00:00.123Z"),
       });
@@ -102,7 +106,20 @@ const setup = () => {
       write.mockRestore();
     }
   };
-  return { run, runs, repository, world };
+  const markSession = (sessionId: string, scope: "epic" | "initiative", id: string, harness: "claude-code" | "codex" = "claude-code"): void => {
+    markers.write({
+      v: 1,
+      harness,
+      sessionId,
+      scope,
+      id,
+      repositoryRoot: new GitRepositoryRootFinder().findMain(world.cwd) ?? "",
+      startedAt: "2026-12-07T10:00:00Z",
+      consecutiveBlocks: 0,
+      lastFingerprint: null,
+    });
+  };
+  return { run, runs, repository, world, markSession };
 };
 
 describe("createMissionCommand", () => {
@@ -117,17 +134,49 @@ describe("createMissionCommand", () => {
     expect(status["run"]).toEqual({ goAhead, settled: [] });
   });
 
-  it("records a bare start as a go-ahead for the whole scope, and acknowledges a stop", async () => {
-    const { run } = setup();
+  it("records a bare start as a go-ahead for the whole scope, and a bare stop clears the session's run", async () => {
+    const { run, markSession } = setup();
     expect(await run(["start", "initiative", "FRT-9"])).toEqual({
       mission: "started",
       scope: "initiative",
       id: "FRT-9",
       goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: null, subset: null },
     });
+    markSession("session-1", "initiative", "FRT-9");
     expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "initiative", id: "FRT-9" }] });
     expect((await run(["status", "initiative", "FRT-9"]))["run"]).toBeNull();
+  });
+
+  it("clears only the run named by this session's marker on a bare stop", async () => {
+    const { run, markSession } = setup();
+    await run(["start", "epic", "352"]);
+    await run(["start", "initiative", "11"]);
+    markSession("session-1", "epic", "352");
+    markSession("session-2", "initiative", "11");
+
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
+    expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
+    expect((await run(["status", "initiative", "11"]))["run"]).not.toBeNull();
+  });
+
+  it("clears nothing on a bare stop without a session id and says why", async () => {
+    const { run, world } = setup();
+    await run(["start", "epic", "352"]);
+    world.env = {};
+
+    expect(await run(["stop"])).toEqual({
+      mission: "stopped",
+      cleared: [],
+      reason: "no session id; pass <scope> <id> to stop a specific mission",
+    });
+    expect((await run(["status", "epic", "352"]))["run"]).not.toBeNull();
+  });
+
+  it("clears nothing on a bare stop when the session has no marker", async () => {
+    const { run } = setup();
+    await run(["start", "epic", "352"]);
     expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [] });
+    expect((await run(["status", "epic", "352"]))["run"]).not.toBeNull();
   });
 
   it("stops one scope's run and keeps another scope's run in the same checkout", async () => {
@@ -224,6 +273,22 @@ describe("createMissionCommand", () => {
     execFileSync("mkdir", [nested]);
     world.cwd = nested;
     expect(await run(["start", "epic", "352", "--resume"])).toMatchObject({ mission: "resumed", goAhead: { baseBranch: "main" } });
+  });
+
+  it("keys runs by the main checkout, so a run is visible and settleable from a linked worktree and vice versa", async () => {
+    const { run, repository, world } = setup();
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "root"], { cwd: repository });
+    const worktree = join(temporary("flight-rules-mission-wt-"), "wt");
+    execFileSync("git", ["worktree", "add", "-q", "-b", "scratch", worktree], { cwd: repository });
+
+    await run(["start", "epic", "352", "--base", "main"]);
+    world.cwd = worktree;
+    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ goAhead: { baseBranch: "main" } });
+    expect(await run(["settle", "epic", "352", "354", "--reason", "parked"])).toMatchObject({ mission: "settled" });
+
+    await run(["start", "initiative", "11"]);
+    world.cwd = repository;
+    expect((await run(["status", "initiative", "11"]))["run"]).not.toBeNull();
   });
 
   it("rejects a settle without a reason or for a ticket outside the mission", async () => {

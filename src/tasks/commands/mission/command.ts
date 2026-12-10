@@ -17,6 +17,9 @@ import { DefaultTrackerReadOperations } from "../../../operations/tracker-read-o
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
 import { MissionIdSchema, MissionScopeSchema, type MissionScope } from "../../../hooks/mission-marker/mission-marker.schema.js";
+import { MissionMarkerStore } from "../../../hooks/mission-marker/mission-marker-store.js";
+import { EnvHostSession, type HostSession } from "../../../session-mailbox/host-session/host-session.js";
+import type { SubagentHarness } from "../../../hooks/subagent-status/subagent-status.js";
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
@@ -36,10 +39,15 @@ export class MissionRunError extends Error {
 const MissionCommandLocalPropsSchema = z.object({
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
+  markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  session: z.custom<HostSession>((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
+  env: z.record(z.string(), z.string().optional()).default(() => process.env),
   cwd: z.custom<() => string>((value) => typeof value === "function").default(() => () => process.cwd()),
   now: z.custom<() => Date>((value) => typeof value === "function").default(() => () => new Date()),
 });
 export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSchema>;
+
+const noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 
 const LoginSchema = z.string().regex(/^\S{1,100}$/);
 const TicketIdSchema = z.string().regex(/^\S{1,64}$/);
@@ -81,7 +89,7 @@ export function createMissionCommand(
     return parsed.data;
   };
   const runKey = (scope: MissionScope, id: string): MissionRunKey => {
-    const repositoryRoot = local.repositoryRoots.find(local.cwd());
+    const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
     if (repositoryRoot === undefined) throw new MissionRunError("a mission runs inside a git checkout; run this from the repository");
     return { repositoryRoot, scope, id };
   };
@@ -194,21 +202,32 @@ export function createMissionCommand(
 
   mission
     .command("stop")
-    .description("end the mission: remove the run stored for the scope in this checkout, or every run stored here when no scope is given, and announce the end to this session")
+    .description("end the mission: remove the run stored for the scope in this checkout, or the run this session started when no scope is given, and announce the end to this session")
     .addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options))
     .argument("[id]", "the epic or initiative id")
     .exitOverride()
     .action((scope: MissionScope | undefined, id: string | undefined) => {
       if (scope !== undefined && id === undefined) throw new MissionRunError("give both the scope and its id, or neither");
-      const repositoryRoot = local.repositoryRoots.find(local.cwd());
-      let cleared: { scope: MissionScope; id: string }[] = [];
       if (scope !== undefined && id !== undefined) {
         const key = runKey(scope, missionId(id));
-        cleared = local.runs.read(key) === undefined ? [] : [{ scope, id: key.id }];
+        const cleared = local.runs.read(key) === undefined ? [] : [{ scope, id: key.id }];
         local.runs.remove(key);
-      } else if (repositoryRoot !== undefined) {
-        cleared = local.runs.removeCheckout(repositoryRoot).map((key) => ({ scope: key.scope, id: key.id }));
+        process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
+        return;
       }
+
+      const session = local.session.resolve({ env: local.env });
+      if (session === undefined) {
+        process.stdout.write(JSON.stringify({ mission: "stopped", cleared: [], reason: noSessionReason }) + "\n");
+        return;
+      }
+
+      const harness: SubagentHarness = session.host === "codex" ? "codex" : "claude-code";
+      const marker = local.markers.read(harness, session.sessionId);
+      const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
+      const ownsRun = marker !== undefined && repositoryRoot !== undefined && marker.repositoryRoot === repositoryRoot;
+      if (ownsRun) local.runs.remove({ repositoryRoot, scope: marker.scope, id: marker.id });
+      const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
       process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
     });
 
