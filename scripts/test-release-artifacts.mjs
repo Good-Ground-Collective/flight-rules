@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { generated, generatedDirectories } from "./generated-paths.mjs";
+import { generated, generatedDirectories, generatedFiles } from "./generated-paths.mjs";
 
 const home = dirname(dirname(fileURLToPath(import.meta.url)));
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "flight-rules-release-proof-")));
@@ -48,7 +48,10 @@ try {
   run(process.execPath, [join(repository, "scripts/set-version.mjs"), version]);
   run("npm", ["run", "build"]);
   for (const path of stale) assert.equal(existsSync(join(repository, path)), false, `stale output remains: ${path}`);
-  const artifacts = [...generatedDirectories.flatMap((path) => files(join(repository, path))), ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"];
+  const artifacts = [
+    ...generatedDirectories.flatMap((path) => files(join(repository, path))),
+    ...generatedFiles.filter((path) => existsSync(join(repository, path))),
+  ];
   const manifests = ["dist/claude/.claude-plugin/plugin.json", "dist/codex/.codex-plugin/plugin.json"];
   for (const path of manifests) assert.equal(JSON.parse(readFileSync(join(repository, path), "utf8")).version, version);
   for (const path of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
