@@ -47,7 +47,7 @@ flight-rules pr threads <number> --trusted-author <login> --trusted-author <bot-
 
 Pass one `--trusted-author` per login the invoker supplied; pass none when it supplied none (no marker is then parsed, and every thread is treated as a human thread). Record `pullRequest.headRefOid` as the reviewed head, and note `title`, `body`, `url` and `headRefName`.
 
-Get onto the PR head branch `headRefName` at `headRefOid`. First read the current state:
+When `orchestrate` invokes you, it runs you in the ticket's worktree, created with `flight-rules worktree add` on the PR head branch. That worktree is the active checkout, so the branch is already checked out and only the head check below applies. Otherwise get onto the PR head branch `headRefName` at `headRefOid`. First read the current state:
 
 ```bash
 git rev-parse --abbrev-ref HEAD

@@ -491,6 +491,18 @@ describe("read-only workflow probes", () => {
     expect(checks.every((check) => check.ok)).toBe(true);
     expect(checks).toContainEqual(expect.objectContaining({ name: "local:git-write", ok: true }));
   });
+  it.each(["execute-wave", "orchestrate"] as const)(
+    "reports an optional pnpm store check for %s only",
+    async (workflow) => {
+      const cwd = checkout();
+      const wave = await new NodeWorkflowPreflight({ cwd, env: process.env }).inspect(workflow);
+      expect(wave).toContainEqual(
+        expect.objectContaining({ name: "local:pnpm-store-filesystem", ok: true, required: false }),
+      );
+      const work = await new NodeWorkflowPreflight({ cwd, env: process.env }).inspect("execute-work");
+      expect(work.map((check) => check.name)).not.toContain("local:pnpm-store-filesystem");
+    },
+  );
   it("still fails a missing Git remote without host evidence", async () => {
     const cwd = checkout();
     execFileSync("git", ["remote", "remove", "origin"], { cwd });

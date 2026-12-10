@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { RegistryOrchestrationPolicy } from "../../orchestration/orchestration-policy.js";
 import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
+import { NodePnpmStoreFilesystemCheck } from "./pnpm-store-filesystem-check.js";
 import {
   CodeWorkflows,
   WorkflowEvidenceSchema,
@@ -19,6 +20,7 @@ const WorkflowPreflightPropsSchema = z.object({
   cwd: z.string(),
   env: z.record(z.string(), z.string().optional()),
   timeoutMs: z.int().positive().max(60_000).default(10_000),
+  worktreeRoot: z.string().min(1).optional(),
 });
 export interface WorkflowPreflight {
   inspect(workflow: Workflow, evidence?: WorkflowEvidence): Promise<ReadinessCheck[]>;
@@ -29,6 +31,7 @@ export class NodeWorkflowPreflight implements WorkflowPreflight {
   private readonly cwd: string;
   private readonly env: Record<string, string | undefined>;
   private readonly timeoutMs: number;
+  private readonly worktreeRoot: string | undefined;
 
   constructor(props: z.input<typeof WorkflowPreflightPropsSchema>) {
     const input = WorkflowPreflightPropsSchema.parse({
@@ -38,6 +41,7 @@ export class NodeWorkflowPreflight implements WorkflowPreflight {
     this.cwd = input.cwd;
     this.env = props.env;
     this.timeoutMs = input.timeoutMs;
+    this.worktreeRoot = input.worktreeRoot;
   }
 
   async inspect(workflow: Workflow, evidence?: WorkflowEvidence): Promise<ReadinessCheck[]> {
@@ -52,6 +56,9 @@ export class NodeWorkflowPreflight implements WorkflowPreflight {
       checks.push(await this.remoteRead(diagnostics));
       checks.push(await this.localWrite("local:workspace-write", this.cwd, diagnostics));
       checks.push(await this.gitWrite(diagnostics));
+    }
+    if (selected === "execute-wave" || selected === "orchestrate") {
+      checks.push(await this.pnpmStoreFilesystem());
     }
     return checks;
   }
@@ -165,6 +172,15 @@ export class NodeWorkflowPreflight implements WorkflowPreflight {
     }
 
     return checks;
+  }
+
+  private async pnpmStoreFilesystem(): Promise<ReadinessCheck> {
+    return new NodePnpmStoreFilesystemCheck({
+      cwd: this.cwd,
+      env: this.env,
+      timeoutMs: this.timeoutMs,
+      ...(this.worktreeRoot === undefined ? {} : { worktreeRoot: this.worktreeRoot }),
+    }).inspect();
   }
 
   private async command(args: string[]): Promise<string> {
