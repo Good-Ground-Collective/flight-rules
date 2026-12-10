@@ -63,6 +63,7 @@ interface StartOptions {
   base?: string;
   subset?: string;
   resume?: boolean;
+  session?: string;
 }
 
 /**
@@ -117,24 +118,28 @@ export function createMissionCommand(
     return list;
   };
   const scopeLease = (key: MissionRunKey) => ({ kind: "scope", scope: key.scope, id: key.id }) as const;
-  const acquireScopeLease = (key: MissionRunKey): { lease: RepositoryLease; holder: LeaseHolder; sessionKnown: boolean } => {
-    const { holder, sessionKnown } = holders.fromEnvironment(local.env);
+  const startHolder = (flag: string | undefined): LeaseHolder => {
+    const session = local.session.resolve({ flag, env: { ...local.env } });
+    if (session === undefined) {
+      throw new MissionRunError("no session id; run `mission start` from a Claude Code or Codex session, or pass `--session <id>`");
+    }
+    return holders.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
+  };
+  const acquireScopeLease = (key: MissionRunKey, holder: LeaseHolder): RepositoryLease => {
     const result = local.leases.acquire(local.cwd(), scopeLease(key), holder, scopeLeaseTtlMs);
     if (!result.acquired) {
       throw new MissionRunError(
         `${key.scope} ${key.id} is already being run by ${holders.describeHolder(result.lease)}; wait for it to expire or run \`flight-rules mission stop ${key.scope} ${key.id}\` in that session`,
       );
     }
-    return { lease: result.lease, holder, sessionKnown };
+    return result.lease;
   };
-  const leaseReport = (acquired: { lease: RepositoryLease; sessionKnown: boolean }) => ({
-    lease: { ...acquired.lease.holder, expiresAt: acquired.lease.expiresAt },
-    ...(acquired.sessionKnown ? {} : { leaseNote: "no session id; the lease is held as session `unknown`, so any session without an id shares it" }),
-  });
-  const releaseScopeLease = (key: MissionRunKey): void => {
-    local.leases.release(local.cwd(), scopeLease(key), holders.fromEnvironment(local.env).holder);
+  const leaseReport = (lease: RepositoryLease) => ({ lease: { ...lease.holder, expiresAt: lease.expiresAt } });
+  const stopHolder = (flag: string | undefined): LeaseHolder => (flag === undefined ? holders.fromEnvironment(local.env).holder : startHolder(flag));
+  const releaseScopeLease = (key: MissionRunKey, holder: LeaseHolder): void => {
+    local.leases.release(local.cwd(), scopeLease(key), holder);
   };
-  const sweepWorktrees = async (key: MissionRunKey): Promise<Record<string, unknown>> => {
+  const sweepWorktrees = async (key: MissionRunKey, holder: LeaseHolder): Promise<Record<string, unknown>> => {
     try {
       const sweeper = new RegistryWorktreeSweeper({
         repositoryRoot: key.repositoryRoot,
@@ -142,7 +147,7 @@ export function createMissionCommand(
         leases: local.leases,
         occupiedDirectories: [local.cwd()],
       });
-      const sweep = await sweeper.sweep({ mission: { scope: key.scope, id: key.id } }, holders.fromEnvironment(local.env).holder);
+      const sweep = await sweeper.sweep({ mission: { scope: key.scope, id: key.id } }, holder);
       return { sweep };
     } catch (error) {
       return { sweepError: error instanceof Error ? error.message : String(error) };
@@ -179,16 +184,18 @@ export function createMissionCommand(
     .addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value: string, previous: string[]) => [...previous, value]).default([]))
     .option("--base <branch>", "the branch every ticket branches from")
     .option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope")
+    .option("--session <id>", "host session id that holds the lease; defaults to the host's environment")
     .option("--resume", "read back the go-ahead already stored for this scope in this checkout instead of recording a new one")
     .exitOverride()
     .action((scope: MissionScope, id: string, opts: StartOptions) => {
       const key = runKey(scope, missionId(id));
+      const holder = startHolder(opts.session);
       if (opts.resume === true) {
         if (opts.trust.length > 0 || opts.base !== undefined || opts.subset !== undefined) {
           throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
         }
         const run = storedRun(key);
-        const acquired = acquireScopeLease(key);
+        const acquired = acquireScopeLease(key, holder);
         process.stdout.write(JSON.stringify({ mission: "resumed", scope, id: key.id, goAhead: run.goAhead, settled: run.settled, ...leaseReport(acquired) }) + "\n");
         return;
       }
@@ -204,7 +211,7 @@ export function createMissionCommand(
         },
         settled: [],
       };
-      const acquired = acquireScopeLease(key);
+      const acquired = acquireScopeLease(key, holder);
       local.runs.write(run);
       process.stdout.write(JSON.stringify({ mission: "started", scope, id: key.id, goAhead: run.goAhead, ...leaseReport(acquired) }) + "\n");
     });
@@ -249,19 +256,21 @@ export function createMissionCommand(
     .description("end the mission: remove the run stored for the scope in this checkout, or the run this session started when no scope is given, and announce the end to this session")
     .addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options))
     .argument("[id]", "the epic or initiative id")
+    .option("--session <id>", "host session id that holds the lease; defaults to the host's environment")
     .exitOverride()
-    .action(async (scope: MissionScope | undefined, id: string | undefined) => {
+    .action(async (scope: MissionScope | undefined, id: string | undefined, opts: { session?: string }) => {
+      const holder = stopHolder(opts.session);
       if (scope !== undefined && id === undefined) throw new MissionRunError("give both the scope and its id, or neither");
       if (scope !== undefined && id !== undefined) {
         const key = runKey(scope, missionId(id));
         const cleared = local.runs.read(key) === undefined ? [] : [{ scope, id: key.id }];
         local.runs.remove(key);
-        releaseScopeLease(key);
-        process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...(await sweepWorktrees(key)) }) + "\n");
+        releaseScopeLease(key, holder);
+        process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...(await sweepWorktrees(key, holder)) }) + "\n");
         return;
       }
 
-      const session = local.session.resolve({ env: local.env });
+      const session = local.session.resolve({ flag: opts.session, env: { ...local.env } });
       if (session === undefined) {
         process.stdout.write(JSON.stringify({ mission: "stopped", cleared: [], reason: noSessionReason }) + "\n");
         return;
@@ -275,8 +284,8 @@ export function createMissionCommand(
       if (ownsRun) {
         const key = { repositoryRoot, scope: marker.scope, id: marker.id };
         local.runs.remove(key);
-        releaseScopeLease(key);
-        sweep = await sweepWorktrees(key);
+        releaseScopeLease(key, holder);
+        sweep = await sweepWorktrees(key, holder);
       }
       const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
       process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");
