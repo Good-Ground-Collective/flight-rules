@@ -51866,7 +51866,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.33.0";
+var appVersion = false ? devAppVersion : "3.34.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -57241,7 +57241,7 @@ var hostSession = new EnvHostSession();
 
 // src/git/repository-lease/repository-lease-store.ts
 import { createHash as createHash4, randomBytes as randomBytes5 } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync8, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync8, writeFileSync as writeFileSync8 } from "node:fs";
+import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync4, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync8, writeFileSync as writeFileSync8 } from "node:fs";
 import { join as join17 } from "node:path";
 
 // src/git/common-dir-reader/git-common-dir-reader.ts
@@ -57377,12 +57377,29 @@ var RepositoryLeaseStore = class {
   read(cwd, key) {
     return this.parse(this.readText(this.fileFor(cwd, key)));
   }
+  /** Every scope lease file in the repository, without creating the lease folder; a repository with none costs one failed directory read. */
+  listScopes(cwd) {
+    const commonDir = this.commonDirs.find(cwd);
+    if (commonDir === void 0) return [];
+    const folder = join17(commonDir, "flight-rules", "leases");
+    return this.scopeFileNames(folder).flatMap((name) => {
+      const lease = this.parse(this.readText(join17(folder, name)));
+      return lease === void 0 || lease.kind !== "scope" ? [] : [lease];
+    });
+  }
   isLive(lease) {
     const remaining = Date.parse(lease.expiresAt) - Date.now();
     return remaining > 0 && remaining <= repositoryLeaseMaxLifetimeMs;
   }
   isHeldBy(lease, holder) {
     return lease.holder.sessionId === holder.sessionId && lease.holder.harness === holder.harness && lease.holder.host === holder.host;
+  }
+  scopeFileNames(folder) {
+    try {
+      return readdirSync4(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
+    } catch {
+      return [];
+    }
   }
   claim(file2, key, holder, ttlMs) {
     const text6 = this.readText(file2);
@@ -57751,7 +57768,7 @@ import { relative as relative7, resolve as resolve15, isAbsolute as isAbsolute10
 
 // src/hooks/session-presence/session-presence-store.ts
 import { randomBytes as randomBytes6 } from "node:crypto";
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync18, readdirSync as readdirSync4, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync18, readdirSync as readdirSync5, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
 import { isAbsolute as isAbsolute9, join as join19 } from "node:path";
 var sessionPresenceWindowMs = 30 * 6e4;
@@ -57855,7 +57872,7 @@ var SessionPresenceStore = class {
   }
   names() {
     try {
-      return readdirSync4(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
+      return readdirSync5(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
     } catch {
       return [];
     }
@@ -58026,6 +58043,7 @@ var MissionCommandLocalPropsSchema = external_exports.object({
   cwd: external_exports.custom((value) => typeof value === "function").default(() => () => process.cwd()),
   now: external_exports.custom((value) => typeof value === "function").default(() => () => /* @__PURE__ */ new Date())
 });
+var leaseNeedsSessionReason = "no session id, so a lease would be held as a shared `unknown` holder; run this from a Claude Code or Codex session, or set CLAUDE_CODE_SESSION_ID or CODEX_SESSION_ID";
 var noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 var LoginSchema = external_exports.string().regex(/^\S{1,100}$/);
 var TicketIdSchema2 = external_exports.string().regex(/^\S{1,64}$/);
@@ -58061,12 +58079,22 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     return list2;
   };
   const scopeLease = (key) => ({ kind: "scope", scope: key.scope, id: key.id });
-  const startHolder = (flag) => {
+  const sessionHolder = (flag) => {
     const session = local.session.resolve({ flag, env: { ...local.env } });
-    if (session === void 0) {
+    if (session === void 0) return void 0;
+    return holders.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
+  };
+  const startHolder = (flag) => {
+    const holder = sessionHolder(flag);
+    if (holder === void 0) {
       throw new MissionRunError("no session id; run `mission start` from a Claude Code or Codex session, or pass `--session <id>`");
     }
-    return holders.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
+    return holder;
+  };
+  const leaseVerbHolder = (flag) => {
+    const holder = sessionHolder(flag);
+    if (holder === void 0) throw new MissionRunError(leaseNeedsSessionReason);
+    return holder;
   };
   const acquireScopeLease = (key, holder) => {
     const result = local.leases.acquire(local.cwd(), scopeLease(key), holder, scopeLeaseTtlMs);
@@ -58077,11 +58105,9 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     }
     return result.lease;
   };
-  const leaseReport = (lease) => ({ lease: { ...lease.holder, expiresAt: lease.expiresAt } });
-  const stopHolder = (flag) => flag === void 0 ? holders.fromEnvironment(local.env).holder : startHolder(flag);
-  const releaseScopeLease = (key, holder) => {
-    local.leases.release(local.cwd(), scopeLease(key), holder);
-  };
+  const leaseReport = (lease2) => ({ lease: { ...lease2.holder, expiresAt: lease2.expiresAt } });
+  const stopHolder = (flag) => sessionHolder(flag) ?? holders.fromEnvironment(local.env).holder;
+  const releaseScopeLease = (key, holder) => local.leases.release(local.cwd(), scopeLease(key), holder);
   const sweepWorktrees = async (key, holder) => {
     try {
       const sweeper = new RegistryWorktreeSweeper({
@@ -58190,6 +58216,19 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
     process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");
   });
+  const lease = mission.command("lease").description("take or release a scope's lease for this session without starting a mission run or arming the session's mission marker");
+  lease.command("acquire").description("take the scope's lease for this session, or renew it when this session already holds it; refused while another live session holds it").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action((scope, id, opts) => {
+    const key = { scope, id: missionId(id) };
+    const holder = leaseVerbHolder(opts.session);
+    const acquired = acquireScopeLease(key, holder);
+    process.stdout.write(JSON.stringify({ action: "acquired", scope, id: key.id, ...leaseReport(acquired) }) + "\n");
+  });
+  lease.command("release").description("release the scope's lease when this session holds it; a lease another session holds is left alone").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action((scope, id, opts) => {
+    const key = { scope, id: missionId(id) };
+    const holder = leaseVerbHolder(opts.session);
+    const released = releaseScopeLease(key, holder);
+    process.stdout.write(JSON.stringify({ action: released ? "released" : "not held", scope, id: key.id }) + "\n");
+  });
   return mission;
 }
 
@@ -58211,7 +58250,7 @@ var readerLeaseSchema = external_exports.object({
 });
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
-import { readdirSync as readdirSync5, readFileSync as readFileSync19 } from "node:fs";
+import { readdirSync as readdirSync6, readFileSync as readFileSync19 } from "node:fs";
 import path4 from "node:path";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
@@ -58331,7 +58370,7 @@ var ReaderLeases = class _ReaderLeases {
     const directory = SessionMailbox.readersDirectory(root);
     let names;
     try {
-      names = readdirSync5(directory);
+      names = readdirSync6(directory);
     } catch {
       return false;
     }
@@ -59481,7 +59520,7 @@ function createShowCommand(props = {}) {
 import { homedir as homedir10 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
-import { readdirSync as readdirSync6 } from "node:fs";
+import { readdirSync as readdirSync7 } from "node:fs";
 import { basename as basename5, join as join22 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
@@ -59532,7 +59571,7 @@ var MailboxCommentInbox = class {
   }
   commentFileNames(inboxDirectory) {
     try {
-      return readdirSync6(inboxDirectory).filter((name) => commentFileName.test(name));
+      return readdirSync7(inboxDirectory).filter((name) => commentFileName.test(name));
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw error62;
@@ -61309,7 +61348,8 @@ var OperationMissionStatusReader = class {
 // src/hooks/mission-lease/mission-lease-heartbeat.ts
 var ToolCallPayloadSchema2 = external_exports.looseObject({
   hook_event_name: external_exports.enum(["PostToolUse", "PostToolUseFailure"]),
-  session_id: external_exports.string().min(1)
+  session_id: external_exports.string().min(1),
+  cwd: external_exports.string().min(1).optional()
 });
 var MissionLeaseHeartbeatPropsSchema = external_exports.object({
   markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
@@ -61338,14 +61378,14 @@ var MissionLeaseHeartbeat = class {
     if (!parsed.success) return;
     const sessionId = parsed.data.session_id;
     const marker = this.markers.read(harness, sessionId);
-    if (marker === void 0) return;
-    const cwd = marker.repositoryRoot;
-    const key = { kind: "scope", scope: marker.scope, id: marker.id };
+    const cwd = marker?.repositoryRoot ?? parsed.data.cwd;
+    if (cwd === void 0) return;
     const holder = this.holders.forSession(harness, sessionId);
-    const lease = this.leases.read(cwd, key);
-    if (lease === void 0 || !this.leases.isHeldBy(lease, holder)) return;
-    if (Date.now() - Date.parse(lease.renewedAt) < scopeLeaseHeartbeatIntervalMs) return;
-    this.leases.renew(cwd, key, holder, scopeLeaseTtlMs);
+    for (const lease of this.leases.listScopes(cwd)) {
+      if (lease.scope === void 0 || lease.id === void 0 || !this.leases.isHeldBy(lease, holder)) continue;
+      if (Date.now() - Date.parse(lease.renewedAt) < scopeLeaseHeartbeatIntervalMs) continue;
+      this.leases.renew(cwd, { kind: "scope", scope: lease.scope, id: lease.id }, holder, scopeLeaseTtlMs);
+    }
   }
 };
 
@@ -62458,6 +62498,16 @@ var excludedRoutes = [
     path: ["mission", "stop"],
     aliases: [],
     reason: "Announces the end of a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never clear a marker."
+  },
+  {
+    path: ["mission", "lease", "acquire"],
+    aliases: [],
+    reason: "Takes the scope lease for the calling shell's host session without writing a run or a mission marker, so a skill can hold a scope within one turn; an MCP call has no host session."
+  },
+  {
+    path: ["mission", "lease", "release"],
+    aliases: [],
+    reason: "Releases the scope lease the calling shell's host session holds; an MCP call has no host session."
   },
   {
     path: ["agents", "status"],
@@ -77599,12 +77649,12 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync16, readFileSync as readFileSync32, readdirSync as readdirSync8, realpathSync as realpathSync11, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync16, readFileSync as readFileSync32, readdirSync as readdirSync9, realpathSync as realpathSync11, statSync as statSync13 } from "node:fs";
 import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join30, relative as relative9, resolve as resolve22, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync31, readdirSync as readdirSync7 } from "node:fs";
+import { readFileSync as readFileSync31, readdirSync as readdirSync8 } from "node:fs";
 import { basename as basename6, join as join29 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
@@ -77642,7 +77692,7 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync7(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+    const agents = readdirSync8(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
       const markdown = readFileSync31(join29(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
@@ -77723,7 +77773,7 @@ var FileInstructionCatalog = class {
     );
   }
   listSkills() {
-    return readdirSync8(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join30(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync9(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join30(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);

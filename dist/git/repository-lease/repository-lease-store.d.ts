@@ -33,8 +33,11 @@ export declare class RepositoryLeaseStore {
     /** Removes the lease when the holder owns it; a lease held by anyone else is left alone. */
     release(cwd: string, key: LeaseKey, holder: LeaseHolder): boolean;
     read(cwd: string, key: LeaseKey): RepositoryLease | undefined;
+    /** Every scope lease file in the repository, without creating the lease folder; a repository with none costs one failed directory read. */
+    listScopes(cwd: string): RepositoryLease[];
     isLive(lease: RepositoryLease): boolean;
     isHeldBy(lease: RepositoryLease, holder: LeaseHolder): boolean;
+    private scopeFileNames;
     private claim;
     private underGuard;
     private removeIfContent;

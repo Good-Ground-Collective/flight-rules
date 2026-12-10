@@ -2193,6 +2193,16 @@ var excludedRoutes = [
     reason: "Announces the end of a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never clear a marker."
   },
   {
+    path: ["mission", "lease", "acquire"],
+    aliases: [],
+    reason: "Takes the scope lease for the calling shell's host session without writing a run or a mission marker, so a skill can hold a scope within one turn; an MCP call has no host session."
+  },
+  {
+    path: ["mission", "lease", "release"],
+    aliases: [],
+    reason: "Releases the scope lease the calling shell's host session holds; an MCP call has no host session."
+  },
+  {
     path: ["agents", "status"],
     aliases: [],
     reason: "Inspects native Codex registration files on the local host."

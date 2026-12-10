@@ -10,12 +10,14 @@ declare const MissionLeaseHeartbeatPropsSchema: z.ZodObject<{
 }, z.core.$strip>;
 export type MissionLeaseHeartbeatProps = z.input<typeof MissionLeaseHeartbeatPropsSchema>;
 /**
- * Keeps a running mission's scope lease alive from the session's tool calls.
- * A session without a mission marker does no lease work. The lease is renewed
- * at most every 30 seconds, and a sub-agent's tool call carries its parent's
- * session id, so a parent waiting on a long ticket keeps its lease. It never
- * throws. The lease lives in the repository the mission was started in, never
- * in whichever repository a tool call happened to run.
+ * Keeps every scope lease a session holds alive from its tool calls, whether
+ * the session started a mission or took the lease with `mission lease acquire`.
+ * Each lease is renewed at most every 30 seconds, and a sub-agent's tool call
+ * carries its parent's session id, so a parent waiting on a long ticket keeps
+ * its leases. A session that holds none costs one directory read. It never
+ * throws. A session with a mission marker renews in the repository the mission
+ * was started in, never in whichever repository a tool call happened to run;
+ * one without a marker renews in the repository its tool call ran in.
  */
 export declare class MissionLeaseHeartbeat {
     private readonly markers;

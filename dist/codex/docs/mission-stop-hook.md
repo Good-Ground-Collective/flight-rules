@@ -125,7 +125,7 @@ Two sessions must not drive one mission, or change the main checkout at once. A 
 
 | Lease | File | Taken by | Time limit |
 | --- | --- | --- | --- |
-| Mission scope | `scope-<hash of scope and id>.json` | `mission start <scope> <id>`, with or without `--resume` | 10 minutes, renewed by the heartbeat |
+| Mission scope | `scope-<hash of scope and id>.json` | `mission start <scope> <id>`, with or without `--resume`, or `mission lease acquire <scope> <id>` | 10 minutes, renewed by the heartbeat, every lease the session holds in the repository |
 | Main checkout | `checkout.json` | `flight-rules git checkout`, `merge`, `commit` and `push` run in the main checkout, for the length of the command | 2 minutes, renewed every 30 seconds while the command runs |
 
 ```json
@@ -149,9 +149,13 @@ A lease whose `expiresAt` has passed, or lies more than 24 hours ahead, no longe
 
 The scope lease held by the session is released by `mission stop` (both forms), by the mission-marker hook when it sees a successful `mission stop`, and by this hook when mission status is complete. A stop by a session that does not hold the lease leaves it alone.
 
+### Mission lease
+
+`flight-rules mission lease acquire <scope> <id> [--session <id>]` takes the same scope lease for the calling session without recording a run or arming the session's mission marker, so a skill that drains a scope inside one turn, such as execute-wave, can hold the lease without the Stop hook keeping the session going past its wave boundary. It is refused, naming the holder, when another live session holds the scope; the holding session can acquire again to renew. Both acquire and release are refused when no session id can be resolved, since a lease would otherwise be held as the shared `unknown` holder; run it from a Claude Code or Codex session, set `CLAUDE_CODE_SESSION_ID` or `CODEX_SESSION_ID`, or pass `--session <id>`, which wins over the environment as it does for `mission start`. A lease taken with `--session` is released with the same flag. `flight-rules mission lease release <scope> <id> [--session <id>]` releases the lease only when this session holds it and prints `released` or `not held`. A skill that takes the lease must release it on every exit path, or the scope stays locked until the lease lapses after 10 minutes.
+
 ### Heartbeat
 
-The same PostToolUse `*` invocation of `flight-rules hook subagent-status` that keeps sub-agent status renews the lease; there is no second hook. For a session with a mission marker, a tool call renews the scope lease when it was last renewed 30 or more seconds ago. A sub-agent's tool call carries its parent's session id and renews too, so a parent waiting on a long ticket keeps its lease. A session with no marker does no lease work. It reads the git directory without starting git and never fails the hook.
+The same PostToolUse `*` invocation of `flight-rules hook subagent-status` that keeps sub-agent status renews the leases; there is no second hook. A tool call renews every scope lease the session holds in the repository that was last renewed 30 or more seconds ago, whether the session started a mission or took the lease with `mission lease acquire`. A session with a mission marker renews in the repository its mission started in; one without renews in the repository the tool call ran in, resolved to the shared git common directory without starting git. A sub-agent's tool call carries its parent's session id and renews too, so a parent waiting on a long ticket keeps its leases. A session that holds no lease costs one directory read. It never fails the hook.
 
 ### Checkout lease
 

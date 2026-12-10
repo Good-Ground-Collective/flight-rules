@@ -40,7 +40,10 @@ export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSc
  * the session's marker, so a skill never handles a session id. `mission start`
  * also takes the scope's lease, which another live session holding it refuses,
  * and `mission stop` releases it, then sweeps the mission's worktrees and
- * reports what the sweep did.
+ * reports what the sweep did. `mission lease acquire` and `mission lease
+ * release` take and release the same scope lease for the calling session
+ * without a run or a session marker, for a skill that drains a scope within one
+ * turn and must not keep the session going past it.
  */
 export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
 export {};
