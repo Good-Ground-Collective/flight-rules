@@ -113,17 +113,29 @@ export function createWorktreeCommand(
         return;
       }
 
-      const branch =
-        opts.branch ??
-        branchNamer.name({ type: opts.type ?? "", scope: opts.scope ?? "", ...(opts.description === undefined ? {} : { description: opts.description }) });
       const root = resolve(main, getConfig().worktreeRoot ?? defaultWorktreeRoot);
       const path = join(root, ticket);
       const git = gitIn(main);
 
+      let branch: string;
+      let createWorktree: () => Promise<void>;
+      if (opts.branch !== undefined) {
+        const existingBranch = opts.branch;
+        branch = existingBranch;
+        createWorktree = () => git.worktreeCheckout(path, existingBranch);
+      } else {
+        const { type, scope, description } = opts;
+        if (type === undefined || scope === undefined) {
+          throw new WorktreeBranchOptionsError("give --type and --scope to name the branch, or --branch to check out an existing one");
+        }
+        const named = branchNamer.name({ type, scope, ...(description === undefined ? {} : { description }) });
+        branch = named;
+        createWorktree = () => git.worktreeAdd(path, named, `origin/${opts.base}`);
+      }
+
       if (existing !== undefined) await git.worktreePrune();
       await git.fetch("origin", opts.base);
-      if (opts.branch === undefined) await git.worktreeAdd(path, branch, `origin/${opts.base}`);
-      else await git.worktreeCheckout(path, branch);
+      await createWorktree();
       const mission = parseMission(opts.mission);
       registry.record({ ticket, path, branch, base: opts.base, createdAt: local.now().toISOString(), ...(mission === undefined ? {} : { missionScope: mission.scope, missionId: mission.id }) });
 
