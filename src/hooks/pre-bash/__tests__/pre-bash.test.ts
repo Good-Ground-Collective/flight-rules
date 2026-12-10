@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CommitGuard } from "../../commit-guard/commit-guard.js";
 import { ForceGate } from "../../force-gate/force-gate.js";
+import { MainCheckoutGuard } from "../../main-checkout-guard/main-checkout-guard.js";
 import { PreBashHook } from "../pre-bash.js";
 
 const bash = (command: string): unknown => ({ tool_name: "Bash", tool_input: { command, timeout: 1000 }, cwd: "/repo" });
@@ -80,5 +81,17 @@ describe("PreBashHook", () => {
     expect(hook.handle(bash("git status"))).toBeUndefined();
     expect(hook.handle(bash('git commit -m "fix: x"'))).toBeUndefined();
     expect(hook.handle({ tool_name: "Edit" })).toBeUndefined();
+  });
+
+  it("lets the main checkout guard's deny win over the commit guard and attribution stripping", () => {
+    const mainCheckoutGuard = new MainCheckoutGuard({
+      env: {},
+      markers: { read: () => ({}) },
+      detector: { mainCheckoutOf: () => "/repo" },
+    });
+    const hook = new PreBashHook({ mainCheckoutGuard, guard: new CommitGuard({ isConfigured: () => true, env: {} }) });
+    const out = hook.handle({ ...(bash(`git commit -m "fix: x\n\n${trailer}"`) as object), session_id: "s", agent_id: "a" });
+    expect(JSON.stringify(out)).toContain("main checkout");
+    expect(JSON.stringify(out)).not.toContain("flight-rules git commit --type");
   });
 });

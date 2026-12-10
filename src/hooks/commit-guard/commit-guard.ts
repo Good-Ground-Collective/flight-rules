@@ -10,6 +10,8 @@ export const PreToolUseInputSchema = z.looseObject({
   tool_name: z.string().optional(),
   tool_input: z.looseObject({ command: z.string().optional() }).optional(),
   cwd: z.string().optional(),
+  session_id: z.string().optional(),
+  agent_id: z.string().optional(),
 });
 
 export interface PreToolUseDecision {

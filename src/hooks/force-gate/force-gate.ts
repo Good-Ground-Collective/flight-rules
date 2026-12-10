@@ -37,7 +37,7 @@ const prefixValueOptions: Record<string, ReadonlySet<string>> = {
 const npxValueOptions = new Set(["-p", "--package", "-c", "--call", "--prefix", "--userconfig", "--cache", "--registry"]);
 const nodeValueOptions = new Set(["-r", "--require", "--import", "--loader", "--experimental-loader", "--conditions", "-C"]);
 
-interface GitVerb {
+export interface GitVerb {
   name: string;
   args: string[];
 }
@@ -77,6 +77,11 @@ export class ForceGate {
     const dir = parsed.data.cwd ?? this.env["CLAUDE_PROJECT_DIR"];
     if (dir !== undefined && this.hasLiveGrant(dir)) return undefined;
     return this.askForForce();
+  }
+
+  /** The flight-rules git verbs one simple command runs, looking through the same wrappers `decide` does. */
+  verbsOf(tokens: string[]): GitVerb[] {
+    return this.segmentVerbs(tokens, 0);
   }
 
   private gitVerbs(segments: ShellSegment[], depth: number): GitVerb[] {
