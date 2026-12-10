@@ -1,6 +1,7 @@
 import { AttributionStripper } from "../../shared/attribution-stripper/attribution-stripper.js";
 import { CommitGuard, PreToolUseInputSchema } from "../commit-guard/commit-guard.js";
 import type { PreToolUseDecision } from "../commit-guard/commit-guard.js";
+import { MainCheckoutGuard } from "../main-checkout-guard/main-checkout-guard.js";
 import { ForceGate } from "../force-gate/force-gate.js";
 import type { ForceGateDecision } from "../force-gate/force-gate.js";
 
@@ -14,30 +15,36 @@ export interface PreToolUseRewrite {
 }
 
 export interface PreBashHookProps {
+  mainCheckoutGuard?: MainCheckoutGuard;
   guard?: CommitGuard;
   forceGate?: ForceGate;
   stripper?: AttributionStripper;
 }
 
 /**
- * The plugin's PreToolUse(Bash) handler. The commit guard runs first and a
- * deny wins, then the force gate's deny or ask; otherwise a commit or PR
+ * The plugin's PreToolUse(Bash) handler. The main checkout guard runs first, then
+ * the commit guard, and a deny wins; then the force gate's deny or ask; otherwise a commit or PR
  * command has Claude's attribution trailers removed. A rewrite carries no
  * permission decision unless the force gate asked, in which case the ask is
  * kept alongside the rewrite.
  */
 export class PreBashHook {
+  private readonly mainCheckoutGuard: MainCheckoutGuard;
   private readonly guard: CommitGuard;
   private readonly forceGate: ForceGate;
   private readonly stripper: AttributionStripper;
 
   constructor(props: PreBashHookProps = {}) {
+    this.mainCheckoutGuard = props.mainCheckoutGuard ?? new MainCheckoutGuard();
     this.guard = props.guard ?? new CommitGuard();
     this.forceGate = props.forceGate ?? new ForceGate();
     this.stripper = props.stripper ?? new AttributionStripper();
   }
 
   handle(payload: unknown): PreToolUseDecision | ForceGateDecision | PreToolUseRewrite | undefined {
+    const blocked = this.mainCheckoutGuard.decide(payload);
+    if (blocked !== undefined) return blocked;
+
     const denied = this.guard.decide(payload);
     if (denied !== undefined) return denied;
 
