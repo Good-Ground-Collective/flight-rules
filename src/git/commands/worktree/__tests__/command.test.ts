@@ -211,6 +211,60 @@ describe("flight-rules worktree against real repos", () => {
     expect(git(path, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/feat/T-1-thing");
   });
 
+  describe("add --branch", () => {
+    const addBranch = (...extra: string[]): Promise<void> => run(main, "add", "T-1", "--branch", "legacy/odd-name", "--base", "main", ...extra);
+    const path = (): string => join(main, ".claude", "worktrees", "T-1");
+
+    it("attaches an existing local branch without creating one from the base", async () => {
+      git(main, "checkout", "-q", "-b", "legacy/odd-name");
+      git(main, "commit", "-q", "--allow-empty", "-m", "local work");
+      git(main, "checkout", "-q", "main");
+      const tip = git(main, "rev-parse", "legacy/odd-name");
+
+      await addBranch("--mission", "epic", "100");
+
+      expect(lastLine()).toMatchObject({ worktree: "added", ticket: "T-1", branch: "legacy/odd-name", base: "main" });
+      expect(git(path(), "rev-parse", "--abbrev-ref", "HEAD")).toBe("legacy/odd-name");
+      expect(git(path(), "rev-parse", "HEAD")).toBe(tip);
+      await run(main, "list");
+      expect(lastLine()).toMatchObject({ worktrees: [{ ticket: "T-1", branch: "legacy/odd-name", missionScope: "epic", missionId: "100" }] });
+    });
+
+    it("checks out an origin-only branch with tracking", async () => {
+      const other = join(root, "other");
+      execFileSync("git", ["clone", "-q", join(root, "origin.git"), other]);
+      git(other, "checkout", "-q", "-b", "legacy/odd-name");
+      git(other, "commit", "-q", "--allow-empty", "-m", "remote work");
+      git(other, "push", "-q", "origin", "legacy/odd-name");
+      const tip = git(other, "rev-parse", "HEAD");
+
+      await addBranch();
+
+      expect(git(path(), "rev-parse", "HEAD")).toBe(tip);
+      expect(git(path(), "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/legacy/odd-name");
+      await run(main, "remove", "T-1");
+      expect(existsSync(path())).toBe(false);
+    });
+
+    it("fails for a branch that exists nowhere and leaves no worktree or registry entry", async () => {
+      await expect(addBranch()).rejects.toThrow(/exists neither locally nor on origin/);
+
+      expect(existsSync(path())).toBe(false);
+      expect(git(main, "branch", "--list", "legacy/odd-name")).toBe("");
+      await run(main, "list");
+      expect(lastLine()).toEqual({ worktrees: [] });
+    });
+
+    it.each([["--type", "feat"], ["--scope", "T-1"], ["--description", "thing"]])("rejects --branch together with %s", async (flag, value) => {
+      await expect(addBranch(flag, value)).rejects.toThrow(/cannot be combined/);
+      expect(existsSync(path())).toBe(false);
+    });
+
+    it("still requires --type and --scope without --branch", async () => {
+      await expect(run(main, "add", "T-1", "--base", "main")).rejects.toThrow(/--type and --scope/);
+    });
+  });
+
   it("records the mission a worktree was added for so a mission sweep finds it", async () => {
     await run(main, "add", "T-1", "--type", "feat", "--scope", "T-1", "--description", "thing", "--base", "main", "--mission", "epic", "100");
     stdout = [];

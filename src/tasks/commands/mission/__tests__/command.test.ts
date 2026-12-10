@@ -409,6 +409,21 @@ describe("createMissionCommand", () => {
       expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
     });
 
+    it("releases a --session lease on a stop given the same --session, and leaves it held without the flag", async () => {
+      const { run, world } = setup();
+      world.env = {};
+      await run(["start", "epic", "352", "--session", "session-9"]);
+
+      await run(["stop", "epic", "352"]);
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await expect(run(["start", "epic", "352"])).rejects.toThrow(MissionRunError);
+
+      world.env = {};
+      await run(["stop", "epic", "352", "--session", "session-9"]);
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
+    });
+
     it("releases the lease on a bare stop by the session that owns the run", async () => {
       const { run, world, markSession } = setup();
       await run(["start", "epic", "352"]);
@@ -448,13 +463,28 @@ describe("createMissionCommand", () => {
       expect(existsSync(path)).toBe(false);
     });
 
-    it("starts without a session id under an unknown holder and says so", async () => {
-      const { run, world } = setup();
+    it("refuses start and resume without a session id, taking no lease and writing no run", async () => {
+      const { run, runs, repository, world } = setup();
+      await run(["start", "epic", "352", "--base", "main"]);
       world.env = {};
 
-      const started = await run(["start", "epic", "352"]);
-      expect(started["lease"]).toEqual(expect.objectContaining({ sessionId: "unknown", harness: "unknown" }));
-      expect(started["leaseNote"]).toEqual(expect.stringContaining("no session id"));
+      await expect(run(["start", "epic", "353"])).rejects.toThrow("pass `--session <id>`");
+      await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow("Claude Code or Codex session");
+      await expect(run(["start", "epic", "353"])).rejects.toBeInstanceOf(MissionRunError);
+      await expect(run(["start", "epic", "353", "--session", " "])).rejects.toBeInstanceOf(MissionRunError);
+      expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "353" })).toBeUndefined();
+      world.env = { CLAUDE_CODE_SESSION_ID: "session-2" };
+      await expect(run(["start", "epic", "353"])).resolves.toEqual(expect.objectContaining({ mission: "started" }));
+    });
+
+    it("takes the session from --session ahead of the environment", async () => {
+      const { run } = setup();
+
+      const started = await run(["start", "epic", "352", "--session", "session-9"]);
+      expect(started["lease"]).toEqual(expect.objectContaining({ sessionId: "session-9" }));
+      expect(started["leaseNote"]).toBeUndefined();
+      const resumed = await run(["start", "epic", "352", "--resume", "--session", "session-9"]);
+      expect(resumed["lease"]).toEqual(expect.objectContaining({ sessionId: "session-9" }));
     });
   });
 
@@ -500,6 +530,20 @@ describe("createMissionCommand", () => {
 
       expect(existsSync(file)).toBe(true);
       expect(readFileSync(file, "utf8")).toBe(before);
+    });
+
+    it("takes the holder from --session ahead of the environment, so a lease taken with it is released with it", async () => {
+      const { run, world } = setup();
+      world.env = {};
+
+      const acquired = await run(["lease", "acquire", "epic", "352", "--session", "session-9"]);
+      expect(acquired).toMatchObject({ action: "acquired", lease: { sessionId: "session-9" } });
+      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(/no session id/);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "not held", scope: "epic", id: "352" });
+      expect(await run(["lease", "release", "epic", "352", "--session", "session-9"])).toEqual({ action: "released", scope: "epic", id: "352" });
+      expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
     });
 
     it("releases only a lease this session holds and says what it did", async () => {

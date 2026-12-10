@@ -31,3 +31,12 @@ export class WorktreeMissionError extends Error {
     super(`--mission takes an epic or initiative scope followed by its id, got: ${values.join(" ")}`);
   }
 }
+
+/** `worktree add` was given `--branch` together with the options that name a new branch, or neither. */
+export class WorktreeBranchOptionsError extends Error {
+  override name = "WorktreeBranchOptionsError";
+
+  constructor(message: string) {
+    super(message);
+  }
+}
