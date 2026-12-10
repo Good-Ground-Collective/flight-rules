@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import { ShellCommandParser } from "../../shared/shell-git-argv/shell-command-parser.js";
@@ -5,6 +6,7 @@ import { GitArgv } from "../../shared/shell-git-argv/git-argv.js";
 import type { ShellSegment } from "../../shared/shell-git-argv/shell-segment.js";
 import { PreToolUseInputSchema, type PreToolUseDecision } from "../commit-guard/commit-guard.js";
 import { ForceGate } from "../force-gate/force-gate.js";
+import type { MissionMarker } from "../mission-marker/mission-marker.schema.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { DotGitMainCheckoutDetector } from "./dot-git-main-checkout-detector.js";
@@ -12,21 +14,26 @@ import type { MainCheckoutDetector } from "./main-checkout-detector.js";
 
 /** Reports whether a session is running a mission. */
 export interface MissionSessionReader {
-  read(harness: SubagentHarness, sessionId: string): unknown;
+  read(harness: SubagentHarness, sessionId: string): MissionMarker | undefined;
 }
 
 const MainCheckoutGuardPropsSchema = z.object({
   env: z.record(z.string(), z.string().optional()).default(() => ({ ...process.env })),
   markers: z.custom<MissionSessionReader>((value) => typeof value === "object" && value !== null).optional(),
   detector: z.custom<MainCheckoutDetector>((value) => typeof value === "object" && value !== null).optional(),
-  forceGate: z.instanceof(ForceGate).optional(),
 });
 export type MainCheckoutGuardProps = z.input<typeof MainCheckoutGuardPropsSchema>;
 
 const assignmentToken = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const commandPrefixes = new Set(["env", "command", "exec", "nohup", "builtin", "time", "nice", "sudo"]);
-const prefixValueOptions = new Set(["-u", "-C", "-S", "-n", "-g", "-h", "-p", "-D", "-R", "-T", "-U"]);
-const mutatingSubcommands = new Set(["checkout", "switch", "commit", "merge", "rebase", "reset", "pull", "push", "stash", "cherry-pick", "restore"]);
+const prefixValueOptions: Record<string, ReadonlySet<string>> = {
+  env: new Set(["-u", "-C", "-S"]),
+  nice: new Set(["-n"]),
+  time: new Set(["-f", "-o"]),
+  sudo: new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"]),
+};
+const noValueOptions: ReadonlySet<string> = new Set();
+const mutatingSubcommands = new Set(["checkout", "switch", "commit", "merge", "rebase", "reset", "pull", "push", "stash", "cherry-pick", "restore", "revert", "am"]);
 const mutatingFlightRulesVerbs = new Set(["commit", "checkout", "merge", "push", "raw"]);
 const readOnlyStashActions = new Set(["list", "show"]);
 const branchRewriteFlag = /^(--(move|delete)|-[A-Za-z]*[mMdD][A-Za-z]*)$/;
@@ -53,7 +60,7 @@ export class MainCheckoutGuard {
     this.env = parsed.env;
     this.markers = parsed.markers ?? new MissionMarkerStore({ env: parsed.env });
     this.detector = parsed.detector ?? new DotGitMainCheckoutDetector();
-    this.forceGate = parsed.forceGate ?? new ForceGate({ env: parsed.env });
+    this.forceGate = new ForceGate({ env: parsed.env });
   }
 
   decide(payload: unknown): PreToolUseDecision | undefined {
@@ -70,7 +77,8 @@ export class MainCheckoutGuard {
     const { agent_id: agentId, session_id: sessionId, cwd } = parsed.data;
     const command = parsed.data.tool_input?.command;
     if (agentId === undefined || sessionId === undefined || command === undefined) return undefined;
-    if (this.markers.read("claude-code", sessionId) === undefined) return undefined;
+    const marker = this.markers.read("claude-code", sessionId);
+    if (marker === undefined) return undefined;
 
     let dir = cwd;
     for (const segment of ShellCommandParser.parse(command, this.env)) {
@@ -84,9 +92,21 @@ export class MainCheckoutGuard {
       const blocked = this.blockedCommand(segment, tokens, dir);
       if (blocked === undefined) continue;
       const root = this.detector.mainCheckoutOf(blocked.dir);
-      if (root !== undefined) return this.deny(blocked.label, root);
+      if (root !== undefined && this.sameDirectory(root, marker.repositoryRoot)) return this.deny(blocked.label, root);
     }
     return undefined;
+  }
+
+  private sameDirectory(left: string, right: string): boolean {
+    return this.realPath(left) === this.realPath(right);
+  }
+
+  private realPath(path: string): string {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
   }
 
   private withoutPrefixes(segment: ShellSegment): ShellSegment {
@@ -97,7 +117,7 @@ export class MainCheckoutGuard {
       if (assignmentToken.test(token)) {
         start++;
       } else if (commandPrefixes.has(base)) {
-        start = this.skipPrefixOptions(segment.tokens, start + 1);
+        start = this.skipPrefixOptions(segment.tokens, start + 1, prefixValueOptions[base] ?? noValueOptions);
       } else {
         break;
       }
@@ -105,12 +125,12 @@ export class MainCheckoutGuard {
     return { tokens: segment.tokens.slice(start), unresolved: segment.unresolved.slice(start) };
   }
 
-  private skipPrefixOptions(tokens: string[], from: number): number {
+  private skipPrefixOptions(tokens: string[], from: number, valueOptions: ReadonlySet<string>): number {
     let index = from;
     while (index < tokens.length) {
       const token = tokens[index] ?? "";
       if (token === "--") return index + 1;
-      if (prefixValueOptions.has(token)) index += 2;
+      if (valueOptions.has(token)) index += 2;
       else if (token.startsWith("-") || assignmentToken.test(token)) index++;
       else break;
     }

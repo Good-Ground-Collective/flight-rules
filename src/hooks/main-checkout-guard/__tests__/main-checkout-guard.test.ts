@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -70,6 +70,9 @@ describe("MainCheckoutGuard", () => {
     "flight-rules git merge x",
     "flight-rules git push",
     "flight-rules git raw --reason r -- reset",
+    "git revert HEAD",
+    "git am p.patch",
+    "time -p git commit -m x",
     "env GIT_EDITOR=true git commit",
     "FOO=1 git checkout x",
   ];
@@ -98,6 +101,41 @@ describe("MainCheckoutGuard", () => {
     "git stash list",
   ])("never denies read-only `%s`", (command) => {
     expect(guard().decide(payload(command, main))).toBeUndefined();
+  });
+
+  it("resolves sudo -p as taking a value", () => {
+    expect(guard().decide(payload("sudo -p prompt git commit -m x", main))).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny" },
+    });
+  });
+
+  it("only guards the main checkout of the repository the mission runs in", () => {
+    const other = join(root, "other");
+    execFileSync("git", ["init", "-q", "-b", "main", other]);
+    expect(guard().decide(payload("git commit -m x", other))).toBeUndefined();
+    expect(guard().decide(payload(`git -C ${other} commit -m x`, main))).toBeUndefined();
+    expect(guard().decide(payload("git commit -m x", main))).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny" },
+    });
+  });
+
+  it("matches the marker root through a symlink", () => {
+    const link = join(root, "link");
+    symlinkSync(main, link);
+    new MissionMarkerStore({ env }).write({
+      v: 1,
+      harness: "claude-code",
+      sessionId: session,
+      scope: "epic",
+      id: "449",
+      repositoryRoot: link,
+      startedAt: "2026-12-10T00:00:00Z",
+      consecutiveBlocks: 0,
+      lastFingerprint: null,
+    });
+    expect(guard().decide(payload("git commit -m x", main))).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny" },
+    });
   });
 
   it("follows cd between the main checkout and a worktree", () => {

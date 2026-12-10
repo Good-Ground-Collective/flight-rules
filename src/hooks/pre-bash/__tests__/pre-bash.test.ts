@@ -86,7 +86,19 @@ describe("PreBashHook", () => {
   it("lets the main checkout guard's deny win over the commit guard and attribution stripping", () => {
     const mainCheckoutGuard = new MainCheckoutGuard({
       env: {},
-      markers: { read: () => ({}) },
+      markers: {
+        read: () => ({
+          v: 1,
+          harness: "claude-code",
+          sessionId: "s",
+          scope: "epic",
+          id: "1",
+          repositoryRoot: "/repo",
+          startedAt: "2026-12-10T00:00:00Z",
+          consecutiveBlocks: 0,
+          lastFingerprint: null,
+        }),
+      },
       detector: { mainCheckoutOf: () => "/repo" },
     });
     const hook = new PreBashHook({ mainCheckoutGuard, guard: new CommitGuard({ isConfigured: () => true, env: {} }) });
