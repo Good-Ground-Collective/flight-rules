@@ -23,9 +23,9 @@ import type { SubagentHarness } from "../../../hooks/subagent-status/subagent-st
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
-import { MissionLeaseStore } from "../../mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../mission-lease/session-lease-holders.js";
-import { missionLeaseTtlMs, type LeaseHolder, type MissionLease } from "../../mission-lease/mission-lease.schema.js";
+import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
+import { scopeLeaseTtlMs, type LeaseHolder, type RepositoryLease } from "../../../git/repository-lease/repository-lease.schema.js";
 
 export class InvalidMissionIdError extends Error {
   override name = "InvalidMissionIdError";
@@ -43,7 +43,7 @@ const MissionCommandLocalPropsSchema = z.object({
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
-  leases: z.instanceof(MissionLeaseStore).default(() => new MissionLeaseStore()),
+  leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   session: z.custom<HostSession>((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
   env: z.record(z.string(), z.string().optional()).default(() => process.env),
   cwd: z.custom<() => string>((value) => typeof value === "function").default(() => () => process.cwd()),
@@ -114,9 +114,9 @@ export function createMissionCommand(
     return list;
   };
   const scopeLease = (key: MissionRunKey) => ({ kind: "scope", scope: key.scope, id: key.id }) as const;
-  const acquireScopeLease = (key: MissionRunKey): { lease: MissionLease; holder: LeaseHolder; sessionKnown: boolean } => {
+  const acquireScopeLease = (key: MissionRunKey): { lease: RepositoryLease; holder: LeaseHolder; sessionKnown: boolean } => {
     const { holder, sessionKnown } = holders.fromEnvironment(local.env);
-    const result = local.leases.acquire(local.cwd(), scopeLease(key), holder, missionLeaseTtlMs);
+    const result = local.leases.acquire(local.cwd(), scopeLease(key), holder, scopeLeaseTtlMs);
     if (!result.acquired) {
       throw new MissionRunError(
         `${key.scope} ${key.id} is already being run by ${holders.describeHolder(result.lease)}; wait for it to expire or run \`flight-rules mission stop ${key.scope} ${key.id}\` in that session`,
@@ -124,7 +124,7 @@ export function createMissionCommand(
     }
     return { lease: result.lease, holder, sessionKnown };
   };
-  const leaseReport = (acquired: { lease: MissionLease; sessionKnown: boolean }) => ({
+  const leaseReport = (acquired: { lease: RepositoryLease; sessionKnown: boolean }) => ({
     lease: { ...acquired.lease.holder, expiresAt: acquired.lease.expiresAt },
     ...(acquired.sessionKnown ? {} : { leaseNote: "no session id; the lease is held as session `unknown`, so any session without an id shares it" }),
   });

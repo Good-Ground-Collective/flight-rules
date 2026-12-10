@@ -7,8 +7,8 @@ import { createHookCommand } from "../../commands/hook/command.js";
 import { MissionMarkerHook } from "../mission-marker-hook.js";
 import { MissionMarkerStore } from "../mission-marker-store.js";
 import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
-import { MissionLeaseStore } from "../../../tasks/mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../../tasks/mission-lease/session-lease-holders.js";
+import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
 
 const directories: string[] = [];
 const temporary = (): string => {
@@ -107,7 +107,7 @@ describe("MissionMarkerHook", () => {
 
   it("releases the scope lease the session holds on stop, and not one another session holds", () => {
     const { hook, repository } = setup();
-    const leases = new MissionLeaseStore();
+    const leases = new RepositoryLeaseStore();
     const holders = new SessionLeaseHolders();
     const key = { kind: "scope", scope: "epic", id: "352" } as const;
     hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));

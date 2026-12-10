@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MissionLeaseBusyError, MissionLeaseRepositoryError } from "../mission-lease-errors.js";
-import { MissionLeaseStore } from "../mission-lease-store.js";
-import { MissionLeaseSchema, missionLeaseMaxLifetimeMs, type LeaseHolder, type LeaseKey } from "../mission-lease.schema.js";
+import { RepositoryLeaseBusyError, RepositoryLeaseLocationError } from "../repository-lease-errors.js";
+import { RepositoryLeaseStore } from "../repository-lease-store.js";
+import { RepositoryLeaseSchema, repositoryLeaseMaxLifetimeMs, type LeaseHolder, type LeaseKey } from "../repository-lease.schema.js";
 
 const directories: string[] = [];
 const temporary = (): string => {
@@ -30,19 +30,19 @@ const scope: LeaseKey = { kind: "scope", scope: "epic", id: "449" };
 const minute = 60_000;
 const leaseFolder = (cwd: string): string => join(cwd, ".git", "flight-rules", "leases");
 
-describe("MissionLeaseStore", () => {
+describe("RepositoryLeaseStore", () => {
   it("creates a lease under the git common directory carrying v 1, the holder and no process id", () => {
     const cwd = repository();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T10:00:00.000Z"));
 
-    const result = new MissionLeaseStore().acquire(cwd, scope, holder("a"), 10 * minute);
+    const result = new RepositoryLeaseStore().acquire(cwd, scope, holder("a"), 10 * minute);
 
     expect(result.acquired).toBe(true);
     const files = readdirSync(leaseFolder(cwd));
     expect(files).toHaveLength(1);
     expect(files[0]).toMatch(/^scope-[0-9a-f]{32}\.json$/);
-    const stored = MissionLeaseSchema.parse(JSON.parse(readFileSync(join(leaseFolder(cwd), files[0] ?? ""), "utf-8")));
+    const stored = RepositoryLeaseSchema.parse(JSON.parse(readFileSync(join(leaseFolder(cwd), files[0] ?? ""), "utf-8")));
     expect(stored).toEqual({
       v: 1,
       kind: "scope",
@@ -58,13 +58,13 @@ describe("MissionLeaseStore", () => {
 
   it("keeps the checkout lease in checkout.json and leaves no temp or guard files behind", () => {
     const cwd = repository();
-    new MissionLeaseStore().acquire(cwd, { kind: "checkout" }, holder("a"), 2 * minute);
+    new RepositoryLeaseStore().acquire(cwd, { kind: "checkout" }, holder("a"), 2 * minute);
     expect(readdirSync(leaseFolder(cwd))).toEqual(["checkout.json"]);
   });
 
   it("refuses a second holder while the lease is live and returns the holder's lease", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     store.acquire(cwd, scope, holder("a"), 10 * minute);
 
     const result = store.acquire(cwd, scope, holder("b"), 10 * minute);
@@ -75,7 +75,7 @@ describe("MissionLeaseStore", () => {
 
   it("treats a different harness or host as a different holder", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     store.acquire(cwd, scope, holder("a"), 10 * minute);
 
     expect(store.acquire(cwd, scope, { ...holder("a"), harness: "codex" }, minute).acquired).toBe(false);
@@ -84,7 +84,7 @@ describe("MissionLeaseStore", () => {
 
   it("renews for the same holder on acquire, keeping acquiredAt", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
     store.acquire(cwd, scope, holder("a"), 10 * minute);
@@ -102,7 +102,7 @@ describe("MissionLeaseStore", () => {
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "root"], { cwd });
     const worktree = join(temporary(), "wt");
     execFileSync("git", ["worktree", "add", "-q", "-b", "scratch", worktree], { cwd });
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
 
     store.acquire(worktree, scope, holder("a"), 10 * minute);
 
@@ -112,7 +112,7 @@ describe("MissionLeaseStore", () => {
 
   it("lets another holder take over an expired lease", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
     store.acquire(cwd, scope, holder("a"), 10 * minute);
@@ -127,7 +127,7 @@ describe("MissionLeaseStore", () => {
 
   it("takes over an unreadable lease file", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     store.acquire(cwd, scope, holder("a"), 10 * minute);
     const file = join(leaseFolder(cwd), readdirSync(leaseFolder(cwd))[0] ?? "");
     writeFileSync(file, "{not json");
@@ -137,18 +137,18 @@ describe("MissionLeaseStore", () => {
 
   it("never treats a lease expiring more than 24 hours ahead as live", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     store.acquire(cwd, scope, holder("a"), 10 * minute);
     const file = join(leaseFolder(cwd), readdirSync(leaseFolder(cwd))[0] ?? "");
-    const stored = MissionLeaseSchema.parse(JSON.parse(readFileSync(file, "utf-8")));
-    writeFileSync(file, JSON.stringify({ ...stored, expiresAt: new Date(Date.now() + missionLeaseMaxLifetimeMs + 5 * minute).toISOString() }));
+    const stored = RepositoryLeaseSchema.parse(JSON.parse(readFileSync(file, "utf-8")));
+    writeFileSync(file, JSON.stringify({ ...stored, expiresAt: new Date(Date.now() + repositoryLeaseMaxLifetimeMs + 5 * minute).toISOString() }));
 
     expect(store.acquire(cwd, scope, holder("b"), minute).acquired).toBe(true);
   });
 
   it("lets exactly one of two sessions win an expired lease: the second finds the first's live lease", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
     store.acquire(cwd, scope, holder("a"), minute);
@@ -163,7 +163,7 @@ describe("MissionLeaseStore", () => {
 
   it("does not take over while another session holds the take-over guard", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore({ guardAttempts: 3, guardPauseMs: 1 });
+    const store = new RepositoryLeaseStore({ guardAttempts: 3, guardPauseMs: 1 });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
     store.acquire(cwd, scope, holder("a"), minute);
@@ -171,13 +171,13 @@ describe("MissionLeaseStore", () => {
     const file = join(leaseFolder(cwd), readdirSync(leaseFolder(cwd))[0] ?? "");
     writeFileSync(`${file}.break`, "");
 
-    expect(() => store.acquire(cwd, scope, holder("b"), minute)).toThrow(MissionLeaseBusyError);
+    expect(() => store.acquire(cwd, scope, holder("b"), minute)).toThrow(RepositoryLeaseBusyError);
     expect(store.read(cwd, scope)?.holder).toEqual(holder("a"));
   });
 
   it("breaks a take-over guard left behind by a session that died", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore({ guardStaleMs: 1, guardPauseMs: 1 });
+    const store = new RepositoryLeaseStore({ guardStaleMs: 1, guardPauseMs: 1 });
     store.acquire(cwd, scope, holder("a"), minute);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(Date.now() + 10 * minute));
@@ -189,9 +189,52 @@ describe("MissionLeaseStore", () => {
     expect(existsSync(`${file}.break`)).toBe(false);
   });
 
+  it("leaves a fresh guard in place when the stale guard it observed was replaced before removal", () => {
+    const cwd = repository();
+    const store = new RepositoryLeaseStore({ guardStaleMs: 1000, guardAttempts: 3, guardPauseMs: 1 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    store.acquire(cwd, scope, holder("a"), minute);
+    vi.setSystemTime(new Date("2026-12-10T10:05:00Z"));
+    const file = join(leaseFolder(cwd), readdirSync(leaseFolder(cwd))[0] ?? "");
+    const guard = `${file}.break`;
+    writeFileSync(guard, "stale-token");
+    const longAgo = new Date("2026-12-10T09:00:00Z");
+    utimesSync(guard, longAgo, longAgo);
+    const internals = store as unknown as { readText: (path: string) => string | undefined };
+    const original = internals.readText.bind(store);
+    let guardReads = 0;
+    vi.spyOn(internals, "readText").mockImplementation((path: string) => {
+      if (path !== guard) return original(path);
+      guardReads += 1;
+      if (guardReads === 2) writeFileSync(guard, "fresh-token");
+      return original(path);
+    });
+
+    expect(() => store.acquire(cwd, scope, holder("b"), minute)).toThrow(RepositoryLeaseBusyError);
+    expect(readFileSync(guard, "utf-8")).toBe("fresh-token");
+  });
+
+  it("does not delete the successor's guard when its own guard was taken over", () => {
+    const cwd = repository();
+    const store = new RepositoryLeaseStore();
+    store.acquire(cwd, scope, holder("a"), minute);
+    const file = join(leaseFolder(cwd), readdirSync(leaseFolder(cwd))[0] ?? "");
+    const guard = `${file}.break`;
+    const internals = store as unknown as { readText: (path: string) => string | undefined };
+    const original = internals.readText.bind(store);
+    vi.spyOn(internals, "readText").mockImplementation((path: string) => {
+      if (path === file) writeFileSync(guard, "successor-token");
+      return original(path);
+    });
+
+    expect(store.release(cwd, scope, holder("a"))).toBe(true);
+    expect(readFileSync(guard, "utf-8")).toBe("successor-token");
+  });
+
   it("renews only for the holder", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
     store.acquire(cwd, scope, holder("a"), 10 * minute);
@@ -203,12 +246,12 @@ describe("MissionLeaseStore", () => {
   });
 
   it("renews nothing when no lease exists", () => {
-    expect(new MissionLeaseStore().renew(repository(), scope, holder("a"), minute)).toBeUndefined();
+    expect(new RepositoryLeaseStore().renew(repository(), scope, holder("a"), minute)).toBeUndefined();
   });
 
   it("releases for the holder, and a release by anyone else is a no-op", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     store.acquire(cwd, scope, holder("a"), 10 * minute);
 
     expect(store.release(cwd, scope, holder("b"))).toBe(false);
@@ -220,7 +263,7 @@ describe("MissionLeaseStore", () => {
 
   it("keeps scopes apart", () => {
     const cwd = repository();
-    const store = new MissionLeaseStore();
+    const store = new RepositoryLeaseStore();
     store.acquire(cwd, scope, holder("a"), 10 * minute);
 
     expect(store.acquire(cwd, { kind: "scope", scope: "initiative", id: "449" }, holder("b"), minute).acquired).toBe(true);
@@ -229,6 +272,6 @@ describe("MissionLeaseStore", () => {
   });
 
   it("fails outside a git repository", () => {
-    expect(() => new MissionLeaseStore().acquire(temporary(), scope, holder("a"), minute)).toThrow(MissionLeaseRepositoryError);
+    expect(() => new RepositoryLeaseStore().acquire(temporary(), scope, holder("a"), minute)).toThrow(RepositoryLeaseLocationError);
   });
 });

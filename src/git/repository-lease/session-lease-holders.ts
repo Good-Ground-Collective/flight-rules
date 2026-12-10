@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 import { z } from "zod";
 import { EnvHostSession, type HostSession } from "../../session-mailbox/host-session/host-session.js";
-import { LeaseHolderSchema, type LeaseHolder, type MissionLease } from "./mission-lease.schema.js";
+import { LeaseHolderSchema, type LeaseHolder, type RepositoryLease } from "./repository-lease.schema.js";
 
 const SessionLeaseHoldersPropsSchema = z.object({
   session: z.custom<HostSession>((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
@@ -40,7 +40,7 @@ export class SessionLeaseHolders {
     return { holder: this.forSession(session.host === "codex" ? "codex" : "claude-code", session.sessionId), sessionKnown: true };
   }
 
-  describeHolder(lease: MissionLease): string {
+  describeHolder(lease: RepositoryLease): string {
     const { sessionId, harness, host } = lease.holder;
     return `session ${sessionId} (harness ${harness}, host ${host}) until ${lease.expiresAt}`;
   }

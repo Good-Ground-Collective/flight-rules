@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MissionLeaseStore } from "../../../tasks/mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../../tasks/mission-lease/session-lease-holders.js";
-import type { LeaseKey } from "../../../tasks/mission-lease/mission-lease.schema.js";
+import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
+import type { LeaseKey } from "../../../git/repository-lease/repository-lease.schema.js";
 import { createHookCommand } from "../../commands/hook/command.js";
 import { MissionMarkerStore } from "../../mission-marker/mission-marker-store.js";
 import { SubagentStatusRecorder } from "../../subagent-status/subagent-status.js";
@@ -32,7 +32,7 @@ const setup = () => {
   const repository = temporary();
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
-  const leases = new MissionLeaseStore();
+  const leases = new RepositoryLeaseStore();
   const holders = new SessionLeaseHolders({ host: "host-a" });
   const heartbeat = new MissionLeaseHeartbeat({ markers, leases, holders });
   const armSession = (sessionId: string): void => {
@@ -93,6 +93,24 @@ describe("MissionLeaseHeartbeat", () => {
     heartbeat.handle("claude-code", payload({ agent_id: "agent-7" }));
 
     expect(leases.read(repository, key)?.expiresAt).toBe("2026-12-10T10:15:00.000Z");
+  });
+
+  it("renews through the marker's repository even when the tool call ran inside another repository", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    const { heartbeat, leases, holder, repository, armSession, payload } = setup();
+    const other = temporary();
+    execFileSync("git", ["init", "--quiet"], { cwd: other });
+    armSession("s1");
+    leases.acquire(repository, key, holder, 10 * 60 * second);
+    const read = vi.spyOn(leases, "read");
+
+    vi.setSystemTime(new Date("2026-12-10T10:05:00Z"));
+    heartbeat.handle("claude-code", payload({ cwd: other }));
+
+    expect(leases.read(repository, key)?.renewedAt).toBe("2026-12-10T10:05:00.000Z");
+    expect(read.mock.calls.every(([cwd]) => cwd === repository)).toBe(true);
+    expect(existsSync(join(other, ".git", "flight-rules"))).toBe(false);
   });
 
   it("leaves a lease another session holds alone", () => {

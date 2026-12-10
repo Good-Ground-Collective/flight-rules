@@ -3,8 +3,8 @@ import { z } from "zod";
 import type { MissionItem, MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import { MissionNextItemSelector } from "../../tasks/mission-status/mission-next-items.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
-import { MissionLeaseStore } from "../../tasks/mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../tasks/mission-lease/session-lease-holders.js";
+import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
 import type { MissionMarker, MissionScope } from "../mission-marker/mission-marker.schema.js";
@@ -20,7 +20,7 @@ export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: strin
 const MissionStopHookPropsSchema = z.object({
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
-  leases: z.instanceof(MissionLeaseStore).default(() => new MissionLeaseStore()),
+  leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   status: z.custom<MissionStatusFunction>((value) => typeof value === "function"),
   deadlineMs: z.number().int().positive().default(20_000),
@@ -53,7 +53,7 @@ export class MissionStopHook {
   private readonly nextItemSelector = new MissionNextItemSelector();
   private readonly markers: MissionMarkerStore;
   private readonly runs: MissionRunStore;
-  private readonly leases: MissionLeaseStore;
+  private readonly leases: RepositoryLeaseStore;
   private readonly holders: SessionLeaseHolders;
   private readonly status: MissionStatusFunction;
   private readonly deadlineMs: number;

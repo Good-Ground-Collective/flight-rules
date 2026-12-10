@@ -126,7 +126,7 @@ Two sessions must not drive one mission, or change the main checkout at once. A 
 | Lease | File | Taken by | Time limit |
 | --- | --- | --- | --- |
 | Mission scope | `scope-<hash of scope and id>.json` | `mission start <scope> <id>`, with or without `--resume` | 10 minutes, renewed by the heartbeat |
-| Main checkout | `checkout.json` | `flight-rules git checkout`, `merge`, `commit` and `push` run in the main checkout, for the length of the command | 2 minutes |
+| Main checkout | `checkout.json` | `flight-rules git checkout`, `merge`, `commit` and `push` run in the main checkout, for the length of the command | 2 minutes, renewed every 30 seconds while the command runs |
 
 ```json
 {
@@ -155,8 +155,8 @@ The same PostToolUse `*` invocation of `flight-rules hook subagent-status` that 
 
 ### Checkout lease
 
-Commands that change the main checkout take its lease and release it when they end, whether they succeed or fail. Another live holder fails the command, naming that holder. A command run in a linked worktree, or outside a repository, takes no lease.
+Commands that change the main checkout take its lease, renew it every 30 seconds while they run so a long command keeps its hold, and release it when they end, whether they succeed or fail. Another live holder fails the command, naming that holder. A command run in a linked worktree, or outside a repository, takes no lease.
 
 ### Clearing a stuck lease
 
-A lease frees itself: a crashed session's scope lease lapses within 10 minutes of its last tool call, and a checkout lease within 2 minutes. To clear one sooner, run `flight-rules mission stop <scope> <id>` in the holding session, or delete the file from `<git common dir>/flight-rules/leases/` (`git rev-parse --git-common-dir` prints the directory). A leftover `*.break` file older than 10 seconds is ignored and replaced.
+A lease frees itself: a crashed session's scope lease lapses within 10 minutes of its last tool call, and a checkout lease within 2 minutes. To clear one sooner, run `flight-rules mission stop <scope> <id>` in the holding session, or delete the file from `<git common dir>/flight-rules/leases/` (`git rev-parse --git-common-dir` prints the directory). A leftover `*.break` file older than 10 seconds is ignored and replaced; each session writes its own token into the guard and only ever removes a guard that still holds that token.

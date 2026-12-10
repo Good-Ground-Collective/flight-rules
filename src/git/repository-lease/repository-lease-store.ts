@@ -3,24 +3,24 @@ import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeF
 import { join } from "node:path";
 import { z } from "zod";
 import { GitCommonDirReader } from "../../git/common-dir-reader/git-common-dir-reader.js";
-import { MissionLeaseBusyError, MissionLeaseRepositoryError } from "./mission-lease-errors.js";
+import { RepositoryLeaseBusyError, RepositoryLeaseLocationError } from "./repository-lease-errors.js";
 import {
   LeaseKeySchema,
-  MissionLeaseSchema,
-  missionLeaseMaxLifetimeMs,
+  RepositoryLeaseSchema,
+  repositoryLeaseMaxLifetimeMs,
   type LeaseAcquisition,
   type LeaseHolder,
   type LeaseKey,
-  type MissionLease,
-} from "./mission-lease.schema.js";
+  type RepositoryLease,
+} from "./repository-lease.schema.js";
 
-const MissionLeaseStorePropsSchema = z.object({
+const RepositoryLeaseStorePropsSchema = z.object({
   commonDirs: z.instanceof(GitCommonDirReader).default(() => new GitCommonDirReader()),
   guardStaleMs: z.number().int().positive().default(10_000),
   guardAttempts: z.number().int().positive().default(100),
   guardPauseMs: z.number().int().positive().default(20),
 });
-export type MissionLeaseStoreProps = z.input<typeof MissionLeaseStorePropsSchema>;
+export type RepositoryLeaseStoreProps = z.input<typeof RepositoryLeaseStorePropsSchema>;
 
 /**
  * Keeps one lease file per mission scope, and one for the main checkout, under
@@ -34,14 +34,14 @@ export type MissionLeaseStoreProps = z.input<typeof MissionLeaseStorePropsSchema
  * `.break` guard file next to it, so two sessions racing for an expired lease
  * cannot both win.
  */
-export class MissionLeaseStore {
+export class RepositoryLeaseStore {
   private readonly commonDirs: GitCommonDirReader;
   private readonly guardStaleMs: number;
   private readonly guardAttempts: number;
   private readonly guardPauseMs: number;
 
-  constructor(props: MissionLeaseStoreProps = {}) {
-    const parsed = MissionLeaseStorePropsSchema.parse(props);
+  constructor(props: RepositoryLeaseStoreProps = {}) {
+    const parsed = RepositoryLeaseStorePropsSchema.parse(props);
     this.commonDirs = parsed.commonDirs;
     this.guardStaleMs = parsed.guardStaleMs;
     this.guardAttempts = parsed.guardAttempts;
@@ -58,11 +58,11 @@ export class MissionLeaseStore {
       const claimed = this.underGuard(file, () => this.claim(file, key, holder, ttlMs));
       if (claimed !== undefined) return claimed;
     }
-    throw new MissionLeaseBusyError(`another session is changing the lease at ${file}; try again`);
+    throw new RepositoryLeaseBusyError(`another session is changing the lease at ${file}; try again`);
   }
 
   /** Extends a lease the holder still has, even a lapsed one nobody has taken; returns undefined when it is gone or another session's. */
-  renew(cwd: string, key: LeaseKey, holder: LeaseHolder, ttlMs: number): MissionLease | undefined {
+  renew(cwd: string, key: LeaseKey, holder: LeaseHolder, ttlMs: number): RepositoryLease | undefined {
     const file = this.fileFor(cwd, key);
     return this.underGuard(file, () => {
       const existing = this.parse(this.readText(file));
@@ -84,16 +84,16 @@ export class MissionLeaseStore {
     });
   }
 
-  read(cwd: string, key: LeaseKey): MissionLease | undefined {
+  read(cwd: string, key: LeaseKey): RepositoryLease | undefined {
     return this.parse(this.readText(this.fileFor(cwd, key)));
   }
 
-  isLive(lease: MissionLease): boolean {
+  isLive(lease: RepositoryLease): boolean {
     const remaining = Date.parse(lease.expiresAt) - Date.now();
-    return remaining > 0 && remaining <= missionLeaseMaxLifetimeMs;
+    return remaining > 0 && remaining <= repositoryLeaseMaxLifetimeMs;
   }
 
-  isHeldBy(lease: MissionLease, holder: LeaseHolder): boolean {
+  isHeldBy(lease: RepositoryLease, holder: LeaseHolder): boolean {
     return lease.holder.sessionId === holder.sessionId && lease.holder.harness === holder.harness && lease.holder.host === holder.host;
   }
 
@@ -116,24 +116,31 @@ export class MissionLeaseStore {
 
   private underGuard<T>(file: string, action: () => T): T {
     const guard = `${file}.break`;
+    const token = randomBytes(16).toString("hex");
     for (let attempt = 0; attempt < this.guardAttempts; attempt += 1) {
-      if (this.createExclusive(guard, "")) {
+      if (this.createExclusive(guard, token)) {
         try {
           return action();
         } finally {
-          rmSync(guard, { force: true });
+          this.removeIfContent(guard, token);
         }
       }
-      if (this.ageMs(guard) > this.guardStaleMs) rmSync(guard, { force: true });
+
+      const observed = this.readText(guard);
+      if (observed !== undefined && this.ageMs(guard) > this.guardStaleMs) this.removeIfContent(guard, observed);
       else this.pause();
     }
-    throw new MissionLeaseBusyError(`another session is changing the lease at ${file}; try again`);
+    throw new RepositoryLeaseBusyError(`another session is changing the lease at ${file}; try again`);
   }
 
-  private fresh(key: LeaseKey, holder: LeaseHolder, ttlMs: number): MissionLease {
+  private removeIfContent(file: string, content: string): void {
+    if (this.readText(file) === content) rmSync(file, { force: true });
+  }
+
+  private fresh(key: LeaseKey, holder: LeaseHolder, ttlMs: number): RepositoryLease {
     const now = Date.now();
     const instant = new Date(now).toISOString();
-    return MissionLeaseSchema.parse({
+    return RepositoryLeaseSchema.parse({
       v: 1,
       kind: key.kind,
       ...(key.kind === "scope" ? { scope: key.scope, id: key.id } : {}),
@@ -144,16 +151,16 @@ export class MissionLeaseStore {
     });
   }
 
-  private renewed(lease: MissionLease, ttlMs: number): MissionLease {
+  private renewed(lease: RepositoryLease, ttlMs: number): RepositoryLease {
     const now = Date.now();
-    return MissionLeaseSchema.parse({ ...lease, renewedAt: new Date(now).toISOString(), expiresAt: this.expiry(now, ttlMs) });
+    return RepositoryLeaseSchema.parse({ ...lease, renewedAt: new Date(now).toISOString(), expiresAt: this.expiry(now, ttlMs) });
   }
 
   private expiry(now: number, ttlMs: number): string {
-    return new Date(now + Math.min(ttlMs, missionLeaseMaxLifetimeMs)).toISOString();
+    return new Date(now + Math.min(ttlMs, repositoryLeaseMaxLifetimeMs)).toISOString();
   }
 
-  private create(file: string, lease: MissionLease): MissionLease | undefined {
+  private create(file: string, lease: RepositoryLease): RepositoryLease | undefined {
     const temp = this.tempPath(file);
     try {
       writeFileSync(temp, JSON.stringify(lease, null, 2) + "\n", { mode: 0o600 });
@@ -177,7 +184,7 @@ export class MissionLeaseStore {
     }
   }
 
-  private replace(file: string, lease: MissionLease): void {
+  private replace(file: string, lease: RepositoryLease): void {
     const temp = this.tempPath(file);
     try {
       writeFileSync(temp, JSON.stringify(lease, null, 2) + "\n", { mode: 0o600 });
@@ -196,10 +203,10 @@ export class MissionLeaseStore {
     }
   }
 
-  private parse(text: string | undefined): MissionLease | undefined {
+  private parse(text: string | undefined): RepositoryLease | undefined {
     if (text === undefined) return undefined;
     try {
-      const parsed = MissionLeaseSchema.safeParse(JSON.parse(text));
+      const parsed = RepositoryLeaseSchema.safeParse(JSON.parse(text));
       return parsed.success ? parsed.data : undefined;
     } catch {
       return undefined;
@@ -228,7 +235,7 @@ export class MissionLeaseStore {
 
   private fileFor(cwd: string, key: LeaseKey): string {
     const commonDir = this.commonDirs.find(cwd);
-    if (commonDir === undefined) throw new MissionLeaseRepositoryError(`${cwd} is not inside a git repository, so there is nowhere to keep a lease`);
+    if (commonDir === undefined) throw new RepositoryLeaseLocationError(`${cwd} is not inside a git repository, so there is nowhere to keep a lease`);
 
     const folder = join(commonDir, "flight-rules", "leases");
     mkdirSync(folder, { recursive: true });

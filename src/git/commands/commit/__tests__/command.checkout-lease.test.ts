@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGitCommandRegistry } from "../../../../operations/__tests__/git-command-registry.js";
-import { MissionLeaseStore } from "../../../../tasks/mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../../../tasks/mission-lease/session-lease-holders.js";
+import { RepositoryLeaseStore } from "../../../repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../../repository-lease/session-lease-holders.js";
 import { CheckoutLeaseGuard } from "../../../checkout-lease/checkout-lease-guard.js";
 import { CheckoutLeaseHeldError } from "../../../checkout-lease/checkout-lease-errors.js";
 import type { GitExecutor } from "../../../git-executor/git-executor.js";
@@ -63,7 +63,7 @@ const setup = () => {
   const repository = temporary();
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "root"], { cwd: repository });
-  const leases = new MissionLeaseStore();
+  const leases = new RepositoryLeaseStore();
   const guard = new CheckoutLeaseGuard({ leases, holders, env: { CLAUDE_CODE_SESSION_ID: "s1" } });
   const run = (cwd: string, git: GitExecutor, args: string[]) => {
     vi.spyOn(process, "cwd").mockReturnValue(cwd);

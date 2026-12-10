@@ -1,20 +1,18 @@
-import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { MissionLeaseStore } from "../../tasks/mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../tasks/mission-lease/session-lease-holders.js";
-import { missionLeaseHeartbeatIntervalMs, missionLeaseTtlMs } from "../../tasks/mission-lease/mission-lease.schema.js";
+import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
+import { scopeLeaseHeartbeatIntervalMs, scopeLeaseTtlMs } from "../../git/repository-lease/repository-lease.schema.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 
 const ToolCallPayloadSchema = z.looseObject({
   hook_event_name: z.enum(["PostToolUse", "PostToolUseFailure"]),
   session_id: z.string().min(1),
-  cwd: z.string().optional(),
 });
 
 const MissionLeaseHeartbeatPropsSchema = z.object({
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
-  leases: z.instanceof(MissionLeaseStore).default(() => new MissionLeaseStore()),
+  leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
 });
 export type MissionLeaseHeartbeatProps = z.input<typeof MissionLeaseHeartbeatPropsSchema>;
@@ -24,11 +22,12 @@ export type MissionLeaseHeartbeatProps = z.input<typeof MissionLeaseHeartbeatPro
  * A session without a mission marker does no lease work. The lease is renewed
  * at most every 30 seconds, and a sub-agent's tool call carries its parent's
  * session id, so a parent waiting on a long ticket keeps its lease. It never
- * throws.
+ * throws. The lease lives in the repository the mission was started in, never
+ * in whichever repository a tool call happened to run.
  */
 export class MissionLeaseHeartbeat {
   private readonly markers: MissionMarkerStore;
-  private readonly leases: MissionLeaseStore;
+  private readonly leases: RepositoryLeaseStore;
   private readonly holders: SessionLeaseHolders;
 
   constructor(props: MissionLeaseHeartbeatProps = {}) {
@@ -54,13 +53,13 @@ export class MissionLeaseHeartbeat {
     const marker = this.markers.read(harness, sessionId);
     if (marker === undefined) return;
 
-    const cwd = parsed.data.cwd !== undefined && isAbsolute(parsed.data.cwd) ? parsed.data.cwd : marker.repositoryRoot;
+    const cwd = marker.repositoryRoot;
     const key = { kind: "scope", scope: marker.scope, id: marker.id } as const;
     const holder = this.holders.forSession(harness, sessionId);
     const lease = this.leases.read(cwd, key);
     if (lease === undefined || !this.leases.isHeldBy(lease, holder)) return;
-    if (Date.now() - Date.parse(lease.renewedAt) < missionLeaseHeartbeatIntervalMs) return;
+    if (Date.now() - Date.parse(lease.renewedAt) < scopeLeaseHeartbeatIntervalMs) return;
 
-    this.leases.renew(cwd, key, holder, missionLeaseTtlMs);
+    this.leases.renew(cwd, key, holder, scopeLeaseTtlMs);
   }
 }

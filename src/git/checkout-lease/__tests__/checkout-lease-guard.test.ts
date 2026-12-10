@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { MissionLeaseStore } from "../../../tasks/mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../../tasks/mission-lease/session-lease-holders.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RepositoryLeaseStore } from "../../repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../repository-lease/session-lease-holders.js";
+import { checkoutLeaseTtlMs } from "../../repository-lease/repository-lease.schema.js";
 import { CheckoutLeaseHeldError } from "../checkout-lease-errors.js";
 import { CheckoutLeaseGuard } from "../checkout-lease-guard.js";
 
@@ -16,6 +17,7 @@ const temporary = (): string => {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
@@ -26,7 +28,7 @@ const setup = () => {
   const repository = temporary();
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "root"], { cwd: repository });
-  const leases = new MissionLeaseStore();
+  const leases = new RepositoryLeaseStore();
   const guardFor = (sessionId: string) => new CheckoutLeaseGuard({ leases, holders, env: { CLAUDE_CODE_SESSION_ID: sessionId } });
   return { repository, leases, guardFor };
 };
@@ -39,6 +41,24 @@ describe("CheckoutLeaseGuard", () => {
       expect(leases.read(repository, key)?.holder).toEqual(holders.forSession("claude-code", "s1"));
       return Promise.resolve();
     });
+
+    expect(leases.read(repository, key)).toBeUndefined();
+  });
+
+  it("keeps renewing the lease while a command outlasts its lifetime, then releases it when the command ends", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    const { repository, leases, guardFor } = setup();
+    let finish: () => void = () => undefined;
+    const running = guardFor("s1").run(repository, () => new Promise<void>((resolve) => (finish = resolve)));
+
+    for (let elapsed = 0; elapsed < 3 * checkoutLeaseTtlMs; elapsed += 10_000) {
+      vi.advanceTimersByTime(10_000);
+      expect(leases.acquire(repository, key, holders.forSession("codex", "s2"), 60_000).acquired).toBe(false);
+    }
+
+    finish();
+    await running;
 
     expect(leases.read(repository, key)).toBeUndefined();
   });

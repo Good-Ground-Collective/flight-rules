@@ -5,8 +5,8 @@ import { MissionCommandDetector, type MissionCommand } from "./mission-command-d
 import { MissionMarkerStore } from "./mission-marker-store.js";
 import { GitRepositoryRootFinder } from "./repository-root-finder.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
-import { MissionLeaseStore } from "../../tasks/mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../tasks/mission-lease/session-lease-holders.js";
+import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
 
 const shellToolNames = new Set(["bash", "shell", "local_shell", "exec_command"]);
 
@@ -41,7 +41,7 @@ const MissionMarkerHookPropsSchema = z.object({
   store: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
-  leases: z.instanceof(MissionLeaseStore).default(() => new MissionLeaseStore()),
+  leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
 });
 export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema>;
@@ -60,7 +60,7 @@ export class MissionMarkerHook {
   private readonly store: MissionMarkerStore;
   private readonly repositoryRoots: GitRepositoryRootFinder;
   private readonly runs: MissionRunStore;
-  private readonly leases: MissionLeaseStore;
+  private readonly leases: RepositoryLeaseStore;
   private readonly holders: SessionLeaseHolders;
   private readonly detector = new MissionCommandDetector();
 

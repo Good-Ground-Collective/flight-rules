@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { GitCommonDirReader } from "../common-dir-reader/git-common-dir-reader.js";
 import { WorktreeLocator } from "../worktree-locator/worktree-locator.js";
-import { MissionLeaseStore } from "../../tasks/mission-lease/mission-lease-store.js";
-import { SessionLeaseHolders } from "../../tasks/mission-lease/session-lease-holders.js";
-import { checkoutLeaseTtlMs } from "../../tasks/mission-lease/mission-lease.schema.js";
+import { RepositoryLeaseStore } from "../repository-lease/repository-lease-store.js";
+import { SessionLeaseHolders } from "../repository-lease/session-lease-holders.js";
+import { checkoutLeaseRenewalIntervalMs, checkoutLeaseTtlMs, type LeaseHolder, type LeaseKey } from "../repository-lease/repository-lease.schema.js";
 import { CheckoutLeaseHeldError } from "./checkout-lease-errors.js";
 
 const CheckoutLeaseGuardPropsSchema = z.object({
-  leases: z.instanceof(MissionLeaseStore).default(() => new MissionLeaseStore()),
+  leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   worktrees: z.instanceof(WorktreeLocator).default(() => new WorktreeLocator()),
   commonDirs: z.instanceof(GitCommonDirReader).default(() => new GitCommonDirReader()),
@@ -19,10 +19,12 @@ export type CheckoutLeaseGuardProps = z.input<typeof CheckoutLeaseGuardPropsSche
  * The main checkout is shared by every session in a repository, so a command
  * that changes it runs while the session holds the checkout lease. A linked
  * worktree belongs to one session and a directory outside any repository has
- * nothing to share, so neither takes the lease.
+ * nothing to share, so neither takes the lease. The lease is renewed on an
+ * interval shorter than its lifetime while the command runs, so a command that
+ * outlasts the lifetime still excludes other sessions.
  */
 export class CheckoutLeaseGuard {
-  private readonly leases: MissionLeaseStore;
+  private readonly leases: RepositoryLeaseStore;
   private readonly holders: SessionLeaseHolders;
   private readonly worktrees: WorktreeLocator;
   private readonly commonDirs: GitCommonDirReader;
@@ -49,10 +51,22 @@ export class CheckoutLeaseGuard {
       );
     }
 
+    const renewal = setInterval(() => this.renew(cwd, key, holder), checkoutLeaseRenewalIntervalMs);
+    renewal.unref();
+
     try {
       return await action();
     } finally {
+      clearInterval(renewal);
       this.leases.release(cwd, key, holder);
+    }
+  }
+
+  private renew(cwd: string, key: LeaseKey, holder: LeaseHolder): void {
+    try {
+      this.leases.renew(cwd, key, holder, checkoutLeaseTtlMs);
+    } catch {
+      return;
     }
   }
 }
