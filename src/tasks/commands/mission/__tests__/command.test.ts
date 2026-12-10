@@ -409,6 +409,21 @@ describe("createMissionCommand", () => {
       expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
     });
 
+    it("releases a --session lease on a stop given the same --session, and leaves it held without the flag", async () => {
+      const { run, world } = setup();
+      world.env = {};
+      await run(["start", "epic", "352", "--session", "session-9"]);
+
+      await run(["stop", "epic", "352"]);
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await expect(run(["start", "epic", "352"])).rejects.toThrow(MissionRunError);
+
+      world.env = {};
+      await run(["stop", "epic", "352", "--session", "session-9"]);
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
+    });
+
     it("releases the lease on a bare stop by the session that owns the run", async () => {
       const { run, world, markSession } = setup();
       await run(["start", "epic", "352"]);
