@@ -96,4 +96,11 @@ describe("NodeGitExecutor.startBranch against real repos", () => {
     expect(start).toEqual({ branch: "feat/FRT-5", renamedFrom: null });
     expect(git(main, "branch", "--list", "scratch")).not.toBe("");
   });
+
+  it("leaves a worktree already on the requested branch as it is", async () => {
+    git(worktree, "branch", "-m", "feat/FRT-6-thing");
+    const start = await executorIn(worktree).startBranch({ type: "feat", scope: "FRT-6", description: "thing" }, "main");
+    expect(start).toEqual({ branch: "feat/FRT-6-thing", renamedFrom: null });
+    expect(git(worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/FRT-6-thing");
+  });
 });

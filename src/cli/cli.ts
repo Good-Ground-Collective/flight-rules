@@ -26,6 +26,7 @@ import { createUsersCommand } from "../tasks/commands/users/command.js";
 import { GitRepositoryPaths } from "../bundled-docs/charter-catalog/repository-paths.js";
 import { createHookCommand } from "../hooks/commands/hook/command.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
+import { createWorktreeCommand } from "../git/commands/worktree/command.js";
 import { createGitCommand } from "../git/commands/commit/command.js";
 import {
   createBranchNameCommand,
@@ -132,6 +133,7 @@ export function buildProgram(
   program.addCommand(createTddCommand(tracker, operationRegistry));
   program.addCommand(createUsersCommand(tracker, operationRegistry));
   program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
+  program.addCommand(createWorktreeCommand(config));
   program.addCommand(createCommitMessageCommand(operationRegistry));
   program.addCommand(createBranchNameCommand(operationRegistry));
   new CommanderLocalDiscoveryCli({

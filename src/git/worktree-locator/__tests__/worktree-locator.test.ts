@@ -58,4 +58,34 @@ describe('linked worktree support', () => {
     writeFileSync(join(worktree, '.claude', 'flight-rules.local.md'), '---\ntracker: github\nrepo: acme/wt\n---\n')
     expect(createFlightRules({ cwd: worktree, env: env() }).config().repo).toBe('acme/wt')
   })
+
+  describe('a worktree nested under the main checkout', () => {
+    let nested: string
+
+    beforeEach(() => {
+      nested = join(main, '.claude', 'worktrees', 'T-1')
+      execFileSync('git', ['worktree', 'add', '-q', '-b', 'nested-scratch', nested], { cwd: main })
+    })
+
+    it('finds the main checkout', () => {
+      expect(new WorktreeLocator().mainCheckoutFor(nested)).toBe(main)
+    })
+
+    it('resolves the local settings file and the config file from the main checkout, as the main checkout does', () => {
+      writeFileSync(
+        join(main, '.claude', 'settings.local.json'),
+        JSON.stringify({ pluginConfigs: { 'flight-rules@flight-rules': { options: { tracker: 'github', repo: 'acme/main' } } } }),
+      )
+      writeFileSync(join(main, '.claude', 'flight-rules.local.md'), '---\ninProgressStatus: Doing\n---\n')
+
+      const fromMain = createFlightRules({ cwd: main, env: env() }).configStore().report()
+      const fromNested = createFlightRules({ cwd: nested, env: env() }).configStore().report()
+
+      expect(fromNested.config).toEqual(fromMain.config)
+      expect(fromNested.config).toMatchObject({ repo: 'acme/main', inProgressStatus: 'Doing' })
+      expect(fromNested.sources['repo']?.path).toBe(join(main, '.claude', 'settings.local.json'))
+      expect(fromNested.sources['inProgressStatus']?.path).toBe(join(main, '.claude', 'flight-rules.local.md'))
+      expect(createFlightRules({ cwd: nested, env: env() }).configPath()).toBe(join(main, '.claude', 'flight-rules.local.md'))
+    })
+  })
 })

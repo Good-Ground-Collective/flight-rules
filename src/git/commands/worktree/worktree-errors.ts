@@ -1,0 +1,24 @@
+/** `worktree` was run outside a git checkout. */
+export class WorktreeRepositoryError extends Error {
+  override name = "WorktreeRepositoryError";
+}
+
+/** `worktree remove` named a ticket the registry does not hold. */
+export class UnknownWorktreeError extends Error {
+  override name = "UnknownWorktreeError";
+
+  constructor(ticket: string) {
+    super(`no worktree is registered for ${ticket}; see \`flight-rules worktree list\``);
+  }
+}
+
+/** `worktree remove` refused a worktree that holds work git cannot recover from the remote. */
+export class WorktreeHasWorkError extends Error {
+  override name = "WorktreeHasWorkError";
+
+  constructor(props: { ticket: string; path: string; reason: string }) {
+    super(
+      `${props.ticket} was not removed: ${props.path} ${props.reason}. Commit and push it, or park it with \`flight-rules worktree sweep\``,
+    );
+  }
+}
