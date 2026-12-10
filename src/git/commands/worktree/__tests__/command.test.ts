@@ -32,6 +32,9 @@ describe("flight-rules worktree against real repos", () => {
     const origin = join(root, "origin.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
     execFileSync("git", ["init", "-q", "-b", "main", main]);
+    git(main, "config", "user.name", "t");
+    git(main, "config", "user.email", "t@t");
+    git(main, "config", "commit.gpgsign", "false");
     git(main, "commit", "-q", "--allow-empty", "-m", "root");
     git(main, "remote", "add", "origin", origin);
     git(main, "push", "-q", "origin", "main");
