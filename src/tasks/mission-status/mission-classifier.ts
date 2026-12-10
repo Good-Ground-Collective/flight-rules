@@ -12,6 +12,7 @@ import {
   missionBuckets,
   type MissionRunView,
   missionDetailLimit,
+  missionMaxTicketsInFlightDefault,
   missionReasonLimit,
   missionWarningLength,
   missionWarningLimit,
@@ -56,6 +57,8 @@ export interface MissionClassifierInput {
   prSignals?: PullRequestSignalsState
   /** The stored go-ahead and settled items of this mission in this checkout, when one was started. */
   run?: MissionRun | null
+  /** Most tickets in flight at once, building and in review together; defaults to 3. */
+  maxTicketsInFlight?: number | undefined
 }
 
 const remediableCodes: ReadonlySet<MergeBlockerCode> = new Set([
@@ -122,6 +125,8 @@ export class MissionClassifier {
       }
     })
 
+    this.applyWorkInProgressCap(items, input.maxTicketsInFlight ?? missionMaxTicketsInFlightDefault, subset === null ? null : new Set(subset))
+
     const run = this.runView(input.run ?? null, items)
     const held = new Set((run?.settled ?? []).filter((entry) => entry.holds).map((entry) => entry.ticket))
     for (const item of items) {
@@ -187,6 +192,30 @@ export class MissionClassifier {
     const preferred = [0, 1, 2].flatMap((level) => bucket.filter((item) => rank(item) === level))
     const kept = new Set(preferred.slice(0, missionBucketLimit))
     return bucket.filter((item) => kept.has(item))
+  }
+
+  /**
+   * Keeps at most `cap` tickets in flight: a ticket is in flight when it is open and has an open pull request,
+   * or is in progress or in review without one. Startable tickets beyond the free slots stop with `wip-limit`,
+   * the earliest wave and id first, subset tickets before the rest.
+   */
+  private applyWorkInProgressCap(items: MissionItem[], cap: number, subset: Set<string> | null): void {
+    const inFlight = items.filter((item) => {
+      if (item.ticket.status === 'done') return false
+      if (item.pr !== null) return item.pr.state === 'open'
+      return item.ticket.status === 'in-progress' || item.ticket.status === 'in-review'
+    }).length
+
+    const slots = Math.max(0, cap - inFlight)
+    const rank = (item: MissionItem): number => (subset === null || subset.has(item.ticket.id) ? 0 : 1)
+    const starts = items
+      .filter((item) => item.action === 'start')
+      .sort((a, b) => rank(a) - rank(b) || a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id))
+
+    for (const item of starts.slice(slots)) {
+      item.action = 'none'
+      item.reasons = [{ code: 'wip-limit', detail: `${inFlight} tickets in flight; maxTicketsInFlight is ${cap}` }]
+    }
   }
 
   /** A settled item holds while its ticket reports the action and pull request head it was settled at. */

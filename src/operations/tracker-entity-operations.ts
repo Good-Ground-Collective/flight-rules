@@ -120,7 +120,7 @@ const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === "function").optional(),
   getConfig: z
-    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus">>(
+    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">>(
       (value) => typeof value === "function",
     )
     .optional(),

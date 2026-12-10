@@ -18,6 +18,8 @@ export const missionWarningLimit = 50
 export const missionWarningLength = 500
 /** Most dependency cycles a status lists. */
 export const missionCycleLimit = 50
+/** Tickets in flight at once, building and in review together, when config sets no `maxTicketsInFlight`. */
+export const missionMaxTicketsInFlightDefault = 3
 /** Highest wave an item reports. */
 export const missionWaveLimit = 1000
 
@@ -34,6 +36,7 @@ export const MissionReasonCodeSchema = z.enum([
   'epic-not-in-flight',
   'waiting-on-blocker',
   'merged-pending-close',
+  'wip-limit',
 ])
 
 const TicketIdSchema = z.string().min(1).max(64)

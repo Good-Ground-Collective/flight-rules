@@ -121,6 +121,7 @@ flight-rules config set tracker github --scope user
 flight-rules config set rfcStorage <local|global> --scope user
 flight-rules config set rfcStoragePath <path> --scope user        # global storage only
 flight-rules config set defaultLabels <label1> <label2> --scope user   # only if given
+flight-rules config set maxTicketsInFlight <n> --scope user          # only if given; default 3
 flight-rules config set repo <owner/repo> --scope project
 ```
 

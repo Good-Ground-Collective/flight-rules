@@ -100,7 +100,7 @@ With no marker for the payload's `session_id`, or with an `agent_id` in the payl
 | Mission status | Result |
 | --- | --- |
 | `next` has `start`, `merge`, `remediate` or `close` | Blocks: prints `{"decision":"block","reason":"…"}` and exit 0. |
-| `next` is empty: only `wait`, `human`, `blocked`, settled or out-of-subset items remain | Allows: prints nothing. |
+| `next` is empty: only `wait`, `human`, `blocked`, settled or out-of-subset items remain, including startable tickets held back with `wip-limit` because the work-in-progress set is full | Allows: prints nothing. |
 | `complete` is true | Allows, and removes the stored run and the marker. |
 
 The hook works from the same items as `next`: it leaves out every item with an `excludedBy`, that is settled items that still hold and tickets outside the go-ahead's subset. The reason names up to five items as `#<ticket> <action>`, one per line, and says to run them before stopping. Items are listed mergeable first, then in-flight (`remediate`, `close`), then startable, and within each bucket in the order mission status reports them. When more than five qualify the reason says how many more there are. Running workers show as `wait` items, so the hook does not read `background_tasks`.
