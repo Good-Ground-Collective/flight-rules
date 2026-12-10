@@ -40,6 +40,13 @@ export const PushSpecSchema = z.object({
 
 export type PushSpec = z.input<typeof PushSpecSchema>;
 
+/** A working tree git knows about: the main checkout or a linked worktree. */
+export interface WorktreeEntry {
+  path: string;
+  branch: string | null;
+  head: string;
+}
+
 /** What a merge did to the current branch. */
 export interface MergeResult {
   fastForward: boolean;
@@ -97,6 +104,21 @@ export interface GitExecutor {
   merge(ref: string): Promise<MergeResult>;
   /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
   continueMerge(): Promise<void>;
+  /** Fetches `ref` from `remote`, updating its remote-tracking branch. */
+  fetch(remote: string, ref: string): Promise<void>;
+  /** Creates `branch` at `from` in a new worktree at `path`, without tracking `from`, so the first push sets the upstream. */
+  worktreeAdd(path: string, branch: string, from: string): Promise<void>;
+  /** Removes the worktree at `path`; never forces, so git refuses a worktree with local changes. */
+  worktreeRemove(path: string): Promise<void>;
+  /** Forgets worktrees whose directory no longer exists. */
+  worktreePrune(): Promise<void>;
+  worktreeList(): Promise<WorktreeEntry[]>;
+  /** Whether the working tree at `cwd` has no modified, staged or untracked files. */
+  isClean(cwd: string): Promise<boolean>;
+  /** Commits at `cwd` that no upstream holds; with no upstream, commits not on `origin/<base>`. */
+  unpushedCommits(cwd: string, base: string): Promise<number>;
+  /** Whether git ignores `path`, judged by ignore rules alone so a tracked path still counts. */
+  isIgnored(path: string): Promise<boolean>;
 }
 
 export class NodeGitExecutor implements GitExecutor {
@@ -174,6 +196,7 @@ export class NodeGitExecutor implements GitExecutor {
   async startBranch(spec: BranchSpec, from?: string): Promise<BranchStart> {
     const branch = branchNamer.name(spec);
     const current = await this.getCurrentBranch();
+    if (current === branch) return { branch, renamedFrom: null };
     if (await this.isDisposableWorktreeBranch(current, from)) {
       await this.run(["branch", "-m", branch]);
       return { branch, renamedFrom: current };
@@ -222,6 +245,64 @@ export class NodeGitExecutor implements GitExecutor {
       );
     }
     await this.run(["commit", "--no-edit"]);
+  }
+
+  async fetch(remote: string, ref: string): Promise<void> {
+    await this.run(["fetch", remote, ref]);
+  }
+
+  async worktreeAdd(path: string, branch: string, from: string): Promise<void> {
+    if (await this.succeeds(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])) {
+      await this.run(["worktree", "add", path, branch]);
+      return;
+    }
+    await this.run(["worktree", "add", "--no-track", "-b", branch, path, from]);
+  }
+
+  async worktreeRemove(path: string): Promise<void> {
+    await this.run(["worktree", "remove", path]);
+  }
+
+  async worktreePrune(): Promise<void> {
+    await this.run(["worktree", "prune"]);
+  }
+
+  async worktreeList(): Promise<WorktreeEntry[]> {
+    const { stdout } = await this.run(["worktree", "list", "--porcelain"]);
+    return stdout
+      .split("\n\n")
+      .map((block) => block.trim())
+      .filter((block) => block !== "")
+      .map((block) => {
+        const fields = new Map(
+          block.split("\n").map((line) => {
+            const space = line.indexOf(" ");
+            return space === -1 ? [line, ""] : [line.slice(0, space), line.slice(space + 1)];
+          }),
+        );
+        const ref = fields.get("branch");
+        return {
+          path: fields.get("worktree") ?? "",
+          branch: ref === undefined ? null : ref.replace(/^refs\/heads\//, ""),
+          head: fields.get("HEAD") ?? "",
+        };
+      });
+  }
+
+  async isClean(cwd: string): Promise<boolean> {
+    const { stdout } = await this.run(["status", "--porcelain"], cwd);
+    return stdout.trim() === "";
+  }
+
+  async unpushedCommits(cwd: string, base: string): Promise<number> {
+    const hasUpstream = await this.succeeds(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], cwd);
+    const range = hasUpstream ? ["@{u}..HEAD"] : ["HEAD", "--not", `origin/${base}`];
+    const { stdout } = await this.run(["rev-list", "--count", ...range], cwd);
+    return Number(stdout.trim());
+  }
+
+  async isIgnored(path: string): Promise<boolean> {
+    return this.succeeds(["check-ignore", "-q", "--no-index", path]);
   }
 
   private mergeInProgress(): Promise<boolean> {
@@ -291,16 +372,16 @@ export class NodeGitExecutor implements GitExecutor {
     }
   }
 
-  private async succeeds(args: readonly string[]): Promise<boolean> {
+  private async succeeds(args: readonly string[], cwd?: string): Promise<boolean> {
     try {
-      await this.run(args);
+      await this.run(args, cwd);
       return true;
     } catch {
       return false;
     }
   }
 
-  private run(args: readonly string[]): Promise<{ stdout: string; stderr: string }> {
-    return this.execFile("git", args, { cwd: this.cwd, env: this.env });
+  private run(args: readonly string[], cwd: string = this.cwd): Promise<{ stdout: string; stderr: string }> {
+    return this.execFile("git", args, { cwd, env: this.env });
   }
 }

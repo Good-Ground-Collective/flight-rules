@@ -1,0 +1,198 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NodeGitExecutor } from "../../../git-executor/git-executor.js";
+import { PackageInstallError } from "../../../package-installer/package-installer-errors.js";
+import type { PackageInstaller } from "../../../package-installer/package-installer.js";
+import { createWorktreeCommand } from "../command.js";
+import { UnknownWorktreeError, WorktreeHasWorkError } from "../worktree-errors.js";
+
+describe("flight-rules worktree against real repos", () => {
+  let root: string;
+  let main: string;
+  let stdout: string[];
+  let stderr: string[];
+
+  const git = (cwd: string, ...args: string[]): string =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
+  const install = vi.fn<PackageInstaller["install"]>();
+
+  const run = async (cwd: string, ...args: string[]): Promise<void> => {
+    const command = createWorktreeCommand(() => ({}), { cwd: () => cwd, installer: { install }, now: () => new Date("2026-12-01T00:00:00Z") });
+    command.exitOverride();
+    await command.parseAsync(args, { from: "user" });
+  };
+  const lastLine = (): Record<string, unknown> => JSON.parse(stdout[stdout.length - 1] ?? "{}") as Record<string, unknown>;
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "fr-worktree-cmd-")));
+    main = join(root, "main");
+    const origin = join(root, "origin.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+    execFileSync("git", ["init", "-q", "-b", "main", main]);
+    git(main, "commit", "-q", "--allow-empty", "-m", "root");
+    git(main, "remote", "add", "origin", origin);
+    git(main, "push", "-q", "origin", "main");
+    writeFileSync(join(main, ".gitignore"), ".claude/worktrees/\n");
+    git(main, "add", ".gitignore");
+    git(main, "commit", "-q", "-m", "ignore");
+    git(main, "push", "-q", "origin", "main");
+
+    stdout = [];
+    stderr = [];
+    install.mockReset().mockResolvedValue("installed");
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => (stdout.push(String(chunk)), true));
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => (stderr.push(String(chunk)), true));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const add = (cwd = main): Promise<void> => run(cwd, "add", "T-1", "--type", "feat", "--scope", "T-1", "--description", "thing", "--base", "main");
+
+  it("adds a worktree on a branch cut from the fetched origin/main without moving the base", async () => {
+    const other = join(root, "other");
+    execFileSync("git", ["clone", "-q", join(root, "origin.git"), other]);
+    git(other, "commit", "-q", "--allow-empty", "-m", "newer");
+    git(other, "push", "-q", "origin", "main");
+    const mainHead = git(main, "rev-parse", "main");
+
+    await add();
+
+    const path = join(main, ".claude", "worktrees", "T-1");
+    expect(lastLine()).toEqual({ worktree: "added", ticket: "T-1", path, branch: "feat/T-1-thing", base: "main", install: "installed" });
+    expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/T-1-thing");
+    expect(git(path, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "origin/main"));
+    expect(git(path, "rev-parse", "HEAD")).not.toBe(mainHead);
+    expect(git(main, "rev-parse", "main")).toBe(mainHead);
+    expect(() => git(path, "rev-parse", "--abbrev-ref", "@{u}")).toThrow();
+    expect(install).toHaveBeenCalledWith(path);
+    expect(stderr.join("")).not.toContain("gitignored");
+  });
+
+  it("returns the same worktree when add is repeated", async () => {
+    await add();
+    install.mockClear();
+    await add();
+    expect(lastLine()).toMatchObject({ worktree: "existing", ticket: "T-1" });
+    expect(install).not.toHaveBeenCalled();
+    expect(git(main, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(2);
+  });
+
+  it("leaves flight-rules git checkout in the new worktree a no-op", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+    const start = await new NodeGitExecutor({ cwd: path }).startBranch({ type: "feat", scope: "T-1", description: "thing" });
+    expect(start).toEqual({ branch: "feat/T-1-thing", renamedFrom: null });
+  });
+
+  it("warns on stderr when the worktree root is not gitignored", async () => {
+    writeFileSync(join(main, ".gitignore"), "");
+    await add();
+    expect(stderr.join("")).toContain("not gitignored");
+  });
+
+  it("honours a configured worktree root", async () => {
+    const command = createWorktreeCommand(() => ({ worktreeRoot: "trees" }), { cwd: () => main, installer: { install } });
+    command.exitOverride();
+    await command.parseAsync(["add", "T-2", "--type", "fix", "--scope", "T-2", "--base", "main"], { from: "user" });
+    expect(existsSync(join(main, "trees", "T-2"))).toBe(true);
+  });
+
+  it("rejects a ticket id that could escape the worktree root", async () => {
+    await expect(run(main, "add", "../x", "--type", "feat", "--scope", "x", "--base", "main")).rejects.toThrow();
+  });
+
+  it("records the worktree before installing, so a failed install can still be removed", async () => {
+    install.mockRejectedValue(new PackageInstallError({ manager: "pnpm", directory: "x" }));
+    await expect(add()).rejects.toBeInstanceOf(PackageInstallError);
+    stdout = [];
+    await run(main, "list");
+    expect(lastLine()).toMatchObject({ worktrees: [{ ticket: "T-1", exists: true }] });
+    await run(main, "remove", "T-1");
+    expect(lastLine()).toMatchObject({ worktree: "removed", ticket: "T-1" });
+  });
+
+  it("lists registry entries with whether the directory exists, from the main checkout and from a worktree", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+    stdout = [];
+    await run(path, "list");
+    expect(lastLine()).toEqual({
+      worktrees: [{ ticket: "T-1", path, branch: "feat/T-1-thing", base: "main", createdAt: "2026-12-01T00:00:00.000Z", exists: true }],
+    });
+    rmSync(path, { recursive: true });
+    await run(main, "list");
+    expect(lastLine()).toMatchObject({ worktrees: [{ exists: false }] });
+  });
+
+  it("stores the registry in the common git dir with a path relative to the main checkout", async () => {
+    await add();
+    const file = join(main, ".git", "flight-rules", "worktrees.json");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ v: 1, worktrees: [{ ticket: "T-1", path: join(".claude", "worktrees", "T-1") }] });
+  });
+
+  it("removes a clean worktree and drops its entry", async () => {
+    await add();
+    await run(main, "remove", "T-1");
+    expect(existsSync(join(main, ".claude", "worktrees", "T-1"))).toBe(false);
+    stdout = [];
+    await run(main, "list");
+    expect(lastLine()).toEqual({ worktrees: [] });
+  });
+
+  it("refuses a dirty worktree and points at worktree sweep", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+    writeFileSync(join(path, "wip.txt"), "x");
+    const failure = await run(main, "remove", "T-1").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(WorktreeHasWorkError);
+    expect((failure as Error).message).toContain("worktree sweep");
+    expect(existsSync(path)).toBe(true);
+  });
+
+  it("refuses a worktree with unpushed commits", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+    git(path, "commit", "-q", "--allow-empty", "-m", "work");
+    const failure = await run(main, "remove", "T-1").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(WorktreeHasWorkError);
+    expect((failure as Error).message).toContain("worktree sweep");
+    git(path, "push", "-q", "-u", "origin", "feat/T-1-thing");
+    await run(main, "remove", "T-1");
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("forgets a worktree whose directory is already gone", async () => {
+    await add();
+    rmSync(join(main, ".claude", "worktrees", "T-1"), { recursive: true });
+    await run(main, "remove", "T-1");
+    expect(lastLine()).toMatchObject({ worktree: "removed" });
+    expect(git(main, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+  });
+
+  it("re-adds a ticket whose directory was deleted", async () => {
+    await add();
+    git(main, "worktree", "remove", join(main, ".claude", "worktrees", "T-1"));
+    mkdirSync(join(main, ".claude", "worktrees"), { recursive: true });
+    await add();
+    expect(lastLine()).toMatchObject({ worktree: "added" });
+  });
+
+  it("re-adds a removed ticket onto its existing branch", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+    await run(main, "remove", "T-1");
+    await add();
+    expect(lastLine()).toMatchObject({ worktree: "added", branch: "feat/T-1-thing" });
+    expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/T-1-thing");
+  });
+
+  it("rejects an unknown ticket", async () => {
+    await expect(run(main, "remove", "T-9")).rejects.toBeInstanceOf(UnknownWorktreeError);
+  });
+});

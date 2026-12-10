@@ -49,6 +49,13 @@ export const ConfigSchema = z
       .describe(
         "Most tickets in flight per mission, counting tickets being built and tickets with an open PR; defaults to 3",
       ),
+    worktreeRoot: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Directory, relative to the main checkout, that holds one git worktree per ticket; defaults to .claude/worktrees",
+      ),
     defaultLabels: z.array(z.string()).default([]),
     rfcStorage: z.enum(["local", "global"]).default("local"),
     rfcStoragePath: z.string().optional(),

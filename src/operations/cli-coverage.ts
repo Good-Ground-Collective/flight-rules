@@ -199,6 +199,21 @@ const excludedRoutes = [
     reason: "Records the human's force grant in the repository's git dir; deliberately not an operation so an agent can never create one over MCP.",
   },
   {
+    path: ["worktree", "add"],
+    aliases: [],
+    reason: "Creates a git worktree, runs the repository's package manager and records the worktree in the git dir; a local action on the caller's checkout that an MCP or SDK client has no checkout to run in.",
+  },
+  {
+    path: ["worktree", "list"],
+    aliases: [],
+    reason: "Reads the worktree registry in the repository's git dir; it describes the caller's local checkout, so it is not served over MCP.",
+  },
+  {
+    path: ["worktree", "remove"],
+    aliases: [],
+    reason: "Deletes a worktree directory from the caller's checkout; a destructive local action deliberately kept off MCP.",
+  },
+  {
     path: ["hook", "pre-bash"],
     aliases: ["guard-commit"],
     reason: "Consumes Claude hook payloads and governs host shell commands.",
