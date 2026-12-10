@@ -60,6 +60,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs && tsc -p tsconfig.build.json",
+    "restore:release-output": "node scripts/restore-release-output.mjs",
     "check:source-status": "node scripts/check-source-artifacts.mjs --working-tree",
     "fmt": "sort-package-json && oxfmt -c .config/.oxfmtrc.json",
     "fmt:check": "sort-package-json --check && oxfmt -c .config/.oxfmtrc.json --check",

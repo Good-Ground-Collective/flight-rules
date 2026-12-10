@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { NodeGitExecutor } from "../../../../git/git-executor/git-executor.js";
 import { GitDirWorktreeRegistry } from "../../../../git/worktree-registry/git-dir-worktree-registry.js";
-import { MissionRunError, createMissionCommand } from "../command.js";
+import { MissionRunError, createMissionCommand, missingSessionIdMessage } from "../command.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../../operations/operation-registry.js";
 import { MissionMarkerStore } from "../../../../hooks/mission-marker/mission-marker-store.js";
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
@@ -468,8 +468,8 @@ describe("createMissionCommand", () => {
       await run(["start", "epic", "352", "--base", "main"]);
       world.env = {};
 
-      await expect(run(["start", "epic", "353"])).rejects.toThrow("pass `--session <id>`");
-      await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow("Claude Code or Codex session");
+      await expect(run(["start", "epic", "353"])).rejects.toThrow(missingSessionIdMessage);
+      await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(missingSessionIdMessage);
       await expect(run(["start", "epic", "353"])).rejects.toBeInstanceOf(MissionRunError);
       await expect(run(["start", "epic", "353", "--session", " "])).rejects.toBeInstanceOf(MissionRunError);
       expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "353" })).toBeUndefined();
@@ -512,7 +512,7 @@ describe("createMissionCommand", () => {
     it("refuses without a session id and leaves no lease behind", async () => {
       const { run, world } = setup();
       world.env = {};
-      await expect(run(["lease", "acquire", "epic", "352"])).rejects.toThrow(/no session id.*CLAUDE_CODE_SESSION_ID/);
+      await expect(run(["lease", "acquire", "epic", "352"])).rejects.toThrow(missingSessionIdMessage);
 
       world.env = { CODEX_SESSION_ID: "session-2" };
       expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
@@ -526,7 +526,7 @@ describe("createMissionCommand", () => {
 
       world.env = {};
       await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(MissionRunError);
-      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(/no session id.*CLAUDE_CODE_SESSION_ID/);
+      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(missingSessionIdMessage);
 
       expect(existsSync(file)).toBe(true);
       expect(readFileSync(file, "utf8")).toBe(before);
@@ -538,7 +538,7 @@ describe("createMissionCommand", () => {
 
       const acquired = await run(["lease", "acquire", "epic", "352", "--session", "session-9"]);
       expect(acquired).toMatchObject({ action: "acquired", lease: { sessionId: "session-9" } });
-      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(/no session id/);
+      await expect(run(["lease", "release", "epic", "352"])).rejects.toThrow(missingSessionIdMessage);
 
       world.env = { CODEX_SESSION_ID: "session-2" };
       expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "not held", scope: "epic", id: "352" });

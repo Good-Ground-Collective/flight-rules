@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+import { generated } from "./generated-paths.mjs";
 
-const generated = (path) => path.startsWith("bin/") || path.startsWith("dist/") ||
-  ["contracts/code-review/review.v1.schema.json", "contracts/code-review/review.v1.transport.schema.json",
-    ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", ".agents/plugins/marketplace.json"].includes(path);
 const [base, head] = process.argv.slice(2);
 let violations;
 if (base === "--working-tree") {
