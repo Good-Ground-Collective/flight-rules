@@ -172,6 +172,26 @@ describe("createMissionCommand", () => {
     expect((await run(["status", "epic", "352"]))["run"]).not.toBeNull();
   });
 
+  it("reads the codex marker on a bare stop when the session resolves with host codex", async () => {
+    const { run, world, markSession } = setup();
+    await run(["start", "epic", "352"]);
+    world.env = { CODEX_SESSION_ID: "session-1" };
+    markSession("session-1", "epic", "352", "codex");
+
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
+    expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
+  });
+
+  it("does not read a claude-code marker for a codex session with the same id", async () => {
+    const { run, world, markSession } = setup();
+    await run(["start", "epic", "352"]);
+    world.env = { CODEX_SESSION_ID: "session-1" };
+    markSession("session-1", "epic", "352", "claude-code");
+
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [] });
+    expect((await run(["status", "epic", "352"]))["run"]).not.toBeNull();
+  });
+
   it("clears nothing on a bare stop when the session has no marker", async () => {
     const { run } = setup();
     await run(["start", "epic", "352"]);

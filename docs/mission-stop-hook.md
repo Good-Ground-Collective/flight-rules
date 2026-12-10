@@ -13,7 +13,7 @@ flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--a
 flight-rules mission stop [<epic|initiative> <id>]
 ```
 
-Each prints one line of JSON. None of them reads or writes a marker; the hook below does that. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
+Each prints one line of JSON. No command writes a marker; the hook below does that. A bare `mission stop` reads the session's marker to find its run. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
 
 | Command | What it does |
 | --- | --- |
