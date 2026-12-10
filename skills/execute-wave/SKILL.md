@@ -177,8 +177,12 @@ Never start draining without an explicit go-ahead.
 Drain `waves[0]` in order, with at most `maxTicketsInFlight` ticket subagents running at
 once:
 
-1. **Dispatch a ticket subagent** for each of the first `maxTicketsInFlight` selected
-   tickets, in the background, with the brief from `orchestrate`'s "The ticket subagent"
+1. **Dispatch a ticket subagent** for selected tickets, in the background. Before each
+   dispatch and each refill, run `flight-rules mission status <scope> <id>` (no
+   `mission start` is needed) and dispatch only selected wave-0 tickets it reports as `start`,
+   never tickets reported as `wip-limit`, so the cap counts building and open-PR tickets as
+   `orchestrate` does. Never re-dispatch a ticket you already dispatched whose subagent has
+   not yet moved it to in progress. Give each the brief from `orchestrate`'s "The ticket subagent"
    section: the ticket id, a distinct run ID and task ID, the base branch from step 2, and the
    mission scope and id: `epic` or `initiative` as the scope, with the id you were handed. Every
    `flight-rules worktree add` the subagent runs passes `--mission <scope> <id>` so
@@ -186,7 +190,7 @@ once:
    runs it in the worktree. Passing the base is not optional: it is what keeps ticket three
    from stacking on ticket two.
 2. **Wait for completions, then refill.** Each time a subagent returns, collect its report
-   and dispatch the next selected ticket until the wave is drained. Never exceed the cap.
+   and, after the `mission status` check above, dispatch the next `start` ticket until the wave is drained. Never exceed the cap.
 3. **Record the outcome** as a short structured entry: ticket id, iterations used, PR URL,
    review verdict, worktree path and branch, and any unresolved `charterConcerns` or
    `openQuestions`. Do not carry the finished subagent's transcript forward; the entry is the
@@ -197,7 +201,9 @@ once:
    flight-rules worktree remove <ticket>
    ```
 
-   It refuses a worktree with uncommitted changes or unpushed commits and never forces.
+   It refuses a worktree with uncommitted changes or unpushed commits and never forces. When
+   it refuses, run `flight-rules worktree sweep --ticket <ticket>`, report what it parked, and
+   never force removal.
 
 ### 7. Handle a ticket that can't finish
 

@@ -168,8 +168,11 @@ flight-rules mission start <scope> <id> --resume
 Take the base from `run.goAhead.baseBranch` (the current branch when it is `null`), confirm
 the main checkout is clean, and go to step 4. Never check the base out to do this; the main
 checkout stays where it is. A resume never widens the go-ahead. Worktrees from the earlier
-session can still exist: `flight-rules worktree list` shows them, and the `remediate` and
-`close` routes below find them again. If the user wants more tickets or more trusted logins, ask for
+session can still exist: `flight-rules worktree list` shows them. Before dispatching
+anything, sweep or settle every ticket worktree the earlier session left with
+`flight-rules worktree sweep --ticket <ticket>`. Never treat one as a running subagent: no
+subagent of this session owns it, and the sweep parks any unfinished work. Report what it
+parked. The `remediate` and `behind` routes below recreate the worktrees they need. If the user wants more tickets or more trusted logins, ask for
 a new go-ahead below; a new `mission start` replaces the stored run and its settled items.
 
 Otherwise, show the counts, the `next` actions, the
@@ -287,6 +290,14 @@ Work the items in this order on each pass, because merging first unblocks the mo
      flight-rules git push
      ```
 
+     Before the merge, and after recreating the worktree, confirm the worktree's HEAD
+     (`git rev-parse HEAD`, read-only) equals the PR's current head SHA, from `pr.headSha` in
+     `mission status` or from `pr threads`. If it does not, bring the worktree to the PR head
+     with `flight-rules git raw --reason "fetch the PR head" -- fetch origin <headRefName>` and
+     `flight-rules git merge origin/<headRefName>`, then check again. If it still differs,
+     settle the item without merging. A rejected or non-fast-forward push settles the item:
+     never force-push, and never retry on the same head.
+
      If the merge conflicts, abort it with
      `flight-rules git raw --reason "abort a conflicted base merge" -- merge --abort`
      in the worktree, remove the worktree, and settle the item.
@@ -295,14 +306,15 @@ Work the items in this order on each pass, because merging first unblocks the mo
      question naming the PR and the reason.
    - `merge-state-blocked` next to other reasons: branch protection reports `BLOCKED` while
      checks run or threads stay open. Work the other reasons; it is not a question yet.
-4. **`start`**: dispatch one ticket subagent per `start` item, in the background, so this
-   loop keeps running. `mission status` already limits the `start` items to the free slots
+4. **`start`**: before each dispatch, run `flight-rules worktree list` and skip any ticket that
+   already has a worktree. Dispatch one ticket subagent per remaining `start` item, in the
+   background, so this loop keeps running. `mission status` already limits the `start` items to the free slots
    under `maxTicketsInFlight` and reports the rest as `wip-limit`, so never dispatch more
    than it offers. Keep a list of the tickets whose subagents are running, and never
    dispatch a ticket that is on it. A dispatched ticket still shows as `start` until its
    subagent moves it to in progress, so after dispatching, wait until each one shows as in
    flight (or its subagent has returned) before you dispatch again. Give each subagent the
-   brief in "The ticket subagent" below, with a distinct run ID and task ID.
+   brief in "The ticket subagent" above, with a distinct run ID and task ID.
 5. **`wait`**: nothing for an agent to do yet. See step 5.
 6. **`human`**: queue a question for the item. See step 6.
 
@@ -331,12 +343,18 @@ the worktree and never forces. Never push the park branch, leave the ticket's st
 is, and keep going. Queue any `openQuestions` and `QUESTIONS_DISABLED` result from the
 subagent instead of acting on it. Never re-drive a parked ticket in the same run.
 
+A parked ticket stays in progress and keeps occupying one `maxTicketsInFlight` slot until a
+human resumes it. When parked tickets fill the cap and nothing else can move, `wip-limit`
+items are not an error. Report them under dropped or skipped items and under parked
+tickets, then exit through step 7 instead of waiting or looping.
+
 **One epic in flight.** On an initiative, work only the tickets `mission status` marks
 `start`; it already restricts them to `epicInFlight`. Never open a second epic by hand.
 
 **Halt, don't park,** when the environment becomes untrustworthy: `flight-rules check`
 starts failing, a cycle appears, or the tree is dirty from something you did not cause.
-Go to step 7.
+Stop dispatching, then go to step 7, which waits for every running ticket subagent to
+return. Sweep a subagent's worktree only after that subagent has returned or been stopped.
 
 ### 5. Wait
 
@@ -375,12 +393,14 @@ Exit when one of these holds:
 
 - `mission status` reports `complete`.
 - Only `human`, `none` or settled items remain, and no question can be asked or answered.
+- Parked tickets fill `maxTicketsInFlight` and only `wip-limit` items remain besides them.
 - The environment is untrustworthy (step 4).
 
 Running short of context is not an exit. The host compacts the context and the Stop hook
 keeps the session going; re-read `mission status` and continue from `run`.
 
-Then run:
+Before stopping, stop dispatching and wait for every running ticket subagent to return, then
+record each report. Only then run:
 
 ```bash
 flight-rules mission stop <scope> <id>
@@ -391,7 +411,9 @@ Run it as its own bare command, like `mission start`. Never chain it with anythi
 session's marker, so the Stop hook no longer acts and a later session starts with a fresh
 go-ahead. Check that its output lists the run under `cleared`.
 
-`mission stop` also sweeps this mission's worktrees. Then confirm the end state with
+`mission stop` also sweeps this mission's worktrees, which is why no subagent may still be
+running. A subagent that never returns is reported and stopped before its worktree is
+swept. Then confirm the end state with
 read-only commands: `git status --porcelain` is empty, the main checkout is still on the
 base branch, and `flight-rules worktree list` shows no worktree for this mission. Do not
 check out the base branch; if the main checkout is not on it, report that instead of
@@ -427,7 +449,9 @@ Give the user, in this order:
 - **Every `flight-rules worktree add` passes `--mission <scope> <id>`.** Without it `worktree sweep --mission` and `worktree prune` never find the worktree.
 - **One epic in flight.** Never open a second epic by hand.
 - **Never build or fix the ticket yourself.** A parked ticket is the outcome. Hand-built work removes the verifier from the loop.
-- **Never re-drive a parked ticket** in the same run.
+- **Never re-drive a parked ticket** in the same run. It keeps its `maxTicketsInFlight` slot until a human resumes it; `wip-limit` items behind parked tickets are reported, not waited on.
+- **Never run `mission stop` while a ticket subagent is running.** Wait for each to return first.
+- **Never force-push**, and never retry a rejected push on the same head.
 - **All git and tracker mutations go through `flight-rules`.** Read-only inspection with plain `git` is fine.
 - **Every dropped, parked or skipped item reaches the user.** A report that mentions only successes is a false report.
 
@@ -443,8 +467,9 @@ Give the user, in this order:
 - **`pr merge` exits with `MergeBlocked`**: re-read `mission status`; do not retry in a loop.
 - **A `remediate` item has no route that can clear it**: settle it and queue a question naming the PR and its reasons.
 - **A sibling returns `QUESTIONS_DISABLED`**: queue its question and continue with other work.
+- **Parked tickets fill the cap**: not an error. Report the `wip-limit` items and the parked tickets, then exit.
 - **A ticket parks**: record it, sweep its worktree with `flight-rules worktree sweep --ticket <ticket>`, continue.
-- **A ticket subagent never reports**: it keeps counting toward the cap. Say so in the report, sweep its worktree at exit, and do not start a second subagent for that ticket.
+- **A ticket subagent never reports**: it keeps counting toward the cap. Say so in the report, stop it and then sweep its worktree at exit, and do not start a second subagent for that ticket.
 - **The host cannot nest a ticket subagent's implementer and verifier**: stop before the go-ahead and report the depth failure with its remedy.
 
 ## What Good Looks Like
