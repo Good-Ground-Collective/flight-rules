@@ -50,6 +50,16 @@ const executor = (observe: () => void): GitExecutor => ({
     return Promise.resolve({ fastForward: false, upToDate: false });
   }),
   continueMerge: vi.fn().mockResolvedValue(undefined),
+  fetch: vi.fn().mockResolvedValue(undefined),
+  worktreeAdd: vi.fn().mockResolvedValue(undefined),
+  worktreeRemove: vi.fn().mockResolvedValue(undefined),
+  worktreePrune: vi.fn().mockResolvedValue(undefined),
+  worktreeList: vi.fn().mockResolvedValue([]),
+  isClean: vi.fn().mockResolvedValue(true),
+  unpushedCommits: vi.fn().mockResolvedValue(0),
+  changedPaths: vi.fn().mockResolvedValue([]),
+  isIgnored: vi.fn().mockResolvedValue(false),
+  abandonBranch: vi.fn().mockResolvedValue(undefined),
 });
 
 const commands: { name: string; args: string[] }[] = [

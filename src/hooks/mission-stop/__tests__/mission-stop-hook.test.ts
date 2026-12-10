@@ -8,7 +8,7 @@ import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
 import type { MissionAction, MissionItem, MissionStatus } from "../../../tasks/mission-status/mission-status.schema.js";
-import { MissionStopHook, type MissionStatusFunction } from "../mission-stop-hook.js";
+import { MissionStopHook, type MissionStatusFunction, type StartSweepFunction } from "../mission-stop-hook.js";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -69,7 +69,8 @@ const setup = (statusFn: MissionStatusFunction, armed = true) => {
       lastFingerprint: null,
     });
   }
-  return { markers, runs, hook: new MissionStopHook({ markers, runs, status: statusFn, deadlineMs: 50 }) };
+  const startSweep = vi.fn<StartSweepFunction>();
+  return { markers, runs, startSweep, hook: new MissionStopHook({ markers, runs, status: statusFn, startSweep, deadlineMs: 50 }) };
 };
 
 describe("MissionStopHook", () => {
@@ -138,7 +139,7 @@ describe("MissionStopHook", () => {
     const key = { kind: "scope", scope: "epic", id: "100" } as const;
     leases.acquire(repository, key, new SessionLeaseHolders().forSession("claude-code", "s1"), 60_000);
     const pending = new MissionStopHook({ markers, status: () => Promise.resolve(status({ startable: [item("1", "start")] })), deadlineMs: 50 });
-    const finished = new MissionStopHook({ markers, status: () => Promise.resolve(status({}, true)), deadlineMs: 50 });
+    const finished = new MissionStopHook({ markers, status: () => Promise.resolve(status({}, true)), startSweep: vi.fn(), deadlineMs: 50 });
 
     await pending.handle("claude-code", stopPayload);
     expect(leases.read(repository, key)).toBeDefined();
@@ -154,6 +155,26 @@ describe("MissionStopHook", () => {
     expect(markers.read("claude-code", "s1")).toBeUndefined();
     expect(runs.read({ repositoryRoot: "/repo", scope: "epic", id: "100" })).toBeUndefined();
     expect(readdirSync(markers.folder())).toEqual(["runs"]);
+  });
+
+  it("starts one detached worktree sweep for the mission when it is complete, and none while work remains", async () => {
+    const repository = realpathSync(mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-repo-")));
+    directories.push(repository);
+    execFileSync("git", ["init", "--quiet"], { cwd: repository });
+    const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
+    directories.push(state);
+    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+    markers.write({ v: 1, harness: "claude-code", sessionId: "s1", scope: "epic", id: "100", repositoryRoot: repository, startedAt: "2026-12-06T14:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+    const startSweep = vi.fn<StartSweepFunction>();
+    const finished = new MissionStopHook({ markers, status: () => Promise.resolve(status({}, true)), startSweep, deadlineMs: 50 });
+
+    await finished.handle("claude-code", stopPayload);
+    expect(startSweep).toHaveBeenCalledTimes(1);
+    expect(startSweep).toHaveBeenCalledWith("epic", "100", repository);
+
+    const pending = setup(() => Promise.resolve(status({ startable: [item("1", "start")] })));
+    await pending.hook.handle("claude-code", stopPayload);
+    expect(pending.startSweep).not.toHaveBeenCalled();
   });
 
   it("leaves holding settled items and tickets outside the subset out of the block", async () => {

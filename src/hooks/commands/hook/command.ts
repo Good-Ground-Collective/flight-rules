@@ -6,6 +6,7 @@ import { MissionMarkerHook } from "../../mission-marker/mission-marker-hook.js";
 import { MissionStopHook } from "../../mission-stop/mission-stop-hook.js";
 import { OperationMissionStatusReader } from "../../mission-stop/operation-mission-status-reader.js";
 import { SubagentHarnessSchema, SubagentStatusRecorder } from "../../subagent-status/subagent-status.js";
+import { SessionPresenceStore } from "../../session-presence/session-presence-store.js";
 import { MissionLeaseHeartbeat } from "../../mission-lease/mission-lease-heartbeat.js";
 
 const DeadlineMsSchema = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive());
@@ -21,6 +22,7 @@ export function createHookCommand(
   },
   endProcess: (exitCode: number) => void = (exitCode) => process.exit(exitCode),
   getHeartbeat: () => MissionLeaseHeartbeat = () => new MissionLeaseHeartbeat(),
+  getPresence: () => SessionPresenceStore = () => new SessionPresenceStore(),
 ): Command {
   const hook = new Command("hook").description("handlers for the plugin's Claude Code hooks");
 
@@ -44,7 +46,7 @@ export function createHookCommand(
   hook
     .command("subagent-status")
     .description(
-      "SubagentStart, SubagentStop, StopFailure, PostToolUse and SessionEnd: keep a status file per sub-agent under $XDG_STATE_HOME/flight-rules/agents for terminal multiplexers, and renew the session's mission lease on tool calls; Claude Code and Codex; local only, no output, never blocks",
+      "SubagentStart, SubagentStop, StopFailure, PostToolUse and SessionEnd: keep a status file per sub-agent under $XDG_STATE_HOME/flight-rules/agents for terminal multiplexers, renew the session's mission lease on tool calls, and record the directory each session works in under $XDG_STATE_HOME/flight-rules/sessions so a worktree sweep spares it; Claude Code and Codex; local only, no output, never blocks",
     )
     .option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code")
     .exitOverride()
@@ -55,6 +57,7 @@ export function createHookCommand(
         const payload: unknown = JSON.parse(await readStdin());
         getStatusRecorder().handle(harness.data, payload);
         getHeartbeat().handle(harness.data, payload);
+        getPresence().handle(harness.data, payload);
       } catch {
         // A status file is never worth slowing or breaking the agent.
         return;

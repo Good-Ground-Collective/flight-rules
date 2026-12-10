@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { NodeGitExecutor } from "../../../../git/git-executor/git-executor.js";
+import { GitDirWorktreeRegistry } from "../../../../git/worktree-registry/git-dir-worktree-registry.js";
 import { MissionRunError, createMissionCommand } from "../command.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../../operations/operation-registry.js";
 import { MissionMarkerStore } from "../../../../hooks/mission-marker/mission-marker-store.js";
@@ -16,6 +18,8 @@ import type { PullRequestSignals } from "../../../../pr/pull-request-host/pull-r
 const unused = (): never => {
   throw new Error("not used by these commands");
 };
+
+const emptySweep = { removed: [], parked: [], kept: [], skipped: [] };
 
 const directories: string[] = [];
 const temporary = (prefix: string): string => {
@@ -145,7 +149,7 @@ describe("createMissionCommand", () => {
       lease: expect.objectContaining({ sessionId: "session-1", harness: "claude-code" }),
     });
     markSession("session-1", "initiative", "FRT-9");
-    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "initiative", id: "FRT-9" }] });
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "initiative", id: "FRT-9" }], sweep: emptySweep });
     expect((await run(["status", "initiative", "FRT-9"]))["run"]).toBeNull();
   });
 
@@ -156,7 +160,7 @@ describe("createMissionCommand", () => {
     markSession("session-1", "epic", "352");
     markSession("session-2", "initiative", "11");
 
-    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }], sweep: emptySweep });
     expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
     expect((await run(["status", "initiative", "11"]))["run"]).not.toBeNull();
   });
@@ -180,7 +184,7 @@ describe("createMissionCommand", () => {
     world.env = { CODEX_SESSION_ID: "session-1" };
     markSession("session-1", "epic", "352", "codex");
 
-    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }], sweep: emptySweep });
     expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
   });
 
@@ -206,7 +210,7 @@ describe("createMissionCommand", () => {
     await run(["start", "epic", "352"]);
     await run(["start", "initiative", "11"]);
 
-    expect(await run(["stop", "epic", "352"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
+    expect(await run(["stop", "epic", "352"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }], sweep: emptySweep });
     expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
     expect((await run(["status", "initiative", "11"]))["run"]).not.toBeNull();
   });
@@ -413,6 +417,35 @@ describe("createMissionCommand", () => {
 
       world.env = { CODEX_SESSION_ID: "session-2" };
       expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
+    });
+
+    it("sweeps the stopped mission's worktrees before returning and reports the sweep", async () => {
+      const { run, repository } = setup();
+      const git = (...args: string[]): string =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: repository, encoding: "utf8" }).trim();
+      const origin = temporary("flight-rules-mission-origin-");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+      git("checkout", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "root");
+      git("remote", "add", "origin", origin);
+      git("push", "-q", "origin", "main");
+      const path = join(repository, ".claude", "worktrees", "T-1");
+      await new NodeGitExecutor({ cwd: repository }).worktreeAdd(path, "feat/T-1-x", "origin/main");
+      new GitDirWorktreeRegistry({ cwd: repository }).record({
+        ticket: "T-1",
+        path,
+        branch: "feat/T-1-x",
+        base: "main",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        missionScope: "epic",
+        missionId: "352",
+      });
+      await run(["start", "epic", "352"]);
+
+      const stopped = await run(["stop", "epic", "352"]);
+
+      expect(stopped["sweep"]).toEqual({ removed: [{ ticket: "T-1", path, branch: "feat/T-1-x" }], parked: [], kept: [], skipped: [] });
+      expect(existsSync(path)).toBe(false);
     });
 
     it("starts without a session id under an unknown holder and says so", async () => {

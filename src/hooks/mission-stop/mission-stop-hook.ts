@@ -5,6 +5,7 @@ import { MissionNextItemSelector } from "../../tasks/mission-status/mission-next
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
+import { DetachedWorktreeSweepStarter } from "./detached-worktree-sweep-starter.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
 import type { MissionMarker, MissionScope } from "../mission-marker/mission-marker.schema.js";
@@ -15,6 +16,8 @@ const StopPayloadSchema = z.looseObject({
   agent_id: z.string().optional(),
 });
 
+export type StartSweepFunction = (scope: MissionScope, id: string, repositoryRoot: string) => void;
+
 export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionStatus>;
 
 const MissionStopHookPropsSchema = z.object({
@@ -23,6 +26,9 @@ const MissionStopHookPropsSchema = z.object({
   leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   status: z.custom<MissionStatusFunction>((value) => typeof value === "function"),
+  startSweep: z
+    .custom<StartSweepFunction>((value) => typeof value === "function")
+    .default(() => (scope: MissionScope, id: string, repositoryRoot: string): void => new DetachedWorktreeSweepStarter().start(scope, id, repositoryRoot)),
   deadlineMs: z.number().int().positive().default(20_000),
   maxConsecutiveBlocks: z.number().int().positive().default(3),
   listedItemLimit: z.number().int().positive().default(5),
@@ -47,7 +53,7 @@ class MissionStatusDeadlineError extends Error {
  * tickets outside the go-ahead's subset, as `next` does. A guard allows the stop after
  * the same next-items blocked it several times in a row, so an item that
  * cannot actually move never traps the session. Any failure allows the stop. A complete mission also releases the
- * scope lease the session holds.
+ * scope lease the session holds, then starts a detached sweep of the mission's worktrees.
  */
 export class MissionStopHook {
   private readonly nextItemSelector = new MissionNextItemSelector();
@@ -56,6 +62,7 @@ export class MissionStopHook {
   private readonly leases: RepositoryLeaseStore;
   private readonly holders: SessionLeaseHolders;
   private readonly status: MissionStatusFunction;
+  private readonly startSweep: StartSweepFunction;
   private readonly deadlineMs: number;
   private readonly maxConsecutiveBlocks: number;
   private readonly listedItemLimit: number;
@@ -67,6 +74,7 @@ export class MissionStopHook {
     this.leases = parsed.leases;
     this.holders = parsed.holders;
     this.status = parsed.status;
+    this.startSweep = parsed.startSweep;
     this.deadlineMs = parsed.deadlineMs;
     this.maxConsecutiveBlocks = parsed.maxConsecutiveBlocks;
     this.listedItemLimit = parsed.listedItemLimit;
@@ -93,6 +101,7 @@ export class MissionStopHook {
       this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
       this.markers.remove(harness, sessionId);
       this.leases.release(marker.repositoryRoot, { kind: "scope", scope: marker.scope, id: marker.id }, this.holders.forSession(harness, sessionId));
+      this.startSweep(marker.scope, marker.id, marker.repositoryRoot);
       return undefined;
     }
 

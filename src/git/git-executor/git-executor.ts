@@ -98,6 +98,12 @@ export interface GitExecutor {
    * stacking a second branch on it.
    */
   startBranch(spec: BranchSpec, from?: string): Promise<BranchStart>;
+  /**
+   * Undoes `checkout` of a branch that gained no commits: returns to
+   * `returnTo` (a detached HEAD when it is `HEAD`) and deletes `branch`.
+   * Working tree and index changes stay where they were.
+   */
+  abandonBranch(branch: string, returnTo: string): Promise<void>;
   getCurrentBranch(): Promise<string>;
   push(spec: PushSpec): Promise<void>;
   /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
@@ -106,7 +112,13 @@ export interface GitExecutor {
   continueMerge(): Promise<void>;
   /** Fetches `ref` from `remote`, updating its remote-tracking branch. */
   fetch(remote: string, ref: string): Promise<void>;
-  /** Creates `branch` at `from` in a new worktree at `path`, without tracking `from`, so the first push sets the upstream. */
+  /**
+   * Opens `branch` in a new worktree at `path`. A branch that already exists
+   * locally is checked out as it is. A branch that exists only on `origin` is
+   * checked out tracking `origin/<branch>`, so remediation resumes the pushed
+   * work. Otherwise the branch is created at `from` without tracking it, so
+   * the first push sets the upstream.
+   */
   worktreeAdd(path: string, branch: string, from: string): Promise<void>;
   /** Removes the worktree at `path`; never forces, so git refuses a worktree with local changes. */
   worktreeRemove(path: string): Promise<void>;
@@ -117,6 +129,8 @@ export interface GitExecutor {
   isClean(cwd: string): Promise<boolean>;
   /** Commits at `cwd` that no upstream holds; with no upstream, commits not on `origin/<base>`. */
   unpushedCommits(cwd: string, base: string): Promise<number>;
+  /** Every path at `cwd` with a staged, unstaged or untracked change, untracked files listed one by one; a rename lists both its paths. */
+  changedPaths(cwd: string): Promise<string[]>;
   /** Whether git ignores `path`, judged by ignore rules alone so a tracked path still counts. */
   isIgnored(path: string): Promise<boolean>;
 }
@@ -204,6 +218,11 @@ export class NodeGitExecutor implements GitExecutor {
     return { branch: await this.checkout(spec, from), renamedFrom: null };
   }
 
+  async abandonBranch(branch: string, returnTo: string): Promise<void> {
+    await this.run(returnTo === "HEAD" ? ["checkout", "--detach"] : ["checkout", returnTo]);
+    await this.run(["branch", "-D", branch]);
+  }
+
   async getCurrentBranch(): Promise<string> {
     const { stdout } = await this.run(["rev-parse", "--abbrev-ref", "HEAD"]);
     return stdout.trim();
@@ -256,6 +275,10 @@ export class NodeGitExecutor implements GitExecutor {
       await this.run(["worktree", "add", path, branch]);
       return;
     }
+    if (await this.succeeds(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) {
+      await this.run(["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`]);
+      return;
+    }
     await this.run(["worktree", "add", "--no-track", "-b", branch, path, from]);
   }
 
@@ -299,6 +322,22 @@ export class NodeGitExecutor implements GitExecutor {
     const range = hasUpstream ? ["@{u}..HEAD"] : ["HEAD", "--not", `origin/${base}`];
     const { stdout } = await this.run(["rev-list", "--count", ...range], cwd);
     return Number(stdout.trim());
+  }
+
+  async changedPaths(cwd: string): Promise<string[]> {
+    const { stdout } = await this.run(["status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd);
+    const entries = stdout.split("\0").filter((entry) => entry !== "");
+    const paths: string[] = [];
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index] ?? "";
+      paths.push(entry.slice(3));
+      if (entry[0] === "R" || entry[0] === "C" || entry[1] === "R" || entry[1] === "C") {
+        index += 1;
+        const origin = entries[index];
+        if (origin !== undefined) paths.push(origin);
+      }
+    }
+    return paths;
   }
 
   async isIgnored(path: string): Promise<boolean> {

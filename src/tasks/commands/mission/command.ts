@@ -25,6 +25,8 @@ import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
+import { GitDirWorktreeRegistry } from "../../../git/worktree-registry/git-dir-worktree-registry.js";
+import { RegistryWorktreeSweeper } from "../../../git/worktree-sweeper/registry-worktree-sweeper.js";
 import { scopeLeaseTtlMs, type LeaseHolder, type RepositoryLease } from "../../../git/repository-lease/repository-lease.schema.js";
 
 export class InvalidMissionIdError extends Error {
@@ -73,7 +75,8 @@ interface StartOptions {
  * `mission start` and `mission stop` in the shell payload and records or clears
  * the session's marker, so a skill never handles a session id. `mission start`
  * also takes the scope's lease, which another live session holding it refuses,
- * and `mission stop` releases it.
+ * and `mission stop` releases it, then sweeps the mission's worktrees and
+ * reports what the sweep did.
  */
 export function createMissionCommand(
   getTracker: () => TaskTracker,
@@ -130,6 +133,20 @@ export function createMissionCommand(
   });
   const releaseScopeLease = (key: MissionRunKey): void => {
     local.leases.release(local.cwd(), scopeLease(key), holders.fromEnvironment(local.env).holder);
+  };
+  const sweepWorktrees = async (key: MissionRunKey): Promise<Record<string, unknown>> => {
+    try {
+      const sweeper = new RegistryWorktreeSweeper({
+        repositoryRoot: key.repositoryRoot,
+        registry: new GitDirWorktreeRegistry({ cwd: key.repositoryRoot }),
+        leases: local.leases,
+        occupiedDirectories: [local.cwd()],
+      });
+      const sweep = await sweeper.sweep({ mission: { scope: key.scope, id: key.id } }, holders.fromEnvironment(local.env).holder);
+      return { sweep };
+    } catch (error) {
+      return { sweepError: error instanceof Error ? error.message : String(error) };
+    }
   };
   const storedRun = (key: MissionRunKey): MissionRun => {
     const run = local.runs.read(key);
@@ -233,14 +250,14 @@ export function createMissionCommand(
     .addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options))
     .argument("[id]", "the epic or initiative id")
     .exitOverride()
-    .action((scope: MissionScope | undefined, id: string | undefined) => {
+    .action(async (scope: MissionScope | undefined, id: string | undefined) => {
       if (scope !== undefined && id === undefined) throw new MissionRunError("give both the scope and its id, or neither");
       if (scope !== undefined && id !== undefined) {
         const key = runKey(scope, missionId(id));
         const cleared = local.runs.read(key) === undefined ? [] : [{ scope, id: key.id }];
         local.runs.remove(key);
         releaseScopeLease(key);
-        process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
+        process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...(await sweepWorktrees(key)) }) + "\n");
         return;
       }
 
@@ -254,13 +271,15 @@ export function createMissionCommand(
       const marker = local.markers.read(harness, session.sessionId);
       const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
       const ownsRun = marker !== undefined && repositoryRoot !== undefined && marker.repositoryRoot === repositoryRoot;
+      let sweep: Record<string, unknown> = {};
       if (ownsRun) {
         const key = { repositoryRoot, scope: marker.scope, id: marker.id };
         local.runs.remove(key);
         releaseScopeLease(key);
+        sweep = await sweepWorktrees(key);
       }
       const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
-      process.stdout.write(JSON.stringify({ mission: "stopped", cleared }) + "\n");
+      process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");
     });
 
   return mission;

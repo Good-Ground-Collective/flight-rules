@@ -214,6 +214,16 @@ const excludedRoutes = [
     reason: "Deletes a worktree directory from the caller's checkout; a destructive local action deliberately kept off MCP.",
   },
   {
+    path: ["worktree", "sweep"],
+    aliases: [],
+    reason: "Commits unfinished work to a local park branch and deletes worktree directories from the caller's checkout; a destructive local action deliberately kept off MCP.",
+  },
+  {
+    path: ["worktree", "prune"],
+    aliases: [],
+    reason: "Drops registry entries and deletes abandoned worktree directories from the caller's checkout; a destructive local action deliberately kept off MCP.",
+  },
+  {
     path: ["hook", "pre-bash"],
     aliases: ["guard-commit"],
     reason: "Consumes Claude hook payloads and governs host shell commands.",

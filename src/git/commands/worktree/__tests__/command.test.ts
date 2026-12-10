@@ -32,6 +32,9 @@ describe("flight-rules worktree against real repos", () => {
     const origin = join(root, "origin.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
     execFileSync("git", ["init", "-q", "-b", "main", main]);
+    git(main, "config", "user.name", "t");
+    git(main, "config", "user.email", "t@t");
+    git(main, "config", "commit.gpgsign", "false");
     git(main, "commit", "-q", "--allow-empty", "-m", "root");
     git(main, "remote", "add", "origin", origin);
     git(main, "push", "-q", "origin", "main");
@@ -190,6 +193,72 @@ describe("flight-rules worktree against real repos", () => {
     await add();
     expect(lastLine()).toMatchObject({ worktree: "added", branch: "feat/T-1-thing" });
     expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/T-1-thing");
+  });
+
+  it("re-adds a ticket whose branch exists only on origin, tracking it, after the local branch is gone", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+    git(path, "commit", "-q", "--allow-empty", "-m", "work");
+    git(path, "push", "-q", "-u", "origin", "feat/T-1-thing");
+    const pushed = git(path, "rev-parse", "HEAD");
+    await run(main, "remove", "T-1");
+    git(main, "branch", "-q", "-D", "feat/T-1-thing");
+
+    await add();
+
+    expect(lastLine()).toMatchObject({ worktree: "added", branch: "feat/T-1-thing" });
+    expect(git(path, "rev-parse", "HEAD")).toBe(pushed);
+    expect(git(path, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/feat/T-1-thing");
+  });
+
+  it("records the mission a worktree was added for so a mission sweep finds it", async () => {
+    await run(main, "add", "T-1", "--type", "feat", "--scope", "T-1", "--description", "thing", "--base", "main", "--mission", "epic", "100");
+    stdout = [];
+
+    await run(main, "sweep", "--mission", "epic", "100");
+
+    expect(lastLine()).toMatchObject({ worktree: "swept", removed: [{ ticket: "T-1" }] });
+    expect(existsSync(join(main, ".claude", "worktrees", "T-1"))).toBe(false);
+  });
+
+  it("sweeps a dirty worktree onto a park branch and lists it in the output", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+    writeFileSync(join(path, "wip.txt"), "x");
+
+    await run(main, "sweep", "--ticket", "T-1");
+
+    const output = lastLine() as { removed: unknown[]; parked: { branch: string }[] };
+    expect(output.removed).toHaveLength(1);
+    expect(output.parked[0]?.branch).toMatch(/^chore\/T-1-park-\d{14}$/);
+    expect(git(main, "show", `${output.parked[0]?.branch ?? ""}:wip.txt`)).toBe("x");
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("refuses to sweep the worktree it is run from", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+
+    await run(path, "sweep", "--ticket", "T-1");
+
+    expect(lastLine()).toMatchObject({ worktree: "swept", removed: [], skipped: [{ ticket: "T-1" }] });
+    expect(existsSync(path)).toBe(true);
+  });
+
+  it("rejects a --mission that is not a scope and an id", async () => {
+    await expect(run(main, "sweep", "--mission", "sprint", "1")).rejects.toThrow("--mission");
+  });
+
+  it("prunes entries whose directory is gone", async () => {
+    await add();
+    rmSync(join(main, ".claude", "worktrees", "T-1"), { recursive: true });
+
+    await run(main, "prune");
+
+    expect(lastLine()).toMatchObject({ worktree: "pruned", forgotten: [{ ticket: "T-1" }] });
+    stdout = [];
+    await run(main, "list");
+    expect(lastLine()).toEqual({ worktrees: [] });
   });
 
   it("rejects an unknown ticket", async () => {

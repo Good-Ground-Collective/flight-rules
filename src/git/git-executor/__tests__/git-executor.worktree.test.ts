@@ -46,6 +46,20 @@ describe("NodeGitExecutor worktree verbs against real repos", () => {
     expect(await executorIn(main).isClean(worktree)).toBe(false);
   });
 
+  it("lists every changed path, untracked files one by one and both paths of a rename", async () => {
+    writeFileSync(join(worktree, "old.txt"), "x");
+    git(worktree, "add", "old.txt");
+    git(worktree, "commit", "-q", "-m", "old");
+    git(worktree, "mv", "old.txt", "new.txt");
+    execFileSync("mkdir", ["-p", join(worktree, "dir")]);
+    writeFileSync(join(worktree, "dir", "a.txt"), "a");
+    writeFileSync(join(worktree, "dir", "b.txt"), "b");
+
+    const paths = await executorIn(main).changedPaths(worktree);
+
+    expect(paths.sort()).toEqual(["dir/a.txt", "dir/b.txt", "new.txt", "old.txt"]);
+  });
+
   it("counts commits not on origin/<base> when there is no upstream, and not on the upstream once there is one", async () => {
     expect(await executorIn(main).unpushedCommits(worktree, "main")).toBe(0);
     git(worktree, "commit", "-q", "--allow-empty", "-m", "work");
