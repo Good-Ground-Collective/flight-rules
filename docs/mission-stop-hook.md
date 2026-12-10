@@ -13,7 +13,7 @@ flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--a
 flight-rules mission stop [<epic|initiative> <id>]
 ```
 
-Each prints one line of JSON. None of them reads or writes a marker; the hook below does that. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
+Each prints one line of JSON. No command writes a marker; the hook below does that. A bare `mission stop` reads the session's marker to find its run. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
 
 | Command | What it does |
 | --- | --- |
@@ -21,13 +21,13 @@ Each prints one line of JSON. None of them reads or writes a marker; the hook be
 | `mission start <scope> <id> --resume` | Reads back the run already stored for this scope in this checkout and changes nothing. It fails when none is stored, and it takes no `--trust`, `--base` or `--subset`, so a new session can never widen a go-ahead. Prints `{"mission":"resumed",…,"goAhead":{…},"settled":[…]}`. |
 | `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. `--action` and `--head` (`none` for no pull request) name what was attempted; when the ticket now reports something else the settle fails and records nothing, so an item that moved on, such as a queued merge that landed, is never settled under its new action. It also fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
 | `mission stop <scope> <id>` | Removes the run stored for this scope in this checkout. Prints `{"mission":"stopped","cleared":[{"scope":…,"id":…}]}`, with an empty `cleared` when none was stored. The hook clears the session's marker. |
-| `mission stop` | Removes every run stored for this checkout, for when the scope is unknown. Outside a git checkout it removes nothing. Same output. |
+| `mission stop` | Removes only the run this session started, found through the session's marker; the session id comes from `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. It never removes another session's run. With no session id it removes nothing and prints `{"mission":"stopped","cleared":[],"reason":"no session id; …"}`; pass the scope and id to stop a specific mission. Same output otherwise. |
 
 `mission start` and `mission settle` must run inside a git checkout. Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
 
 ## The stored run
 
-`$XDG_STATE_HOME/flight-rules/missions/runs/` (default `~/.local/state/flight-rules/missions/runs/`), one file per run, named by a hash of the checkout's git top level, the scope and the id. The file repeats those three, and a lookup ignores a file whose recorded values differ from the ones it asked for. The folder belongs to one person, and each checkout and worktree has its own top level, so a lookup never finds another person's or another checkout's run. `mission status` returns the run as its `run` field (see `mission-status`).
+`$XDG_STATE_HOME/flight-rules/missions/runs/` (default `~/.local/state/flight-rules/missions/runs/`), one file per run, named by a hash of the main checkout's root, the scope and the id. The file repeats those three, and a lookup ignores a file whose recorded values differ from the ones it asked for. The folder belongs to one person, and each repository has one root, the main checkout, even when the command runs from a linked worktree, so a run started in either is found from both and a lookup never finds another person's or another repository's run. `mission status` returns the run as its `run` field (see `mission-status`).
 
 ```json
 {
@@ -63,7 +63,7 @@ Each prints one line of JSON. None of them reads or writes a marker; the hook be
 | `harness` | `claude-code` or `codex`, from the hook registration. |
 | `sessionId` | `session_id` from the hook payload. |
 | `scope`, `id` | The arguments of `mission start`. |
-| `repositoryRoot` | The git top level of the payload's `cwd`. |
+| `repositoryRoot` | The main checkout of the payload's `cwd`: its git top level, or the main checkout when `cwd` is in a linked worktree. |
 | `consecutiveBlocks`, `lastFingerprint` | The Stop hook's loop guard. They start at `0` and `null`. |
 
 ## What writes and removes it

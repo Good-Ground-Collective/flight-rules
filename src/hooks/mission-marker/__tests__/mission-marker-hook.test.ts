@@ -40,6 +40,17 @@ const payload = (cwd: string, command: string, extra: Record<string, unknown> = 
 });
 
 describe("MissionMarkerHook", () => {
+  it("records the main checkout as the marker's repository root when the payload cwd is a linked worktree", () => {
+    const { store, hook, repository } = setup();
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "root"], { cwd: repository });
+    const worktree = join(temporary(), "wt");
+    execFileSync("git", ["worktree", "add", "-q", "-b", "scratch", worktree], { cwd: repository });
+
+    hook.handle("claude-code", payload(worktree, "flight-rules mission start epic 352"));
+
+    expect(store.read("claude-code", "session-1")?.repositoryRoot).toBe(repository);
+  });
+
   it("writes the marker when a mission start succeeded, keyed by the session", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-06T14:00:00.123Z"));

@@ -314,7 +314,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
 
   private async missionStatus(input: z.infer<typeof missionStatusInput>) {
     const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input);
-    const repositoryRoot = this.props.repositoryRoots.find(this.props.cwd);
+    const repositoryRoot = this.props.repositoryRoots.findMain(this.props.cwd);
     const run =
       repositoryRoot === undefined ? undefined : this.props.missionRuns.read({ repositoryRoot, scope: input.scope, id: input.id });
     return new TrackerMissionStatusReader({

@@ -18,7 +18,7 @@ export class WorktreeLocator {
   constructor(props: WorktreeLocatorProps = {}) {
     this.execFileSync =
       props.execFileSyncFn ??
-      ((file, args, cwd) => execFileSync(file, [...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+      ((file, args, cwd) => execFileSync(file, [...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }))
   }
 
   /** The main checkout's root when `cwd` is inside a linked worktree; otherwise undefined. */
