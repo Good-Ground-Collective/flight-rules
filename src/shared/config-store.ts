@@ -252,6 +252,6 @@ export class ConfigStore {
     if (!result.success) {
       throw new Error(`Invalid value for ${key}: ${result.error.issues.map((i) => i.message).join("; ")}`);
     }
-    return value;
+    return result.data;
   }
 }

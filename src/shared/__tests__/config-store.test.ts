@@ -142,6 +142,18 @@ describe("ConfigStore", () => {
       expect(store().load().defaultLabels).toEqual(["platform", "agentic"]);
     });
 
+    it("stores maxTicketsInFlight as a number and rejects zero and non-numbers", () => {
+      writeSettings(userSettings(), jiraShared);
+      store().set("maxTicketsInFlight", ["2"], "user");
+      expect(store().load().maxTicketsInFlight).toBe(2);
+      const written = JSON.parse(readFileSync(userSettings(), "utf-8")) as {
+        pluginConfigs: Record<string, { options: Record<string, unknown> }>;
+      };
+      expect(written.pluginConfigs["flight-rules@flight-rules"]?.options["maxTicketsInFlight"]).toBe(2);
+      expect(() => store().set("maxTicketsInFlight", ["0"], "user")).toThrow("Invalid value for maxTicketsInFlight");
+      expect(() => store().set("maxTicketsInFlight", ["many"], "user")).toThrow("Invalid value for maxTicketsInFlight");
+    });
+
     it("rewrites the config file frontmatter and keeps its body", () => {
       writeFileSync(configFile(), "---\ntracker: github\nrepo: acme/proj\n---\n\nNotes for humans.\n");
       store().set("defaultLabels", ["a", "b"], "file");

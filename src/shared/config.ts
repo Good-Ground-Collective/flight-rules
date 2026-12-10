@@ -41,6 +41,14 @@ export const ConfigSchema = z
       .describe(
         "Tracker status meaning a PR is open; discovered and stored on first run",
       ),
+    maxTicketsInFlight: z.coerce
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        "Most tickets in flight per mission, counting tickets being built and tickets with an open PR; defaults to 3",
+      ),
     defaultLabels: z.array(z.string()).default([]),
     rfcStorage: z.enum(["local", "global"]).default("local"),
     rfcStoragePath: z.string().optional(),

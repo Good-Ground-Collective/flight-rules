@@ -227,6 +227,97 @@ describe('MissionClassifier with real merge decisions', () => {
   })
 })
 
+describe('MissionClassifier work-in-progress cap', () => {
+  const inFlight = (id: string): [MissionTicket, PullRequestSignals] => [ticket(id, 'in-review'), pr(id, Number(id) + 100)]
+  const openPrs = (ids: string[]) => ({
+    tickets: ids.map((id) => inFlight(id)[0]),
+    prs: ids.map((id) => inFlight(id)[1]),
+    decisions: Object.fromEntries(ids.map((id) => [Number(id) + 100, blocked(blocker('checks-pending'))])),
+  })
+  const stored = (subset: string[] | null): MissionRun => ({
+    v: 1,
+    repositoryRoot: '/work/repo',
+    scope: 'epic',
+    id: 'E1',
+    goAhead: { givenAt: '2026-12-07T10:00:00Z', trustedLogins: [], baseBranch: 'main', subset },
+    settled: [],
+  })
+
+  it('stops the fourth start at three in flight and drops start from next', () => {
+    const open = openPrs(['1', '2', '3'])
+    const tickets = [...open.tickets, ticket('4')]
+    const status = run(tickets, [['1', '2', '3', '4']], { prs: open.prs, decisions: open.decisions })
+    const held = status.blocked.find((item) => item.ticket.id === '4')
+    expect(held?.action).toBe('none')
+    expect(held?.reasons.map((reason) => reason.code)).toEqual(['wip-limit'])
+    expect(status.startable).toEqual([])
+    expect(status.next).not.toContain('start')
+    expect(MissionStatusSchema.parse(status)).toEqual(status)
+  })
+
+  it('keeps only the earliest startable per free slot', () => {
+    const open = openPrs(['1', '2'])
+    const tickets = [...open.tickets, ticket('5'), ticket('3'), ticket('4')]
+    const status = run(tickets, [['1', '2', '3', '4', '5']], { prs: open.prs, decisions: open.decisions })
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['3'])
+    expect(status.blocked.map((item) => [item.ticket.id, item.reasons[0]?.code])).toEqual([['4', 'wip-limit'], ['5', 'wip-limit']])
+  })
+
+  it('prefers subset tickets for the free slot', () => {
+    const open = openPrs(['1', '2'])
+    const tickets = [...open.tickets, ticket('3'), ticket('4')]
+    const status = run(tickets, [['1', '2', '3', '4']], { prs: open.prs, decisions: open.decisions, run: stored(['4']) })
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['4'])
+    expect(status.blocked.map((item) => item.ticket.id)).toEqual(['3'])
+  })
+
+  it('gives the free slot to a start that is not already settled', () => {
+    const open = openPrs(['1', '2'])
+    const settled = [{ ticket: '3', action: 'start' as const, headSha: null, reason: 'start requested', settledAt: '2026-12-07T11:00:00Z' }]
+    const status = run([...open.tickets, ticket('3'), ticket('4')], [['1', '2', '3', '4']], {
+      prs: open.prs,
+      decisions: open.decisions,
+      maxTicketsInFlight: 3,
+      run: { ...stored(null), settled },
+    })
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['4'])
+    expect(status.next).toContain('start')
+    expect(status.blocked.map((item) => [item.ticket.id, item.action, item.reasons[0]?.code])).toEqual([['3', 'none', 'wip-limit']])
+  })
+
+  it('counts a settled pull request and one outside the subset', () => {
+    const open = openPrs(['1', '2', '3'])
+    const settled = [{ ticket: '1', action: 'wait' as const, headSha: 'a'.repeat(40), reason: 'parked', settledAt: '2026-12-07T11:00:00Z' }]
+    const status = run([...open.tickets, ticket('4')], [['1', '2', '3', '4']], {
+      prs: open.prs,
+      decisions: open.decisions,
+      run: { ...stored(['4']), settled },
+    })
+    expect(status.startable).toEqual([])
+    expect(status.blocked.map((item) => item.reasons[0]?.code)).toEqual(['wip-limit'])
+  })
+
+  it('counts in progress and in review without a pull request', () => {
+    const tickets = [ticket('1', 'in-progress'), ticket('2', 'in-review'), ticket('3', 'in-progress'), ticket('4')]
+    const status = run(tickets, [['1', '2', '3', '4']])
+    expect(status.blocked.map((item) => item.reasons[0]?.code)).toEqual(['wip-limit'])
+  })
+
+  it('does not count a merged ticket awaiting close', () => {
+    const open = openPrs(['1', '2'])
+    const tickets = [...open.tickets, ticket('3', 'in-review'), ticket('4')]
+    const status = run(tickets, [['1', '2', '3', '4']], { prs: [...open.prs, pr('3', 103, 'merged')], decisions: open.decisions })
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['4'])
+  })
+
+  it('honours a custom cap', () => {
+    const open = openPrs(['1'])
+    const status = run([...open.tickets, ticket('2')], [['1', '2']], { prs: open.prs, decisions: open.decisions, maxTicketsInFlight: 1 })
+    expect(status.startable).toEqual([])
+    expect(status.blocked[0]?.reasons[0]?.detail).toBe('1 tickets in flight; maxTicketsInFlight is 1')
+  })
+})
+
 describe('MissionClassifier with a stored run', () => {
   const goAhead = { givenAt: '2026-12-07T10:00:00Z', trustedLogins: ['reviewer'], baseBranch: 'main', subset: null }
   const settledAt = '2026-12-07T11:00:00Z'
@@ -288,7 +379,7 @@ describe('MissionClassifier with a stored run', () => {
 
   it('keeps subset tickets listed when a bucket is truncated', () => {
     const tickets = Array.from({ length: 201 }, (_, index) => ticket(String(index + 1)))
-    const status = run(tickets, [tickets.map((entry) => entry.id)], { run: stored([], ['201']) })
+    const status = run(tickets, [tickets.map((entry) => entry.id)], { run: stored([], ['201']), maxTicketsInFlight: 1000 })
     expect(status.startable).toHaveLength(200)
     expect(status.startable.map((item) => item.ticket.id)).toContain('201')
     expect(status.startable.map((item) => item.ticket.id)).not.toContain('200')

@@ -14,7 +14,7 @@ const PropsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === 'function'),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === 'function').optional(),
   getConfig: z
-    .custom<() => { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined }>((value) => typeof value === 'function')
+    .custom<() => { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined; maxTicketsInFlight?: number | undefined }>((value) => typeof value === 'function')
     .optional(),
   cwd: z.string().min(1),
 })
@@ -75,6 +75,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
       decisions: readout.decisions,
       prSignals: readout.prSignals,
       run: scope.run ?? null,
+      maxTicketsInFlight: config.maxTicketsInFlight,
     })
   }
 

@@ -93,13 +93,13 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 
 | `action` | Bucket | Meaning |
 | --- | --- | --- |
-| `start` | `startable` | Wave 0, no open blocker, and the ticket's epic is the epic in flight. An agent may begin the ticket. |
+| `start` | `startable` | Wave 0, no open blocker, and the ticket's epic is the epic in flight. An agent may begin the ticket, unless the mission already has `maxTicketsInFlight` tickets in flight (see Work-in-progress cap). |
 | `merge` | `mergeable` | The merge policy says the pull request is ready. |
 | `remediate` | `inFlight` | An agent can fix what blocks the pull request: threads, a changes-needed verdict, conflicts, a stale branch, failing checks or a draft. |
 | `close` | `inFlight` | The pull request merged but the ticket is still open. |
 | `wait` | `inFlight` | Nothing for an agent to do; time clears it, such as pending checks or a ticket in progress with no pull request yet. |
 | `human` | `awaitingHuman` | Only a person can clear it: a hold label, a `never` policy, branch protection that no other reason explains, outdated unresolved review threads, an escalated verdict, truncated checks, or a ticket in review with no pull request. |
-| `none` | `blocked` or `done` | A done ticket is in `done`; a ticket that cannot start yet is in `blocked`. |
+| `none` | `blocked` or `done` | A done ticket is in `done`; a ticket that cannot start yet, or that the work-in-progress cap holds back, is in `blocked`. |
 
 ## Reason codes
 
@@ -112,6 +112,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `external-blocker` | `none` | A blocker outside the mission is open. |
 | `waiting-on-blocker` | `none` | A blocker inside the mission is open, or the ticket sits behind a blocked ticket or a cycle. |
 | `epic-not-in-flight` | `none` | The ticket's epic is not yet the epic the mission works. |
+| `wip-limit` | `none` | The mission already has `maxTicketsInFlight` tickets in flight, so this startable ticket waits. |
 | `no-open-pr` | `wait` | In progress with no open pull request. |
 | `in-review-without-pr` | `human` | In review but no pull request matches. |
 | `merged-pending-close` | `close` | Pull request merged, ticket open. |
@@ -158,6 +159,12 @@ A run keeps at most 200 settled items, one per ticket. Settling a ticket again r
 ## Ordering
 
 Items in every bucket are sorted by `wave`, then by ticket id: numerically when both ids are all digits, otherwise lexically. `next`, `cycles` and each cycle's ids are sorted. `crossEpicEdges` keep the planner's order.
+
+## Work-in-progress cap
+
+One cap covers building and review together. `maxTicketsInFlight` (config, default 3, a positive integer; set it with `flight-rules config set maxTicketsInFlight <n>`) is the most tickets in flight at once. A ticket is in flight when it is open and either has an open pull request (whatever its action, including settled items and tickets outside the go-ahead's subset), or is in progress with no pull request, or is in review with no pull request. A ticket whose pull request merged and only awaits closing does not count.
+
+When the in-flight count reaches the cap, every `start` item becomes action `none` in `blocked` with reason `wip-limit`. Below the cap, only as many items stay `start` as there are free slots: the earliest by wave, then ticket id, with tickets inside the go-ahead's subset first. Because the cap is applied in the status itself, `next`, the orchestrator and the stop hook agree. Adding the `wip-limit` reason code is not a breaking change, so `v` stays `1`.
 
 ## Limits
 
