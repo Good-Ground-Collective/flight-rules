@@ -10,6 +10,7 @@ import { GitDirForceGrantStore } from "../../force-grant/git-dir-force-grant-sto
 import { ForceGrantHoursSchema } from "../../force-grant/force-grant-hours.js";
 import { RawGitReasonSchema } from "../../raw-git-invocation/raw-git-reason.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
+import { CheckoutLeaseGuard } from "../../checkout-lease/checkout-lease-guard.js";
 
 // eslint-disable-next-line preflight/no-loose-functions -- collect is module-level behaviour awaiting a home on a service; tracked in KAN-39
 function collect(value: string, previous: string[]): string[] {
@@ -57,6 +58,8 @@ type GitRawOptions = {
 };
 
 /**
+ * `checkout`, `merge`, `commit` and `push` run under the main checkout's lease
+ * when they run in the main checkout, so two sessions never change it at once.
  * `getGitExecutor` supplies the executor a forced push or forced amend runs
  * through directly: force is a CLI-only capability, so the shared git-push and
  * git-commit operations that MCP serves have no force input.
@@ -64,9 +67,14 @@ type GitRawOptions = {
 export function createGitCommand(
   registry: OperationRegistry,
   getGitExecutor: () => GitExecutor,
+  guard: CheckoutLeaseGuard = new CheckoutLeaseGuard(),
 ): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
+  const leased =
+    <Args extends unknown[]>(action: (...args: Args) => Promise<void>) =>
+    (...args: Args): Promise<void> =>
+      guard.run(process.cwd(), () => action(...args));
 
   const commit = git
     .command("commit")
@@ -94,7 +102,7 @@ export function createGitCommand(
     .option("--body-file <path>", "read the commit body from a file; wins over --body")
     .option("--footer <footer>", "commit footer (repeatable)", collect, [])
     .option("--model <model>", "model identifier")
-    .action(async (opts: GitCommitOptions) => {
+    .action(leased(async (opts: GitCommitOptions) => {
       const hasMessageFlag =
         [opts.type, opts.scope, opts.description, opts.body, opts.bodyFile, opts.model].some(
           (value) => value !== undefined,
@@ -155,7 +163,7 @@ export function createGitCommand(
         commitOutput,
       );
       process.stdout.write(JSON.stringify(result) + "\n");
-    });
+    }));
 
   git
     .command("checkout")
@@ -164,7 +172,7 @@ export function createGitCommand(
     .requiredOption("--scope <scope>", "ticket number / scope")
     .option("--description <description>", "short readable slug")
     .option("--from <base>", "existing branch to base the new branch on (for stacking)")
-    .action(async (opts: GitCheckoutOptions) => {
+    .action(leased(async (opts: GitCheckoutOptions) => {
       const result = await operations.invoke(
         "git-checkout",
         {
@@ -180,7 +188,7 @@ export function createGitCommand(
         }),
       );
       process.stdout.write(JSON.stringify(result) + "\n");
-    });
+    }));
 
   git
     .command("push")
@@ -191,7 +199,7 @@ export function createGitCommand(
       "--force",
       "overwrite the remote branch using --force-with-lease. An agent's call asks the human to approve it unless a force grant is live",
     )
-    .action(async (opts: GitPushOptions) => {
+    .action(leased(async (opts: GitPushOptions) => {
       if (opts.force === true) {
         const executor = getGitExecutor();
         const branch = await executor.getCurrentBranch();
@@ -210,14 +218,14 @@ export function createGitCommand(
         z.object({ branch: z.string(), remote: z.string(), setUpstream: z.boolean() }),
       );
       process.stdout.write(JSON.stringify(result) + "\n");
-    });
+    }));
 
   git
     .command("merge")
     .exitOverride()
     .argument("[ref]", "branch, tag or commit to merge into the current branch")
     .option("--continue", "commit a conflicted merge once every path is resolved and staged", false)
-    .action(async (ref: string | undefined, opts: GitMergeOptions) => {
+    .action(leased(async (ref: string | undefined, opts: GitMergeOptions) => {
       const result = await operations.invoke(
         "git-merge",
         { ...(ref === undefined ? {} : { ref }), continue: opts.continue },
@@ -230,7 +238,7 @@ export function createGitCommand(
         }),
       );
       process.stdout.write(JSON.stringify(result) + "\n");
-    });
+    }));
 
   git
     .command("force-grant")

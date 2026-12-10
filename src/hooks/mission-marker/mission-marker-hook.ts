@@ -5,6 +5,8 @@ import { MissionCommandDetector, type MissionCommand } from "./mission-command-d
 import { MissionMarkerStore } from "./mission-marker-store.js";
 import { GitRepositoryRootFinder } from "./repository-root-finder.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
+import { MissionLeaseStore } from "../../tasks/mission-lease/mission-lease-store.js";
+import { SessionLeaseHolders } from "../../tasks/mission-lease/session-lease-holders.js";
 
 const shellToolNames = new Set(["bash", "shell", "local_shell", "exec_command"]);
 
@@ -39,12 +41,15 @@ const MissionMarkerHookPropsSchema = z.object({
   store: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  leases: z.instanceof(MissionLeaseStore).default(() => new MissionLeaseStore()),
+  holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
 });
 export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema>;
 
 /**
  * PostToolUse handler that arms and disarms a session's mission marker; on
- * stop it also removes the run stored for the marker's checkout and scope. A
+ * stop it also removes the run stored for the marker's checkout and scope and
+ * releases the scope lease the session holds. A
  * stop that names another scope, or runs in another checkout, leaves the
  * session's marker and run alone. It
  * acts only on a successful `flight-rules mission start` or `mission stop`
@@ -55,6 +60,8 @@ export class MissionMarkerHook {
   private readonly store: MissionMarkerStore;
   private readonly repositoryRoots: GitRepositoryRootFinder;
   private readonly runs: MissionRunStore;
+  private readonly leases: MissionLeaseStore;
+  private readonly holders: SessionLeaseHolders;
   private readonly detector = new MissionCommandDetector();
 
   constructor(props: MissionMarkerHookProps = {}) {
@@ -62,6 +69,8 @@ export class MissionMarkerHook {
     this.store = parsed.store;
     this.repositoryRoots = parsed.repositoryRoots;
     this.runs = parsed.runs;
+    this.leases = parsed.leases;
+    this.holders = parsed.holders;
   }
 
   handle(harness: SubagentHarness, payload: unknown): void {
@@ -98,6 +107,7 @@ export class MissionMarkerHook {
       if (otherMission) return;
       this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
       this.store.remove(harness, sessionId);
+      this.leases.release(marker.repositoryRoot, { kind: "scope", scope: marker.scope, id: marker.id }, this.holders.forSession(harness, sessionId));
       return;
     }
 

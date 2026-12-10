@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { MissionItem, MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import { MissionNextItemSelector } from "../../tasks/mission-status/mission-next-items.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
+import { MissionLeaseStore } from "../../tasks/mission-lease/mission-lease-store.js";
+import { SessionLeaseHolders } from "../../tasks/mission-lease/session-lease-holders.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
 import type { MissionMarker, MissionScope } from "../mission-marker/mission-marker.schema.js";
@@ -18,6 +20,8 @@ export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: strin
 const MissionStopHookPropsSchema = z.object({
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  leases: z.instanceof(MissionLeaseStore).default(() => new MissionLeaseStore()),
+  holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   status: z.custom<MissionStatusFunction>((value) => typeof value === "function"),
   deadlineMs: z.number().int().positive().default(20_000),
   maxConsecutiveBlocks: z.number().int().positive().default(3),
@@ -42,12 +46,15 @@ class MissionStatusDeadlineError extends Error {
  * within a bucket as the status reports them, leaving out settled items and
  * tickets outside the go-ahead's subset, as `next` does. A guard allows the stop after
  * the same next-items blocked it several times in a row, so an item that
- * cannot actually move never traps the session. Any failure allows the stop.
+ * cannot actually move never traps the session. Any failure allows the stop. A complete mission also releases the
+ * scope lease the session holds.
  */
 export class MissionStopHook {
   private readonly nextItemSelector = new MissionNextItemSelector();
   private readonly markers: MissionMarkerStore;
   private readonly runs: MissionRunStore;
+  private readonly leases: MissionLeaseStore;
+  private readonly holders: SessionLeaseHolders;
   private readonly status: MissionStatusFunction;
   private readonly deadlineMs: number;
   private readonly maxConsecutiveBlocks: number;
@@ -57,6 +64,8 @@ export class MissionStopHook {
     const parsed = MissionStopHookPropsSchema.parse(props);
     this.markers = parsed.markers;
     this.runs = parsed.runs;
+    this.leases = parsed.leases;
+    this.holders = parsed.holders;
     this.status = parsed.status;
     this.deadlineMs = parsed.deadlineMs;
     this.maxConsecutiveBlocks = parsed.maxConsecutiveBlocks;
@@ -83,6 +92,7 @@ export class MissionStopHook {
     if (status.complete) {
       this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
       this.markers.remove(harness, sessionId);
+      this.leases.release(marker.repositoryRoot, { kind: "scope", scope: marker.scope, id: marker.id }, this.holders.forSession(harness, sessionId));
       return undefined;
     }
 

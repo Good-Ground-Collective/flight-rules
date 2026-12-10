@@ -7,6 +7,8 @@ import { createHookCommand } from "../../commands/hook/command.js";
 import { MissionMarkerHook } from "../mission-marker-hook.js";
 import { MissionMarkerStore } from "../mission-marker-store.js";
 import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
+import { MissionLeaseStore } from "../../../tasks/mission-lease/mission-lease-store.js";
+import { SessionLeaseHolders } from "../../../tasks/mission-lease/session-lease-holders.js";
 
 const directories: string[] = [];
 const temporary = (): string => {
@@ -101,6 +103,23 @@ describe("MissionMarkerHook", () => {
 
     expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeUndefined();
     expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "400" })).toBeDefined();
+  });
+
+  it("releases the scope lease the session holds on stop, and not one another session holds", () => {
+    const { hook, repository } = setup();
+    const leases = new MissionLeaseStore();
+    const holders = new SessionLeaseHolders();
+    const key = { kind: "scope", scope: "epic", id: "352" } as const;
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    leases.acquire(repository, key, holders.forSession("claude-code", "session-1"), 60_000);
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop"));
+    expect(leases.read(repository, key)).toBeUndefined();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    leases.acquire(repository, key, holders.forSession("codex", "other"), 60_000);
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop"));
+    expect(leases.read(repository, key)?.holder.sessionId).toBe("other");
   });
 
   it("keeps the session's marker and run when a stop names another scope, and clears them when it names this one", () => {

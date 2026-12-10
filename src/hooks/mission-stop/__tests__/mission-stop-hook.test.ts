@@ -1,9 +1,12 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MissionMarkerStore } from "../../mission-marker/mission-marker-store.js";
 import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
+import { MissionLeaseStore } from "../../../tasks/mission-lease/mission-lease-store.js";
+import { SessionLeaseHolders } from "../../../tasks/mission-lease/session-lease-holders.js";
 import type { MissionAction, MissionItem, MissionStatus } from "../../../tasks/mission-status/mission-status.schema.js";
 import { MissionStopHook, type MissionStatusFunction } from "../mission-stop-hook.js";
 
@@ -121,6 +124,27 @@ describe("MissionStopHook", () => {
     const waiting = status(buckets);
     const { hook } = setup(() => Promise.resolve(waiting));
     expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+  });
+
+  it("releases the session's scope lease when the mission is complete, and keeps it while work remains", async () => {
+    const repository = realpathSync(mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-repo-")));
+    directories.push(repository);
+    execFileSync("git", ["init", "--quiet"], { cwd: repository });
+    const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
+    directories.push(state);
+    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+    markers.write({ v: 1, harness: "claude-code", sessionId: "s1", scope: "epic", id: "100", repositoryRoot: repository, startedAt: "2026-12-06T14:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+    const leases = new MissionLeaseStore();
+    const key = { kind: "scope", scope: "epic", id: "100" } as const;
+    leases.acquire(repository, key, new SessionLeaseHolders().forSession("claude-code", "s1"), 60_000);
+    const pending = new MissionStopHook({ markers, status: () => Promise.resolve(status({ startable: [item("1", "start")] })), deadlineMs: 50 });
+    const finished = new MissionStopHook({ markers, status: () => Promise.resolve(status({}, true)), deadlineMs: 50 });
+
+    await pending.handle("claude-code", stopPayload);
+    expect(leases.read(repository, key)).toBeDefined();
+
+    await finished.handle("claude-code", stopPayload);
+    expect(leases.read(repository, key)).toBeUndefined();
   });
 
   it("removes the marker and the stored run when the mission is complete", async () => {

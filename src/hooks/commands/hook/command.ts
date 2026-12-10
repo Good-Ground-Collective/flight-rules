@@ -6,6 +6,7 @@ import { MissionMarkerHook } from "../../mission-marker/mission-marker-hook.js";
 import { MissionStopHook } from "../../mission-stop/mission-stop-hook.js";
 import { OperationMissionStatusReader } from "../../mission-stop/operation-mission-status-reader.js";
 import { SubagentHarnessSchema, SubagentStatusRecorder } from "../../subagent-status/subagent-status.js";
+import { MissionLeaseHeartbeat } from "../../mission-lease/mission-lease-heartbeat.js";
 
 const DeadlineMsSchema = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive());
 
@@ -19,6 +20,7 @@ export function createHookCommand(
     return new MissionStopHook({ status: (scope, id, cwd) => reader.read(scope, id, cwd), deadlineMs });
   },
   endProcess: (exitCode: number) => void = (exitCode) => process.exit(exitCode),
+  getHeartbeat: () => MissionLeaseHeartbeat = () => new MissionLeaseHeartbeat(),
 ): Command {
   const hook = new Command("hook").description("handlers for the plugin's Claude Code hooks");
 
@@ -42,7 +44,7 @@ export function createHookCommand(
   hook
     .command("subagent-status")
     .description(
-      "SubagentStart, SubagentStop, StopFailure, PostToolUse and SessionEnd: keep a status file per sub-agent under $XDG_STATE_HOME/flight-rules/agents for terminal multiplexers; Claude Code and Codex; local only, no output, never blocks",
+      "SubagentStart, SubagentStop, StopFailure, PostToolUse and SessionEnd: keep a status file per sub-agent under $XDG_STATE_HOME/flight-rules/agents for terminal multiplexers, and renew the session's mission lease on tool calls; Claude Code and Codex; local only, no output, never blocks",
     )
     .option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code")
     .exitOverride()
@@ -50,7 +52,9 @@ export function createHookCommand(
       try {
         const harness = SubagentHarnessSchema.safeParse(opts.harness);
         if (!harness.success) return;
-        getStatusRecorder().handle(harness.data, JSON.parse(await readStdin()));
+        const payload: unknown = JSON.parse(await readStdin());
+        getStatusRecorder().handle(harness.data, payload);
+        getHeartbeat().handle(harness.data, payload);
       } catch {
         // A status file is never worth slowing or breaking the agent.
         return;
