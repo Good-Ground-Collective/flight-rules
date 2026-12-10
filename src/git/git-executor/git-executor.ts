@@ -252,6 +252,10 @@ export class NodeGitExecutor implements GitExecutor {
   }
 
   async worktreeAdd(path: string, branch: string, from: string): Promise<void> {
+    if (await this.succeeds(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])) {
+      await this.run(["worktree", "add", path, branch]);
+      return;
+    }
     await this.run(["worktree", "add", "--no-track", "-b", branch, path, from]);
   }
 

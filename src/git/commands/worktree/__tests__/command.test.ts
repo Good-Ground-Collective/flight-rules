@@ -178,10 +178,18 @@ describe("flight-rules worktree against real repos", () => {
   it("re-adds a ticket whose directory was deleted", async () => {
     await add();
     git(main, "worktree", "remove", join(main, ".claude", "worktrees", "T-1"));
-    git(main, "branch", "-D", "feat/T-1-thing");
     mkdirSync(join(main, ".claude", "worktrees"), { recursive: true });
     await add();
     expect(lastLine()).toMatchObject({ worktree: "added" });
+  });
+
+  it("re-adds a removed ticket onto its existing branch", async () => {
+    await add();
+    const path = join(main, ".claude", "worktrees", "T-1");
+    await run(main, "remove", "T-1");
+    await add();
+    expect(lastLine()).toMatchObject({ worktree: "added", branch: "feat/T-1-thing" });
+    expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/T-1-thing");
   });
 
   it("rejects an unknown ticket", async () => {

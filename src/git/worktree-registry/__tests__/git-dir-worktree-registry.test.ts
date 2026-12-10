@@ -1,10 +1,12 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, utimesSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GitDirWorktreeRegistry } from "../git-dir-worktree-registry.js";
-import { WorktreeRegistryCorruptError, WorktreeRegistryFullError, WorktreeRegistryRepositoryError } from "../worktree-registry-errors.js";
+import { WorktreeRegistryCorruptError, WorktreeRegistryFullError, WorktreeRegistryLockError, WorktreeRegistryRepositoryError } from "../worktree-registry-errors.js";
 import { maxRegisteredWorktrees, type WorktreeRecord } from "../worktree-registry.schema.js";
 
 describe("GitDirWorktreeRegistry", () => {
@@ -80,5 +82,55 @@ describe("GitDirWorktreeRegistry", () => {
 
   it("throws outside a repository", () => {
     expect(() => new GitDirWorktreeRegistry({ cwd: root }).list()).toThrow(WorktreeRegistryRepositoryError);
+  });
+
+  it("keeps every record when separate processes record concurrently", async () => {
+    const registry = new GitDirWorktreeRegistry({ cwd: main });
+    const entry = join(root, "record.ts");
+    const script = join(root, "record.mjs");
+    writeFileSync(
+      entry,
+      `import { GitDirWorktreeRegistry } from ${JSON.stringify(fileURLToPath(new URL("../git-dir-worktree-registry.ts", import.meta.url)))};
+const [cwd, ticket] = process.argv.slice(2);
+new GitDirWorktreeRegistry({ cwd }).record({ ticket, path: cwd + "/.claude/worktrees/" + ticket, branch: "feat/" + ticket, base: "main", createdAt: "2026-12-01T00:00:00.000Z" });
+`,
+    );
+    await build({ entryPoints: [entry], outfile: script, bundle: true, platform: "node", format: "esm", logLevel: "silent" });
+    const tickets = Array.from({ length: 8 }, (_, index) => `C-${index}`);
+    const exits = await Promise.all(
+      tickets.map(
+        (ticket) =>
+          new Promise<number | null>((resolveExit) => {
+            const child = spawn(process.execPath, [script, main, ticket], { stdio: "ignore" });
+            child.on("exit", resolveExit);
+          }),
+      ),
+    );
+    expect(exits).toEqual(tickets.map(() => 0));
+    expect(registry.list().map((entry) => entry.ticket).sort()).toEqual([...tickets].sort());
+  });
+
+  it("releases the lock when record throws", () => {
+    const registry = new GitDirWorktreeRegistry({ cwd: main });
+    mkdirSync(join(main, ".git", "flight-rules"), { recursive: true });
+    const worktrees = Array.from({ length: maxRegisteredWorktrees }, (_, index) => ({ ...record(`T-${index}`), path: `p${index}` }));
+    writeFileSync(registry.path(), JSON.stringify({ v: 1, worktrees }));
+    expect(() => registry.record(record("extra"))).toThrow(WorktreeRegistryFullError);
+    expect(existsSync(`${registry.path()}.lock`)).toBe(false);
+  });
+
+  it("waits for a held lock and fails after the timeout, but breaks a stale one", () => {
+    const sleeps: number[] = [];
+    const registry = new GitDirWorktreeRegistry({ cwd: main, sleep: (ms) => sleeps.push(ms), retryMs: 10, timeoutMs: 30 });
+    const lock = `${registry.path()}.lock`;
+    mkdirSync(join(main, ".git", "flight-rules"), { recursive: true });
+    writeFileSync(lock, "someone");
+    expect(() => registry.record(record("T-1"))).toThrow(WorktreeRegistryLockError);
+    expect(sleeps).toEqual([10, 10, 10]);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    registry.record(record("T-1"));
+    expect(registry.find("T-1")).toBeDefined();
+    expect(existsSync(lock)).toBe(false);
   });
 });

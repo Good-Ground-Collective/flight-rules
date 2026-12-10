@@ -16,9 +16,6 @@ import { UnknownWorktreeError, WorktreeHasWorkError, WorktreeRepositoryError } f
 const defaultWorktreeRoot = ".claude/worktrees";
 
 const WorktreeCommandLocalPropsSchema = z.object({
-  repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
-  git: z.custom<(cwd: string) => GitExecutor>((value) => typeof value === "function").default(() => (cwd: string) => new NodeGitExecutor({ cwd })),
-  registry: z.custom<(cwd: string) => WorktreeRegistry>((value) => typeof value === "function").default(() => (cwd: string) => new GitDirWorktreeRegistry({ cwd })),
   installer: z.custom<PackageInstaller>((value) => typeof value === "object" && value !== null).default(() => new LockfilePackageInstaller()),
   cwd: z.custom<() => string>((value) => typeof value === "function").default(() => () => process.cwd()),
   now: z.custom<() => Date>((value) => typeof value === "function").default(() => () => new Date()),
@@ -45,10 +42,13 @@ export function createWorktreeCommand(
   localProps: WorktreeCommandLocalProps = {},
 ): Command {
   const local = WorktreeCommandLocalPropsSchema.parse(localProps);
+  const repositoryRoots = new GitRepositoryRootFinder();
+  const gitIn = (cwd: string): GitExecutor => new NodeGitExecutor({ cwd });
+  const registryIn = (cwd: string): WorktreeRegistry => new GitDirWorktreeRegistry({ cwd });
   const worktree = new Command("worktree").description("give each ticket its own git worktree, created from the mission base, with dependencies installed");
 
   const mainCheckout = (): string => {
-    const root = local.repositoryRoots.findMain(local.cwd());
+    const root = repositoryRoots.findMain(local.cwd());
     if (root === undefined) throw new WorktreeRepositoryError("worktrees belong to a git checkout; run this from the repository");
     return root;
   };
@@ -70,7 +70,7 @@ export function createWorktreeCommand(
     .action(async (ticketArgument: string, opts: AddOptions) => {
       const ticket = WorktreeTicketSchema.parse(ticketArgument);
       const main = mainCheckout();
-      const registry = local.registry(main);
+      const registry = registryIn(main);
 
       const existing = registry.find(ticket);
       if (existing !== undefined && existsSync(existing.path)) {
@@ -81,7 +81,7 @@ export function createWorktreeCommand(
       const branch = branchNamer.name({ type: opts.type, scope: opts.scope, ...(opts.description === undefined ? {} : { description: opts.description }) });
       const root = resolve(main, getConfig().worktreeRoot ?? defaultWorktreeRoot);
       const path = join(root, ticket);
-      const git = local.git(main);
+      const git = gitIn(main);
 
       if (existing !== undefined) await git.worktreePrune();
       await git.fetch("origin", opts.base);
@@ -100,7 +100,7 @@ export function createWorktreeCommand(
     .command("list")
     .description("print the worktrees recorded for this repository, and whether each directory still exists, as one JSON line")
     .action(() => {
-      const worktrees = local.registry(mainCheckout()).list().map((record) => ({ ...record, exists: existsSync(record.path) }));
+      const worktrees = registryIn(mainCheckout()).list().map((record) => ({ ...record, exists: existsSync(record.path) }));
       process.stdout.write(JSON.stringify({ worktrees }) + "\n");
     });
 
@@ -111,8 +111,8 @@ export function createWorktreeCommand(
     .action(async (ticketArgument: string) => {
       const ticket = WorktreeTicketSchema.parse(ticketArgument);
       const main = mainCheckout();
-      const registry = local.registry(main);
-      const git = local.git(main);
+      const registry = registryIn(main);
+      const git = gitIn(main);
 
       const record = registry.find(ticket);
       if (record === undefined) throw new UnknownWorktreeError(ticket);

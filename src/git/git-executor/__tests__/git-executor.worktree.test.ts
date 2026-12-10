@@ -67,4 +67,17 @@ describe("NodeGitExecutor worktree verbs against real repos", () => {
     expect(await executorIn(main).isIgnored(join(main, "ignored", "x"))).toBe(true);
     expect(await executorIn(main).isIgnored(join(main, "other", "x"))).toBe(false);
   });
+
+  it("attaches to an existing local branch without resetting it, and creates a missing one from the start point", async () => {
+    git(worktree, "commit", "-q", "--allow-empty", "-m", "work");
+    const tip = git(worktree, "rev-parse", "HEAD");
+    await executorIn(main).worktreeRemove(worktree);
+    await executorIn(main).worktreeAdd(worktree, "feat/x", "origin/main");
+    expect(git(worktree, "rev-parse", "HEAD")).toBe(tip);
+
+    const fresh = join(root, "wt2");
+    await executorIn(main).worktreeAdd(fresh, "feat/y", "origin/main");
+    expect(git(fresh, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "origin/main"));
+    expect(git(fresh, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/y");
+  });
 });

@@ -24,3 +24,12 @@ export class WorktreeRegistryFullError extends Error {
     super(`the worktree registry holds ${limit} worktrees; remove some with \`flight-rules worktree remove <ticket>\``);
   }
 }
+
+/** The registry lock stayed held by another process past the wait limit. */
+export class WorktreeRegistryLockError extends Error {
+  override name = "WorktreeRegistryLockError";
+
+  constructor(props: { lock: string; timeoutMs: number }) {
+    super(`timed out after ${props.timeoutMs} ms waiting for the worktree registry lock ${props.lock}; another worktree command may be running. Remove the file if it is stale`);
+  }
+}
