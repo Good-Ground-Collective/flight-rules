@@ -27,6 +27,8 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     private editEpic;
     private createInitiative;
     private editInitiative;
+    /** A malformed block yields undefined because body validation reports it separately. */
+    private llmContextKind;
     private createTicket;
     private editTicket;
     private createTdd;
@@ -36,7 +38,10 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     private editTdd;
     private updateTdd;
     private partialTddEdit;
-    /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
+    /**
+     * Epics and initiatives are layered bodies; a ticket's format follows its metadata kind,
+     * then a Bug issue type, then a leading `## Symptom`.
+     */
     private ticketBodyFormat;
     private assertBodyFormat;
     private assertPortable;

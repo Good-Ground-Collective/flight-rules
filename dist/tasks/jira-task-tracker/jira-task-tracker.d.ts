@@ -34,6 +34,10 @@ export declare class JiraTaskTracker implements TaskTracker {
     createTicket(input: CreateTicketInput): Promise<Ticket>;
     getTicket(id: string): Promise<Ticket>;
     getTicketStatus(id: string): Promise<string>;
+    getTicketFormatSignals(id: string): Promise<{
+        issueType: string;
+        metadata: EntityMetadata;
+    }>;
     linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
     getTicketEpicId(ticketId: string): Promise<string | null>;
     blockTicket(ticketId: string, blockedById: string): Promise<void>;
@@ -102,6 +106,8 @@ export declare class JiraTaskTracker implements TaskTracker {
     /** @param media filenames to uploaded media UUIDs, empty until the read path can resolve an issue's attachments. */
     private extractBody;
     private isMetadataNode;
+    /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+    private resolveTicketIssueType;
     private resolveIssueType;
     private availableIssueTypes;
     private resolveConfluenceSpaceId;

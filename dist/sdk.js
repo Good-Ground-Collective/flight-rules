@@ -4718,39 +4718,13 @@ Fix each section listed above, then retry. Run \`flight-rules doc ${result.forma
 };
 var bodyValidationGuard = new StandardsBodyValidationGuard();
 
-// src/tasks/portable-context/portable-context.ts
-var tokenStart = String.raw`(?:^|(?<=[\s(\[<{"'\x60=,:;|]))`;
-var localReferencePatterns = [
-  /file:\/\/\S*/g,
-  new RegExp(`${tokenStart}/(?:Users|home)/[^\\s/)\\]>"'\\x60]+\\S*`, "g"),
-  new RegExp(`${tokenStart}~/\\S*`, "g"),
-  /\b[A-Za-z]:\\Users\\\S*/g
-];
-var trailingPunctuation = /[`.,;:!?)\]>"']+$/;
-var maxReported = 5;
-var RegexPortableContextGuard = class {
-  find(body) {
-    return body.split("\n").flatMap(
-      (text2, index) => localReferencePatterns.flatMap(
-        (pattern) => [...text2.matchAll(pattern)].map((m) => ({ line: index + 1, match: m[0].replace(trailingPunctuation, "") }))
-      )
-    );
-  }
-  assertPortable(body, opts = {}) {
-    if (opts.allowLocalPaths === true) return;
-    const found = this.find(body);
-    if (found.length === 0) return;
-    const listed = found.slice(0, maxReported).map((ref) => `  line ${ref.line}: ${ref.match}`).join("\n");
-    const more = found.length > maxReported ? `
-  \u2026and ${found.length - maxReported} more` : "";
-    throw new Error(
-      `body references files on this machine, which nobody else can open:
-${listed}${more}
-A tracker body must stand on its own for an engineer on a fresh clone. Inline the content, link a published artifact (\`flight-rules tdd create\`, a tracker issue, or a file on the default branch by URL), or use a repo-relative path for code that exists on the default branch. Pass --allow-local-paths only when the path is the subject of the work, not a pointer to context.`
-    );
-  }
+// src/operations/tracker-entity-errors.ts
+var TicketKindConflictError = class extends Error {
+  name = "TicketKindConflictError";
 };
-var portableContextGuard = new RegexPortableContextGuard();
+
+// src/tasks/body-metadata/body-metadata.ts
+import { parse as parseYaml4, stringify as stringifyYaml2 } from "yaml";
 
 // src/tasks/task-tracker/task-tracker.ts
 import { z as z38 } from "zod";
@@ -4834,7 +4808,13 @@ var CreateTicketInputSchema = z38.object({
   epicId: z38.string().optional(),
   labels: z38.array(z38.string()).default([]),
   assignee: z38.string().optional(),
-  metadata: EntityMetadataSchema.partial().optional()
+  metadata: EntityMetadataSchema.partial().optional(),
+  kind: z38.enum(["bug", "story"]).optional().describe(
+    "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."
+  ),
+  kindInferred: z38.boolean().optional().describe(
+    "Set by the operation layer when `kind` was inferred (heading, LLM Context block or metadata) rather than requested; a tracker without a Bug type then creates a Story instead of failing."
+  )
 });
 var CreateTechnicalDesignInputSchema = z38.object({
   title: z38.string(),
@@ -4890,6 +4870,84 @@ var TaskTrackerPartialWriteError = class extends Error {
     return error instanceof Error && partialWriteErrorSchema.safeParse(error).success;
   }
 };
+
+// src/tasks/body-metadata/body-metadata.ts
+var sentinelComment = "<!-- flight-rules:metadata -->";
+var detailsBlockRe = /<details>\n<summary>LLM Context<\/summary>\n<!-- flight-rules:metadata -->\n\n```yaml\n([\s\S]*?)\n```\n\n<\/details>/;
+var BodyMetadataService = class {
+  parse(body) {
+    const match = detailsBlockRe.exec(body);
+    if (match === null || match[1] === void 0) return {};
+    const content = match[1].trim();
+    if (content === "") return {};
+    const raw = parseYaml4(content);
+    if (raw === null || raw === void 0) return {};
+    if (typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("malformed flight-rules metadata block");
+    }
+    Reflect.deleteProperty(raw, "size");
+    return EntityMetadataSchema.parse(raw);
+  }
+  splice(body, patch) {
+    const existing = this.parse(body);
+    const hasBlock = detailsBlockRe.test(body);
+    const merged = { ...existing };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v !== void 0) merged[k] = v;
+    }
+    if (Object.keys(merged).length === 0 && !hasBlock) return body;
+    const yaml = stringifyYaml2(merged).trimEnd();
+    const block = [
+      "<details>",
+      "<summary>LLM Context</summary>",
+      sentinelComment,
+      "",
+      "```yaml",
+      yaml,
+      "```",
+      "",
+      "</details>"
+    ].join("\n");
+    if (hasBlock) return body.replace(detailsBlockRe, block);
+    return `${body}
+
+${block}`;
+  }
+};
+
+// src/tasks/portable-context/portable-context.ts
+var tokenStart = String.raw`(?:^|(?<=[\s(\[<{"'\x60=,:;|]))`;
+var localReferencePatterns = [
+  /file:\/\/\S*/g,
+  new RegExp(`${tokenStart}/(?:Users|home)/[^\\s/)\\]>"'\\x60]+\\S*`, "g"),
+  new RegExp(`${tokenStart}~/\\S*`, "g"),
+  /\b[A-Za-z]:\\Users\\\S*/g
+];
+var trailingPunctuation = /[`.,;:!?)\]>"']+$/;
+var maxReported = 5;
+var RegexPortableContextGuard = class {
+  find(body) {
+    return body.split("\n").flatMap(
+      (text2, index) => localReferencePatterns.flatMap(
+        (pattern) => [...text2.matchAll(pattern)].map((m) => ({ line: index + 1, match: m[0].replace(trailingPunctuation, "") }))
+      )
+    );
+  }
+  assertPortable(body, opts = {}) {
+    if (opts.allowLocalPaths === true) return;
+    const found = this.find(body);
+    if (found.length === 0) return;
+    const listed = found.slice(0, maxReported).map((ref) => `  line ${ref.line}: ${ref.match}`).join("\n");
+    const more = found.length > maxReported ? `
+  \u2026and ${found.length - maxReported} more` : "";
+    throw new Error(
+      `body references files on this machine, which nobody else can open:
+${listed}${more}
+A tracker body must stand on its own for an engineer on a fresh clone. Inline the content, link a published artifact (\`flight-rules tdd create\`, a tracker issue, or a file on the default branch by URL), or use a repo-relative path for code that exists on the default branch. Pass --allow-local-paths only when the path is the subject of the work, not a pointer to context.`
+    );
+  }
+};
+var portableContextGuard = new RegexPortableContextGuard();
 
 // src/operations/tracker-read-operations.ts
 import { z as z51 } from "zod";
@@ -6735,6 +6793,7 @@ var updateInitiativeInput = UpdateInitiativeInputSchema.extend({
 var createTicketInput = z53.object({
   ...CreateTicketInputSchema.shape,
   labels: labelsSchema,
+  kindInferred: z53.never().optional(),
   allowLocalPaths: z53.boolean().default(false),
   skipBodyValidation: z53.boolean().default(false)
 }).strict();
@@ -6980,10 +7039,46 @@ var DefaultTrackerEntityOperations = class {
       };
     }
   }
+  /** A malformed block yields undefined because body validation reports it separately. */
+  llmContextKind(body) {
+    try {
+      return new BodyMetadataService().parse(body).kind;
+    } catch {
+      return void 0;
+    }
+  }
   async createTicket(input) {
     this.assertPortable(input.body, input.allowLocalPaths);
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body, input.metadata));
-    const fields2 = CreateTicketInputSchema.parse(input);
+    const blockKind = this.llmContextKind(input.body);
+    if (input.kind !== void 0 && input.metadata?.kind !== void 0 && input.metadata.kind !== input.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input.kind}" conflicts with metadata.kind "${input.metadata.kind}"`
+      );
+    }
+    if (input.kind !== void 0 && blockKind !== void 0 && blockKind !== input.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input.kind}" conflicts with the body's LLM Context kind "${blockKind}"`
+      );
+    }
+    if (input.metadata?.kind !== void 0 && blockKind !== void 0 && input.metadata.kind !== blockKind) {
+      throw new TicketKindConflictError(
+        `metadata.kind "${input.metadata.kind}" conflicts with the body's LLM Context kind "${blockKind}"`
+      );
+    }
+    const headingKind = bodyFormatDetector.detect({ body: input.body, metadata: {} }) === "bug-report" ? "bug" : void 0;
+    const kind = input.kind ?? input.metadata?.kind ?? blockKind ?? headingKind;
+    const metadata = kind === void 0 ? input.metadata : { ...input.metadata, kind };
+    this.assertBodyFormat(
+      input.body,
+      input.skipBodyValidation,
+      this.ticketBodyFormat({ body: input.body, metadata: metadata ?? {} })
+    );
+    const fields2 = CreateTicketInputSchema.parse({
+      ...input,
+      ...kind === void 0 ? {} : { kind },
+      ...kind !== void 0 && input.kind === void 0 ? { kindInferred: true } : {},
+      ...metadata === void 0 ? {} : { metadata }
+    });
     try {
       return await this.props.getTracker().createTicket(fields2);
     } catch (error) {
@@ -6996,7 +7091,19 @@ var DefaultTrackerEntityOperations = class {
     }
   }
   async editTicket(id, input) {
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body));
+    if (!input.skipBodyValidation) {
+      const stored = await this.props.getTracker().getTicketFormatSignals(id);
+      const isBug = stored.issueType.toLowerCase() === "bug";
+      this.assertBodyFormat(
+        input.body,
+        false,
+        this.ticketBodyFormat({
+          body: input.body,
+          metadata: stored.metadata,
+          ...isBug ? { issueType: stored.issueType } : {}
+        })
+      );
+    }
     const specs = input.attach;
     const safeSpecs = specs.map((spec) => {
       const parsed = AttachmentSpecSchema.parse(spec);
@@ -7173,9 +7280,12 @@ var DefaultTrackerEntityOperations = class {
       }
     };
   }
-  /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
-  ticketBodyFormat(body, metadata = {}) {
-    return bodyFormatDetector.detect({ body, metadata });
+  /**
+   * Epics and initiatives are layered bodies; a ticket's format follows its metadata kind,
+   * then a Bug issue type, then a leading `## Symptom`.
+   */
+  ticketBodyFormat(signals) {
+    return bodyFormatDetector.detect(signals);
   }
   assertBodyFormat(body, skipBodyValidation = false, format = "layered-body") {
     bodyValidationGuard.assertValid(body, { format, skipBodyValidation });
@@ -8251,7 +8361,7 @@ import { z as z61 } from "zod";
 
 // src/bundled-docs/charter-catalog/charter-catalog.ts
 import { matchesGlob } from "node:path";
-import { parse as parseYaml4 } from "yaml";
+import { parse as parseYaml5 } from "yaml";
 import { z as z60 } from "zod";
 var coreCharterId = "coding-charter";
 var languageCharterPrefix = `${coreCharterId}-`;
@@ -8265,7 +8375,7 @@ var FrontmatterSchema = z60.string().transform((contents, ctx) => {
     ctx.addIssue({ code: "custom", message: "missing YAML frontmatter" });
     return z60.NEVER;
   }
-  return parseYaml4(block);
+  return parseYaml5(block);
 }).pipe(LanguageFrontmatterSchema);
 var DocCharterCatalog = class {
   docs;

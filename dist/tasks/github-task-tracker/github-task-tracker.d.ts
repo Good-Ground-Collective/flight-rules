@@ -28,6 +28,10 @@ export declare class GitHubTaskTracker implements TaskTracker {
     createTicket(input: CreateTicketInput): Promise<Ticket>;
     getTicket(id: string): Promise<Ticket>;
     getTicketStatus(id: string): Promise<string>;
+    getTicketFormatSignals(id: string): Promise<{
+        issueType: string;
+        metadata: EntityMetadata;
+    }>;
     linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
     getTicketEpicId(ticketId: string): Promise<string | null>;
     blockTicket(ticketId: string, blockedById: string): Promise<void>;
@@ -59,6 +63,12 @@ export declare class GitHubTaskTracker implements TaskTracker {
     ping(options?: {
         signal?: AbortSignal;
     }): Promise<void>;
+    /**
+     * Some repositories may reject an issue type they do not define, so a 422 on
+     * a typed create is retried once without the type; the body's metadata.kind
+     * still records the bug.
+     */
+    private createIssue;
     /**
      * GitHub lists a new project item a few seconds after adding it, so a read
      * straight after a link can miss the epic. Poll until it is listed, up to

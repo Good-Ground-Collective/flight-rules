@@ -226,6 +226,11 @@ export declare const CreateTicketInputSchema: z.ZodObject<{
         }>>>;
         crossEpicReasons: z.ZodOptional<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>>;
     }, z.core.$loose>>;
+    kind: z.ZodOptional<z.ZodEnum<{
+        bug: "bug";
+        story: "story";
+    }>>;
+    kindInferred: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>;
 export declare const CreateTechnicalDesignInputSchema: z.ZodObject<{
     title: z.ZodString;
@@ -323,6 +328,14 @@ export interface TaskTracker {
     getTicket(id: string): Promise<Ticket>;
     /** A ticket's status alone: the one fact mission status needs about a blocker outside its scope. */
     getTicketStatus(id: string): Promise<string>;
+    /**
+     * The two facts body validation needs about an existing ticket: its issue type and stored
+     * metadata. Cheaper than `getTicket`.
+     */
+    getTicketFormatSignals(id: string): Promise<{
+        issueType: string;
+        metadata: EntityMetadata;
+    }>;
     linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
     /** The ticket's parent epic id, or null when the ticket has no parent. */
     getTicketEpicId(ticketId: string): Promise<string | null>;

@@ -4528,39 +4528,13 @@ Fix each section listed above, then retry. Run \`flight-rules doc ${result.forma
 };
 var bodyValidationGuard = new StandardsBodyValidationGuard();
 
-// src/tasks/portable-context/portable-context.ts
-var tokenStart = String.raw`(?:^|(?<=[\s(\[<{"'\x60=,:;|]))`;
-var localReferencePatterns = [
-  /file:\/\/\S*/g,
-  new RegExp(`${tokenStart}/(?:Users|home)/[^\\s/)\\]>"'\\x60]+\\S*`, "g"),
-  new RegExp(`${tokenStart}~/\\S*`, "g"),
-  /\b[A-Za-z]:\\Users\\\S*/g
-];
-var trailingPunctuation = /[`.,;:!?)\]>"']+$/;
-var maxReported = 5;
-var RegexPortableContextGuard = class {
-  find(body) {
-    return body.split("\n").flatMap(
-      (text, index) => localReferencePatterns.flatMap(
-        (pattern) => [...text.matchAll(pattern)].map((m) => ({ line: index + 1, match: m[0].replace(trailingPunctuation, "") }))
-      )
-    );
-  }
-  assertPortable(body, opts = {}) {
-    if (opts.allowLocalPaths === true) return;
-    const found = this.find(body);
-    if (found.length === 0) return;
-    const listed = found.slice(0, maxReported).map((ref) => `  line ${ref.line}: ${ref.match}`).join("\n");
-    const more = found.length > maxReported ? `
-  \u2026and ${found.length - maxReported} more` : "";
-    throw new Error(
-      `body references files on this machine, which nobody else can open:
-${listed}${more}
-A tracker body must stand on its own for an engineer on a fresh clone. Inline the content, link a published artifact (\`flight-rules tdd create\`, a tracker issue, or a file on the default branch by URL), or use a repo-relative path for code that exists on the default branch. Pass --allow-local-paths only when the path is the subject of the work, not a pointer to context.`
-    );
-  }
+// src/operations/tracker-entity-errors.ts
+var TicketKindConflictError = class extends Error {
+  name = "TicketKindConflictError";
 };
-var portableContextGuard = new RegexPortableContextGuard();
+
+// src/tasks/body-metadata/body-metadata.ts
+import { parse as parseYaml3, stringify as stringifyYaml2 } from "yaml";
 
 // src/tasks/task-tracker/task-tracker.ts
 import { z as z30 } from "zod";
@@ -4644,7 +4618,13 @@ var CreateTicketInputSchema = z30.object({
   epicId: z30.string().optional(),
   labels: z30.array(z30.string()).default([]),
   assignee: z30.string().optional(),
-  metadata: EntityMetadataSchema.partial().optional()
+  metadata: EntityMetadataSchema.partial().optional(),
+  kind: z30.enum(["bug", "story"]).optional().describe(
+    "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."
+  ),
+  kindInferred: z30.boolean().optional().describe(
+    "Set by the operation layer when `kind` was inferred (heading, LLM Context block or metadata) rather than requested; a tracker without a Bug type then creates a Story instead of failing."
+  )
 });
 var CreateTechnicalDesignInputSchema = z30.object({
   title: z30.string(),
@@ -4700,6 +4680,84 @@ var TaskTrackerPartialWriteError = class extends Error {
     return error instanceof Error && partialWriteErrorSchema.safeParse(error).success;
   }
 };
+
+// src/tasks/body-metadata/body-metadata.ts
+var sentinelComment = "<!-- flight-rules:metadata -->";
+var detailsBlockRe = /<details>\n<summary>LLM Context<\/summary>\n<!-- flight-rules:metadata -->\n\n```yaml\n([\s\S]*?)\n```\n\n<\/details>/;
+var BodyMetadataService = class {
+  parse(body) {
+    const match = detailsBlockRe.exec(body);
+    if (match === null || match[1] === void 0) return {};
+    const content = match[1].trim();
+    if (content === "") return {};
+    const raw = parseYaml3(content);
+    if (raw === null || raw === void 0) return {};
+    if (typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("malformed flight-rules metadata block");
+    }
+    Reflect.deleteProperty(raw, "size");
+    return EntityMetadataSchema.parse(raw);
+  }
+  splice(body, patch) {
+    const existing = this.parse(body);
+    const hasBlock = detailsBlockRe.test(body);
+    const merged = { ...existing };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v !== void 0) merged[k] = v;
+    }
+    if (Object.keys(merged).length === 0 && !hasBlock) return body;
+    const yaml = stringifyYaml2(merged).trimEnd();
+    const block = [
+      "<details>",
+      "<summary>LLM Context</summary>",
+      sentinelComment,
+      "",
+      "```yaml",
+      yaml,
+      "```",
+      "",
+      "</details>"
+    ].join("\n");
+    if (hasBlock) return body.replace(detailsBlockRe, block);
+    return `${body}
+
+${block}`;
+  }
+};
+
+// src/tasks/portable-context/portable-context.ts
+var tokenStart = String.raw`(?:^|(?<=[\s(\[<{"'\x60=,:;|]))`;
+var localReferencePatterns = [
+  /file:\/\/\S*/g,
+  new RegExp(`${tokenStart}/(?:Users|home)/[^\\s/)\\]>"'\\x60]+\\S*`, "g"),
+  new RegExp(`${tokenStart}~/\\S*`, "g"),
+  /\b[A-Za-z]:\\Users\\\S*/g
+];
+var trailingPunctuation = /[`.,;:!?)\]>"']+$/;
+var maxReported = 5;
+var RegexPortableContextGuard = class {
+  find(body) {
+    return body.split("\n").flatMap(
+      (text, index) => localReferencePatterns.flatMap(
+        (pattern) => [...text.matchAll(pattern)].map((m) => ({ line: index + 1, match: m[0].replace(trailingPunctuation, "") }))
+      )
+    );
+  }
+  assertPortable(body, opts = {}) {
+    if (opts.allowLocalPaths === true) return;
+    const found = this.find(body);
+    if (found.length === 0) return;
+    const listed = found.slice(0, maxReported).map((ref) => `  line ${ref.line}: ${ref.match}`).join("\n");
+    const more = found.length > maxReported ? `
+  \u2026and ${found.length - maxReported} more` : "";
+    throw new Error(
+      `body references files on this machine, which nobody else can open:
+${listed}${more}
+A tracker body must stand on its own for an engineer on a fresh clone. Inline the content, link a published artifact (\`flight-rules tdd create\`, a tracker issue, or a file on the default branch by URL), or use a repo-relative path for code that exists on the default branch. Pass --allow-local-paths only when the path is the subject of the work, not a pointer to context.`
+    );
+  }
+};
+var portableContextGuard = new RegexPortableContextGuard();
 
 // src/operations/tracker-read-operations.ts
 import { z as z43 } from "zod";
@@ -6570,6 +6628,7 @@ var updateInitiativeInput = UpdateInitiativeInputSchema.extend({
 var createTicketInput = z45.object({
   ...CreateTicketInputSchema.shape,
   labels: labelsSchema,
+  kindInferred: z45.never().optional(),
   allowLocalPaths: z45.boolean().default(false),
   skipBodyValidation: z45.boolean().default(false)
 }).strict();
@@ -6815,10 +6874,46 @@ var DefaultTrackerEntityOperations = class {
       };
     }
   }
+  /** A malformed block yields undefined because body validation reports it separately. */
+  llmContextKind(body) {
+    try {
+      return new BodyMetadataService().parse(body).kind;
+    } catch {
+      return void 0;
+    }
+  }
   async createTicket(input) {
     this.assertPortable(input.body, input.allowLocalPaths);
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body, input.metadata));
-    const fields2 = CreateTicketInputSchema.parse(input);
+    const blockKind = this.llmContextKind(input.body);
+    if (input.kind !== void 0 && input.metadata?.kind !== void 0 && input.metadata.kind !== input.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input.kind}" conflicts with metadata.kind "${input.metadata.kind}"`
+      );
+    }
+    if (input.kind !== void 0 && blockKind !== void 0 && blockKind !== input.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input.kind}" conflicts with the body's LLM Context kind "${blockKind}"`
+      );
+    }
+    if (input.metadata?.kind !== void 0 && blockKind !== void 0 && input.metadata.kind !== blockKind) {
+      throw new TicketKindConflictError(
+        `metadata.kind "${input.metadata.kind}" conflicts with the body's LLM Context kind "${blockKind}"`
+      );
+    }
+    const headingKind = bodyFormatDetector.detect({ body: input.body, metadata: {} }) === "bug-report" ? "bug" : void 0;
+    const kind = input.kind ?? input.metadata?.kind ?? blockKind ?? headingKind;
+    const metadata = kind === void 0 ? input.metadata : { ...input.metadata, kind };
+    this.assertBodyFormat(
+      input.body,
+      input.skipBodyValidation,
+      this.ticketBodyFormat({ body: input.body, metadata: metadata ?? {} })
+    );
+    const fields2 = CreateTicketInputSchema.parse({
+      ...input,
+      ...kind === void 0 ? {} : { kind },
+      ...kind !== void 0 && input.kind === void 0 ? { kindInferred: true } : {},
+      ...metadata === void 0 ? {} : { metadata }
+    });
     try {
       return await this.props.getTracker().createTicket(fields2);
     } catch (error) {
@@ -6831,7 +6926,19 @@ var DefaultTrackerEntityOperations = class {
     }
   }
   async editTicket(id, input) {
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body));
+    if (!input.skipBodyValidation) {
+      const stored = await this.props.getTracker().getTicketFormatSignals(id);
+      const isBug = stored.issueType.toLowerCase() === "bug";
+      this.assertBodyFormat(
+        input.body,
+        false,
+        this.ticketBodyFormat({
+          body: input.body,
+          metadata: stored.metadata,
+          ...isBug ? { issueType: stored.issueType } : {}
+        })
+      );
+    }
     const specs = input.attach;
     const safeSpecs = specs.map((spec) => {
       const parsed = AttachmentSpecSchema.parse(spec);
@@ -7008,9 +7115,12 @@ var DefaultTrackerEntityOperations = class {
       }
     };
   }
-  /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
-  ticketBodyFormat(body, metadata = {}) {
-    return bodyFormatDetector.detect({ body, metadata });
+  /**
+   * Epics and initiatives are layered bodies; a ticket's format follows its metadata kind,
+   * then a Bug issue type, then a leading `## Symptom`.
+   */
+  ticketBodyFormat(signals) {
+    return bodyFormatDetector.detect(signals);
   }
   assertBodyFormat(body, skipBodyValidation = false, format = "layered-body") {
     bodyValidationGuard.assertValid(body, { format, skipBodyValidation });
@@ -8949,53 +9059,6 @@ var EnvLoader = class {
 // src/tasks/github-task-tracker/github-task-tracker.ts
 import { Octokit } from "@octokit/rest";
 import { graphql } from "@octokit/graphql";
-
-// src/tasks/body-metadata/body-metadata.ts
-import { parse as parseYaml3, stringify as stringifyYaml2 } from "yaml";
-var sentinelComment = "<!-- flight-rules:metadata -->";
-var detailsBlockRe = /<details>\n<summary>LLM Context<\/summary>\n<!-- flight-rules:metadata -->\n\n```yaml\n([\s\S]*?)\n```\n\n<\/details>/;
-var BodyMetadataService = class {
-  parse(body) {
-    const match = detailsBlockRe.exec(body);
-    if (match === null || match[1] === void 0) return {};
-    const content = match[1].trim();
-    if (content === "") return {};
-    const raw = parseYaml3(content);
-    if (raw === null || raw === void 0) return {};
-    if (typeof raw !== "object" || Array.isArray(raw)) {
-      throw new Error("malformed flight-rules metadata block");
-    }
-    Reflect.deleteProperty(raw, "size");
-    return EntityMetadataSchema.parse(raw);
-  }
-  splice(body, patch) {
-    const existing = this.parse(body);
-    const hasBlock = detailsBlockRe.test(body);
-    const merged = { ...existing };
-    for (const [k, v] of Object.entries(patch)) {
-      if (v !== void 0) merged[k] = v;
-    }
-    if (Object.keys(merged).length === 0 && !hasBlock) return body;
-    const yaml = stringifyYaml2(merged).trimEnd();
-    const block = [
-      "<details>",
-      "<summary>LLM Context</summary>",
-      sentinelComment,
-      "",
-      "```yaml",
-      yaml,
-      "```",
-      "",
-      "</details>"
-    ].join("\n");
-    if (hasBlock) return body.replace(detailsBlockRe, block);
-    return `${body}
-
-${block}`;
-  }
-};
-
-// src/tasks/github-task-tracker/github-task-tracker.ts
 import { z as z59 } from "zod";
 
 // src/tasks/task-tracker/unsupported-tracker-operation-error.ts
@@ -9173,6 +9236,7 @@ var GraphqlEpicProgressReader = class {
 var IssueRefSchema = z59.object({ number: z59.number() });
 var IssueRefListSchema = z59.array(IssueRefSchema);
 var ParentNotFoundSchema = z59.object({ status: z59.literal(404) });
+var UnprocessableSchema = z59.object({ status: z59.literal(422) });
 var ProjectNotFoundSchema = z59.object({
   errors: z59.array(
     z59.object({
@@ -9391,14 +9455,15 @@ var GitHubTaskTracker = class {
   }
   async createTicket(input) {
     const body = this.bodyMetadata.splice(input.body, input.metadata ?? {});
-    const { data } = await this.octokit.rest.issues.create({
+    const request = {
       owner: this.owner,
       repo: this.repo,
       title: input.title,
       body,
       labels: ["ticket", ...input.labels],
       ...input.assignee !== void 0 ? { assignee: input.assignee } : {}
-    });
+    };
+    const { data } = await this.createIssue(request, input.kind === "bug" ? "Bug" : void 0);
     if (input.epicId !== void 0) {
       try {
         await this.linkTicketToEpic(String(data.number), input.epicId);
@@ -9455,6 +9520,17 @@ var GitHubTaskTracker = class {
       issue_number: parseInt(id, 10)
     });
     return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
+  }
+  async getTicketFormatSignals(id) {
+    const { data } = await this.octokit.rest.issues.get({
+      owner: this.owner,
+      repo: this.repo,
+      issue_number: parseInt(id, 10)
+    });
+    return {
+      issueType: data.type?.name ?? "Issue",
+      metadata: this.bodyMetadata.parse(data.body ?? "")
+    };
   }
   async linkTicketToEpic(ticketId, epicId) {
     const epicNumber = parseInt(epicId, 10);
@@ -9829,6 +9905,20 @@ var GitHubTaskTracker = class {
       repo: this.repo,
       ...options?.signal === void 0 ? {} : { request: { signal: options.signal } }
     });
+  }
+  /**
+   * Some repositories may reject an issue type they do not define, so a 422 on
+   * a typed create is retried once without the type; the body's metadata.kind
+   * still records the bug.
+   */
+  async createIssue(request, type) {
+    if (type === void 0) return this.octokit.rest.issues.create(request);
+    try {
+      return await this.octokit.rest.issues.create({ ...request, type });
+    } catch (error) {
+      if (!UnprocessableSchema.safeParse(error).success) throw error;
+      return this.octokit.rest.issues.create(request);
+    }
   }
   /**
    * GitHub lists a new project item a few seconds after adding it, so a read
@@ -11347,7 +11437,7 @@ var JiraTaskTracker = class {
     return { id, title, childIssues };
   }
   async createTicket(input) {
-    const issuetype = await this.resolveIssueType("Story");
+    const issuetype = await this.resolveTicketIssueType(input);
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input.body),
       input.metadata ?? {}
@@ -11378,6 +11468,15 @@ var JiraTaskTracker = class {
   }
   async getTicketStatus(id) {
     return (await this.getTicket(id)).status;
+  }
+  async getTicketFormatSignals(id) {
+    const issue = await this.client.request("GET", `/issue/${id}`, void 0, {
+      fields: "issuetype,description"
+    });
+    return {
+      issueType: issue.fields.issuetype?.name ?? "unknown",
+      metadata: this.parseMetadata(issue)
+    };
   }
   async linkTicketToEpic(ticketId, epicId) {
     const issue = await this.client.request("GET", `/issue/${ticketId}`, void 0, {
@@ -11937,6 +12036,17 @@ var JiraTaskTracker = class {
   }
   isMetadataNode(node) {
     return node.type === "expand" && node.attrs?.["title"] === metadataExpandTitle;
+  }
+  /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+  async resolveTicketIssueType(input) {
+    if (input.kind !== "bug") return this.resolveIssueType("Story");
+    if (input.kindInferred === true) {
+      const available = await this.availableIssueTypes();
+      if (!available.some((type) => type.toLowerCase() === "bug")) {
+        return this.resolveIssueType("Story");
+      }
+    }
+    return this.resolveIssueType("Bug");
   }
   async resolveIssueType(name) {
     const available = await this.availableIssueTypes();

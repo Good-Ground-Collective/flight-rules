@@ -38931,7 +38931,13 @@ var CreateTicketInputSchema = external_exports.object({
   epicId: external_exports.string().optional(),
   labels: external_exports.array(external_exports.string()).default([]),
   assignee: external_exports.string().optional(),
-  metadata: EntityMetadataSchema.partial().optional()
+  metadata: EntityMetadataSchema.partial().optional(),
+  kind: external_exports.enum(["bug", "story"]).optional().describe(
+    "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."
+  ),
+  kindInferred: external_exports.boolean().optional().describe(
+    "Set by the operation layer when `kind` was inferred (heading, LLM Context block or metadata) rather than requested; a tracker without a Bug type then creates a Story instead of failing."
+  )
 });
 var CreateTechnicalDesignInputSchema = external_exports.object({
   title: external_exports.string(),
@@ -39234,6 +39240,7 @@ var GraphqlEpicProgressReader = class {
 var IssueRefSchema = external_exports.object({ number: external_exports.number() });
 var IssueRefListSchema = external_exports.array(IssueRefSchema);
 var ParentNotFoundSchema = external_exports.object({ status: external_exports.literal(404) });
+var UnprocessableSchema = external_exports.object({ status: external_exports.literal(422) });
 var ProjectNotFoundSchema = external_exports.object({
   errors: external_exports.array(
     external_exports.object({
@@ -39452,14 +39459,15 @@ var GitHubTaskTracker = class {
   }
   async createTicket(input2) {
     const body = this.bodyMetadata.splice(input2.body, input2.metadata ?? {});
-    const { data } = await this.octokit.rest.issues.create({
+    const request2 = {
       owner: this.owner,
       repo: this.repo,
       title: input2.title,
       body,
       labels: ["ticket", ...input2.labels],
       ...input2.assignee !== void 0 ? { assignee: input2.assignee } : {}
-    });
+    };
+    const { data } = await this.createIssue(request2, input2.kind === "bug" ? "Bug" : void 0);
     if (input2.epicId !== void 0) {
       try {
         await this.linkTicketToEpic(String(data.number), input2.epicId);
@@ -39516,6 +39524,17 @@ var GitHubTaskTracker = class {
       issue_number: parseInt(id, 10)
     });
     return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
+  }
+  async getTicketFormatSignals(id) {
+    const { data } = await this.octokit.rest.issues.get({
+      owner: this.owner,
+      repo: this.repo,
+      issue_number: parseInt(id, 10)
+    });
+    return {
+      issueType: data.type?.name ?? "Issue",
+      metadata: this.bodyMetadata.parse(data.body ?? "")
+    };
   }
   async linkTicketToEpic(ticketId2, epicId) {
     const epicNumber = parseInt(epicId, 10);
@@ -39890,6 +39909,20 @@ var GitHubTaskTracker = class {
       repo: this.repo,
       ...options?.signal === void 0 ? {} : { request: { signal: options.signal } }
     });
+  }
+  /**
+   * Some repositories may reject an issue type they do not define, so a 422 on
+   * a typed create is retried once without the type; the body's metadata.kind
+   * still records the bug.
+   */
+  async createIssue(request2, type) {
+    if (type === void 0) return this.octokit.rest.issues.create(request2);
+    try {
+      return await this.octokit.rest.issues.create({ ...request2, type });
+    } catch (error62) {
+      if (!UnprocessableSchema.safeParse(error62).success) throw error62;
+      return this.octokit.rest.issues.create(request2);
+    }
   }
   /**
    * GitHub lists a new project item a few seconds after adding it, so a read
@@ -50289,7 +50322,7 @@ var JiraTaskTracker = class {
     return { id, title, childIssues };
   }
   async createTicket(input2) {
-    const issuetype = await this.resolveIssueType("Story");
+    const issuetype = await this.resolveTicketIssueType(input2);
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input2.body),
       input2.metadata ?? {}
@@ -50320,6 +50353,15 @@ var JiraTaskTracker = class {
   }
   async getTicketStatus(id) {
     return (await this.getTicket(id)).status;
+  }
+  async getTicketFormatSignals(id) {
+    const issue2 = await this.client.request("GET", `/issue/${id}`, void 0, {
+      fields: "issuetype,description"
+    });
+    return {
+      issueType: issue2.fields.issuetype?.name ?? "unknown",
+      metadata: this.parseMetadata(issue2)
+    };
   }
   async linkTicketToEpic(ticketId2, epicId) {
     const issue2 = await this.client.request("GET", `/issue/${ticketId2}`, void 0, {
@@ -50879,6 +50921,17 @@ var JiraTaskTracker = class {
   }
   isMetadataNode(node3) {
     return node3.type === "expand" && node3.attrs?.["title"] === metadataExpandTitle;
+  }
+  /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+  async resolveTicketIssueType(input2) {
+    if (input2.kind !== "bug") return this.resolveIssueType("Story");
+    if (input2.kindInferred === true) {
+      const available = await this.availableIssueTypes();
+      if (!available.some((type) => type.toLowerCase() === "bug")) {
+        return this.resolveIssueType("Story");
+      }
+    }
+    return this.resolveIssueType("Bug");
   }
   async resolveIssueType(name) {
     const available = await this.availableIssueTypes();
@@ -52087,7 +52140,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.36.0";
+var appVersion = false ? devAppVersion : "3.37.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -53878,6 +53931,11 @@ Fix each section listed above, then retry. Run \`flight-rules doc ${result.forma
   }
 };
 var bodyValidationGuard = new StandardsBodyValidationGuard();
+
+// src/operations/tracker-entity-errors.ts
+var TicketKindConflictError = class extends Error {
+  name = "TicketKindConflictError";
+};
 
 // src/tasks/portable-context/portable-context.ts
 var tokenStart = String.raw`(?:^|(?<=[\s(\[<{"'\x60=,:;|]))`;
@@ -56323,6 +56381,7 @@ var updateInitiativeInput = UpdateInitiativeInputSchema.extend({
 var createTicketInput = external_exports.object({
   ...CreateTicketInputSchema.shape,
   labels: labelsSchema,
+  kindInferred: external_exports.never().optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false)
 }).strict();
@@ -56568,10 +56627,46 @@ var DefaultTrackerEntityOperations = class {
       };
     }
   }
+  /** A malformed block yields undefined because body validation reports it separately. */
+  llmContextKind(body) {
+    try {
+      return new BodyMetadataService().parse(body).kind;
+    } catch {
+      return void 0;
+    }
+  }
   async createTicket(input2) {
     this.assertPortable(input2.body, input2.allowLocalPaths);
-    this.assertBodyFormat(input2.body, input2.skipBodyValidation, this.ticketBodyFormat(input2.body, input2.metadata));
-    const fields2 = CreateTicketInputSchema.parse(input2);
+    const blockKind = this.llmContextKind(input2.body);
+    if (input2.kind !== void 0 && input2.metadata?.kind !== void 0 && input2.metadata.kind !== input2.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input2.kind}" conflicts with metadata.kind "${input2.metadata.kind}"`
+      );
+    }
+    if (input2.kind !== void 0 && blockKind !== void 0 && blockKind !== input2.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input2.kind}" conflicts with the body's LLM Context kind "${blockKind}"`
+      );
+    }
+    if (input2.metadata?.kind !== void 0 && blockKind !== void 0 && input2.metadata.kind !== blockKind) {
+      throw new TicketKindConflictError(
+        `metadata.kind "${input2.metadata.kind}" conflicts with the body's LLM Context kind "${blockKind}"`
+      );
+    }
+    const headingKind = bodyFormatDetector.detect({ body: input2.body, metadata: {} }) === "bug-report" ? "bug" : void 0;
+    const kind = input2.kind ?? input2.metadata?.kind ?? blockKind ?? headingKind;
+    const metadata = kind === void 0 ? input2.metadata : { ...input2.metadata, kind };
+    this.assertBodyFormat(
+      input2.body,
+      input2.skipBodyValidation,
+      this.ticketBodyFormat({ body: input2.body, metadata: metadata ?? {} })
+    );
+    const fields2 = CreateTicketInputSchema.parse({
+      ...input2,
+      ...kind === void 0 ? {} : { kind },
+      ...kind !== void 0 && input2.kind === void 0 ? { kindInferred: true } : {},
+      ...metadata === void 0 ? {} : { metadata }
+    });
     try {
       return await this.props.getTracker().createTicket(fields2);
     } catch (error62) {
@@ -56584,7 +56679,19 @@ var DefaultTrackerEntityOperations = class {
     }
   }
   async editTicket(id, input2) {
-    this.assertBodyFormat(input2.body, input2.skipBodyValidation, this.ticketBodyFormat(input2.body));
+    if (!input2.skipBodyValidation) {
+      const stored = await this.props.getTracker().getTicketFormatSignals(id);
+      const isBug = stored.issueType.toLowerCase() === "bug";
+      this.assertBodyFormat(
+        input2.body,
+        false,
+        this.ticketBodyFormat({
+          body: input2.body,
+          metadata: stored.metadata,
+          ...isBug ? { issueType: stored.issueType } : {}
+        })
+      );
+    }
     const specs = input2.attach;
     const safeSpecs = specs.map((spec) => {
       const parsed = AttachmentSpecSchema.parse(spec);
@@ -56761,9 +56868,12 @@ var DefaultTrackerEntityOperations = class {
       }
     };
   }
-  /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
-  ticketBodyFormat(body, metadata = {}) {
-    return bodyFormatDetector.detect({ body, metadata });
+  /**
+   * Epics and initiatives are layered bodies; a ticket's format follows its metadata kind,
+   * then a Bug issue type, then a leading `## Symptom`.
+   */
+  ticketBodyFormat(signals) {
+    return bodyFormatDetector.detect(signals);
   }
   assertBodyFormat(body, skipBodyValidation = false, format = "layered-body") {
     bodyValidationGuard.assertValid(body, { format, skipBodyValidation });
@@ -60040,7 +60150,12 @@ function createTicketCommand(getTracker, registry2) {
       })
     )
   });
-  ticket.command("create").exitOverride().requiredOption("--title <title>", "ticket title").option("--body <body>", "ticket body (or use --body-file)").option("--body-file <path>", "read the ticket body from a file").option("--epic-id <id>", "parent epic id; omit to create a standalone ticket").option("--labels <labels>", "comma-separated labels").option("--assignee <user>", "assignee login").option(
+  ticket.command("create").exitOverride().requiredOption("--title <title>", "ticket title").option("--body <body>", "ticket body (or use --body-file)").option("--body-file <path>", "read the ticket body from a file").option("--epic-id <id>", "parent epic id; omit to create a standalone ticket").option("--labels <labels>", "comma-separated labels").option("--assignee <user>", "assignee login").addOption(
+    new Option(
+      "--kind <kind>",
+      "ticket kind: bug creates a Bug-typed ticket validated as a bug report (see docs/bug-report-format.md); story is the layered-body default"
+    ).choices(["bug", "story"])
+  ).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -60056,6 +60171,7 @@ function createTicketCommand(getTracker, registry2) {
         labels: opts.labels !== void 0 ? opts.labels.split(",") : [],
         ...opts.epicId !== void 0 ? { epicId: opts.epicId } : {},
         ...opts.assignee !== void 0 ? { assignee: opts.assignee } : {},
+        ...opts.kind !== void 0 ? { kind: opts.kind } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
       },
