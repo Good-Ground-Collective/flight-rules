@@ -17,6 +17,7 @@ const propsSchema = z.strictObject({
 });
 
 const warningSchema = z.object({ warning: z.string() });
+const ticketWarningSchema = z.object({ ticketWarning: z.string() });
 
 type CreateOptions = {
   type: string;
@@ -61,7 +62,7 @@ export class CommanderPrCommand implements PrCommandAdapter {
       .requiredOption("--base <base>", "base branch to merge into")
       .requiredOption("--head <head>", "head branch to merge from")
       .option("--ots <markdown>", 'the "OTS Materials" block (raw markdown/JSON)')
-      .option("--ticket-id <id>", "tracker ticket id")
+      .option("--ticket-id <id>", "tracker ticket id; the ticket moves to in review once the PR opens")
       .option("--ticket-url <url>", "tracker ticket url")
       .option("--closes <issue>", "issue the PR closes on merge, as <number>, #<number> or <owner>/<repo>#<number> (repeatable)", collect, [])
       .option("--reviewer <reviewer>", "reviewer to request (repeatable)", collect, [])
@@ -151,8 +152,9 @@ export class CommanderPrCommand implements PrCommandAdapter {
     pr.command("merge")
       .exitOverride()
       .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))
-      .action(async (number: number, _opts: unknown, command: Command) => {
-        await this.invokeAndPrint("pr-merge", { number }, command);
+      .option("--ticket-id <id>", "tracker ticket to move to verification or done once the PR merges")
+      .action(async (number: number, opts: { ticketId?: string }, command: Command) => {
+        await this.invokeAndPrint("pr-merge", { number, ...(opts.ticketId === undefined ? {} : { ticketId: opts.ticketId }) }, command);
       });
 
     return pr;
@@ -177,6 +179,8 @@ export class CommanderPrCommand implements PrCommandAdapter {
     process.stdout.write(`${JSON.stringify(envelope.data)}\n`);
     const warning = warningSchema.safeParse(envelope.data);
     if (warning.success) process.stderr.write(`warning: ${warning.data.warning}\n`);
+    const ticketWarning = ticketWarningSchema.safeParse(envelope.data);
+    if (ticketWarning.success) process.stderr.write(`warning: ${ticketWarning.data.ticketWarning}\n`);
     if (envelope.status === "partial") {
       throw new OperationCliError({
         operationId: id,

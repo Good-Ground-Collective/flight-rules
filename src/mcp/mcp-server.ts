@@ -15,6 +15,7 @@ import {
 import { ReviewOperationsLaunchPropsSchema } from "../operations/review-operations.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 import { DefaultPrOperations } from "../operations/pr-operations.js";
+import { TrackerTicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 import { DefaultFlightRules } from "../flight-rules/flight-rules.js";
 import { configScopes } from "../shared/config-store.js";
 import {
@@ -277,7 +278,11 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
         getConfig: () => core.config(),
         cwd,
       }).operations(),
-      ...new DefaultPrOperations({ cwd, getHost: () => core.prHost() }).operations(),
+      ...new DefaultPrOperations({
+        cwd,
+        getHost: () => core.prHost(),
+        getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(core.tracker(), core.config()),
+      }).operations(),
       ...core
         .gitConfigOperations({ scopes: this.props.allowedConfigScopes, roots: [cwd] })
         .operations(),

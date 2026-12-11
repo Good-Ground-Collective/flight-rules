@@ -35,7 +35,7 @@ const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === "function").optional(),
   getConfig: z
-    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">>(
+    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>(
       (value) => typeof value === "function",
     )
     .optional(),
@@ -332,7 +332,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       input.scope === "epic"
         ? await this.loadEpicScope(tracker, input.id)
         : await this.loadInitiativeScope(tracker, input.id);
-    const plan = new DependencyPlannerService().plan(
+    const plan = new DependencyPlannerService(this.statusNames()).plan(
       scoped.tickets.map((ticket) => ({
         id: ticket.id,
         status: ticket.status,
@@ -396,7 +396,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
   }) {
     const tracker = this.props.getTracker();
     const tickets = input.epics.flatMap((epic) => epic.childIssues);
-    const plan = new DependencyPlannerService().plan(this.plannerTickets(tickets));
+    const plan = new DependencyPlannerService(this.statusNames()).plan(this.plannerTickets(tickets));
     const { inReviewStatus } = this.props.getConfig?.() ?? {};
     const service = new ReviewPlanService();
     const ids = service.inReviewTicketIds(plan, inReviewStatus);
@@ -427,6 +427,11 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       status: ticket.status,
       blockedBy: ticket.blockedBy,
     }));
+  }
+
+  private statusNames(): { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined; verificationStatus?: string | undefined; doneStatus?: string | undefined } {
+    const { inProgressStatus, inReviewStatus, verificationStatus, doneStatus } = this.props.getConfig?.() ?? {};
+    return { inProgressStatus, inReviewStatus, verificationStatus, doneStatus };
   }
 }
 

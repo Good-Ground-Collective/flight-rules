@@ -7,6 +7,7 @@ import { RegistryCommandOperationClient } from "../../../operations/command-oper
 import { DefaultTrackerEntityOperations } from "../../../operations/tracker-entity-operations.js";
 import {
   LaunchOperationAccessPolicy,
+  OperationCliError,
   type OperationRegistry,
 } from "../../../operations/operation-registry.js";
 
@@ -177,6 +178,27 @@ export function createTicketCommand(
     .action(async (id: string, opts: { to: string }) => {
       const result = await operations.invoke("ticket-status", { id, status: opts.to }, z.unknown());
       process.stdout.write(JSON.stringify(result) + "\n");
+    });
+
+  ticket
+    .command("advance")
+    .exitOverride()
+    .argument("<id>", "ticket id to move forward")
+    .addOption(
+      new Option("--event <event>", "lifecycle event that happened")
+        .choices(["started", "pr-opened", "merged"])
+        .makeOptionMandatory(),
+    )
+    .action(async (id: string, opts: { event: string }) => {
+      try {
+        const result = await operations.invoke("ticket-advance", { id, event: opts.event }, z.unknown());
+        process.stdout.write(JSON.stringify(result) + "\n");
+      } catch (error) {
+        if (error instanceof OperationCliError && error.partialData !== undefined) {
+          process.stdout.write(JSON.stringify(error.partialData) + "\n");
+        }
+        throw error;
+      }
     });
 
   ticket

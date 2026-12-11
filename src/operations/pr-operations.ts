@@ -8,6 +8,8 @@ import { MergePolicyEvaluator } from "../pr/merge-policy/merge-policy-evaluator.
 import { MergeDecisionSchema, MergePolicySchema, type MergeDecision, type MergePolicy } from "../pr/merge-policy/merge-policy.schema.js";
 import { RepositoryMergePolicySource, type LoadedMergePolicy, type MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
+import { TrackerTicketLifecycleAdvancer, type TicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+import { TicketAdvanceResultSchema, type TicketAdvanceResult, type TicketLifecycleEvent } from "../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
 
@@ -17,6 +19,10 @@ const propsSchema = z.strictObject({
   getMergePolicySource: z
     .custom<(defaultBranch: string) => MergePolicySource>((value) => typeof value === "function")
     .optional(),
+  getAdvancer: z
+    .custom<() => TicketLifecycleAdvancer>((value) => typeof value === "function")
+    .optional()
+    .describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is."),
 });
 const createInput = z.strictObject({
   type: SemanticTypeSchema,
@@ -94,7 +100,8 @@ const pullRequestThreadsSchema = z.strictObject({
   }),
   threads: z.array(reviewThreadSchema),
 });
-const mergeInput = z.strictObject({ number: z.number().int().positive() });
+const mergeStatusInput = z.strictObject({ number: z.number().int().positive() });
+const mergeInput = mergeStatusInput.extend({ ticketId: z.string().min(1).optional() });
 const mergePolicySummarySchema = z.strictObject({
   mode: z.enum(["never", "when-ready"]),
   method: z.enum(["squash", "merge", "rebase"]),
@@ -111,8 +118,15 @@ const mergeResultSchema = mergeStatusSchema.extend({
     .enum(["merged", "queued", "auto-merge-enabled"])
     .nullable()
     .describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged."),
+  ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move, present when a ticket id was given and the PR merged."),
+  ticketWarning: z.string().optional().describe("Set when the PR merged but the linked ticket did not move."),
 });
-const createdSchema = z.object({ number: z.number().int().positive(), url: z.string().url() });
+const createdSchema = z.object({
+  number: z.number().int().positive(),
+  url: z.string().url(),
+  ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move to in review, present when a ticket id was given."),
+  warning: z.string().optional(),
+});
 const commentResultSchema = z.object({ url: z.string() });
 const openPullRequestSchema = z.object({
   ticket: z.string(),
@@ -147,6 +161,7 @@ export class DefaultPrOperations implements PrOperations {
   private readonly getHost: () => PullRequestHost;
   private readonly getMergePolicySource: (defaultBranch: string) => MergePolicySource;
   private readonly evaluator = new MergePolicyEvaluator();
+  private readonly getAdvancer: (() => TicketLifecycleAdvancer) | undefined;
 
   constructor(props: z.input<typeof propsSchema>) {
     const parsed = propsSchema.parse(props);
@@ -156,6 +171,7 @@ export class DefaultPrOperations implements PrOperations {
     this.launchDevice = launchStat.dev;
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
+    this.getAdvancer = parsed.getAdvancer;
     this.getMergePolicySource =
       parsed.getMergePolicySource ??
       ((defaultBranch) => new RepositoryMergePolicySource({ cwd: this.cwd, defaultBranch }));
@@ -181,7 +197,15 @@ export class DefaultPrOperations implements PrOperations {
           labels: input.label,
         });
         this.validateAttachments(input.attach);
-        return this.getHost().createPullRequest(template, { attach: input.attach });
+        const created = await this.getHost().createPullRequest(template, { attach: input.attach });
+        if (input.ticketId === undefined) return created;
+        const ticket = await this.advanceTicket(input.ticketId, "pr-opened");
+        if (ticket === undefined) return created;
+        return {
+          ...created,
+          ticket,
+          ...(ticket.outcome === "failed" ? { warning: `PR opened but ticket ${input.ticketId} did not move to in review: ${ticket.reason ?? "unknown error"}` } : {}),
+        };
       }),
       this.descriptor("pr-comment", "Post a comment on a pull request.", effects, ["pr", "comment"], commentInput, commentResultSchema, (input) => {
         this.validateAttachments(input.attach);
@@ -210,7 +234,7 @@ export class DefaultPrOperations implements PrOperations {
         }
         return result;
       }),
-      this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeInput, mergeStatusSchema, async (input) => {
+      this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeStatusInput, mergeStatusSchema, async (input) => {
         const { decision, ...status } = await this.evaluate(input.number, false);
         return { number: input.number, decision, ...status };
       }),
@@ -233,9 +257,26 @@ export class DefaultPrOperations implements PrOperations {
           expectedHeadOid: decision.headSha,
           deleteBranch: decision.deleteBranch,
         });
-        return { ...base, result };
+        if (result !== "merged" || input.ticketId === undefined) return { ...base, result };
+        const ticket = await this.advanceTicket(input.ticketId, "merged");
+        if (ticket === undefined) return { ...base, result };
+        return {
+          ...base,
+          result,
+          ticket,
+          ...(ticket.outcome === "failed" ? { ticketWarning: `PR merged but ticket ${input.ticketId} did not move: ${ticket.reason ?? "unknown error"}` } : {}),
+        };
       }),
     ];
+  }
+
+  private async advanceTicket(id: string, event: TicketLifecycleEvent): Promise<TicketAdvanceResult | undefined> {
+    if (this.getAdvancer === undefined) return undefined;
+    try {
+      return await this.getAdvancer().advance(id, event);
+    } catch (error) {
+      return TrackerTicketLifecycleAdvancer.failed(id, event, error);
+    }
   }
 
   private async evaluate(
