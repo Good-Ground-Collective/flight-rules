@@ -48,11 +48,47 @@ If the caller supplies the requested evidence or decision before remediation sta
 If triage accepts fixes, start one separate `VerifiedImplementationLoop` run with a new run ID linked to the original run and review snapshot. Preserve the ticket, checkout and base. This follow-up pass is authorized by the calling workflow; it does not reopen or reset the initial implementation history. Its fixed `criteria` list is:
 
 1. Every original acceptance criterion (or Fixed When item), verbatim and in its original order.
-2. One criterion per accepted finding, in triage order, formatted `[review:<id>] <criterion>`.
+2. The gate criteria, one `[gate:<name>] <command> introduces no new failures versus
+   origin/<base> at <sha>` per gate, in the order the gates were resolved.
+3. One criterion per accepted finding, in triage order, formatted `[review:<id>]
+   <criterion>`.
+
+A caller that adds other prefixed criteria, such as `[check:<name>]`, adds them the way
+this list adds `[review:<id>]`. `[check:<name>]` means the check must pass;
+`[gate:<name>]` means only that the gate is no worse than its base. Both can be present.
+
+**Gates.** The resolution rule is in the `execute-work` skill, step 5, "Repository gates";
+follow it as written. `execute-work`'s pass reuses the gates it resolved for its initial
+run, unchanged. A caller with no initial run resolves them once, before its first attempt,
+for the packages that hold the PR's changed paths (`gh pr diff <number> --name-only`), so
+they never depend on reading the ticket. A PR whose ticket cannot be read still gets
+gates, after zero original criteria. The gates' base is the PR's base branch,
+`origin/<base>` from `gh pr view <number> --json baseRefName --jq .baseRefName`, and not
+the run's fixed base. When `git rev-parse origin/<base>` cannot find it, fetch it as the
+Base bullet of that rule says.
+
+Gates alone never start a pass: with no accepted fixes there is no pass. The implementer's
+brief carries the gates and the PR's changed paths, so a failure in a path the PR changed
+may be the PR's own: the implementer fixes it when the PR's change caused it and leaves it
+when not. The verifier judges gates by the rule in its own instructions.
 
 Keep the mapping to the original comments, their resolution conditions and triage evidence in the implementation brief. Pass accepted fixes and the full original ticket to the implementer. Record ignored findings separately; do not turn them into implementation tasks. The verifier receives only the complete ordered criteria and union of changed paths, with a fresh context every time. Each review criterion must contain the relevant behavior, source location and sufficient verification condition so it stands on its own without the implementer's claims.
 
-Use the same implementation/verifier alternation, independent evidence requirements and failure handling as the initial implement/verify loop the calling skill defines. Dispatch implementers with `mode: implement` and the verifier with `mode: verify`; the report shapes are `ImplementationReportSchema` and `VerificationReportSchema`. A caller with no initial loop uses these modes directly. When refreshing the ticket contract, compare only its original criteria to the original ticket snapshot; keep the accepted review criteria fixed and appended for dispatch. A successful follow-up returns to publishing below, not to the calling skill's PR-creation path. Attempts 1 and 2 use `code-implementation`; attempt 3 uses `code-implementation-escalated` only after two verifier FAILs. The verifier checks **all original criteria and every accepted review criterion on every attempt**. All must PASS before committing or pushing. Preserve each FAIL verbatim on retry, including failed review criteria. UNVERIFIABLE, open questions, malformed output and unavailable workers stop the pass. Maximum three remediation attempts; never start another automatic pass to evade the cap. If triage accepts no fixes, skip implementation and retain the original verification plus triage evidence.
+Use the same implementation/verifier alternation, independent evidence requirements and
+failure handling as the initial implement/verify loop the calling skill defines. Dispatch
+implementers with `mode: implement` and the verifier with `mode: verify`; the report
+shapes are `ImplementationReportSchema` and `VerificationReportSchema`. A caller with no
+initial loop uses these modes directly. When refreshing the ticket contract, compare only
+its original criteria to the original ticket snapshot; keep the accepted review criteria
+fixed and appended for dispatch. A successful follow-up returns to publishing below, not
+to the calling skill's PR-creation path. Attempts 1 and 2 use `code-implementation`;
+attempt 3 uses `code-implementation-escalated` only after two verifier FAILs. The verifier
+checks **all original criteria, every gate criterion and every accepted review criterion
+on every attempt**. All must PASS before committing or pushing. Preserve each FAIL
+verbatim on retry, including failed review criteria. UNVERIFIABLE, open questions,
+malformed output and unavailable workers stop the pass. Maximum three remediation
+attempts; never start another automatic pass to evade the cap. If triage accepts no fixes,
+skip implementation and retain the original verification plus triage evidence.
 
 ## 3. Publish verified changes and respond to others
 
