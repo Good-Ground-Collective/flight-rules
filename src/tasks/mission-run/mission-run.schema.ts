@@ -2,20 +2,32 @@ import { z } from 'zod'
 import { MissionIdSchema, MissionScopeSchema } from '../../hooks/mission-marker/mission-marker.schema.js'
 import { MissionGoAheadSchema, MissionSettledItemSchema, missionSettledLimit } from '../mission-status/mission-status.schema.js'
 
-/** One started mission's state in one checkout: the go-ahead it was given and the items it settled. */
-export const MissionRunSchema = z.object({
-  v: z.literal(1),
-  repositoryRoot: z.string().min(1),
+const runFields = {
   scope: MissionScopeSchema,
   id: MissionIdSchema,
   goAhead: MissionGoAheadSchema,
   settled: z.array(MissionSettledItemSchema).max(missionSettledLimit),
+}
+
+/** One started mission's state: the go-ahead it was given and the items it settled, keyed by the tracker work it carries. */
+export const MissionRunSchema = z.object({
+  v: z.literal(2),
+  trackerIdentity: z.string().min(1).describe('The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased.'),
+  ...runFields,
 })
 export type MissionRun = z.infer<typeof MissionRunSchema>
 
-/** What identifies a run: the checkout it started in and its scope. */
+/** A run stored before missions were keyed by tracker: it belongs to the checkout it started in. */
+export const LegacyMissionRunSchema = z.object({
+  v: z.literal(1),
+  repositoryRoot: z.string().min(1),
+  ...runFields,
+})
+export type LegacyMissionRun = z.infer<typeof LegacyMissionRunSchema>
+
+/** What identifies a run: the tracker, the scope and the id. */
 export interface MissionRunKey {
-  repositoryRoot: string
+  trackerIdentity: string
   scope: MissionRun['scope']
   id: string
 }

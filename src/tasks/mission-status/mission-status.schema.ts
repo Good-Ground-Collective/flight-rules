@@ -53,7 +53,11 @@ export const missionSettleReasonLength = 500
 export const MissionGoAheadSchema = z.object({
   givenAt: z.string().min(1).max(64).describe('When `mission start` recorded the go-ahead, as an ISO 8601 UTC time.'),
   trustedLogins: z.array(z.string().min(1).max(100)).max(missionTrustedLoginLimit).describe('Review logins whose threads remediation may fix.'),
-  baseBranch: z.string().min(1).max(256).nullable().describe('The branch every ticket branches from; null when none was given.'),
+  baseBranch: z.string().min(1).max(256).nullable().describe('The branch every repository branches from unless `bases` names its own; null when none was given.'),
+  bases: z
+    .record(z.string().min(1).max(256), z.string().min(1).max(256))
+    .default({})
+    .describe('The branch to start from in each repository, keyed by `owner/repo`; a repository not listed uses `baseBranch`, or its default branch when that is null.'),
   subset: z
     .array(TicketIdSchema)
     .min(1)

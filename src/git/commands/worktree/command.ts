@@ -27,6 +27,10 @@ const WorktreeCommandLocalPropsSchema = z.object({
   now: z.custom<() => Date>((value) => typeof value === "function").default(() => () => new Date()),
   env: z.record(z.string(), z.string().optional()).default(() => process.env),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  trackerIdentity: z
+    .custom<() => string>((value) => typeof value === "function")
+    .optional()
+    .describe("The tracker the swept mission reads; a mission's live lease is matched on it, and when it cannot be resolved a live lease for the same scope and id under any tracker keeps the worktrees."),
   getAdvancer: z
     .custom<() => TicketLifecycleAdvancer>((value) => typeof value === "function")
     .optional()
@@ -101,8 +105,22 @@ export function createWorktreeCommand(
     if (!parsed.success || extra.length > 0) throw new WorktreeMissionError(values);
     return parsed.data;
   };
-  const sweeperIn = (main: string): RegistryWorktreeSweeper =>
-    new RegistryWorktreeSweeper({ repositoryRoot: main, registry: registryIn(main), occupiedDirectories: [local.cwd()] });
+  const trackerIdentity = (): string | undefined => {
+    try {
+      return local.trackerIdentity?.();
+    } catch {
+      return undefined;
+    }
+  };
+  const sweeperIn = (main: string): RegistryWorktreeSweeper => {
+    const identity = trackerIdentity();
+    return new RegistryWorktreeSweeper({
+      repositoryRoot: main,
+      registry: registryIn(main),
+      occupiedDirectories: [local.cwd()],
+      ...(identity === undefined ? {} : { trackerIdentity: identity }),
+    });
+  };
 
   worktree
     .command("add")

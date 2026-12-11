@@ -308,3 +308,21 @@ describe("cloneLocator", () => {
     expect(await locator.locate("acme/gadget")).toMatchObject({ status: "found", paths: [mapped] });
   });
 });
+
+describe("trackerIdentity", () => {
+  it("names a GitHub tracker by its lowercased repository", () => {
+    writeConfig("github", "Acme/Proj");
+    expect(createFlightRules({ cwd, env: {} }).trackerIdentity()).toBe("github:acme/proj");
+  });
+
+  it("names a Jira tracker by its lowercased host, with the environment overriding the config and a full URL reduced to the host", () => {
+    writeConfig("jira");
+    expect(createFlightRules({ cwd, env: {} }).trackerIdentity()).toBe("jira:acme.atlassian.net");
+    expect(createFlightRules({ cwd, env: { JIRA_HOST: "https://Other.Atlassian.NET/" } }).trackerIdentity()).toBe("jira:other.atlassian.net");
+  });
+
+  it("follows an overridden tracker", () => {
+    writeConfig("github", "acme/proj");
+    expect(createFlightRules({ cwd, env: {} }).trackerIdentity("jira")).toBe("jira:acme.atlassian.net");
+  });
+});

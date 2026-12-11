@@ -3,8 +3,10 @@ import { z } from "zod";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionCommandDetector, type MissionCommand } from "./mission-command-detector.js";
 import { MissionMarkerStore } from "./mission-marker-store.js";
+import type { MissionMarker } from "./mission-marker.schema.js";
 import { GitRepositoryRootFinder } from "./repository-root-finder.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
+import { LaunchTrackerIdentity } from "./launch-tracker-identity.js";
 import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
 
@@ -40,19 +42,22 @@ const exitCodeInText = /exit(?:ed with)? code:?\s*(-?\d+)/i;
 const MissionMarkerHookPropsSchema = z.object({
   store: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
-  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  trackerIdentity: z
+    .custom<(launchDir: string) => string | undefined>((value) => typeof value === "function")
+    .default(() => (launchDir: string) => new LaunchTrackerIdentity().resolve(launchDir)),
 });
 export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema>;
 
 /**
- * PostToolUse handler that arms and disarms a session's mission marker; on
- * stop it also removes the run stored for the marker's checkout and scope and
- * releases the scope lease the session holds. A
- * stop that names another scope, or runs in another checkout, leaves the
- * session's marker and run alone. It
- * acts only on a successful `flight-rules mission start` or `mission stop`
+ * PostToolUse handler that arms and disarms a session's mission marker, from
+ * inside a repository or outside one; the marker records the directory the
+ * mission was launched from and the tracker it reads. On stop it also removes
+ * the run stored for the marker's tracker and scope and releases the scope lease
+ * the session holds. A stop that names another scope, or runs against another
+ * tracker, leaves the session's marker and run alone. It acts only on a successful `flight-rules mission start` or `mission stop`
  * run by the session itself; a sub-agent, any other command, a failed one or
  * a malformed payload changes nothing. It never throws.
  */
@@ -62,6 +67,7 @@ export class MissionMarkerHook {
   private readonly runs: MissionRunStore;
   private readonly leases: RepositoryLeaseStore;
   private readonly holders: SessionLeaseHolders;
+  private readonly trackerIdentity: (launchDir: string) => string | undefined;
   private readonly detector = new MissionCommandDetector();
 
   constructor(props: MissionMarkerHookProps = {}) {
@@ -71,6 +77,7 @@ export class MissionMarkerHook {
     this.runs = parsed.runs;
     this.leases = parsed.leases;
     this.holders = parsed.holders;
+    this.trackerIdentity = parsed.trackerIdentity;
   }
 
   handle(harness: SubagentHarness, payload: unknown): void {
@@ -97,33 +104,67 @@ export class MissionMarkerHook {
   }
 
   private applyCommand(harness: SubagentHarness, sessionId: string, cwd: string | undefined, command: MissionCommand): void {
-    const repositoryRoot = cwd === undefined || !isAbsolute(cwd) ? undefined : this.repositoryRoots.findMain(cwd);
+    const launchDir = cwd === undefined || !isAbsolute(cwd) ? undefined : cwd;
 
     if (command.kind === "stop") {
-      const marker = this.store.read(harness, sessionId);
-      if (marker === undefined) return;
-      const target = command.target;
-      const otherMission = target !== undefined && (target.scope !== marker.scope || target.id !== marker.id || repositoryRoot !== marker.repositoryRoot);
-      if (otherMission) return;
-      this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
-      this.store.remove(harness, sessionId);
-      this.leases.release(marker.repositoryRoot, { kind: "scope", scope: marker.scope, id: marker.id }, this.holders.forSession(harness, sessionId));
+      this.applyStop(harness, sessionId, launchDir, command);
       return;
     }
+    if (launchDir === undefined) return;
 
-    if (repositoryRoot === undefined) return;
-
+    const repositoryRoot = this.repositoryRoots.findMain(launchDir);
+    const trackerIdentity = this.trackerIdentity(launchDir);
     this.store.write({
       v: 1,
       harness,
       sessionId,
       scope: command.scope,
       id: command.id,
-      repositoryRoot,
+      launchDir,
+      ...(repositoryRoot === undefined ? {} : { repositoryRoot }),
+      ...(trackerIdentity === undefined ? {} : { trackerIdentity }),
       startedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       consecutiveBlocks: 0,
       lastFingerprint: null,
     });
+  }
+
+  private applyStop(
+    harness: SubagentHarness,
+    sessionId: string,
+    launchDir: string | undefined,
+    command: Extract<MissionCommand, { kind: "stop" }>,
+  ): void {
+    const marker = this.store.read(harness, sessionId);
+    if (marker === undefined) return;
+
+    const target = command.target;
+    const here = launchDir === undefined ? undefined : this.trackerIdentity(launchDir);
+    const trackerIdentity = marker.trackerIdentity ?? this.markerDirectoryIdentity(marker);
+    const otherTracker = trackerIdentity !== undefined && here !== undefined && here !== trackerIdentity;
+    if (
+      target !== undefined &&
+      (target.scope !== marker.scope || target.id !== marker.id || otherTracker)
+    )
+      return;
+
+    if (trackerIdentity !== undefined) {
+      this.runs.remove(
+        { trackerIdentity, scope: marker.scope, id: marker.id },
+        marker.repositoryRoot,
+      );
+      this.leases.release(
+        marker.repositoryRoot ?? marker.launchDir,
+        { kind: "scope", trackerIdentity, scope: marker.scope, id: marker.id },
+        this.holders.forSession(harness, sessionId),
+      );
+    }
+    this.store.remove(harness, sessionId);
+  }
+
+  private markerDirectoryIdentity(marker: MissionMarker): string | undefined {
+    const directory = marker.launchDir ?? marker.repositoryRoot;
+    return directory === undefined ? undefined : this.trackerIdentity(directory);
   }
 
   private failed(response: unknown): boolean {
