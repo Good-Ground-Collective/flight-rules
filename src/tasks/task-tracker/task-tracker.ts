@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
 
 export const entitySizes = ["ticket", "epic", "initiative"] as const;
 export type EntitySize = (typeof entitySizes)[number];
@@ -19,6 +20,12 @@ export const EntityMetadataSchema = z
     kind: z.enum(["bug", "story"]).optional(),
     /** Why a blocked-by edge leaves this ticket's epic, keyed by blocker id (docs/epic-boundaries.md). */
     crossEpicReasons: z.record(z.string(), z.string()).optional(),
+    repository: z
+      .unknown()
+      .describe(
+        "Repository (`owner/repo`) the ticket's work belongs in; accepted as any value so a malformed stored value never fails a read; validated on write and narrowed on read by StoredRepositorySchema.",
+      )
+      .optional(),
   })
   .passthrough();
 
@@ -65,6 +72,7 @@ export const TicketSchema = z.object({
   issueType: z.string().default("unknown"),
   blockedBy: z.array(z.string()).default([]),
   blocking: z.array(z.string()).default([]),
+  repository: z.string().nullable().default(null),
   metadata: EntityMetadataSchema.default({}),
   updatedAt: z.string(),
 });
@@ -98,6 +106,7 @@ export const CreateTicketInputSchema = z.object({
   labels: z.array(z.string()).default([]),
   assignee: z.string().optional(),
   metadata: EntityMetadataSchema.partial().optional(),
+  repository: RepositorySlugSchema.optional(),
   kind: z
     .enum(["bug", "story"])
     .optional()

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { z } from "zod";
+import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { JiraClient } from "./jira-client.js";
 import { ConfluenceClient } from "./confluence-client.js";
 import { ExtensionMimeTypeResolver, type MimeTypeResolver } from "../mime-types/mime-types.js";
@@ -208,7 +209,10 @@ export class JiraTaskTracker implements TaskTracker {
     const issuetype = await this.resolveTicketIssueType(input);
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input.body),
-      input.metadata ?? {},
+      {
+        ...input.metadata,
+        ...(input.repository !== undefined ? { repository: input.repository } : {}),
+      },
     );
 
     const created = await this.client.request<JiraCreatedIssue>("POST", "/issue", {
@@ -668,6 +672,7 @@ export class JiraTaskTracker implements TaskTracker {
       issue.fields.issuelinks ?? [],
       blocksLinkType,
     );
+    const metadata = this.parseMetadata(issue);
     return {
       id: issue.key,
       size: "ticket",
@@ -682,7 +687,8 @@ export class JiraTaskTracker implements TaskTracker {
       issueType: issue.fields.issuetype?.name ?? "unknown",
       blockedBy,
       blocking,
-      metadata: this.parseMetadata(issue),
+      repository: StoredRepositorySchema.parse(metadata.repository),
+      metadata,
       updatedAt: issue.fields.updated ?? "",
     };
   }

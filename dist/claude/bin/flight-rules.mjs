@@ -30835,6 +30835,9 @@ import { tmpdir } from "node:os";
 import { join as join2 } from "node:path";
 import { promisify as promisify2 } from "node:util";
 
+// src/git/repository/repository-slug.schema.ts
+var RepositorySlugSchema = external_exports.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'expected "owner/repo"').describe("Repository as owner/repo, e.g. acme/widget");
+
 // src/code-review/review-codec.ts
 import { createHash } from "node:crypto";
 
@@ -33424,7 +33427,7 @@ var ReviewerUsageLimitParser = class {
 
 // src/pr/pull-request-host/gh-pull-request-signals-reader.ts
 var GhPullRequestSignalsReaderPropsSchema = external_exports.object({
-  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   execFile: external_exports.custom((value) => typeof value === "function")
 });
 var pullRequestFragment = `fragment PullRequestSignals on PullRequest {
@@ -33728,7 +33731,7 @@ var ReviewerCheckMatcher = class {
 
 // src/pr/pull-request-host/gh-reviewer-run-rerunner.ts
 var GhReviewerRunRerunnerPropsSchema = external_exports.object({
-  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   execFile: external_exports.custom((value) => typeof value === "function")
 });
 var headChecksQuery = `query($owner: String!, $name: String!, $number: Int!) {
@@ -33829,7 +33832,7 @@ var GhReviewerRunRerunner = class {
 
 // src/pr/pull-request-host/gh-pull-request-host.ts
 var GhPullRequestHostPropsSchema = external_exports.object({
-  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.custom(
     (value) => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -34297,9 +34300,6 @@ import { dirname as dirname6 } from "node:path";
 // src/shared/config.ts
 import { existsSync as existsSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
 import { dirname as dirname2, isAbsolute, join as join3, resolve as resolve2 } from "node:path";
-
-// src/git/clone-locator/repository-slug.schema.ts
-var RepositorySlugSchema = external_exports.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "expected owner/repo").describe("Repository as owner/repo, e.g. acme/widget");
 
 // src/tasks/jira-task-tracker/jira-host.ts
 var JiraHostSchema = external_exports.string().transform((host) => host.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, ""));
@@ -35109,6 +35109,9 @@ var EnvLoader = class {
     return this.cachedEnv;
   }
 };
+
+// src/tasks/task-tracker/stored-repository.schema.ts
+var StoredRepositorySchema = RepositorySlugSchema.nullable().catch(null);
 
 // node_modules/universal-user-agent/index.js
 function getUserAgent() {
@@ -39175,7 +39178,10 @@ var EntityMetadataSchema = external_exports.object({
   /** Explicit body-format override read first by BodyFormatDetector (docs/bug-report-format.md). */
   kind: external_exports.enum(["bug", "story"]).optional(),
   /** Why a blocked-by edge leaves this ticket's epic, keyed by blocker id (docs/epic-boundaries.md). */
-  crossEpicReasons: external_exports.record(external_exports.string(), external_exports.string()).optional()
+  crossEpicReasons: external_exports.record(external_exports.string(), external_exports.string()).optional(),
+  repository: external_exports.unknown().describe(
+    "Repository (`owner/repo`) the ticket's work belongs in; accepted as any value so a malformed stored value never fails a read; validated on write and narrowed on read by StoredRepositorySchema."
+  ).optional()
 }).passthrough();
 var CommentSchema = external_exports.object({
   id: external_exports.string(),
@@ -39215,6 +39221,7 @@ var TicketSchema = external_exports.object({
   issueType: external_exports.string().default("unknown"),
   blockedBy: external_exports.array(external_exports.string()).default([]),
   blocking: external_exports.array(external_exports.string()).default([]),
+  repository: external_exports.string().nullable().default(null),
   metadata: EntityMetadataSchema.default({}),
   updatedAt: external_exports.string()
 });
@@ -39245,6 +39252,7 @@ var CreateTicketInputSchema = external_exports.object({
   labels: external_exports.array(external_exports.string()).default([]),
   assignee: external_exports.string().optional(),
   metadata: EntityMetadataSchema.partial().optional(),
+  repository: RepositorySlugSchema.optional(),
   kind: external_exports.enum(["bug", "story"]).optional().describe(
     "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."
   ),
@@ -39787,7 +39795,10 @@ var GitHubTaskTracker = class {
     return { id, title: snapshot.title, childIssues };
   }
   async createTicket(input2) {
-    const body = this.bodyMetadata.splice(input2.body, input2.metadata ?? {});
+    const body = this.bodyMetadata.splice(input2.body, {
+      ...input2.metadata,
+      ...input2.repository !== void 0 ? { repository: input2.repository } : {}
+    });
     const request2 = {
       owner: this.owner,
       repo: this.repo,
@@ -40423,6 +40434,7 @@ var GitHubTaskTracker = class {
       issueType: issue2.type?.name ?? "Issue",
       blockedBy,
       blocking,
+      repository: StoredRepositorySchema.parse(metadata.repository),
       metadata,
       updatedAt: issue2.updated_at
     };
@@ -50654,7 +50666,10 @@ var JiraTaskTracker = class {
     const issuetype = await this.resolveTicketIssueType(input2);
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input2.body),
-      input2.metadata ?? {}
+      {
+        ...input2.metadata,
+        ...input2.repository !== void 0 ? { repository: input2.repository } : {}
+      }
     );
     const created = await this.client.request("POST", "/issue", {
       fields: {
@@ -51038,6 +51053,7 @@ var JiraTaskTracker = class {
       issue2.fields.issuelinks ?? [],
       blocksLinkType
     );
+    const metadata = this.parseMetadata(issue2);
     return {
       id: issue2.key,
       size: "ticket",
@@ -51052,7 +51068,8 @@ var JiraTaskTracker = class {
       issueType: issue2.fields.issuetype?.name ?? "unknown",
       blockedBy,
       blocking,
-      metadata: this.parseMetadata(issue2),
+      repository: StoredRepositorySchema.parse(metadata.repository),
+      metadata,
       updatedAt: issue2.fields.updated ?? ""
     };
   }
@@ -52469,7 +52486,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.41.0";
+var appVersion = false ? devAppVersion : "3.43.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -54265,6 +54282,12 @@ var bodyValidationGuard = new StandardsBodyValidationGuard();
 var TicketKindConflictError = class extends Error {
   name = "TicketKindConflictError";
 };
+var TicketRepositoryConflictError = class extends Error {
+  name = "TicketRepositoryConflictError";
+};
+var TicketEditEmptyError = class extends Error {
+  name = "TicketEditEmptyError";
+};
 
 // src/tasks/portable-context/portable-context.ts
 var tokenStart = String.raw`(?:^|(?<=[\s(\[<{"'\x60=,:;|]))`;
@@ -54687,7 +54710,7 @@ var DependencyPlannerService = class {
     const maxWave = scheduled.reduce((max, t) => Math.max(max, waveOf.get(t.id) ?? 0), -1);
     const waves = Array.from(
       { length: maxWave + 1 },
-      (_, i) => scheduled.filter((t) => waveOf.get(t.id) === i)
+      (_, i) => scheduled.filter((t) => waveOf.get(t.id) === i).map((t) => ({ ...t, repository: t.repository ?? null }))
     );
     return { waves, cycles };
   }
@@ -54782,6 +54805,7 @@ var planTicket = external_exports.object({
   id: external_exports.string(),
   status: external_exports.string(),
   blockedBy: external_exports.array(external_exports.string()),
+  repository: external_exports.string().nullable(),
   epicId: external_exports.string().optional()
 });
 var dependencyPlan = external_exports.object({
@@ -55023,7 +55047,8 @@ var missionSettleReasonLength = 500;
 var MissionGoAheadSchema = external_exports.object({
   givenAt: external_exports.string().min(1).max(64).describe("When `mission start` recorded the go-ahead, as an ISO 8601 UTC time."),
   trustedLogins: external_exports.array(external_exports.string().min(1).max(100)).max(missionTrustedLoginLimit).describe("Review logins whose threads remediation may fix."),
-  baseBranch: external_exports.string().min(1).max(256).nullable().describe("The branch every ticket branches from; null when none was given."),
+  baseBranch: external_exports.string().min(1).max(256).nullable().describe("The branch every repository branches from unless `bases` names its own; null when none was given."),
+  bases: external_exports.record(external_exports.string().min(1).max(256), external_exports.string().min(1).max(256)).default({}).describe("The branch to start from in each repository, keyed by `owner/repo`; a repository not listed uses `baseBranch`, or its default branch when that is null."),
   subset: external_exports.array(TicketIdSchema).min(1).max(missionSubsetLimit).nullable().describe("The tickets the go-ahead covers; null means the whole scope.")
 });
 var MissionSettledItemSchema = external_exports.object({
@@ -55038,7 +55063,8 @@ var MissionItemSchema = external_exports.object({
     id: TicketIdSchema,
     title: external_exports.string().min(1).max(500),
     status: external_exports.enum(["todo", "in-progress", "in-review", "done"]).describe("Normalized across trackers."),
-    epicId: TicketIdSchema
+    epicId: TicketIdSchema,
+    repository: external_exports.string().nullable().describe("Repository (owner/repo) the ticket belongs in; null when unset or malformed.")
   }),
   wave: external_exports.number().int().min(0).max(missionWaveLimit).describe("Never negative: a done ticket is wave 0; a ticket in or behind a dependency cycle is one past the last planned wave."),
   action: MissionActionSchema,
@@ -55144,7 +55170,7 @@ var MissionClassifier = class {
       const pr = this.pickPullRequest(ticket.id, input2.prs, warnings);
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input: input2, inScope, isOpen, epicInFlight });
       return {
-        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId },
+        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
         action,
         pr: pr === null ? null : { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft, headSha: pr.headSha, baseRefName: pr.baseRefName },
@@ -55464,9 +55490,20 @@ var TrackerMissionStatusReader = class {
   }
 };
 
+// src/hooks/mission-marker/launch-tracker-identity.ts
+var LaunchTrackerIdentity = class {
+  resolve(launchDir) {
+    try {
+      return createFlightRules({ cwd: launchDir }).trackerIdentity();
+    } catch {
+      return void 0;
+    }
+  }
+};
+
 // src/tasks/mission-run/mission-run-store.ts
 import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
 import { join as join16 } from "node:path";
 
@@ -55492,6 +55529,11 @@ var FlightRulesHome = class {
   path(...parts) {
     return join14(this.root(), ...parts);
   }
+};
+
+// src/tasks/mission-run/mission-run-error.ts
+var MissionRunError = class extends Error {
+  name = "MissionRunError";
 };
 
 // src/hooks/subagent-status/subagent-status.ts
@@ -55964,7 +56006,9 @@ var MissionMarkerSchema = external_exports.looseObject({
   sessionId: external_exports.string().min(1),
   scope: MissionScopeSchema,
   id: MissionIdSchema,
-  repositoryRoot: external_exports.string().min(1),
+  repositoryRoot: external_exports.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
+  launchDir: external_exports.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
+  trackerIdentity: external_exports.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
   startedAt: external_exports.string(),
   consecutiveBlocks: external_exports.number().int().nonnegative(),
   lastFingerprint: external_exports.string().nullable()
@@ -55975,37 +56019,50 @@ var MissionMarkerPatchSchema = MissionMarkerSchema.pick({
 }).partial();
 
 // src/tasks/mission-run/mission-run.schema.ts
-var MissionRunSchema = external_exports.object({
-  v: external_exports.literal(1),
-  repositoryRoot: external_exports.string().min(1),
+var runFields = {
   scope: MissionScopeSchema,
   id: MissionIdSchema,
   goAhead: MissionGoAheadSchema,
   settled: external_exports.array(MissionSettledItemSchema).max(missionSettledLimit)
+};
+var MissionRunSchema = external_exports.object({
+  v: external_exports.literal(2),
+  trackerIdentity: external_exports.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
+  ...runFields
+});
+var LegacyMissionRunSchema = external_exports.object({
+  v: external_exports.literal(1),
+  repositoryRoot: external_exports.string().min(1),
+  ...runFields
 });
 
 // src/tasks/mission-run/mission-run-store.ts
 var MissionRunStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
   home: external_exports.string().default(() => homedir7()),
-  flightRulesHome: external_exports.instanceof(FlightRulesHome).optional()
+  flightRulesHome: external_exports.instanceof(FlightRulesHome).optional(),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => () => void 0)
 });
 var MissionRunStore = class {
   env;
   home;
   flightRulesHome;
+  trackerIdentity;
   constructor(props = {}) {
     const parsed = MissionRunStorePropsSchema.parse(props);
     this.env = parsed.env;
     this.home = parsed.home;
     this.flightRulesHome = parsed.flightRulesHome ?? new FlightRulesHome({ env: props.env, home: props.home });
+    this.trackerIdentity = parsed.trackerIdentity;
   }
   folder() {
     return this.flightRulesHome.path("missions", "runs");
   }
-  read(key) {
-    const run4 = this.readFile(this.pathFor(key)) ?? this.readFile(this.legacyPathFor(key));
-    return run4 !== void 0 && run4.repositoryRoot === key.repositoryRoot && run4.scope === key.scope && run4.id === key.id ? run4 : void 0;
+  /** `legacyRoot` is the main checkout the caller is in, where a run stored under the earlier key is looked for first. */
+  read(key, legacyRoot) {
+    const run4 = this.readFile(this.pathFor(key));
+    if (run4 !== void 0 && run4.trackerIdentity === key.trackerIdentity && run4.scope === key.scope && run4.id === key.id) return run4;
+    return this.adoptLegacy(key, legacyRoot);
   }
   write(run4) {
     const valid = MissionRunSchema.parse(run4);
@@ -56015,20 +56072,63 @@ var MissionRunStore = class {
     try {
       writeFileSync6(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
       renameSync2(temp, this.pathFor(valid));
-      rmSync2(this.legacyPathFor(valid), { force: true });
     } catch (error62) {
       rmSync2(temp, { force: true });
       throw error62;
     }
   }
-  remove(key) {
+  /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
+  remove(key, legacyRoot) {
     rmSync2(this.pathFor(key), { force: true });
-    rmSync2(this.legacyPathFor(key), { force: true });
+    if (legacyRoot === void 0) return;
+    for (const folder of this.folders()) rmSync2(join16(folder, this.legacyFileName(legacyRoot, key)), { force: true });
+  }
+  folders() {
+    return [this.folder(), this.legacyFolder()];
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
     const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join16(this.home, ".local", "state");
     return join16(base, "flight-rules", "missions", "runs");
+  }
+  adoptLegacy(key, legacyRoot) {
+    const matches = this.legacyMatches(key, legacyRoot);
+    const roots = [...new Set(matches.map((match2) => match2.run.repositoryRoot))];
+    if (roots.length > 1) {
+      throw new MissionRunError(
+        `${key.scope} ${key.id} has a stored go-ahead in more than one checkout (${roots.join(", ")}); stop it in the ones that are not wanted with \`flight-rules mission stop ${key.scope} ${key.id}\` run from that checkout`
+      );
+    }
+    const match = matches[0];
+    if (match === void 0) return void 0;
+    const { scope, id, goAhead, settled } = match.run;
+    const adopted = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled };
+    this.write(adopted);
+    for (const file2 of matches.map((entry) => entry.file)) rmSync2(file2, { force: true });
+    return adopted;
+  }
+  legacyMatches(key, legacyRoot) {
+    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join16(folder, this.legacyFileName(legacyRoot, key)));
+    const hintedMatches = this.matching(hinted, key);
+    if (hintedMatches.length > 0) return hintedMatches;
+    return this.matching(this.folders().flatMap((folder) => this.filesIn(folder)), key);
+  }
+  matching(files, key) {
+    return files.flatMap((file2) => {
+      const run4 = this.readLegacyFile(file2);
+      return run4 !== void 0 && run4.scope === key.scope && run4.id === key.id && this.sameTracker(run4.repositoryRoot, key) ? [{ file: file2, run: run4 }] : [];
+    });
+  }
+  sameTracker(repositoryRoot, key) {
+    const identity = this.trackerIdentity(repositoryRoot);
+    return identity === void 0 || identity === key.trackerIdentity;
+  }
+  filesIn(folder) {
+    try {
+      return readdirSync4(folder).filter((name) => name.endsWith(".json")).map((name) => join16(folder, name));
+    } catch {
+      return [];
+    }
   }
   readFile(file2) {
     try {
@@ -56038,14 +56138,22 @@ var MissionRunStore = class {
       return void 0;
     }
   }
+  readLegacyFile(file2) {
+    try {
+      const parsed = LegacyMissionRunSchema.safeParse(JSON.parse(readFileSync12(file2, "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
+  }
   pathFor(key) {
-    return join16(this.folder(), this.fileName(key));
+    return join16(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
   }
-  legacyPathFor(key) {
-    return join16(this.legacyFolder(), this.fileName(key));
+  legacyFileName(repositoryRoot, key) {
+    return this.fileName([repositoryRoot, key.scope, key.id]);
   }
-  fileName(key) {
-    const digest = createHash3("sha256").update(JSON.stringify([key.repositoryRoot, key.scope, key.id])).digest("hex");
+  fileName(parts) {
+    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
     return `${digest.slice(0, 32)}.json`;
   }
 };
@@ -56089,8 +56197,9 @@ var propsSchema2 = external_exports.object({
   getConfig: external_exports.custom(
     (value) => typeof value === "function"
   ).optional(),
+  getTrackerIdentity: external_exports.custom((value) => typeof value === "function").optional().describe("The tracker identity a mission run is keyed by; without it `mission-status` reports no stored run."),
   cwd: external_exports.string().min(1).default(() => process.cwd()),
-  missionRuns: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  missionRuns: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder())
 });
 var sectionNames = [
@@ -56333,8 +56442,10 @@ var DefaultTrackerReadOperations = class {
   }
   async missionStatus(input2) {
     const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input2);
-    const repositoryRoot = this.props.repositoryRoots.findMain(this.props.cwd);
-    const run4 = repositoryRoot === void 0 ? void 0 : this.props.missionRuns.read({ repositoryRoot, scope: input2.scope, id: input2.id });
+    const run4 = this.props.getTrackerIdentity === void 0 ? void 0 : this.props.missionRuns.read(
+      { trackerIdentity: this.props.getTrackerIdentity(), scope: input2.scope, id: input2.id },
+      this.props.repositoryRoots.findMain(this.props.cwd)
+    );
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
       ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
@@ -56350,6 +56461,7 @@ var DefaultTrackerReadOperations = class {
         id: ticket.id,
         status: ticket.status,
         blockedBy: ticket.blockedBy,
+        repository: ticket.repository,
         ...input2.scope === "initiative" ? { epicId: ticket.epicId } : {}
       }))
     );
@@ -56381,6 +56493,7 @@ var DefaultTrackerReadOperations = class {
         title: ticket.title,
         status: ticket.status,
         epicId: epic.id,
+        repository: ticket.repository,
         blockedBy: ticket.blockedBy
       }))
     );
@@ -56427,7 +56540,8 @@ var DefaultTrackerReadOperations = class {
     return tickets.map((ticket) => ({
       id: ticket.id,
       status: ticket.status,
-      blockedBy: ticket.blockedBy
+      blockedBy: ticket.blockedBy,
+      repository: ticket.repository
     }));
   }
   statusNames() {
@@ -56911,6 +57025,8 @@ var createTicketInput = external_exports.object({
 }).strict();
 var updateTicketInput = external_exports.object({
   ...UpdateTicketInputSchema.shape,
+  body: external_exports.string().optional(),
+  repository: RepositorySlugSchema.optional(),
   labels: labelListSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false),
@@ -56930,7 +57046,8 @@ var linkInput = external_exports.object({ epicId: entityId, initiativeId: entity
 var partialTicketEdit = external_exports.object({
   id: entityId,
   attachments: external_exports.array(AttachmentSchema),
-  body: external_exports.string()
+  body: external_exports.string().optional(),
+  completedSteps: external_exports.array(external_exports.enum(["body-updated", "repository-updated"])).optional().describe("Writes that landed before the failure.")
 });
 var ticketEditResult = external_exports.union([TicketSchema, partialTicketEdit]);
 var partialTicketCreate = external_exports.object({ id: entityId, title: external_exports.string() });
@@ -56947,6 +57064,7 @@ var propsSchema5 = external_exports.object({
   getConfig: external_exports.custom(
     (value) => typeof value === "function"
   ).optional(),
+  getTrackerIdentity: external_exports.custom((value) => typeof value === "function").optional(),
   cwd: external_exports.string().min(1),
   trustedRoots: external_exports.array(external_exports.string().min(1)).default([])
 });
@@ -56964,6 +57082,7 @@ var DefaultTrackerEntityOperations = class {
         getTracker: this.props.getTracker,
         ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
         ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
+        ...this.props.getTrackerIdentity === void 0 ? {} : { getTrackerIdentity: this.props.getTrackerIdentity },
         cwd: this.props.cwd
       }).operations(),
       ...new DefaultTicketLifecycleOperations({
@@ -57152,17 +57271,34 @@ var DefaultTrackerEntityOperations = class {
       };
     }
   }
-  /** A malformed block yields undefined because body validation reports it separately. */
-  llmContextKind(body) {
+  /** A malformed block yields no metadata because body validation reports it separately. */
+  llmContextMetadata(body) {
     try {
-      return new BodyMetadataService().parse(body).kind;
+      return new BodyMetadataService().parse(body);
     } catch {
-      return void 0;
+      return {};
     }
+  }
+  assertRepositoryAgrees(input2, blockRepository) {
+    const sources = [
+      { name: "repository", value: input2.repository },
+      { name: "metadata.repository", value: input2.metadata?.repository },
+      { name: "the body's LLM Context repository", value: blockRepository }
+    ].filter((source) => source.value !== void 0);
+    const [first, ...rest] = sources;
+    const disagreeing = rest.find((source) => source.value !== first?.value);
+    if (first === void 0 || disagreeing === void 0) return;
+    throw new TicketRepositoryConflictError(
+      `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`
+    );
   }
   async createTicket(input2) {
     this.assertPortable(input2.body, input2.allowLocalPaths);
-    const blockKind = this.llmContextKind(input2.body);
+    const blockContext = this.llmContextMetadata(input2.body);
+    const blockKind = blockContext.kind;
+    this.assertRepositoryAgrees(input2, blockContext.repository);
+    if (input2.metadata?.repository !== void 0) RepositorySlugSchema.parse(input2.metadata.repository);
+    if (blockContext.repository !== void 0) RepositorySlugSchema.parse(blockContext.repository);
     if (input2.kind !== void 0 && input2.metadata?.kind !== void 0 && input2.metadata.kind !== input2.kind) {
       throw new TicketKindConflictError(
         `kind "${input2.kind}" conflicts with metadata.kind "${input2.metadata.kind}"`
@@ -57204,6 +57340,54 @@ var DefaultTrackerEntityOperations = class {
     }
   }
   async editTicket(id, input2) {
+    if (input2.body === void 0 && input2.repository === void 0) {
+      throw new TicketEditEmptyError("one of body or repository is required");
+    }
+    if (input2.body === void 0) {
+      if (input2.title !== void 0 || input2.labels !== void 0 || input2.attach.length > 0) {
+        throw new TicketEditEmptyError("title, labels and attach require a body");
+      }
+      const tracker2 = this.props.getTracker();
+      await tracker2.updateTicketMetadata(id, { repository: input2.repository });
+      try {
+        return await tracker2.getTicket(id);
+      } catch (error62) {
+        return this.partialTicketEditResult({ id, attachments: [], completedSteps: ["repository-updated"] }, error62);
+      }
+    }
+    const blockRepository = this.llmContextMetadata(input2.body).repository;
+    this.assertRepositoryAgrees({ repository: input2.repository }, blockRepository);
+    if (blockRepository !== void 0) RepositorySlugSchema.parse(blockRepository);
+    const written = await this.editTicketBody(id, { ...input2, body: input2.body });
+    if ("partial" in written) return written.partial;
+    if (input2.repository === void 0) return written.ticket;
+    const tracker = this.props.getTracker();
+    const bodyWritten = { id, attachments: written.attachments, body: input2.body };
+    try {
+      await tracker.updateTicketMetadata(id, { repository: input2.repository });
+    } catch (error62) {
+      return this.partialTicketEditResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error62);
+    }
+    try {
+      return await tracker.getTicket(id);
+    } catch (error62) {
+      return this.partialTicketEditResult(
+        { ...bodyWritten, completedSteps: ["body-updated", "repository-updated"] },
+        error62
+      );
+    }
+  }
+  partialTicketEditResult(data, error62) {
+    return {
+      status: "partial",
+      data,
+      error: {
+        name: error62 instanceof Error ? error62.name : "Error",
+        message: error62 instanceof Error ? error62.message : String(error62)
+      }
+    };
+  }
+  async editTicketBody(id, input2) {
     if (!input2.skipBodyValidation) {
       const stored = await this.props.getTracker().getTicketFormatSignals(id);
       const isBug = stored.issueType.toLowerCase() === "bug";
@@ -57242,32 +57426,19 @@ var DefaultTrackerEntityOperations = class {
           if (error62 instanceof EvidenceUploadFailure) throw error62.cause;
           throw error62;
         }
-        return {
-          status: "partial",
-          data: { id, attachments: error62.attachments, body: input2.body },
-          error: {
-            name: error62.cause instanceof Error ? error62.cause.name : "Error",
-            message: error62.cause instanceof Error ? error62.cause.message : String(error62.cause)
-          }
-        };
+        return { partial: this.partialTicketEditResult({ id, attachments: error62.attachments, body: input2.body }, error62.cause) };
       }
     } else {
       this.assertPortable(body, input2.allowLocalPaths);
     }
     try {
       const fields2 = UpdateTicketInputSchema.parse(input2);
-      return await tracker.updateTicketDescription(id, { ...fields2, body });
+      const ticket = await tracker.updateTicketDescription(id, { ...fields2, body });
+      return { ticket, attachments };
     } catch (error62) {
       if (attachments.length === 0 && !TaskTrackerPartialWriteError.isPartialWrite(error62))
         throw error62;
-      return {
-        status: "partial",
-        data: { id, attachments, body },
-        error: {
-          name: error62 instanceof Error ? error62.name : "Error",
-          message: error62 instanceof Error ? error62.message : String(error62)
-        }
-      };
+      return { partial: this.partialTicketEditResult({ id, attachments, body }, error62) };
     }
   }
   async createTdd(input2) {
@@ -57537,6 +57708,16 @@ var DefaultFlightRules = class {
       ...config2.confluenceSpaceKey !== void 0 ? { confluenceSpaceKey: config2.confluenceSpaceKey } : {}
     });
   }
+  trackerIdentity(overrideTracker) {
+    const config2 = this.config(overrideTracker);
+    if (config2.tracker === "github") {
+      if (config2.repo === void 0) throw new Error("repo is required when tracker is github");
+      return `github:${config2.repo.toLowerCase()}`;
+    }
+    const host = new EnvLoader().load(this.env).jiraHost ?? config2.jiraHost;
+    if (host === void 0) throw new Error("JIRA_HOST environment variable or jiraHost config is required");
+    return `jira:${host.toLowerCase()}`;
+  }
   prHost(overrideTracker, overrideRepository) {
     const config2 = this.config(overrideTracker);
     if (overrideRepository !== void 0 && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
@@ -57596,6 +57777,7 @@ var DefaultFlightRules = class {
       getTracker: () => this.tracker(),
       getPrHost: () => this.prHost(),
       getConfig: () => this.config(),
+      getTrackerIdentity: () => this.trackerIdentity(),
       cwd: this.cwd
     });
   }
@@ -58099,7 +58281,7 @@ var hostSession = new EnvHostSession();
 
 // src/git/repository-lease/repository-lease-store.ts
 import { createHash as createHash4, randomBytes as randomBytes5 } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync4, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync8, writeFileSync as writeFileSync8 } from "node:fs";
+import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync8, writeFileSync as writeFileSync8 } from "node:fs";
 import { join as join19 } from "node:path";
 
 // src/git/common-dir-reader/git-common-dir-reader.ts
@@ -58166,13 +58348,19 @@ var LeaseHolderSchema = external_exports.object({
   host: external_exports.string().min(1).max(255)
 });
 var LeaseKeySchema = external_exports.discriminatedUnion("kind", [
-  external_exports.object({ kind: external_exports.literal("scope"), scope: MissionScopeSchema, id: MissionIdSchema }),
+  external_exports.object({
+    kind: external_exports.literal("scope"),
+    trackerIdentity: external_exports.string().min(1).optional().describe("The tracker the mission reads; a scope lease without one is the earlier kind, kept in the repository's git common directory"),
+    scope: MissionScopeSchema,
+    id: MissionIdSchema
+  }),
   external_exports.object({ kind: external_exports.literal("checkout") })
 ]);
 var timestamp = external_exports.iso.datetime().describe("UTC instant, ISO 8601");
 var RepositoryLeaseSchema = external_exports.object({
   v: external_exports.literal(1),
   kind: external_exports.enum(["scope", "checkout"]),
+  trackerIdentity: external_exports.string().min(1).optional(),
   scope: MissionScopeSchema.optional(),
   id: MissionIdSchema.optional(),
   holder: LeaseHolderSchema,
@@ -58184,66 +58372,85 @@ var RepositoryLeaseSchema = external_exports.object({
 // src/git/repository-lease/repository-lease-store.ts
 var RepositoryLeaseStorePropsSchema = external_exports.object({
   commonDirs: external_exports.instanceof(GitCommonDirReader).default(() => new GitCommonDirReader()),
+  flightRulesHome: external_exports.instanceof(FlightRulesHome).default(() => new FlightRulesHome()),
   guardStaleMs: external_exports.number().int().positive().default(1e4),
   guardAttempts: external_exports.number().int().positive().default(100),
   guardPauseMs: external_exports.number().int().positive().default(20)
 });
 var RepositoryLeaseStore = class {
   commonDirs;
+  flightRulesHome;
   guardStaleMs;
   guardAttempts;
   guardPauseMs;
   constructor(props = {}) {
     const parsed = RepositoryLeaseStorePropsSchema.parse(props);
     this.commonDirs = parsed.commonDirs;
+    this.flightRulesHome = parsed.flightRulesHome;
     this.guardStaleMs = parsed.guardStaleMs;
     this.guardAttempts = parsed.guardAttempts;
     this.guardPauseMs = parsed.guardPauseMs;
   }
   /** Takes the lease when it is free, expired or already the holder's; otherwise returns the live lease that holds it. */
   acquire(cwd, key, holder, ttlMs) {
+    const earlier = this.earlierLease(cwd, key);
+    if (earlier !== void 0 && this.isLive(earlier.lease) && !this.isHeldBy(earlier.lease, holder)) return { acquired: false, lease: earlier.lease };
     const file2 = this.fileFor(cwd, key);
     for (let attempt = 0; attempt < this.guardAttempts; attempt += 1) {
       const created = this.create(file2, this.fresh(key, holder, ttlMs));
-      if (created !== void 0) return { acquired: true, lease: created };
-      const claimed = this.underGuard(file2, () => this.claim(file2, key, holder, ttlMs));
-      if (claimed !== void 0) return claimed;
+      const taken = created !== void 0 ? { acquired: true, lease: created } : this.underGuard(file2, () => this.claim(file2, key, holder, ttlMs));
+      if (taken === void 0) continue;
+      if (taken.acquired && earlier !== void 0) rmSync4(earlier.file, { force: true });
+      return taken;
     }
     throw new RepositoryLeaseBusyError(`another session is changing the lease at ${file2}; try again`);
   }
   /** Extends a lease the holder still has, even a lapsed one nobody has taken; returns undefined when it is gone or another session's. */
   renew(cwd, key, holder, ttlMs) {
-    const file2 = this.fileFor(cwd, key);
-    return this.underGuard(file2, () => {
-      const existing = this.parse(this.readText(file2));
-      if (existing === void 0 || !this.isHeldBy(existing, holder)) return void 0;
-      const renewed = this.renewed(existing, ttlMs);
-      this.replace(file2, renewed);
-      return renewed;
-    });
+    for (const file2 of this.filesFor(cwd, key)) {
+      const renewed = this.underGuard(file2, () => {
+        const existing = this.parse(this.readText(file2));
+        if (existing === void 0 || !this.isHeldBy(existing, holder)) return void 0;
+        const renewed2 = this.renewed(existing, ttlMs);
+        this.replace(file2, renewed2);
+        return renewed2;
+      });
+      if (renewed !== void 0) return renewed;
+    }
+    return void 0;
   }
-  /** Removes the lease when the holder owns it; a lease held by anyone else is left alone. */
+  /** Removes the lease, and the earlier one in the git common directory, when the holder owns it; a lease held by anyone else is left alone. */
   release(cwd, key, holder) {
-    const file2 = this.fileFor(cwd, key);
-    return this.underGuard(file2, () => {
-      const existing = this.parse(this.readText(file2));
-      if (existing === void 0 || !this.isHeldBy(existing, holder)) return false;
-      rmSync4(file2, { force: true });
-      return true;
-    });
+    let released = false;
+    for (const file2 of this.filesFor(cwd, key)) {
+      const removed = this.underGuard(file2, () => {
+        const existing = this.parse(this.readText(file2));
+        if (existing === void 0 || !this.isHeldBy(existing, holder)) return false;
+        rmSync4(file2, { force: true });
+        return true;
+      });
+      released = released || removed;
+    }
+    return released;
   }
+  /** The lease for the key, preferring a live one when the earlier location also holds one. */
   read(cwd, key) {
-    return this.parse(this.readText(this.fileFor(cwd, key)));
-  }
-  /** Every scope lease file in the repository, without creating the lease folder; a repository with none costs one failed directory read. */
-  listScopes(cwd) {
-    const commonDir = this.commonDirs.find(cwd);
-    if (commonDir === void 0) return [];
-    const folder = join19(commonDir, "flight-rules", "leases");
-    return this.scopeFileNames(folder).flatMap((name) => {
-      const lease = this.parse(this.readText(join19(folder, name)));
-      return lease === void 0 || lease.kind !== "scope" ? [] : [lease];
+    const found = this.filesFor(cwd, key).flatMap((file2) => {
+      const lease = this.parse(this.readText(file2));
+      return lease === void 0 ? [] : [lease];
     });
+    return found.find((lease) => this.isLive(lease)) ?? found[0];
+  }
+  /** Every scope lease in the flight-rules home and in the repository `cwd` is in, without creating a folder; none costs two failed directory reads. */
+  listScopes(cwd) {
+    const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
+    const folders = [this.homeFolder(), ...commonDir === void 0 ? [] : [join19(commonDir, "flight-rules", "leases")]];
+    return folders.flatMap(
+      (folder) => this.scopeFileNames(folder).flatMap((name) => {
+        const lease = this.parse(this.readText(join19(folder, name)));
+        return lease === void 0 || lease.kind !== "scope" ? [] : [lease];
+      })
+    );
   }
   isLive(lease) {
     const remaining = Date.parse(lease.expiresAt) - Date.now();
@@ -58254,7 +58461,7 @@ var RepositoryLeaseStore = class {
   }
   scopeFileNames(folder) {
     try {
-      return readdirSync4(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
+      return readdirSync5(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
     } catch {
       return [];
     }
@@ -58299,7 +58506,7 @@ var RepositoryLeaseStore = class {
     return RepositoryLeaseSchema.parse({
       v: 1,
       kind: key.kind,
-      ...key.kind === "scope" ? { scope: key.scope, id: key.id } : {},
+      ...key.kind === "scope" ? { ...key.trackerIdentity === void 0 ? {} : { trackerIdentity: key.trackerIdentity }, scope: key.scope, id: key.id } : {},
       holder,
       acquiredAt: instant,
       renewedAt: instant,
@@ -58377,16 +58584,44 @@ var RepositoryLeaseStore = class {
   tempPath(file2) {
     return `${file2}.${randomBytes5(6).toString("hex")}.tmp`;
   }
+  homeFolder() {
+    return this.flightRulesHome.path("leases");
+  }
   fileFor(cwd, key) {
-    const commonDir = this.commonDirs.find(cwd);
-    if (commonDir === void 0) throw new RepositoryLeaseLocationError(`${cwd} is not inside a git repository, so there is nowhere to keep a lease`);
-    const folder = join19(commonDir, "flight-rules", "leases");
+    const valid = LeaseKeySchema.parse(key);
+    if (valid.kind === "scope" && valid.trackerIdentity !== void 0) {
+      mkdirSync8(this.homeFolder(), { recursive: true });
+      return join19(this.homeFolder(), this.homeNameFor(valid.trackerIdentity, valid.scope, valid.id));
+    }
+    const folder = this.commonDirFolder(cwd);
+    if (folder === void 0) throw new RepositoryLeaseLocationError(`${cwd ?? "no directory"} is not inside a git repository, so there is nowhere to keep a lease`);
     mkdirSync8(folder, { recursive: true });
-    return join19(folder, this.nameFor(LeaseKeySchema.parse(key)));
+    return join19(folder, this.nameFor(valid));
+  }
+  commonDirFolder(cwd) {
+    const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
+    return commonDir === void 0 ? void 0 : join19(commonDir, "flight-rules", "leases");
+  }
+  earlierLease(cwd, key) {
+    const file2 = this.earlierFile(cwd, key);
+    const lease = file2 === void 0 ? void 0 : this.parse(this.readText(file2));
+    return file2 === void 0 || lease === void 0 ? void 0 : { file: file2, lease };
+  }
+  earlierFile(cwd, key) {
+    if (key.kind !== "scope" || key.trackerIdentity === void 0) return void 0;
+    const folder = this.commonDirFolder(cwd);
+    return folder === void 0 ? void 0 : join19(folder, this.nameFor({ kind: "scope", scope: key.scope, id: key.id }));
+  }
+  filesFor(cwd, key) {
+    const earlier = this.earlierFile(cwd, key);
+    return [this.fileFor(cwd, key), ...earlier !== void 0 && this.readText(earlier) !== void 0 ? [earlier] : []];
   }
   nameFor(key) {
     if (key.kind === "checkout") return "checkout.json";
     return `scope-${createHash4("sha256").update(JSON.stringify([key.scope, key.id])).digest("hex").slice(0, 32)}.json`;
+  }
+  homeNameFor(trackerIdentity, scope, id) {
+    return `scope-${createHash4("sha256").update(JSON.stringify([trackerIdentity, scope, id])).digest("hex").slice(0, 32)}.json`;
   }
 };
 
@@ -58626,7 +58861,7 @@ import { relative as relative7, resolve as resolve16, isAbsolute as isAbsolute10
 
 // src/hooks/session-presence/session-presence-store.ts
 import { randomBytes as randomBytes6 } from "node:crypto";
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync18, readdirSync as readdirSync5, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync18, readdirSync as readdirSync6, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
 import { homedir as homedir9 } from "node:os";
 import { isAbsolute as isAbsolute9, join as join21 } from "node:path";
 var sessionPresenceWindowMs = 30 * 6e4;
@@ -58730,7 +58965,7 @@ var SessionPresenceStore = class {
   }
   names() {
     try {
-      return readdirSync5(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
+      return readdirSync6(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
     } catch {
       return [];
     }
@@ -58759,6 +58994,7 @@ var RegistryWorktreeSweeperPropsSchema = external_exports.object({
   repositoryRoot: external_exports.string().min(1).describe("The main checkout; leases and the registry are kept in its git dir"),
   registry: external_exports.custom((value) => typeof value === "object" && value !== null),
   leases: external_exports.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
+  trackerIdentity: external_exports.string().min(1).optional().describe("The tracker the swept mission reads; without it, a live lease on the scope and id held for any tracker keeps the worktrees"),
   commitMessages: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new DefaultCommitMessageBuilder({ binPath: process.argv[1] ?? "" })),
   occupiedDirectories: external_exports.array(external_exports.string()).default(() => [process.cwd()]).describe("Directories the caller is working in; a worktree containing one is never removed"),
   sessions: external_exports.instanceof(SessionPresenceStore).default(() => new SessionPresenceStore()).describe("Where other live sessions on this host record their directories; a worktree containing one is never removed")
@@ -58767,6 +59003,7 @@ var RegistryWorktreeSweeper = class {
   repositoryRoot;
   registry;
   leases;
+  trackerIdentity;
   commitMessages;
   occupiedDirectories;
   sessions;
@@ -58776,6 +59013,7 @@ var RegistryWorktreeSweeper = class {
     this.repositoryRoot = parsed.repositoryRoot;
     this.registry = parsed.registry;
     this.leases = parsed.leases;
+    this.trackerIdentity = parsed.trackerIdentity;
     this.commitMessages = parsed.commitMessages;
     this.occupiedDirectories = parsed.occupiedDirectories;
     this.sessions = parsed.sessions;
@@ -58871,8 +59109,11 @@ var RegistryWorktreeSweeper = class {
   liveLease(record2) {
     const scope = MissionScopeSchema.safeParse(record2.missionScope);
     if (!scope.success || record2.missionId === void 0) return void 0;
-    const lease = this.leases.read(this.repositoryRoot, { kind: "scope", scope: scope.data, id: record2.missionId });
-    return lease !== void 0 && this.leases.isLive(lease) ? lease : void 0;
+    if (this.trackerIdentity !== void 0) {
+      const lease = this.leases.read(this.repositoryRoot, { kind: "scope", trackerIdentity: this.trackerIdentity, scope: scope.data, id: record2.missionId });
+      return lease !== void 0 && this.leases.isLive(lease) ? lease : void 0;
+    }
+    return this.leases.listScopes(this.repositoryRoot).find((lease) => lease.scope === scope.data && lease.id === record2.missionId && this.leases.isLive(lease));
   }
   isInside(worktree, directory) {
     const real = (path5) => existsSync12(path5) ? realpathSync8(path5) : resolve16(path5);
@@ -58888,12 +59129,11 @@ var InvalidMissionIdError = class extends Error {
 var MissionCycleError = class extends Error {
   name = "MissionCycleError";
 };
-var MissionRunError = class extends Error {
-  name = "MissionRunError";
-};
 var MissionCommandLocalPropsSchema = external_exports.object({
-  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => () => createFlightRules().trackerIdentity()).describe("The tracker a mission is keyed by, `github:owner/repo` or `jira:<host>`"),
+  directoryTrackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => (directory) => new LaunchTrackerIdentity().resolve(directory)).describe("The tracker a directory reads, used to key the mission of a marker written before markers recorded their tracker"),
   markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   leases: external_exports.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   session: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
@@ -58905,6 +59145,7 @@ var missingSessionIdMessage = "no session id; run this from a Claude Code or Cod
 var noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 var LoginSchema = external_exports.string().regex(/^\S{1,100}$/);
 var TicketIdSchema2 = external_exports.string().regex(/^\S{1,64}$/);
+var BaseSpecSchema = external_exports.string().regex(/^[^/\s=]+\/[^/\s=]+=\S{1,256}$/);
 function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), registry2, localProps = {}) {
   const local = MissionCommandLocalPropsSchema.parse(localProps);
   const mission = new Command("mission").description("read a mission's status, record its go-ahead and settled items, and mark its start and end for this session");
@@ -58918,10 +59159,24 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     if (!parsed.success) throw new InvalidMissionIdError(`Invalid mission id "${id}": use letters, digits, ".", "_" and "-"`);
     return parsed.data;
   };
-  const runKey = (scope, id) => {
-    const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
-    if (repositoryRoot === void 0) throw new MissionRunError("a mission runs inside a git checkout; run this from the repository");
-    return { repositoryRoot, scope, id };
+  const runKey = (scope, id) => ({ trackerIdentity: local.trackerIdentity(), scope, id });
+  const launchRepository = () => local.repositoryRoots.findMain(local.cwd());
+  const parseBases = (values) => {
+    const bases = {};
+    const bare = [];
+    for (const value of values.map((entry) => entry.trim())) {
+      if (!BaseSpecSchema.safeParse(value).success) {
+        if (value.includes("=")) throw new MissionRunError(`invalid --base "${value}": use \`owner/repo=branch\` for a repository's own base, or a bare branch name`);
+        bare.push(value);
+        continue;
+      }
+      const separator = value.indexOf("=");
+      bases[value.slice(0, separator).toLowerCase()] = value.slice(separator + 1);
+    }
+    if (bare.length > 1) throw new MissionRunError(`give at most one --base without a repository, and \`owner/repo=branch\` for each repository with its own: got ${bare.join(", ")}`);
+    const [baseBranch] = bare;
+    if (baseBranch !== void 0 && (baseBranch === "" || baseBranch.length > 256)) throw new MissionRunError("--base must be 1 to 256 characters");
+    return { baseBranch: baseBranch ?? null, bases };
   };
   const findItem = (status, ticket) => {
     const buckets = [status.startable, status.inFlight, status.mergeable, status.awaitingHuman, status.blocked, status.done];
@@ -58936,7 +59191,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     if (list2.length > limit) throw new MissionRunError(`at most ${limit} values for ${label}`);
     return list2;
   };
-  const scopeLease = (key) => ({ kind: "scope", scope: key.scope, id: key.id });
+  const scopeLease = (key) => ({ kind: "scope", trackerIdentity: key.trackerIdentity, scope: key.scope, id: key.id });
   const sessionHolder = (flag) => {
     const session = local.session.resolve({ flag, env: { ...local.env } });
     if (session === void 0) return void 0;
@@ -58959,12 +59214,14 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
   const leaseReport = (lease2) => ({ lease: { ...lease2.holder, expiresAt: lease2.expiresAt } });
   const stopHolder = (flag) => sessionHolder(flag) ?? holders.fromEnvironment(local.env).holder;
   const releaseScopeLease = (key, holder) => local.leases.release(local.cwd(), scopeLease(key), holder);
-  const sweepWorktrees = async (key, holder) => {
+  const sweepWorktrees = async (key, repositoryRoot, holder) => {
+    if (repositoryRoot === void 0) return {};
     try {
       const sweeper = new RegistryWorktreeSweeper({
-        repositoryRoot: key.repositoryRoot,
-        registry: new GitDirWorktreeRegistry({ cwd: key.repositoryRoot }),
+        repositoryRoot,
+        registry: new GitDirWorktreeRegistry({ cwd: repositoryRoot }),
         leases: local.leases,
+        trackerIdentity: key.trackerIdentity,
         occupiedDirectories: [local.cwd()]
       });
       const sweep = await sweeper.sweep({ mission: { scope: key.scope, id: key.id } }, holder);
@@ -58974,13 +59231,13 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     }
   };
   const storedRun = (key) => {
-    const run4 = local.runs.read(key);
+    const run4 = local.runs.read(key, launchRepository());
     if (run4 === void 0) {
-      throw new MissionRunError(`no go-ahead is stored for ${key.scope} ${key.id} in this checkout; ask for one and run \`flight-rules mission start ${key.scope} ${key.id}\``);
+      throw new MissionRunError(`no go-ahead is stored for ${key.scope} ${key.id}; ask for one and run \`flight-rules mission start ${key.scope} ${key.id}\``);
     }
     return run4;
   };
-  mission.command("status").description("print the next action for every ticket of an epic or an initiative, and the run stored for it in this checkout, as JSON").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").exitOverride().action(async (scope, id) => {
+  mission.command("status").description("print the next action for every ticket of an epic or an initiative, and the run stored for it, as JSON").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").exitOverride().action(async (scope, id) => {
     const status = await operations.invoke("mission-status", { scope, id }, MissionStatusSchema);
     for (const warning of status.warnings) process.stderr.write(warning + "\n");
     process.stdout.write(JSON.stringify(status) + "\n");
@@ -58988,11 +59245,13 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       throw new MissionCycleError(`dependency cycle detected among tickets: ${status.cycles.map((cycle) => cycle.join(", ")).join("; ")}`);
     }
   });
-  mission.command("start").description("record the go-ahead for a mission over an epic or an initiative in this checkout, or resume the stored one, and announce it to this session").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])).option("--base <branch>", "the branch every ticket branches from").option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").option("--resume", "read back the go-ahead already stored for this scope in this checkout instead of recording a new one").exitOverride().action((scope, id, opts) => {
+  mission.command("start").description("record the go-ahead for a mission over an epic or an initiative, or resume the stored one, and announce it to this session").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])).addOption(
+    new Option("--base <branch>", "the branch every repository branches from, or `owner/repo=branch` for one repository's own; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])
+  ).option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").option("--resume", "read back the go-ahead already stored for this scope instead of recording a new one").exitOverride().action((scope, id, opts) => {
     const key = runKey(scope, missionId(id));
     const holder = requireSessionHolder(opts.session);
     if (opts.resume === true) {
-      if (opts.trust.length > 0 || opts.base !== void 0 || opts.subset !== void 0) {
+      if (opts.trust.length > 0 || opts.base.length > 0 || opts.subset !== void 0) {
         throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
       }
       const run5 = storedRun(key);
@@ -59001,12 +59260,12 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       return;
     }
     const run4 = {
-      v: 1,
+      v: 2,
       ...key,
       goAhead: {
         givenAt: timestamp2(),
         trustedLogins: parseList(opts.trust, LoginSchema, missionTrustedLoginLimit, "--trust login"),
-        baseBranch: opts.base ?? null,
+        ...parseBases(opts.base),
         subset: opts.subset === void 0 ? null : parseList(opts.subset.split(","), TicketIdSchema2, missionSubsetLimit, "--subset ticket id", true)
       },
       settled: []
@@ -59037,15 +59296,16 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     local.runs.write({ ...run4, settled });
     process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
   });
-  mission.command("stop").description("end the mission: remove the run stored for the scope in this checkout, or the run this session started when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action(async (scope, id, opts) => {
+  mission.command("stop").description("end the mission: remove the run stored for the scope, or the run this session started when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action(async (scope, id, opts) => {
     const holder = stopHolder(opts.session);
     if (scope !== void 0 && id === void 0) throw new MissionRunError("give both the scope and its id, or neither");
     if (scope !== void 0 && id !== void 0) {
       const key = runKey(scope, missionId(id));
-      const cleared2 = local.runs.read(key) === void 0 ? [] : [{ scope, id: key.id }];
-      local.runs.remove(key);
+      const repositoryRoot = launchRepository();
+      const cleared2 = local.runs.read(key, repositoryRoot) === void 0 ? [] : [{ scope, id: key.id }];
+      local.runs.remove(key, repositoryRoot);
       releaseScopeLease(key, holder);
-      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2, ...await sweepWorktrees(key, holder) }) + "\n");
+      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2, ...await sweepWorktrees(key, repositoryRoot, holder) }) + "\n");
       return;
     }
     const session = local.session.resolve({ flag: opts.session, env: { ...local.env } });
@@ -59055,27 +59315,28 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     }
     const harness = session.host === "codex" ? "codex" : "claude-code";
     const marker = local.markers.read(harness, session.sessionId);
-    const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
-    const ownsRun = marker !== void 0 && repositoryRoot !== void 0 && marker.repositoryRoot === repositoryRoot;
     let sweep = {};
-    if (ownsRun) {
-      const key = { repositoryRoot, scope: marker.scope, id: marker.id };
-      local.runs.remove(key);
+    if (marker !== void 0) {
+      const markerDirectory = marker.launchDir ?? marker.repositoryRoot;
+      const markerTracker = markerDirectory === void 0 ? void 0 : local.directoryTrackerIdentity(markerDirectory);
+      const key = { trackerIdentity: marker.trackerIdentity ?? markerTracker ?? local.trackerIdentity(), scope: marker.scope, id: marker.id };
+      const repositoryRoot = marker.repositoryRoot ?? launchRepository();
+      local.runs.remove(key, repositoryRoot);
       releaseScopeLease(key, holder);
-      sweep = await sweepWorktrees(key, holder);
+      sweep = await sweepWorktrees(key, repositoryRoot, holder);
     }
-    const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
+    const cleared = marker === void 0 ? [] : [{ scope: marker.scope, id: marker.id }];
     process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");
   });
   const lease = mission.command("lease").description("take or release a scope's lease for this session without starting a mission run or arming the session's mission marker");
   lease.command("acquire").description("take the scope's lease for this session, or renew it when this session already holds it; refused while another live session holds it").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action((scope, id, opts) => {
-    const key = { scope, id: missionId(id) };
+    const key = runKey(scope, missionId(id));
     const holder = requireSessionHolder(opts.session);
     const acquired = acquireScopeLease(key, holder);
     process.stdout.write(JSON.stringify({ action: "acquired", scope, id: key.id, ...leaseReport(acquired) }) + "\n");
   });
   lease.command("release").description("release the scope's lease when this session holds it; a lease another session holds is left alone").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action((scope, id, opts) => {
-    const key = { scope, id: missionId(id) };
+    const key = runKey(scope, missionId(id));
     const holder = requireSessionHolder(opts.session);
     const released = releaseScopeLease(key, holder);
     process.stdout.write(JSON.stringify({ action: released ? "released" : "not held", scope, id: key.id }) + "\n");
@@ -59101,7 +59362,7 @@ var readerLeaseSchema = external_exports.object({
 });
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
-import { readdirSync as readdirSync6, readFileSync as readFileSync19 } from "node:fs";
+import { readdirSync as readdirSync7, readFileSync as readFileSync19 } from "node:fs";
 import path4 from "node:path";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
@@ -59221,7 +59482,7 @@ var ReaderLeases = class _ReaderLeases {
     const directory = SessionMailbox.readersDirectory(root);
     let names;
     try {
-      names = readdirSync6(directory);
+      names = readdirSync7(directory);
     } catch {
       return false;
     }
@@ -60371,7 +60632,7 @@ function createShowCommand(props = {}) {
 import { homedir as homedir12 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
-import { readdirSync as readdirSync7 } from "node:fs";
+import { readdirSync as readdirSync8 } from "node:fs";
 import { basename as basename5, join as join24 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
@@ -60422,7 +60683,7 @@ var MailboxCommentInbox = class {
   }
   commentFileNames(inboxDirectory) {
     try {
-      return readdirSync7(inboxDirectory).filter((name) => commentFileName.test(name));
+      return readdirSync8(inboxDirectory).filter((name) => commentFileName.test(name));
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw error62;
@@ -60715,7 +60976,7 @@ function createTicketCommand(getTracker, registry2) {
       "--kind <kind>",
       "ticket kind: bug creates a Bug-typed ticket validated as a bug report (see docs/bug-report-format.md); story is the layered-body default"
     ).choices(["bug", "story"])
-  ).option(
+  ).option("--repository <owner/repo>", "repository the ticket's work belongs in").option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -60732,6 +60993,7 @@ function createTicketCommand(getTracker, registry2) {
         ...opts.epicId !== void 0 ? { epicId: opts.epicId } : {},
         ...opts.assignee !== void 0 ? { assignee: opts.assignee } : {},
         ...opts.kind !== void 0 ? { kind: opts.kind } : {},
+        ...opts.repository !== void 0 ? { repository: opts.repository } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
       },
@@ -60739,19 +61001,23 @@ function createTicketCommand(getTracker, registry2) {
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
-  ticket.command("edit").exitOverride().argument("<id>", "ticket id").option("--body <body>", "new ticket body (or use --body-file)").option("--body-file <path>", "read the new ticket body from a file").option("--title <title>", "new ticket title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).option(
+  ticket.command("edit").exitOverride().argument("<id>", "ticket id").option("--body <body>", "new ticket body (or use --body-file)").option("--body-file <path>", "read the new ticket body from a file").option("--title <title>", "new ticket title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option("--repository <owner/repo>", "set the repository the ticket's work belongs in").option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
     "--skip-body-validation",
     "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)"
   ).action(async (id, opts) => {
-    const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+    const hasBody = opts.body !== void 0 || opts.bodyFile !== void 0;
+    if (!hasBody && opts.repository === void 0) {
+      throw new Error("one of --body, --body-file or --repository is required");
+    }
     const result = await operations.invoke(
       "ticket-edit",
       {
         id,
-        body,
+        ...hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {},
+        ...opts.repository !== void 0 ? { repository: opts.repository } : {},
         ...opts.title !== void 0 ? { title: opts.title } : {},
         ...opts.labels !== void 0 ? { labels: opts.labels.split(",") } : {},
         attach: opts.attach,
@@ -61666,7 +61932,7 @@ var MainCheckoutGuard = class {
       const blocked = this.blockedCommand(segment, tokens, dir);
       if (blocked === void 0) continue;
       const root = this.detector.mainCheckoutOf(blocked.dir);
-      if (root !== void 0 && this.sameDirectory(root, marker.repositoryRoot)) return this.deny(blocked.label, root);
+      if (root !== void 0 && marker.repositoryRoot !== void 0 && this.sameDirectory(root, marker.repositoryRoot)) return this.deny(blocked.label, root);
     }
     return void 0;
   }
@@ -61975,9 +62241,10 @@ var exitCodeInText = /exit(?:ed with)? code:?\s*(-?\d+)/i;
 var MissionMarkerHookPropsSchema = external_exports.object({
   store: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
-  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   leases: external_exports.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
-  holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders())
+  holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => (launchDir) => new LaunchTrackerIdentity().resolve(launchDir))
 });
 var MissionMarkerHook = class {
   store;
@@ -61985,6 +62252,7 @@ var MissionMarkerHook = class {
   runs;
   leases;
   holders;
+  trackerIdentity;
   detector = new MissionCommandDetector();
   constructor(props = {}) {
     const parsed = MissionMarkerHookPropsSchema.parse(props);
@@ -61993,6 +62261,7 @@ var MissionMarkerHook = class {
     this.runs = parsed.runs;
     this.leases = parsed.leases;
     this.holders = parsed.holders;
+    this.trackerIdentity = parsed.trackerIdentity;
   }
   handle(harness, payload) {
     try {
@@ -62014,30 +62283,53 @@ var MissionMarkerHook = class {
     for (const command of commands) this.applyCommand(harness, input2.session_id, input2.cwd, command);
   }
   applyCommand(harness, sessionId, cwd, command) {
-    const repositoryRoot = cwd === void 0 || !isAbsolute13(cwd) ? void 0 : this.repositoryRoots.findMain(cwd);
+    const launchDir = cwd === void 0 || !isAbsolute13(cwd) ? void 0 : cwd;
     if (command.kind === "stop") {
-      const marker = this.store.read(harness, sessionId);
-      if (marker === void 0) return;
-      const target = command.target;
-      const otherMission = target !== void 0 && (target.scope !== marker.scope || target.id !== marker.id || repositoryRoot !== marker.repositoryRoot);
-      if (otherMission) return;
-      this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
-      this.store.remove(harness, sessionId);
-      this.leases.release(marker.repositoryRoot, { kind: "scope", scope: marker.scope, id: marker.id }, this.holders.forSession(harness, sessionId));
+      this.applyStop(harness, sessionId, launchDir, command);
       return;
     }
-    if (repositoryRoot === void 0) return;
+    if (launchDir === void 0) return;
+    const repositoryRoot = this.repositoryRoots.findMain(launchDir);
+    const trackerIdentity = this.trackerIdentity(launchDir);
     this.store.write({
       v: 1,
       harness,
       sessionId,
       scope: command.scope,
       id: command.id,
-      repositoryRoot,
+      launchDir,
+      ...repositoryRoot === void 0 ? {} : { repositoryRoot },
+      ...trackerIdentity === void 0 ? {} : { trackerIdentity },
       startedAt: (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
       consecutiveBlocks: 0,
       lastFingerprint: null
     });
+  }
+  applyStop(harness, sessionId, launchDir, command) {
+    const marker = this.store.read(harness, sessionId);
+    if (marker === void 0) return;
+    const target = command.target;
+    const here = launchDir === void 0 ? void 0 : this.trackerIdentity(launchDir);
+    const trackerIdentity = marker.trackerIdentity ?? this.markerDirectoryIdentity(marker);
+    const otherTracker = trackerIdentity !== void 0 && here !== void 0 && here !== trackerIdentity;
+    if (target !== void 0 && (target.scope !== marker.scope || target.id !== marker.id || otherTracker))
+      return;
+    if (trackerIdentity !== void 0) {
+      this.runs.remove(
+        { trackerIdentity, scope: marker.scope, id: marker.id },
+        marker.repositoryRoot
+      );
+      this.leases.release(
+        marker.repositoryRoot ?? marker.launchDir,
+        { kind: "scope", trackerIdentity, scope: marker.scope, id: marker.id },
+        this.holders.forSession(harness, sessionId)
+      );
+    }
+    this.store.remove(harness, sessionId);
+  }
+  markerDirectoryIdentity(marker) {
+    const directory = marker.launchDir ?? marker.repositoryRoot;
+    return directory === void 0 ? void 0 : this.trackerIdentity(directory);
   }
   failed(response) {
     if (typeof response === "string") return this.failedText(response);
@@ -62096,11 +62388,12 @@ var StopPayloadSchema = external_exports.looseObject({
 });
 var MissionStopHookPropsSchema = external_exports.object({
   markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
-  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   leases: external_exports.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   status: external_exports.custom((value) => typeof value === "function"),
   startSweep: external_exports.custom((value) => typeof value === "function").default(() => (scope, id, repositoryRoot) => new DetachedWorktreeSweepStarter().start(scope, id, repositoryRoot)),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => (launchDir) => new LaunchTrackerIdentity().resolve(launchDir)),
   deadlineMs: external_exports.number().int().positive().default(2e4),
   maxConsecutiveBlocks: external_exports.number().int().positive().default(3),
   listedItemLimit: external_exports.number().int().positive().default(5)
@@ -62116,6 +62409,7 @@ var MissionStopHook = class {
   holders;
   status;
   startSweep;
+  trackerIdentity;
   deadlineMs;
   maxConsecutiveBlocks;
   listedItemLimit;
@@ -62127,6 +62421,7 @@ var MissionStopHook = class {
     this.holders = parsed.holders;
     this.status = parsed.status;
     this.startSweep = parsed.startSweep;
+    this.trackerIdentity = parsed.trackerIdentity;
     this.deadlineMs = parsed.deadlineMs;
     this.maxConsecutiveBlocks = parsed.maxConsecutiveBlocks;
     this.listedItemLimit = parsed.listedItemLimit;
@@ -62144,12 +62439,25 @@ var MissionStopHook = class {
     const sessionId = parsed.data.session_id;
     const marker = this.markers.read(harness, sessionId);
     if (marker === void 0) return void 0;
-    const status = await this.statusWithinDeadline(marker);
+    const launchDir = marker.launchDir ?? marker.repositoryRoot;
+    if (launchDir === void 0) return void 0;
+    const status = await this.statusWithinDeadline(marker, launchDir);
     if (status.complete) {
-      this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
+      const trackerIdentity = marker.trackerIdentity ?? this.trackerIdentity(launchDir);
+      if (trackerIdentity !== void 0) {
+        this.runs.remove(
+          { trackerIdentity, scope: marker.scope, id: marker.id },
+          marker.repositoryRoot
+        );
+        this.leases.release(
+          marker.repositoryRoot ?? launchDir,
+          { kind: "scope", trackerIdentity, scope: marker.scope, id: marker.id },
+          this.holders.forSession(harness, sessionId)
+        );
+      }
       this.markers.remove(harness, sessionId);
-      this.leases.release(marker.repositoryRoot, { kind: "scope", scope: marker.scope, id: marker.id }, this.holders.forSession(harness, sessionId));
-      this.startSweep(marker.scope, marker.id, marker.repositoryRoot);
+      if (marker.repositoryRoot !== void 0)
+        this.startSweep(marker.scope, marker.id, marker.repositoryRoot);
       return void 0;
     }
     const items = this.nextItems(status);
@@ -62170,13 +62478,13 @@ var MissionStopHook = class {
     if (marker.consecutiveBlocks === 0 && marker.lastFingerprint === null) return;
     this.markers.update(harness, marker.sessionId, { consecutiveBlocks: 0, lastFingerprint: null });
   }
-  async statusWithinDeadline(marker) {
+  async statusWithinDeadline(marker, launchDir) {
     let timer;
     const deadline = new Promise((_resolve, reject) => {
       timer = setTimeout(() => reject(new MissionStatusDeadlineError(`mission status exceeded ${this.deadlineMs} ms`)), this.deadlineMs);
     });
     try {
-      return await Promise.race([this.status(marker.scope, marker.id, marker.repositoryRoot), deadline]);
+      return await Promise.race([this.status(marker.scope, marker.id, launchDir), deadline]);
     } finally {
       clearTimeout(timer);
     }
@@ -62248,13 +62556,13 @@ var MissionLeaseHeartbeat = class {
     if (!parsed.success) return;
     const sessionId = parsed.data.session_id;
     const marker = this.markers.read(harness, sessionId);
-    const cwd = marker?.repositoryRoot ?? parsed.data.cwd;
-    if (cwd === void 0) return;
+    const cwd = marker?.repositoryRoot ?? marker?.launchDir ?? parsed.data.cwd;
     const holder = this.holders.forSession(harness, sessionId);
     for (const lease of this.leases.listScopes(cwd)) {
       if (lease.scope === void 0 || lease.id === void 0 || !this.leases.isHeldBy(lease, holder)) continue;
       if (Date.now() - Date.parse(lease.renewedAt) < scopeLeaseHeartbeatIntervalMs) continue;
-      this.leases.renew(cwd, { kind: "scope", scope: lease.scope, id: lease.id }, holder, scopeLeaseTtlMs);
+      const identity = lease.trackerIdentity === void 0 ? {} : { trackerIdentity: lease.trackerIdentity };
+      this.leases.renew(cwd, { kind: "scope", ...identity, scope: lease.scope, id: lease.id }, holder, scopeLeaseTtlMs);
     }
   }
 };
@@ -62446,6 +62754,7 @@ var WorktreeCommandLocalPropsSchema = external_exports.object({
   now: external_exports.custom((value) => typeof value === "function").default(() => () => /* @__PURE__ */ new Date()),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
   holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").optional().describe("The tracker the swept mission reads; a mission's live lease is matched on it, and when it cannot be resolved a live lease for the same scope and id under any tracker keeps the worktrees."),
   getAdvancer: external_exports.custom((value) => typeof value === "function").optional().describe("Moves the ticket to in progress once its worktree exists; without it the ticket stays where it is.")
 });
 function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
@@ -62484,7 +62793,22 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     if (!parsed.success || extra.length > 0) throw new WorktreeMissionError(values);
     return parsed.data;
   };
-  const sweeperIn = (main) => new RegistryWorktreeSweeper({ repositoryRoot: main, registry: registryIn(main), occupiedDirectories: [local.cwd()] });
+  const trackerIdentity = () => {
+    try {
+      return local.trackerIdentity?.();
+    } catch {
+      return void 0;
+    }
+  };
+  const sweeperIn = (main) => {
+    const identity = trackerIdentity();
+    return new RegistryWorktreeSweeper({
+      repositoryRoot: main,
+      registry: registryIn(main),
+      occupiedDirectories: [local.cwd()],
+      ...identity === void 0 ? {} : { trackerIdentity: identity }
+    });
+  };
   worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").option("--type <type>", "semantic type of the branch; required unless --branch is given").option("--scope <scope>", "scope of the branch, usually the ticket id; required unless --branch is given").option("--description <slug>", "branch description slug").option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it").option("--no-advance", "leave the ticket's tracker status alone instead of moving it to in progress").action(async (ticketArgument, opts) => {
     const ticket = WorktreeTicketSchema.parse(ticketArgument);
     const naming = [opts.type, opts.scope, opts.description];
@@ -78623,12 +78947,12 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync16, readFileSync as readFileSync32, readdirSync as readdirSync9, realpathSync as realpathSync11, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync16, readFileSync as readFileSync32, readdirSync as readdirSync10, realpathSync as realpathSync11, statSync as statSync13 } from "node:fs";
 import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join32, relative as relative9, resolve as resolve23, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync31, readdirSync as readdirSync8 } from "node:fs";
+import { readFileSync as readFileSync31, readdirSync as readdirSync9 } from "node:fs";
 import { basename as basename6, join as join31 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
@@ -78666,7 +78990,7 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync8(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+    const agents = readdirSync9(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
       const markdown = readFileSync31(join31(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
@@ -78747,7 +79071,7 @@ var FileInstructionCatalog = class {
     );
   }
   listSkills() {
-    return readdirSync9(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join32(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync10(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join32(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
@@ -79153,6 +79477,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   const tracker = () => getTracker(overrideTracker);
   const config2 = () => getConfig(overrideTracker);
   const prHost = () => getPrHost(overrideTracker, overrideRepository);
+  const trackerIdentity = () => services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd }).trackerIdentity(overrideTracker);
   program2.addCommand(createAgentsCommand(() => services.installation()));
   program2.addCommand(createHookCommand());
   const docOperation = new DocOperation({ getResolver: () => services.docs() });
@@ -79185,6 +79510,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
         getTracker: tracker,
         getPrHost: prHost,
         getConfig: config2,
+        getTrackerIdentity: trackerIdentity,
         cwd: launchCwd
       }).operations(),
       ...new DefaultRepositoryOperations({
@@ -79209,13 +79535,13 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   );
   program2.addCommand(createShowCommand());
   program2.addCommand(createCommentsCommand());
-  program2.addCommand(createMissionCommand(tracker, prHost, config2, operationRegistry));
+  program2.addCommand(createMissionCommand(tracker, prHost, config2, operationRegistry, { trackerIdentity }));
   program2.addCommand(createInitiativeCommand(tracker, prHost, config2, operationRegistry));
   program2.addCommand(createTicketCommand(tracker, operationRegistry));
   program2.addCommand(createTddCommand(tracker, operationRegistry));
   program2.addCommand(createUsersCommand(tracker, operationRegistry));
   program2.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
-  program2.addCommand(createWorktreeCommand(config2, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2()) }));
+  program2.addCommand(createWorktreeCommand(config2, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2()), trackerIdentity }));
   program2.addCommand(createRepositoryCommand(operationRegistry));
   program2.addCommand(createCommitMessageCommand(operationRegistry));
   program2.addCommand(createBranchNameCommand(operationRegistry));

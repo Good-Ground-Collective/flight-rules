@@ -11,6 +11,8 @@ export interface MissionTicket {
     /** The tracker's own status string; the classifier normalizes it. */
     status: string;
     epicId: string;
+    /** Repository (`owner/repo`) the ticket's work belongs in; null when unset or malformed. */
+    repository: string | null;
     /** Ids this ticket is blocked by, in or out of the scope. */
     blockedBy: string[];
 }

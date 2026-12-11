@@ -8,6 +8,7 @@ declare const propsSchema: z.ZodObject<{
     getTracker: z.ZodCustom<() => TaskTracker, () => TaskTracker>;
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
     getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">, () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>>;
+    getTrackerIdentity: z.ZodOptional<z.ZodCustom<() => string, () => string>>;
     cwd: z.ZodString;
     trustedRoots: z.ZodDefault<z.ZodArray<z.ZodString>>;
 }, z.core.$strip>;
@@ -27,10 +28,13 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     private editEpic;
     private createInitiative;
     private editInitiative;
-    /** A malformed block yields undefined because body validation reports it separately. */
-    private llmContextKind;
+    /** A malformed block yields no metadata because body validation reports it separately. */
+    private llmContextMetadata;
+    private assertRepositoryAgrees;
     private createTicket;
     private editTicket;
+    private partialTicketEditResult;
+    private editTicketBody;
     private createTdd;
     private partialTddCreate;
     private trustedSpecs;

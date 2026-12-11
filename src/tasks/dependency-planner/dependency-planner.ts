@@ -4,12 +4,15 @@ export interface PlannerTicket {
   id: string
   status: string
   blockedBy: string[]
+  repository?: string | null
   /** Set by initiative plans, so a caller can work one epic at a time. */
   epicId?: string
 }
 
+export type PlannedTicket = PlannerTicket & { repository: string | null }
+
 export interface DependencyPlan {
-  waves: PlannerTicket[][]
+  waves: PlannedTicket[][]
   cycles: string[]
 }
 
@@ -55,7 +58,7 @@ export class DependencyPlannerService {
 
     const maxWave = scheduled.reduce((max, t) => Math.max(max, waveOf.get(t.id) ?? 0), -1)
     const waves = Array.from({ length: maxWave + 1 }, (_, i) =>
-      scheduled.filter((t) => waveOf.get(t.id) === i),
+      scheduled.filter((t) => waveOf.get(t.id) === i).map((t) => ({ ...t, repository: t.repository ?? null })),
     )
 
     return { waves, cycles }

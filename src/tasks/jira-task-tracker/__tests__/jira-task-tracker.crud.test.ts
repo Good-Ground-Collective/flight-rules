@@ -169,6 +169,30 @@ describe("JiraTaskTracker.createTicket", () => {
     expect(body.fields["labels"]).toEqual(["backend"]);
   });
 
+  it("stores the repository in the description's LLM Context block", async () => {
+    request.mockImplementation((method: string, path: string) => {
+      if (path.startsWith("/issue/createmeta")) return Promise.resolve(createMeta);
+      if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+      if (method === "POST" && path === "/issue")
+        return Promise.resolve({ id: "id-PROJ-2", key: "PROJ-2" });
+      if (method === "GET" && path === "/issue/PROJ-2")
+        return Promise.resolve(
+          issue("PROJ-2", { description: descriptionWith("b", { repository: "acme/widget" }) }),
+        );
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    const ticket = await makeTracker().createTicket({
+      title: "A ticket",
+      body: "b",
+      labels: [],
+      repository: "acme/widget",
+    });
+
+    expect(JSON.stringify(postCallBody().fields["description"])).toContain("repository: acme/widget");
+    expect(ticket.repository).toBe("acme/widget");
+  });
+
   it("creates a Bug-typed issue for kind bug", async () => {
     request.mockImplementation((method: string, path: string) => {
       if (path.startsWith("/issue/createmeta")) return Promise.resolve(createMeta);
@@ -626,6 +650,26 @@ describe("JiraTaskTracker.getTicket", () => {
     expect(ticket.assignee).toBe("acct-7");
     expect(ticket.blockedBy).toEqual(["PROJ-8"]);
     expect(ticket.blocking).toEqual(["PROJ-9"]);
+  });
+
+  it.each([
+    ["a stored repository", { repository: "acme/widget" }, "acme/widget"],
+    ["a malformed stored repository", { repository: "not a slug" }, null],
+    ["a numeric stored repository", { repository: 5 }, null],
+    ["a list stored repository", { repository: ["acme/widget"] }, null],
+    ["a map stored repository", { repository: { name: "acme/widget" } }, null],
+    ["no stored repository", { tddId: 5 }, null],
+  ])("reads %s as the ticket's repository", async (_name, metadata, expected) => {
+    request.mockImplementation((method: string, path: string) => {
+      if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+      if (method === "GET" && path === "/issue/PROJ-2")
+        return Promise.resolve(issue("PROJ-2", { description: descriptionWith("the body", metadata) }));
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    const ticket = await makeTracker().getTicket("PROJ-2");
+
+    expect(ticket.repository).toBe(expected);
   });
 
   it("maps attachments, reporter accountId, and issue type name, and requests the extra fields", async () => {

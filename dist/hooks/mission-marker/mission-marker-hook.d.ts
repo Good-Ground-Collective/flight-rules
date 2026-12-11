@@ -11,15 +11,16 @@ declare const MissionMarkerHookPropsSchema: z.ZodObject<{
     runs: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
     leases: z.ZodDefault<z.ZodInstanceOf<RepositoryLeaseStore>>;
     holders: z.ZodDefault<z.ZodInstanceOf<SessionLeaseHolders>>;
+    trackerIdentity: z.ZodDefault<z.ZodCustom<(launchDir: string) => string | undefined, (launchDir: string) => string | undefined>>;
 }, z.core.$strip>;
 export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema>;
 /**
- * PostToolUse handler that arms and disarms a session's mission marker; on
- * stop it also removes the run stored for the marker's checkout and scope and
- * releases the scope lease the session holds. A
- * stop that names another scope, or runs in another checkout, leaves the
- * session's marker and run alone. It
- * acts only on a successful `flight-rules mission start` or `mission stop`
+ * PostToolUse handler that arms and disarms a session's mission marker, from
+ * inside a repository or outside one; the marker records the directory the
+ * mission was launched from and the tracker it reads. On stop it also removes
+ * the run stored for the marker's tracker and scope and releases the scope lease
+ * the session holds. A stop that names another scope, or runs against another
+ * tracker, leaves the session's marker and run alone. It acts only on a successful `flight-rules mission start` or `mission stop`
  * run by the session itself; a sub-agent, any other command, a failed one or
  * a malformed payload changes nothing. It never throws.
  */
@@ -29,11 +30,14 @@ export declare class MissionMarkerHook {
     private readonly runs;
     private readonly leases;
     private readonly holders;
+    private readonly trackerIdentity;
     private readonly detector;
     constructor(props?: MissionMarkerHookProps);
     handle(harness: SubagentHarness, payload: unknown): void;
     private apply;
     private applyCommand;
+    private applyStop;
+    private markerDirectoryIdentity;
     private failed;
     private failedText;
 }

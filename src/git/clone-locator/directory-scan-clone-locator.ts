@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { GitRemoteUrlSchema } from '../remote-url/git-remote-url.schema.js'
 import type { CloneLocator } from './clone-locator.js'
 import type { CloneLocation } from './clone-locator.schema.js'
-import { RepositorySlugSchema } from './repository-slug.schema.js'
+import { RepositorySlugSchema } from '../repository/repository-slug.schema.js'
 
 const maxDepth = 4
 const skippedDirectories = new Set(['node_modules', '.cleanup-backups'])

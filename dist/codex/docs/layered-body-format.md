@@ -57,11 +57,16 @@ render. This section is only present on tickets.>
 
 ```yaml
 size: ticket
+repository: owner/repo
 # ...other EntityMetadata fields spliced by BodyMetadataService
 ```
 
 </details>
 ```
+
+`repository` names the repository (`owner/repo`) a ticket's work belongs in.
+`ticket create` and `ticket edit` take `--repository` and reject a value that is
+not `owner/repo`; reads are lenient, so a malformed stored value reads as `null`.
 
 ## Portable context
 

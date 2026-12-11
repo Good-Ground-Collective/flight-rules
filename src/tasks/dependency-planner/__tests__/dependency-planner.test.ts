@@ -19,6 +19,12 @@ describe('DependencyPlannerService.plan', () => {
     expect(plan.cycles).toEqual([])
   })
 
+  it('plans tickets that omit repository', () => {
+    const plan = planner.plan([{ id: '1', status: 'open', blockedBy: [] }])
+    expect(plan.waves.map(ids)).toEqual([['1']])
+    expect(plan.waves[0]?.[0]?.repository).toBeNull()
+  })
+
   it('treats a configured verification status as done, so its dependents start', () => {
     const plan = new DependencyPlannerService({ verificationStatus: 'Ready for QA' }).plan([t('1', [], 'Ready for QA'), t('2', ['1'])])
     expect(plan.waves.map(ids)).toEqual([['2']])

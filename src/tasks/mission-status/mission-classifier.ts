@@ -32,6 +32,8 @@ export interface MissionTicket {
   /** The tracker's own status string; the classifier normalizes it. */
   status: string
   epicId: string
+  /** Repository (`owner/repo`) the ticket's work belongs in; null when unset or malformed. */
+  repository: string | null
   /** Ids this ticket is blocked by, in or out of the scope. */
   blockedBy: string[]
 }
@@ -113,7 +115,7 @@ export class MissionClassifier {
       const pr = this.pickPullRequest(ticket.id, input.prs, warnings)
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input, inScope, isOpen, epicInFlight })
       return {
-        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId },
+        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
         action,
         pr:

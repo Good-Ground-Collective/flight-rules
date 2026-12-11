@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { RepositorySlugSchema } from "../git/clone-locator/repository-slug.schema.js";
+import { RepositorySlugSchema } from "../git/repository/repository-slug.schema.js";
 import { JiraHostSchema } from "../tasks/jira-task-tracker/jira-host.js";
 
 export const ConfigSchema = z

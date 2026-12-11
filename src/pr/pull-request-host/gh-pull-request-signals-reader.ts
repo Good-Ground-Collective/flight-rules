@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { RepositorySlugSchema } from '../../git/repository/repository-slug.schema.js'
 import type { ExecFileFn } from './exec-file.js'
 import { JsonReviewCodec, type ReviewCodec } from '../../code-review/review-codec.js'
 import { PullRequestNotFoundError } from './pull-request-host-errors.js'
@@ -6,7 +7,7 @@ import { ReviewerUsageLimitParser } from './reviewer-usage-limit-parser.js'
 import type { PullRequestCheck, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
 
 const GhPullRequestSignalsReaderPropsSchema = z.object({
-  repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   execFile: z.custom<ExecFileFn>((value): value is ExecFileFn => typeof value === 'function'),
 })
 
