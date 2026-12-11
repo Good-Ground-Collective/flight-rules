@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
+import { semanticTypes } from "../../git/semantic-types.js";
 
 const root = join(import.meta.dirname, "..", "..", "..");
 const executeWork = readFileSync(join(root, "skills", "execute-work", "SKILL.md"), "utf8");
@@ -24,6 +25,15 @@ describe("review remediation doc", () => {
   ])('keeps "%s" out of execute-work and in the doc', (sentence) => {
     expect(executeWork).not.toContain(sentence);
     expect(doc).toContain(sentence);
+  });
+
+  it("derives the remediation commit type instead of hardcoding fix", () => {
+    expect(remediateReview).not.toContain("--type fix");
+    expect(remediateReview).toContain("flight-rules git commit --type <type> --scope <key>");
+  });
+
+  it("derives the commit type from every semantic type", () => {
+    expect(remediateReview).toContain(`^(${semanticTypes.join("|")})(\\([^)]*\\))?!?:`);
   });
 
   it("names the thread commands and the caller-specific points", () => {
