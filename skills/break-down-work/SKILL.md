@@ -126,12 +126,12 @@ Turn each sketched item into a **research brief** for the #22 `research-agent`:
 - **focus** — the seam's question ("how would we build / where does X live").
 - **mode** — `internal` by default; `external` when the item leans on an outside library/API/pattern; `mixed` when both.
 - **depth** — `deep` for epic→ticket, `survey` for initiative→epic.
-- **repository** — set `hints.repos: [owner/repo]` on the brief, naming the repository the seam lives in (the sketch line's `repo:` when it gave one). A seam that spans repositories gets one brief per repository.
+- **repository** — set `hints.repos: [owner/repo]` on the brief, naming the repository the seam lives in (the sketch line's `repo:` when it gave one). A seam that spans repositories gets one brief per repository. Resolve each in-scope repository's clone path with `flight-rules repository locate <owner/repo>`; when that repository is not the current checkout, pass the clone path in the brief (for example as `hints.paths`) so the read-only research agent can reach it.
 
 On a hop that produces tickets, always add a cross-cutting brief, itself sent with
 `depth: deep` and `mode: internal`, for the repository's build, test and lint commands,
 package names and module layout: the exact commands as the repository defines them, with
-where each is defined. Static reads only. Send this brief once per repository in scope, each with its own `hints.repos: [owner/repo]`. It comes in addition to the one or two other
+where each is defined. Static reads only. Send this brief once per repository in scope, each with its own `hints.repos: [owner/repo]`. Resolve each repository's clone path the same way (`flight-rules repository locate <owner/repo>`) and, when it is not the current checkout, pass it in that brief (for example as `hints.paths`). It comes in addition to the one or two other
 cross-cutting briefs below.
 
 Add one or two more **cross-cutting briefs** for shared concerns the sketch implies
