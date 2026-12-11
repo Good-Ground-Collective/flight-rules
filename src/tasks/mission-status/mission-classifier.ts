@@ -195,13 +195,13 @@ export class MissionClassifier {
   }
 
   /**
-   * Keeps at most `cap` tickets in flight: a ticket is in flight when it is open and has an open pull request,
-   * or is in progress or in review without one. Startable tickets beyond the free slots stop with `wip-limit`,
+   * Keeps at most `cap` tickets in flight: a ticket of this repository is in flight when it is open and has an open pull request,
+   * or is in progress or in review without one. Tickets of other repositories never use a slot. Startable tickets beyond the free slots stop with `wip-limit`,
    * the earliest wave and id first, subset tickets before the rest, and starts a settled entry would hold last.
    */
   private applyWorkInProgressCap(items: MissionItem[], cap: number, subset: Set<string> | null, storedRun: MissionRun | null): void {
     const inFlight = items.filter((item) => {
-      if (item.ticket.status === 'done') return false
+      if (item.ticket.status === 'done' || this.isForeign(item.ticket.id)) return false
       if (item.pr !== null) return item.pr.state === 'open'
       return item.ticket.status === 'in-progress' || item.ticket.status === 'in-review'
     }).length
@@ -249,6 +249,10 @@ export class MissionClassifier {
     const { ticket, status, wave, pr, input } = context
     if (status === 'done') return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
 
+    if (this.isForeign(ticket.id) && !(status === 'todo' && pr === null)) {
+      return { action: 'none', reasons: [{ code: 'other-repository', detail: `ticket ${ticket.id} lives in another repository, so this checkout cannot act on it` }] }
+    }
+
     const signalsMissing = (input.prSignals ?? 'available') !== 'available'
     if (status === 'todo' && pr === null && input.prSignals === 'failed') {
       return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: 'pull request signals could not be read, so an existing pull request cannot be ruled out' }] }
@@ -263,7 +267,7 @@ export class MissionClassifier {
       if (wave === 0 && context.epicInFlight !== ticket.epicId) {
         reasons.push({ code: 'epic-not-in-flight', detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight ?? 'none'})` })
       }
-      if (ticket.id.includes('/')) {
+      if (this.isForeign(ticket.id)) {
         reasons.push({ code: 'other-repository', detail: `ticket ${ticket.id} lives in another repository, so it cannot be started from this checkout` })
       }
       if (reasons.length === 0) return { action: 'start', reasons: [{ code: 'ready-to-start', detail: 'wave 0, no open blocker, epic is in flight' }] }
@@ -362,6 +366,11 @@ export class MissionClassifier {
 
     for (const id of edges.keys()) if (!index.has(id)) visit(id)
     return found.sort((a, b) => this.compareIds(a[0] ?? '', b[0] ?? ''))
+  }
+
+  /** A qualified id (`owner/repo#n`) names a ticket that lives in another repository. */
+  private isForeign(id: string): boolean {
+    return id.includes('/')
   }
 
   private bucketFor(item: MissionItem): MissionBucket {

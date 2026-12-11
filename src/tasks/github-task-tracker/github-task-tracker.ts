@@ -286,7 +286,8 @@ export class GitHubTaskTracker implements TaskTracker {
 
     let tdd: TechnicalDesign | undefined;
     if (metadata.tddId !== undefined) {
-      tdd = await this.getTechnicalDesign(String(metadata.tddId));
+      const epicRef = this.refs.parse(id);
+      tdd = await this.getTechnicalDesign(this.refs.format({ ...epicRef, number: metadata.tddId }));
     }
 
     return {

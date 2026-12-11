@@ -436,4 +436,19 @@ describe('MissionClassifier with a stored run', () => {
 
     expect(initiative({ run: stored([], ['3']) }).epicInFlight).toBe('E1')
   })
+
+  it.each(['in-progress', 'in-review'])('gives a %s ticket in another repository no action', (state) => {
+    const foreign = ticket('other-org/other-repo#7', state)
+    const status = run([foreign], [[foreign.id]])
+    const item = only(status)
+    expect(item?.action).toBe('none')
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['other-repository'])
+  })
+
+  it('does not count tickets in another repository toward maxTicketsInFlight', () => {
+    const foreign = ['other-org/dash#1', 'other-org/dash#2', 'other-org/dash#3'].map((id) => ticket(id, 'in-progress'))
+    const local = ticket('1')
+    const status = run([local, ...foreign], [[local.id], foreign.map((item) => item.id)])
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['1'])
+  })
 })

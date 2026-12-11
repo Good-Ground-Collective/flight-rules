@@ -11,7 +11,9 @@ import { InvalidIssueRefError } from "./invalid-issue-ref-error.js";
  * Reads and writes issue ids for one configured repository. An issue in the
  * configured repository is the bare number it has always been; an issue that
  * lives elsewhere is written `owner/repo#n` so it can be told apart from a
- * local issue that happens to share its number.
+ * local issue that happens to share its number. A response without a
+ * recognisable `repository_url` is read as an issue of the configured
+ * repository.
  */
 export interface IssueRefCodec {
   parse(id: string): GitHubIssueRef;

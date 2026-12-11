@@ -63,7 +63,7 @@ const blockerQuery = `
 
 /**
  * One ticket of an epic as GitHub reports it: the issue fields ticket mapping
- * reads, and the numbers of the tickets blocking it.
+ * reads, and the ids of the tickets blocking it.
  */
 export interface EpicProgressTicket {
   id: string;
@@ -136,7 +136,7 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
   }
 
   private async allBlockers(ticket: GitHubIssueRef, first: z.output<typeof BlockerPageSchema>): Promise<string[]> {
-    const numbers = this.blockerNumbers(first);
+    const ids = this.blockerIds(first);
     let page = first;
 
     while (page.pageInfo.hasNextPage && page.pageInfo.endCursor !== null) {
@@ -147,13 +147,13 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
         after: page.pageInfo.endCursor,
       });
       page = BlockerPageResponseSchema.parse(raw).repository.issue.blockedBy;
-      numbers.push(...this.blockerNumbers(page));
+      ids.push(...this.blockerIds(page));
     }
 
-    return numbers;
+    return ids;
   }
 
-  private blockerNumbers(page: z.output<typeof BlockerPageSchema>): string[] {
+  private blockerIds(page: z.output<typeof BlockerPageSchema>): string[] {
     return page.nodes.flatMap((node) =>
       node === null
         ? []

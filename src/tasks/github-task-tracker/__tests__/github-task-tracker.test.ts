@@ -938,6 +938,49 @@ describe("GitHubTracker.getEpic metadata", () => {
   });
 });
 
+describe("GitHubTracker.getEpic design lookup", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const epicBody =
+    "Epic body\n\n<details>\n<summary>LLM Context</summary>\n<!-- flight-rules:metadata -->\n\n```yaml\ntddId: 5\n```\n\n</details>";
+
+  const queriedRepositories = async (epicId: string): Promise<Array<{ owner: string; repo: string; number: number }>> => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    // @ts-expect-error — accessing private field for test setup
+    const mockListComments = vi.mocked(tracker.octokit.rest.issues.listComments);
+    // @ts-expect-error — accessing private field for test setup
+    const mockRequest = vi.mocked(tracker.octokit.request);
+    // @ts-expect-error — accessing private field for test setup
+    const mockGql = vi.mocked(tracker.gql);
+    mockGet.mockResolvedValueOnce({
+      data: { number: 10, state: "open", labels: [], title: "Epic", body: epicBody, updated_at: "2026-01-01T00:00:00Z", assignee: null },
+    } as never);
+    mockListComments.mockResolvedValueOnce({ data: [] } as never);
+    mockRequest.mockResolvedValue({ data: [] } as never);
+    mockGql.mockResolvedValueOnce({
+      repository: { discussion: { number: 5, body: "TDD body", updatedAt: "2026-01-01T00:00:00Z", comments: { nodes: [] } } },
+    } as never);
+
+    await tracker.getEpic(epicId);
+
+    return mockGql.mock.calls.map((call) => call[1] as { owner: string; repo: string; number: number });
+  };
+
+  it("reads a foreign epic's design from the epic's own repository", async () => {
+    const calls = await queriedRepositories("other-org/dash#10");
+    expect(calls).toEqual([{ owner: "other-org", repo: "dash", number: 5 }]);
+  });
+
+  it("reads a local epic's design from the configured repository", async () => {
+    const calls = await queriedRepositories("10");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.number).toBe(5);
+    expect(`${calls[0]?.owner}/${calls[0]?.repo}`).not.toBe("other-org/dash");
+  });
+});
+
 describe("GitHubTracker.getTicket metadata", () => {
   beforeEach(() => vi.clearAllMocks());
 
