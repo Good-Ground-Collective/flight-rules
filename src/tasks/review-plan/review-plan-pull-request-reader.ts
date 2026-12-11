@@ -91,7 +91,7 @@ export class ReviewPlanPullRequestReader {
     if (groups.size === 0) {
       const configured = this.props.repository
       const key = configured?.toLowerCase() ?? ''
-      groups.set(key, { key, repository: configured === undefined ? placement.place(null) : placement.place(configured), ids: [] })
+      groups.set(key, { key, repository: configured === undefined ? null : placement.place(configured), ids: [] })
     }
     return { groups: [...groups.values()], warnings }
   }
