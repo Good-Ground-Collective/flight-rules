@@ -1,6 +1,9 @@
 import { z } from "zod";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import type { MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
+import { PullRequestHostUnavailableError } from "../tasks/review-plan/review-plan-errors.js";
 import { type TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
 import { MissionRunStore } from "../tasks/mission-run/mission-run-store.js";
@@ -10,7 +13,10 @@ import { type OperationRegistry } from "./operation-registry.js";
 declare const propsSchema: z.ZodObject<{
     getTracker: z.ZodCustom<() => TaskTracker, () => TaskTracker>;
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
-    getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">, () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>>;
+    getPrHostFor: z.ZodOptional<z.ZodCustom<(repository: string) => PullRequestHost, (repository: string) => PullRequestHost>>;
+    getCloneLocator: z.ZodOptional<z.ZodCustom<() => CloneLocator, () => CloneLocator>>;
+    getMergePolicySource: z.ZodOptional<z.ZodCustom<(cwd: string, defaultBranch: string) => MergePolicySource, (cwd: string, defaultBranch: string) => MergePolicySource>>;
+    getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "repo" | "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">, () => Pick<Config, "repo" | "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>>;
     getTrackerIdentity: z.ZodOptional<z.ZodCustom<() => string, () => string>>;
     cwd: z.ZodDefault<z.ZodString>;
     missionRuns: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
@@ -82,9 +88,8 @@ export declare class DefaultTrackerReadOperations implements TrackerReadOperatio
     private reviewEpic;
     private reviewInitiative;
     private reviewPlan;
+    private readOpenPullRequests;
     private plannerTickets;
     private statusNames;
 }
-export declare class PullRequestHostUnavailableError extends Error {
-    name: string;
-}
+export { PullRequestHostUnavailableError };

@@ -16,6 +16,7 @@ export declare const missionWarningLength = 500;
 export declare const missionCycleLimit = 50;
 /** Tickets in flight at once, building and in review together, when config sets no `maxTicketsInFlight`. */
 export declare const missionMaxTicketsInFlightDefault = 3;
+export declare const missionRepositoryLimit = 100;
 /** Highest wave an item reports. */
 export declare const missionWaveLimit = 1000;
 export declare const MissionActionSchema: z.ZodEnum<{
@@ -55,6 +56,9 @@ export declare const MissionReasonCodeSchema: z.ZodEnum<{
     "waiting-on-blocker": "waiting-on-blocker";
     "merged-pending-close": "merged-pending-close";
     "wip-limit": "wip-limit";
+    "repository-unset": "repository-unset";
+    "repository-no-clone": "repository-no-clone";
+    "repository-ambiguous-clone": "repository-ambiguous-clone";
 }>;
 /** Most review logins a go-ahead trusts. */
 export declare const missionTrustedLoginLimit = 50;
@@ -100,6 +104,8 @@ export declare const MissionItemSchema: z.ZodObject<{
         repository: z.ZodNullable<z.ZodString>;
     }, z.core.$strip>;
     wave: z.ZodNumber;
+    repository: z.ZodNullable<z.ZodString>;
+    clonePath: z.ZodNullable<z.ZodString>;
     action: z.ZodEnum<{
         merge: "merge";
         none: "none";
@@ -150,6 +156,9 @@ export declare const MissionItemSchema: z.ZodObject<{
             "waiting-on-blocker": "waiting-on-blocker";
             "merged-pending-close": "merged-pending-close";
             "wip-limit": "wip-limit";
+            "repository-unset": "repository-unset";
+            "repository-no-clone": "repository-no-clone";
+            "repository-ambiguous-clone": "repository-ambiguous-clone";
         }>;
         detail: z.ZodString;
     }, z.core.$strip>>;
@@ -157,6 +166,21 @@ export declare const MissionItemSchema: z.ZodObject<{
         subset: "subset";
         settled: "settled";
     }>>;
+}, z.core.$strip>;
+export declare const MissionRepositorySchema: z.ZodObject<{
+    repository: z.ZodString;
+    clonePath: z.ZodNullable<z.ZodString>;
+    signals: z.ZodEnum<{
+        available: "available";
+        failed: "failed";
+        unconfigured: "unconfigured";
+        unread: "unread";
+    }>;
+    policyMode: z.ZodNullable<z.ZodDefault<z.ZodEnum<{
+        never: "never";
+        "when-ready": "when-ready";
+    }>>>;
+    warning: z.ZodNullable<z.ZodString>;
 }, z.core.$strip>;
 export declare const MissionCrossEpicEdgeSchema: z.ZodObject<{
     ticket: z.ZodString;
@@ -230,6 +254,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
             repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
+        repository: z.ZodNullable<z.ZodString>;
+        clonePath: z.ZodNullable<z.ZodString>;
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
@@ -280,6 +306,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
                 "wip-limit": "wip-limit";
+                "repository-unset": "repository-unset";
+                "repository-no-clone": "repository-no-clone";
+                "repository-ambiguous-clone": "repository-ambiguous-clone";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -302,6 +331,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
             repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
+        repository: z.ZodNullable<z.ZodString>;
+        clonePath: z.ZodNullable<z.ZodString>;
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
@@ -352,6 +383,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
                 "wip-limit": "wip-limit";
+                "repository-unset": "repository-unset";
+                "repository-no-clone": "repository-no-clone";
+                "repository-ambiguous-clone": "repository-ambiguous-clone";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -374,6 +408,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
             repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
+        repository: z.ZodNullable<z.ZodString>;
+        clonePath: z.ZodNullable<z.ZodString>;
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
@@ -424,6 +460,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
                 "wip-limit": "wip-limit";
+                "repository-unset": "repository-unset";
+                "repository-no-clone": "repository-no-clone";
+                "repository-ambiguous-clone": "repository-ambiguous-clone";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -446,6 +485,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
             repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
+        repository: z.ZodNullable<z.ZodString>;
+        clonePath: z.ZodNullable<z.ZodString>;
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
@@ -496,6 +537,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
                 "wip-limit": "wip-limit";
+                "repository-unset": "repository-unset";
+                "repository-no-clone": "repository-no-clone";
+                "repository-ambiguous-clone": "repository-ambiguous-clone";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -518,6 +562,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
             repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
+        repository: z.ZodNullable<z.ZodString>;
+        clonePath: z.ZodNullable<z.ZodString>;
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
@@ -568,6 +614,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
                 "wip-limit": "wip-limit";
+                "repository-unset": "repository-unset";
+                "repository-no-clone": "repository-no-clone";
+                "repository-ambiguous-clone": "repository-ambiguous-clone";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -590,6 +639,8 @@ export declare const MissionStatusSchema: z.ZodObject<{
             repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
+        repository: z.ZodNullable<z.ZodString>;
+        clonePath: z.ZodNullable<z.ZodString>;
         action: z.ZodEnum<{
             merge: "merge";
             none: "none";
@@ -640,6 +691,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "waiting-on-blocker": "waiting-on-blocker";
                 "merged-pending-close": "merged-pending-close";
                 "wip-limit": "wip-limit";
+                "repository-unset": "repository-unset";
+                "repository-no-clone": "repository-no-clone";
+                "repository-ambiguous-clone": "repository-ambiguous-clone";
             }>;
             detail: z.ZodString;
         }, z.core.$strip>>;
@@ -655,6 +709,21 @@ export declare const MissionStatusSchema: z.ZodObject<{
         blockedBy: z.ZodString;
         blockerEpic: z.ZodNullable<z.ZodString>;
         justification: z.ZodNullable<z.ZodString>;
+    }, z.core.$strip>>;
+    repositories: z.ZodArray<z.ZodObject<{
+        repository: z.ZodString;
+        clonePath: z.ZodNullable<z.ZodString>;
+        signals: z.ZodEnum<{
+            available: "available";
+            failed: "failed";
+            unconfigured: "unconfigured";
+            unread: "unread";
+        }>;
+        policyMode: z.ZodNullable<z.ZodDefault<z.ZodEnum<{
+            never: "never";
+            "when-ready": "when-ready";
+        }>>>;
+        warning: z.ZodNullable<z.ZodString>;
     }, z.core.$strip>>;
     warnings: z.ZodArray<z.ZodString>;
     run: z.ZodNullable<z.ZodObject<{
@@ -689,4 +758,5 @@ export type MissionItem = z.infer<typeof MissionItemSchema>;
 export type MissionStatus = z.infer<typeof MissionStatusSchema>;
 export type MissionGoAhead = z.infer<typeof MissionGoAheadSchema>;
 export type MissionSettledItem = z.infer<typeof MissionSettledItemSchema>;
+export type MissionRepository = z.infer<typeof MissionRepositorySchema>;
 export type MissionRunView = z.infer<typeof MissionRunViewSchema>;
