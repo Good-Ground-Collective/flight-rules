@@ -72,6 +72,12 @@ const resolve = (invocation: string): string => {
     const token = tokens[index]
     if (token === undefined) break
     if (token.startsWith('-')) {
+      const globalOption =
+        node === program ? program.options.find((option) => option.long === token.split('=')[0]) : undefined
+      if (globalOption !== undefined) {
+        index += globalOption.required && !token.includes('=') ? 2 : 1
+        continue
+      }
       stoppedOnFlag = true
       break
     }

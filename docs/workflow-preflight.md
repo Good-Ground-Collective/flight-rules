@@ -22,6 +22,8 @@ cd ~/Developer/my-repo && flight-rules check --workflow execute-work
 
 The tool’s working-directory option is equivalent. The check uses the command’s working directory, not the session’s launch directory. Target the same repository for subsequent tracker, Git and PR commands and worker dispatches. A parent check run in `~/Developer` cannot infer which child repository a later worker will use. Set the directory on each command; no session restart or runtime file is needed.
 
+A mission can span repositories. `orchestrate` and `execute-wave` read the repositories in scope from `flight-rules mission status`, find each clone with `flight-rules repository locate <owner/repo>`, and run this check, the clean-checkout check, `worktree prune` and the base and merge-policy summary once per repository, each from that repository's clone. A repository with no single clone is a human question before the go-ahead.
+
 ## What the check establishes
 
 | Observation | Scope and limit |

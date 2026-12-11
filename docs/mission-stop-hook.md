@@ -25,6 +25,8 @@ Each prints one line of JSON. A mission is identified by the tracker it reads, i
 
 `--base` takes a bare branch, which every repository branches from, or `owner/repo=branch` for one repository's own base; repeat it for more. At most one bare branch is allowed. A repository with no base of its own uses the bare branch, or its default branch when there is none. The stored run holds both, as `goAhead.baseBranch` and `goAhead.bases`.
 
+`orchestrate` passes one `--base owner/repo=branch` per repository when the mission spans several, and the bare branch when it has one.
+
 Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
 
 ## Tracker identity
