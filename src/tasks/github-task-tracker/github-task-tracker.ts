@@ -5,6 +5,8 @@ import { z } from "zod";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
 import { TicketStatusClassifier } from "../ticket-status/ticket-status-classifier.js";
+import { GitHubIssueRefCodec, type IssueRefCodec } from "./github-issue-ref-codec.js";
+import type { GitHubIssueRef } from "./github-issue-ref.schema.js";
 import { GraphqlEpicProgressReader, type EpicProgressReader } from "./epic-progress-reader.js";
 import type {
   Attachment,
@@ -49,7 +51,10 @@ type OctokitTicketIssueData = {
   updated_at: string;
 };
 
-const IssueRefSchema = z.object({ number: z.number() });
+const IssueRefSchema = z.object({
+  number: z.number(),
+  repository_url: z.string().optional(),
+});
 const IssueRefListSchema = z.array(IssueRefSchema);
 const ParentNotFoundSchema = z.object({ status: z.literal(404) });
 const ProjectNotFoundSchema = z.object({
@@ -60,6 +65,15 @@ const ProjectNotFoundSchema = z.object({
     }),
   ),
 });
+
+type IssueListRoute =
+  | "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues"
+  | "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by"
+  | "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking";
+
+type IssueTarget = { owner: string; repo: string; issue_number: number };
+
+const issueListPageSize = 100;
 
 type ProjectItemsResponse = {
   repositoryOwner: {
@@ -99,16 +113,17 @@ export class GitHubTaskTracker implements TaskTracker {
   private readonly linkVisibilityTimeoutMs = 10_000;
   private readonly linkPollIntervalMs = 1_000;
   private readonly epicProgress: EpicProgressReader;
+  private readonly refs: IssueRefCodec;
 
   constructor(config: GitHubTrackerConfig) {
     this.octokit = new Octokit({ auth: config.token });
     this.gql = graphql.defaults({ headers: { authorization: `token ${config.token}` } });
     this.owner = config.owner;
     this.repo = config.repo;
+    this.refs = new GitHubIssueRefCodec({ owner: config.owner, repo: config.repo });
     this.epicProgress = new GraphqlEpicProgressReader({
       gql: this.gql,
-      owner: this.owner,
-      repo: this.repo,
+      refs: this.refs,
       isDone: (issue) => new TicketStatusClassifier().isDone(this.ticketStatus(issue.state, issue.labels)),
     });
   }
@@ -206,9 +221,16 @@ export class GitHubTaskTracker implements TaskTracker {
       body = project.readme ?? "";
       for (const item of project.items.nodes) {
         const issue = item?.content;
-        if (!issue?.number || !issue.repository || !this.isThisRepo(issue.repository)) continue;
+        if (!issue?.number || !issue.repository) continue;
         if (!issue.labels?.nodes.some((label) => label?.name.toLowerCase() === "epic")) continue;
-        epics.push({ id: String(issue.number), title: issue.title ?? "" });
+        epics.push({
+          id: this.refs.format({
+            owner: issue.repository.owner.login,
+            repo: issue.repository.name,
+            number: issue.number,
+          }),
+          title: issue.title ?? "",
+        });
       }
       after = project.items.pageInfo.hasNextPage ? project.items.pageInfo.endCursor : null;
     } while (after);
@@ -216,6 +238,7 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async linkEpicToInitiative(epicId: string, initiativeId: string): Promise<void> {
+    const epicRef = this.refs.parse(epicId);
     const { repositoryOwner, repository } = await this.projectQuery<{
       repositoryOwner: { projectV2?: { id: string } | null } | null;
       repository: { issue: { id: string } | null };
@@ -228,16 +251,16 @@ export class GitHubTaskTracker implements TaskTracker {
         repository(owner: $owner, name: $repo) { issue(number: $issue) { id } }
       }`,
       {
-        owner: this.owner,
-        repo: this.repo,
+        owner: epicRef.owner,
+        repo: epicRef.repo,
         number: this.projectNumber(initiativeId),
-        issue: parseInt(epicId, 10),
+        issue: epicRef.number,
       },
     );
     const projectId = repositoryOwner?.projectV2?.id;
     if (!projectId) throw this.initiativeNotFound(initiativeId);
     if (!repository.issue)
-      throw new Error(`epic ${epicId} not found in ${this.owner}/${this.repo}`);
+      throw new Error(`epic ${epicId} not found in ${epicRef.owner}/${epicRef.repo}`);
     await this.gql(
       `mutation LinkEpicToInitiative($projectId: ID!, $contentId: ID!) {
         addProjectV2ItemById(input: { projectId: $projectId, contentId: $contentId }) { item { id } }
@@ -248,32 +271,18 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async getEpic(id: string): Promise<Epic> {
-    const issueNumber = parseInt(id, 10);
-    const [issueResponse, commentsResponse, subIssuesResponse] = await Promise.all([
-      this.octokit.rest.issues.get({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber,
-      }),
-      this.octokit.rest.issues.listComments({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber,
-      }),
-      this.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber,
-      }),
+    const target = this.issueTarget(id);
+    const [issueResponse, commentsResponse, subIssueRefs] = await Promise.all([
+      this.octokit.rest.issues.get(target),
+      this.octokit.rest.issues.listComments(target),
+      this.listIssueRefs("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", target),
     ]);
     const issue = issueResponse.data;
     const body = issue.body ?? "";
     const metadata = this.bodyMetadata.parse(body);
 
-    const childNumbers = IssueRefListSchema.parse(subIssuesResponse.data).map((ref) =>
-      String(ref.number),
-    );
-    const childIssues = await Promise.all(childNumbers.map((n) => this.getTicket(n)));
+    const childIds = subIssueRefs.map((ref) => this.issueRefId(ref));
+    const childIssues = await Promise.all(childIds.map((childId) => this.getTicket(childId)));
 
     let tdd: TechnicalDesign | undefined;
     if (metadata.tddId !== undefined) {
@@ -281,7 +290,7 @@ export class GitHubTaskTracker implements TaskTracker {
     }
 
     return {
-      id,
+      id: this.refs.format(this.refs.parse(id)),
       size: "epic",
       status: issue.state,
       labels: issue.labels.map((l) => this.labelName(l)).filter(Boolean),
@@ -301,17 +310,18 @@ export class GitHubTaskTracker implements TaskTracker {
    * blockers. Comments and the blocking direction are never fetched.
    */
   async getEpicProgress(id: string): Promise<EpicProgress> {
-    const snapshot = await this.epicProgress.read(parseInt(id, 10));
+    const snapshot = await this.epicProgress.read(this.refs.parse(id));
 
-    const childIssues = snapshot.tickets.map(({ issue, blockedBy }) =>
-      this.mapTicket(
+    const childIssues = snapshot.tickets.map(({ id: ticketId, issue, blockedBy }) => ({
+      ...this.mapTicket(
         { ...issue, updated_at: issue.updatedAt },
         [],
         blockedBy,
         [],
         this.bodyMetadata.parse(issue.body),
       ),
-    );
+      id: ticketId,
+    }));
 
     return { id, title: snapshot.title, childIssues };
   }
@@ -337,70 +347,51 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async getTicket(id: string): Promise<Ticket> {
-    const issueNumber = parseInt(id, 10);
-    const [issueResponse, commentsResponse, blockedByResponse, blockingResponse] =
-      await Promise.all([
-        this.octokit.rest.issues.get({
-          owner: this.owner,
-          repo: this.repo,
-          issue_number: issueNumber,
-        }),
-        this.octokit.rest.issues.listComments({
-          owner: this.owner,
-          repo: this.repo,
-          issue_number: issueNumber,
-        }),
-        this.octokit.request(
-          "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
-          {
-            owner: this.owner,
-            repo: this.repo,
-            issue_number: issueNumber,
-          },
-        ),
-        this.octokit.request(
-          "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking",
-          {
-            owner: this.owner,
-            repo: this.repo,
-            issue_number: issueNumber,
-          },
-        ),
-      ]);
+    const ref = this.refs.parse(id);
+    const target = this.issueTarget(id);
+    const [issueResponse, commentsResponse, blockedByRefs, blockingRefs] = await Promise.all([
+      this.octokit.rest.issues.get(target),
+      this.octokit.rest.issues.listComments(target),
+      this.listIssueRefs(
+        "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
+        target,
+      ),
+      this.listIssueRefs(
+        "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking",
+        target,
+      ),
+    ]);
     const body = issueResponse.data.body ?? "";
     const metadata = this.bodyMetadata.parse(body);
-    const blockedBy = IssueRefListSchema.parse(blockedByResponse.data).map((ref) =>
-      String(ref.number),
+    const blockedBy = blockedByRefs.map((blocker) => this.issueRefId(blocker));
+    const blocking = blockingRefs.map((blocked) => this.issueRefId(blocked));
+    const ticket = this.mapTicket(
+      issueResponse.data,
+      commentsResponse.data,
+      blockedBy,
+      blocking,
+      metadata,
     );
-    const blocking = IssueRefListSchema.parse(blockingResponse.data).map((ref) =>
-      String(ref.number),
-    );
-    return this.mapTicket(issueResponse.data, commentsResponse.data, blockedBy, blocking, metadata);
+    return { ...ticket, id: this.refs.format(ref) };
   }
 
   async getTicketStatus(id: string): Promise<string> {
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: parseInt(id, 10),
-    });
+    const { data } = await this.octokit.rest.issues.get(this.issueTarget(id));
     return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
   }
 
   async linkTicketToEpic(ticketId: string, epicId: string): Promise<void> {
-    const epicNumber = parseInt(epicId, 10);
-    const ticketNumber = parseInt(ticketId, 10);
-    const existing = await this.octokit.request(
+    const epicTarget = this.issueTarget(epicId);
+    const ticketRef = this.refs.parse(ticketId);
+    const existing = await this.listIssueRefs(
       "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
-      { owner: this.owner, repo: this.repo, issue_number: epicNumber },
+      epicTarget,
     );
-    const childNumbers = IssueRefListSchema.parse(existing.data).map((ref) => ref.number);
-    if (childNumbers.includes(ticketNumber)) return;
-    const subIssueId = await this.resolveIssueId(ticketNumber);
+    const childIds = existing.map((ref) => this.issueRefId(ref));
+    if (childIds.includes(this.refs.format(ticketRef))) return;
+    const subIssueId = await this.resolveIssueId(ticketRef);
     await this.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: epicNumber,
+      ...epicTarget,
       sub_issue_id: subIssueId,
     });
   }
@@ -409,13 +400,9 @@ export class GitHubTaskTracker implements TaskTracker {
     try {
       const { data } = await this.octokit.request(
         "GET /repos/{owner}/{repo}/issues/{issue_number}/parent",
-        {
-          owner: this.owner,
-          repo: this.repo,
-          issue_number: parseInt(ticketId, 10),
-        },
+        this.issueTarget(ticketId),
       );
-      return String(IssueRefSchema.parse(data).number);
+      return this.issueRefId(IssueRefSchema.parse(data));
     } catch (error) {
       // GitHub answers 404 "No parent issue found" for an issue that is not a sub-issue.
       if (ParentNotFoundSchema.safeParse(error).success) return null;
@@ -424,62 +411,48 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async blockTicket(ticketId: string, blockedById: string): Promise<void> {
-    if (ticketId === blockedById) throw new Error("a ticket cannot block itself");
-    const ticketNumber = parseInt(ticketId, 10);
-    const blockerNumber = parseInt(blockedById, 10);
-    const existing = await this.octokit.request(
+    const ticketRef = this.refs.parse(ticketId);
+    const blockerRef = this.refs.parse(blockedById);
+    const blockerId = this.refs.format(blockerRef);
+    if (this.refs.format(ticketRef) === blockerId) throw new Error("a ticket cannot block itself");
+    const ticketTarget = this.issueTarget(ticketId);
+    const existing = await this.listIssueRefs(
       "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
-      { owner: this.owner, repo: this.repo, issue_number: ticketNumber },
+      ticketTarget,
     );
-    const blockerNumbers = IssueRefListSchema.parse(existing.data).map((ref) => ref.number);
-    if (blockerNumbers.includes(blockerNumber)) return;
-    const issueId = await this.resolveIssueId(blockerNumber);
+    if (existing.some((ref) => this.issueRefId(ref) === blockerId)) return;
+    const issueId = await this.resolveIssueId(blockerRef);
     await this.octokit.request(
       "POST /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
-      { owner: this.owner, repo: this.repo, issue_number: ticketNumber, issue_id: issueId },
+      { ...ticketTarget, issue_id: issueId },
     );
   }
 
   async unblockTicket(ticketId: string, blockedById: string): Promise<void> {
-    const ticketNumber = parseInt(ticketId, 10);
-    const issueId = await this.resolveIssueId(parseInt(blockedById, 10));
+    const issueId = await this.resolveIssueId(this.refs.parse(blockedById));
     await this.octokit.request(
       "DELETE /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by/{issue_id}",
-      { owner: this.owner, repo: this.repo, issue_number: ticketNumber, issue_id: issueId },
+      { ...this.issueTarget(ticketId), issue_id: issueId },
     );
   }
 
   async transitionTicket(ticketId: string, status: string): Promise<void> {
     // GitHub has no native in-progress/in-review concept, so status is encoded
     // as a `status:<slug>` label (matching the epic/ticket label convention).
-    const issueNumber = parseInt(ticketId, 10);
+    const target = this.issueTarget(ticketId);
     const slug = `status:${status.trim().toLowerCase().replace(/\s+/g, "-")}`;
     // A label the repo already defines under different capitalisation is the
     // same status, so reuse its exact name rather than adding a second label.
     const existing = await this.statusLabelNames();
     const label = existing.find((name) => name.toLowerCase() === slug) ?? slug;
-    const { data: issue } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
-    });
+    const { data: issue } = await this.octokit.rest.issues.get(target);
     const stale = issue.labels
       .map((l) => this.labelName(l))
       .filter((name) => name.startsWith("status:") && name.toLowerCase() !== label.toLowerCase());
     for (const name of stale) {
-      await this.octokit.rest.issues.removeLabel({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber,
-        name,
-      });
+      await this.octokit.rest.issues.removeLabel({ ...target, name });
     }
-    await this.octokit.rest.issues.addLabels({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
-      labels: [label],
-    });
+    await this.octokit.rest.issues.addLabels({ ...target, labels: [label] });
   }
 
   async listTransitions(): Promise<string[]> {
@@ -517,31 +490,19 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async updateEpicMetadata(epicId: string, patch: Partial<EntityMetadata>): Promise<void> {
-    const issueNumber = parseInt(epicId, 10);
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
-    });
+    const target = this.issueTarget(epicId);
+    const { data } = await this.octokit.rest.issues.get(target);
     await this.octokit.rest.issues.update({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
+      ...target,
       body: this.bodyMetadata.splice(data.body ?? "", patch),
     });
   }
 
   async updateTicketMetadata(ticketId: string, patch: Partial<EntityMetadata>): Promise<void> {
-    const issueNumber = parseInt(ticketId, 10);
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
-    });
+    const target = this.issueTarget(ticketId);
+    const { data } = await this.octokit.rest.issues.get(target);
     await this.octokit.rest.issues.update({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
+      ...target,
       body: this.bodyMetadata.splice(data.body ?? "", patch),
     });
   }
@@ -587,7 +548,7 @@ export class GitHubTaskTracker implements TaskTracker {
           discussion(number: $number) { id body }
         }
       }`,
-      { owner: this.owner, repo: this.repo, number: parseInt(tddId, 10) },
+      this.discussionVariables(tddId),
     );
     const discussion = fetchData.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${tddId} not found`);
@@ -625,7 +586,7 @@ export class GitHubTaskTracker implements TaskTracker {
     }
 
     const body = this.bodyMetadata.splice(input.body, {
-      epicId: parseInt(input.epicId, 10),
+      epicId: this.metadataEpicId(input.epicId),
       ...input.metadata,
     });
     const createData = await this.gql<{
@@ -673,7 +634,7 @@ export class GitHubTaskTracker implements TaskTracker {
           discussion(number: $number) { id body }
         }
       }`,
-      { owner: this.owner, repo: this.repo, number: parseInt(id, 10) },
+      this.discussionVariables(id),
     );
     const discussion = fetched.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${id} not found`);
@@ -730,7 +691,7 @@ export class GitHubTaskTracker implements TaskTracker {
           }
         }
       }`,
-      { owner: this.owner, repo: this.repo, number: parseInt(id, 10) },
+      this.discussionVariables(id),
     );
 
     const discussion = data.repository.discussion;
@@ -781,7 +742,7 @@ export class GitHubTaskTracker implements TaskTracker {
           discussion(number: $number) { id }
         }
       }`,
-      { owner: this.owner, repo: this.repo, number: parseInt(id, 10) },
+      this.discussionVariables(id),
     );
     const discussion = fetchData.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${id} not found`);
@@ -816,9 +777,7 @@ export class GitHubTaskTracker implements TaskTracker {
 
   async addComment(entityId: string, body: string): Promise<Comment> {
     const { data } = await this.octokit.rest.issues.createComment({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: parseInt(entityId, 10),
+      ...this.issueTarget(entityId),
       body,
     });
     return {
@@ -927,13 +886,6 @@ export class GitHubTaskTracker implements TaskTracker {
     );
   }
 
-  private isThisRepo(repository: { name: string; owner: { login: string } }): boolean {
-    return (
-      repository.name.toLowerCase() === this.repo.toLowerCase() &&
-      repository.owner.login.toLowerCase() === this.owner.toLowerCase()
-    );
-  }
-
   private async projectNodeId(initiativeId: string): Promise<string> {
     const { repositoryOwner } = await this.projectQuery<{
       repositoryOwner: { projectV2?: { id: string } | null } | null;
@@ -969,19 +921,13 @@ export class GitHubTaskTracker implements TaskTracker {
     role: string,
     input: { body: string; title?: string | undefined; labels?: string[] | undefined },
   ): Promise<void> {
-    const issueNumber = parseInt(id, 10);
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
-    });
+    const target = this.issueTarget(id);
+    const { data } = await this.octokit.rest.issues.get(target);
     // Preserve the entity-metadata block: re-splice the metadata carried on the
     // existing body into the new body via the same path create uses.
     const body = this.bodyMetadata.splice(input.body, this.bodyMetadata.parse(data.body ?? ""));
     await this.octokit.rest.issues.update({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
+      ...target,
       body,
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.labels !== undefined
@@ -1006,13 +952,54 @@ export class GitHubTaskTracker implements TaskTracker {
     return [...preserved];
   }
 
-  private async resolveIssueId(issueNumber: number): Promise<number> {
+  private async resolveIssueId(ref: GitHubIssueRef): Promise<number> {
     const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
+      owner: ref.owner,
+      repo: ref.repo,
+      issue_number: ref.number,
     });
     return data.id;
+  }
+
+  private discussionVariables(id: string): { owner: string; repo: string; number: number } {
+    const ref = this.refs.parse(id);
+    return { owner: ref.owner, repo: ref.repo, number: ref.number };
+  }
+
+  private metadataEpicId(epicId: string): number | string {
+    const ref = this.refs.parse(epicId);
+    const formatted = this.refs.format(ref);
+    return formatted === String(ref.number) ? ref.number : formatted;
+  }
+
+  private issueTarget(id: string): IssueTarget {
+    const ref = this.refs.parse(id);
+    return { owner: ref.owner, repo: ref.repo, issue_number: ref.number };
+  }
+
+  private issueRefId(ref: z.infer<typeof IssueRefSchema>): string {
+    return this.refs.formatFromRepositoryUrl(ref.repository_url, ref.number);
+  }
+
+  /**
+   * Every issue GitHub lists for a sub-issue or dependency route, one page of
+   * 100 at a time, so an epic or ticket with more links than a page is not cut off.
+   */
+  private async listIssueRefs(
+    route: IssueListRoute,
+    target: IssueTarget,
+  ): Promise<z.infer<typeof IssueRefListSchema>> {
+    const refs: z.infer<typeof IssueRefListSchema> = [];
+    for (let page = 1; ; page++) {
+      const { data } = await this.octokit.request(route, {
+        ...target,
+        per_page: issueListPageSize,
+        page,
+      });
+      const pageRefs = IssueRefListSchema.parse(data);
+      refs.push(...pageRefs);
+      if (pageRefs.length < issueListPageSize) return refs;
+    }
   }
 
   /**

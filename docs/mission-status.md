@@ -113,6 +113,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `waiting-on-blocker` | `none` | A blocker inside the mission is open, or the ticket sits behind a blocked ticket or a cycle. |
 | `epic-not-in-flight` | `none` | The ticket's epic is not yet the epic the mission works. |
 | `wip-limit` | `none` | The mission already has `maxTicketsInFlight` tickets in flight, so this startable ticket waits. |
+| `other-repository` | `none` | The ticket lives in another repository (its id reads `owner/repo#n`), so this checkout cannot start it. |
 | `no-open-pr` | `wait` | In progress with no open pull request. |
 | `in-review-without-pr` | `human` | In review but no pull request matches. |
 | `merged-pending-close` | `close` | Pull request merged, ticket open. |
@@ -180,7 +181,7 @@ A reader may rely on these bounds; the command enforces them and adds a warning 
 | Reason detail | 200 characters |
 | Warnings | 50, each at most 500 characters |
 | Titles | 500 characters |
-| Ticket ids | 1 to 64 characters |
+| Ticket ids | 1 to 200 characters. An id for an issue in another repository reads `owner/repo#n` |
 | Wave | 1000 |
 
 ## Versioning

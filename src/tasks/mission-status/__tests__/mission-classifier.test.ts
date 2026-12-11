@@ -105,6 +105,25 @@ describe('MissionClassifier rules', () => {
   })
 })
 
+describe('MissionClassifier foreign repository tickets', () => {
+  it('never offers start for a todo ticket that lives in another repository', () => {
+    const foreign = ticket('other-org/other-repo#7')
+    const status = run([foreign], [[foreign.id]])
+    const item = only(status)
+    expect(status.startable).toEqual([])
+    expect(item?.action).toBe('none')
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['other-repository'])
+  })
+
+  it('still starts a todo ticket in the configured repository beside a foreign one', () => {
+    const local = ticket('1')
+    const foreign = ticket('other-org/other-repo#1')
+    const status = run([local, foreign], [[local.id, foreign.id]])
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['1'])
+    expect(status.blocked.map((item) => item.ticket.id)).toEqual(['other-org/other-repo#1'])
+  })
+})
+
 describe('MissionClassifier shape', () => {
   it('buckets blocked-by-ticket as waiting-on-blocker and sorts by wave then numeric id', () => {
     const tickets = [ticket('10'), ticket('9'), ticket('2', 'open', ['10']), ticket('3', 'closed')]
@@ -189,7 +208,7 @@ describe('MissionClassifier shape', () => {
   it('drops cross-epic edges whose ids the v1 schema rejects, with a warning', () => {
     const edge = { ticket: '1', ticketEpic: 'E1', blockedBy: 'X-1', blockerEpic: 'E2', justification: null }
     const status = run([ticket('1')], [['1']], {
-      plan: { waves: [], crossEpicEdges: [edge, { ...edge, blockedBy: 'y'.repeat(65) }, { ...edge, ticket: '' }], warnings: [] },
+      plan: { waves: [], crossEpicEdges: [edge, { ...edge, blockedBy: 'y'.repeat(201) }, { ...edge, ticket: '' }], warnings: [] },
     })
     expect(status.crossEpicEdges).toEqual([edge])
     expect(status.warnings).toContain('2 cross-epic edges have an empty or over-long id and are not listed')

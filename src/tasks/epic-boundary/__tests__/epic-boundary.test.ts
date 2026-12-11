@@ -53,10 +53,23 @@ describe('CrossEpicEdgeFinder', () => {
   })
 })
 
+describe('CrossEpicEdgeFinder with qualified ids', () => {
+  it('keeps a cross-repository blocker and its parent epic under their qualified ids', async () => {
+    const getTicketEpicId = vi.fn(async (id: string) => (id === 'acme/api#9' ? 'acme/api#2' : null))
+    const finder = new CrossEpicEdgeFinder({ getTicketEpicId })
+
+    const edges = await finder.find([{ id: '411', childIssues: [ticket('acme/api#842', ['acme/api#9'])] }])
+
+    expect(getTicketEpicId).toHaveBeenCalledWith('acme/api#9')
+    expect(edges).toEqual([{ ticket: 'acme/api#842', ticketEpic: '411', blockedBy: 'acme/api#9', blockerEpic: 'acme/api#2', justification: null }])
+  })
+})
+
 describe('TrackerRefFormatter', () => {
   it('prefixes GitHub issue numbers and leaves Jira keys alone', () => {
     const refs = new TrackerRefFormatter()
     expect(refs.format('12')).toBe('#12')
     expect(refs.format('FRT-12')).toBe('FRT-12')
+    expect(refs.format('acme/api#12')).toBe('acme/api#12')
   })
 })

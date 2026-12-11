@@ -37,9 +37,10 @@ export const MissionReasonCodeSchema = z.enum([
   'waiting-on-blocker',
   'merged-pending-close',
   'wip-limit',
+  'other-repository',
 ])
 
-const TicketIdSchema = z.string().min(1).max(64)
+const TicketIdSchema = z.string().min(1).max(200)
 
 /** Most review logins a go-ahead trusts. */
 export const missionTrustedLoginLimit = 50

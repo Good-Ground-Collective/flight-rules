@@ -263,6 +263,9 @@ export class MissionClassifier {
       if (wave === 0 && context.epicInFlight !== ticket.epicId) {
         reasons.push({ code: 'epic-not-in-flight', detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight ?? 'none'})` })
       }
+      if (ticket.id.includes('/')) {
+        reasons.push({ code: 'other-repository', detail: `ticket ${ticket.id} lives in another repository, so it cannot be started from this checkout` })
+      }
       if (reasons.length === 0) return { action: 'start', reasons: [{ code: 'ready-to-start', detail: 'wave 0, no open blocker, epic is in flight' }] }
       return { action: 'none', reasons }
     }

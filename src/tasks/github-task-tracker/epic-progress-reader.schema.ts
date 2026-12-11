@@ -5,14 +5,20 @@ const PageInfoSchema = z.object({
   endCursor: z.string().nullable(),
 });
 
+export const IssueRepositorySchema = z.object({
+  name: z.string(),
+  owner: z.object({ login: z.string() }),
+});
+
 export const BlockerPageSchema = z.object({
   pageInfo: PageInfoSchema,
-  nodes: z.array(z.object({ number: z.number() }).nullable()),
+  nodes: z.array(z.object({ number: z.number(), repository: IssueRepositorySchema }).nullable()),
 });
 
 const SubIssueNodeSchema = z
   .object({
     number: z.number(),
+    repository: IssueRepositorySchema,
     title: z.string(),
     state: z.string(),
     body: z.string().nullable(),
@@ -23,6 +29,8 @@ const SubIssueNodeSchema = z
   .transform((node) => ({
     issue: {
       number: node.number,
+      owner: node.repository.owner.login,
+      repo: node.repository.name,
       title: node.title,
       state: node.state.toLowerCase(),
       body: node.body,
