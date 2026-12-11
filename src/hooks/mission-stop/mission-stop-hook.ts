@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { MissionItem, MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import { MissionNextItemSelector } from "../../tasks/mission-status/mission-next-items.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
+import { MissionSweepTargets } from "../../tasks/mission-run/mission-sweep-targets.js";
 import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
 import { LaunchTrackerIdentity } from "../mission-marker/launch-tracker-identity.js";
@@ -58,7 +59,8 @@ class MissionStatusDeadlineError extends Error {
  * the same next-items blocked it several times in a row, so an item that
  * cannot actually move never traps the session. Any failure allows the stop. A complete mission also releases the
  * scope lease the session holds, then starts a detached sweep of the mission's
- * worktrees in the repository it was launched from, when it was launched from one.
+ * worktrees in each repository the mission recorded and in the one it was launched
+ * from, when it was launched from one.
  * Config and tracker are resolved from the marker's launch directory, falling back
  * to its repository root for a marker written before missions could start anywhere.
  */
@@ -111,6 +113,8 @@ export class MissionStopHook {
     const status = await this.statusWithinDeadline(marker, launchDir);
     if (status.complete) {
       const trackerIdentity = marker.trackerIdentity ?? this.trackerIdentity(launchDir);
+      const runRepositories =
+        trackerIdentity === undefined ? undefined : this.runs.readIfUnambiguous({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.repositories;
       if (trackerIdentity !== undefined) {
         this.runs.remove(
           { trackerIdentity, scope: marker.scope, id: marker.id },
@@ -123,8 +127,7 @@ export class MissionStopHook {
         );
       }
       this.markers.remove(harness, sessionId);
-      if (marker.repositoryRoot !== undefined)
-        this.startSweep(marker.scope, marker.id, marker.repositoryRoot);
+      for (const target of MissionSweepTargets.of(marker.repositoryRoot, marker.repositories, runRepositories)) this.startSweep(marker.scope, marker.id, target.mainCheckout);
       return undefined;
     }
 

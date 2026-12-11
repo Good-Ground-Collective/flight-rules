@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionCommandDetector, type MissionCommand } from "./mission-command-detector.js";
 import { MissionMarkerStore } from "./mission-marker-store.js";
-import type { MissionMarker } from "./mission-marker.schema.js";
+import type { MissionMarker, MissionRepository } from "./mission-marker.schema.js";
 import { GitRepositoryRootFinder } from "./repository-root-finder.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 import { LaunchTrackerIdentity } from "./launch-tracker-identity.js";
@@ -114,6 +114,7 @@ export class MissionMarkerHook {
 
     const repositoryRoot = this.repositoryRoots.findMain(launchDir);
     const trackerIdentity = this.trackerIdentity(launchDir);
+    const repositories = this.recordedRepositories(harness, sessionId, command, trackerIdentity, repositoryRoot);
     this.store.write({
       v: 1,
       harness,
@@ -123,10 +124,29 @@ export class MissionMarkerHook {
       launchDir,
       ...(repositoryRoot === undefined ? {} : { repositoryRoot }),
       ...(trackerIdentity === undefined ? {} : { trackerIdentity }),
+      ...(repositories.length === 0 ? {} : { repositories }),
       startedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       consecutiveBlocks: 0,
       lastFingerprint: null,
     });
+  }
+
+  /** The repositories already recorded for this scope and id: the stored run's, then the session's existing marker's, each once. */
+  private recordedRepositories(
+    harness: SubagentHarness,
+    sessionId: string,
+    command: Extract<MissionCommand, { kind: "start" }>,
+    trackerIdentity: string | undefined,
+    repositoryRoot: string | undefined,
+  ): MissionRepository[] {
+    const run = trackerIdentity === undefined ? undefined : this.runs.readIfUnambiguous({ trackerIdentity, scope: command.scope, id: command.id }, repositoryRoot);
+    const marker = this.store.read(harness, sessionId);
+    const sameMission = marker !== undefined && marker.scope === command.scope && marker.id === command.id;
+    const merged: MissionRepository[] = [];
+    for (const entry of [...(run?.repositories ?? []), ...(sameMission ? (marker.repositories ?? []) : [])]) {
+      if (!merged.some((known) => known.repository === entry.repository && known.mainCheckout === entry.mainCheckout)) merged.push(entry);
+    }
+    return merged;
   }
 
   private applyStop(

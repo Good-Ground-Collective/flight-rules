@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { TicketLifecycleAdvancer } from "../../../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 import type { TicketAdvanceResult } from "../../../../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
+import { MissionMarkerStore } from "../../../../hooks/mission-marker/mission-marker-store.js";
+import { MissionRunStore } from "../../../../tasks/mission-run/mission-run-store.js";
 import { NodeGitExecutor } from "../../../git-executor/git-executor.js";
 import { PackageInstallError } from "../../../package-installer/package-installer-errors.js";
 import type { PackageInstaller } from "../../../package-installer/package-installer.js";
@@ -58,6 +60,133 @@ describe("flight-rules worktree against real repos", () => {
   });
 
   const add = (cwd = main): Promise<void> => run(cwd, "add", "T-1", "--type", "feat", "--scope", "T-1", "--description", "thing", "--base", "main");
+
+  describe("recording the mission's repository", () => {
+    const tracker = "github:acme/widgets";
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };
+
+    const recording = (cwd: string, env: Record<string, string>, directoryTracker = tracker) => {
+      const stateEnv = { FLIGHT_RULES_HOME: join(root, "home"), ...env };
+      const runs = new MissionRunStore({ env: stateEnv });
+      const markers = new MissionMarkerStore({ env: stateEnv });
+      const invoke = async (ticket: string): Promise<void> => {
+        const command = createWorktreeCommand(() => ({}), {
+          cwd: () => cwd,
+          installer: { install },
+          runs,
+          markers,
+          env: stateEnv,
+          trackerIdentity: () => directoryTracker,
+        });
+        command.exitOverride();
+        await command.parseAsync(["add", ticket, "--type", "feat", "--scope", ticket, "--base", "main", "--mission", "epic", "7"], { from: "user" });
+      };
+      return { runs, markers, invoke };
+    };
+
+    beforeEach(() => {
+      const origin = join(root, "origin.git");
+      git(main, "config", "remote.origin.url", "https://github.com/Acme/Widgets.git");
+      git(main, "config", `url.${origin}.insteadOf`, "https://github.com/Acme/Widgets.git");
+    });
+
+    it("adds the repository and main checkout to the run and the marker once per repository", async () => {
+      const { runs, markers, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      markers.write({ v: 1, harness: "claude-code", sessionId: "sess-1", scope: "epic", id: "7", repositoryRoot: join(root, "elsewhere"), startedAt: "2026-12-10T00:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+
+      await invoke("T-1");
+      await invoke("T-2");
+
+      const expected = [{ repository: "acme/widgets", mainCheckout: main }];
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual(expected);
+      expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
+    });
+
+    it("keys the run by the marker's tracker identity, not the directory's", async () => {
+      const { runs, markers, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" }, "github:other/repo");
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      markers.write({ v: 1, harness: "claude-code", sessionId: "sess-1", scope: "epic", id: "7", trackerIdentity: tracker, startedAt: "2026-12-10T00:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+
+      await invoke("T-1");
+
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual([{ repository: "acme/widgets", mainCheckout: main }]);
+    });
+
+    it("falls back to the directory's tracker identity when no marker matches", async () => {
+      const { runs, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" }, tracker);
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+
+      await invoke("T-1");
+
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual([{ repository: "acme/widgets", mainCheckout: main }]);
+    });
+
+    it("keeps both repositories when another write lands between reading and persisting", async () => {
+      const { runs, markers, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      markers.write({ v: 1, harness: "claude-code", sessionId: "sess-1", scope: "epic", id: "7", trackerIdentity: tracker, startedAt: "2026-12-10T00:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+      const other = { repository: "acme/other", mainCheckout: join(root, "other") };
+      const realRunWrite = runs.write.bind(runs);
+      const realMarkerWrite = markers.write.bind(markers);
+      let runClobbered = false;
+      let markerClobbered = false;
+      vi.spyOn(runs, "write").mockImplementation((run) => {
+        realRunWrite(run);
+        if (runClobbered) return;
+        runClobbered = true;
+        realRunWrite({ ...run, repositories: [other] });
+      });
+      vi.spyOn(markers, "write").mockImplementation((marker) => {
+        realMarkerWrite(marker);
+        if (markerClobbered) return;
+        markerClobbered = true;
+        realMarkerWrite({ ...marker, repositories: [other] });
+      });
+
+      await invoke("T-1");
+
+      const expected = [other, { repository: "acme/widgets", mainCheckout: main }];
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual(expected);
+      expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
+    });
+
+    it("records the repository when the worktree already exists", async () => {
+      const { runs, markers, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      markers.write({ v: 1, harness: "claude-code", sessionId: "sess-1", scope: "epic", id: "7", trackerIdentity: tracker, startedAt: "2026-12-10T00:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+      await add();
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toBeUndefined();
+
+      await invoke("T-1");
+
+      const expected = [{ repository: "acme/widgets", mainCheckout: main }];
+      expect(lastLine()["worktree"]).toBe("existing");
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual(expected);
+      expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
+    });
+
+    it("warns that the repository was not recorded when its origin cannot be read, and still adds the worktree", async () => {
+      const { runs, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      git(main, "config", "--unset-all", `url.${join(root, "origin.git")}.insteadOf`);
+      git(main, "config", "remote.origin.url", join(root, "origin.git"));
+
+      await invoke("T-1");
+
+      expect(stderr).toContain(`warning: ${main} was not recorded on the mission: its origin remote is missing or not a recognised repository URL\n`);
+      expect(lastLine()["worktree"]).toBe("added");
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toBeUndefined();
+    });
+
+    it("leaves a mission without a run or a marker alone and still adds the worktree", async () => {
+      const { runs, markers, invoke } = recording(main, {});
+      await invoke("T-1");
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })).toBeUndefined();
+      expect(markers.read("claude-code", "sess-1")).toBeUndefined();
+      expect(lastLine()["worktree"]).toBe("added");
+    });
+  });
 
   it("adds a worktree on a branch cut from the fetched origin/main without moving the base", async () => {
     const other = join(root, "other");
