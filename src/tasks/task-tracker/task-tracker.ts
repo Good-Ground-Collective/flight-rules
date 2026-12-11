@@ -13,7 +13,7 @@ export type TrackerUser = z.infer<typeof TrackerUserSchema>;
 export const EntityMetadataSchema = z
   .object({
     tddId: z.number().optional(),
-    epicId: z.number().optional(),
+    epicId: z.union([z.number(), z.string()]).optional(),
     notes: z.string().optional(),
     /** Explicit body-format override read first by BodyFormatDetector (docs/bug-report-format.md). */
     kind: z.enum(["bug", "story"]).optional(),

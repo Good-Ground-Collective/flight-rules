@@ -50,7 +50,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | --- | --- |
 | `v` | Always `1`. |
 | `scope` | `kind` is `epic` or `initiative`; `id` and `title` are as the tracker reports them. |
-| `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. With a subset, a started ticket counts wherever it is, but only an open subset ticket opens a new epic. |
+| `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. Tickets in another repository are ignored, so they never decide it and an epic with only foreign open tickets does not block a later epic; `null` also when only foreign tickets are open. With a subset, a started ticket counts wherever it is, but only an open subset ticket opens a new epic. |
 | `complete` | True only when every ticket is done. |
 | `next` | The sorted set of agent actions (`close`, `merge`, `remediate`, `start`) present in any item whose `excludedBy` is `null`. It names actions only; pick the tickets from the buckets. |
 | `counts` | The number of items listed in each bucket. |
@@ -113,6 +113,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `waiting-on-blocker` | `none` | A blocker inside the mission is open, or the ticket sits behind a blocked ticket or a cycle. |
 | `epic-not-in-flight` | `none` | The ticket's epic is not yet the epic the mission works. |
 | `wip-limit` | `none` | The mission already has `maxTicketsInFlight` tickets in flight, so this startable ticket waits. |
+| `other-repository` | `none` | The ticket lives in another repository (its id reads `owner/repo#n`), so this checkout cannot act on it, whatever its status. It never uses a `maxTicketsInFlight` slot. |
 | `no-open-pr` | `wait` | In progress with no open pull request. |
 | `in-review-without-pr` | `human` | In review but no pull request matches. |
 | `merged-pending-close` | `close` | Pull request merged, ticket open. |
@@ -180,9 +181,9 @@ A reader may rely on these bounds; the command enforces them and adds a warning 
 | Reason detail | 200 characters |
 | Warnings | 50, each at most 500 characters |
 | Titles | 500 characters |
-| Ticket ids | 1 to 64 characters |
+| Ticket ids | 1 to 200 characters. An id for an issue in another repository reads `owner/repo#n` |
 | Wave | 1000 |
 
 ## Versioning
 
-`v` is the version of this shape. Adding a field is a minor change and does not change `v`, so a reader must ignore fields it does not know. Renaming or removing a field, narrowing a documented enum, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.
+`v` is the version of this shape. Adding a field is a minor change and does not change `v`, so a reader must ignore fields it does not know. Widening a documented bound, such as the ticket id length, or adding a reason code (an enum value) also keeps `v`, so a reader must tolerate reason codes it does not know. Renaming or removing a field, narrowing a documented enum or bound, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.

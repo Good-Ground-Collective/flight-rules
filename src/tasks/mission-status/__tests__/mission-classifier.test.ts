@@ -105,6 +105,32 @@ describe('MissionClassifier rules', () => {
   })
 })
 
+describe('MissionClassifier foreign repository tickets', () => {
+  it('never offers start for a todo ticket that lives in another repository', () => {
+    const foreign = ticket('other-org/other-repo#7')
+    const status = run([foreign], [[foreign.id]])
+    const item = only(status)
+    expect(status.startable).toEqual([])
+    expect(item?.action).toBe('none')
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['other-repository'])
+  })
+
+  it('reports a foreign todo ticket as other-repository even when pull request signals failed', () => {
+    const foreign = ticket('other-org/x#7')
+    const item = only(run([foreign], [[foreign.id]], { prSignals: 'failed' }))
+    expect(item?.action).toBe('none')
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['other-repository'])
+  })
+
+  it('still starts a todo ticket in the configured repository beside a foreign one', () => {
+    const local = ticket('1')
+    const foreign = ticket('other-org/other-repo#1')
+    const status = run([local, foreign], [[local.id, foreign.id]])
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['1'])
+    expect(status.blocked.map((item) => item.ticket.id)).toEqual(['other-org/other-repo#1'])
+  })
+})
+
 describe('MissionClassifier shape', () => {
   it('buckets blocked-by-ticket as waiting-on-blocker and sorts by wave then numeric id', () => {
     const tickets = [ticket('10'), ticket('9'), ticket('2', 'open', ['10']), ticket('3', 'closed')]
@@ -189,7 +215,7 @@ describe('MissionClassifier shape', () => {
   it('drops cross-epic edges whose ids the v1 schema rejects, with a warning', () => {
     const edge = { ticket: '1', ticketEpic: 'E1', blockedBy: 'X-1', blockerEpic: 'E2', justification: null }
     const status = run([ticket('1')], [['1']], {
-      plan: { waves: [], crossEpicEdges: [edge, { ...edge, blockedBy: 'y'.repeat(65) }, { ...edge, ticket: '' }], warnings: [] },
+      plan: { waves: [], crossEpicEdges: [edge, { ...edge, blockedBy: 'y'.repeat(201) }, { ...edge, ticket: '' }], warnings: [] },
     })
     expect(status.crossEpicEdges).toEqual([edge])
     expect(status.warnings).toContain('2 cross-epic edges have an empty or over-long id and are not listed')
@@ -416,5 +442,40 @@ describe('MissionClassifier with a stored run', () => {
     expect(started.next).toEqual([])
 
     expect(initiative({ run: stored([], ['3']) }).epicInFlight).toBe('E1')
+  })
+
+  it.each(['in-progress', 'in-review'])('gives a %s ticket in another repository no action', (state) => {
+    const foreign = ticket('other-org/other-repo#7', state)
+    const status = run([foreign], [[foreign.id]])
+    const item = only(status)
+    expect(item?.action).toBe('none')
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['other-repository'])
+  })
+
+  it('does not let a started ticket in another repository pin the epic in flight', () => {
+    const tickets = [ticket('1', 'open', [], 'E1'), ticket('other-org/dash#2', 'in-progress', [], 'E2')]
+    const status = run(tickets, [['1', 'other-org/dash#2']], { scope: { kind: 'initiative', id: 'I', title: 'Init' }, epicOrder: ['E1', 'E2'] })
+    expect(status.epicInFlight).toBe('E1')
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['1'])
+  })
+
+  it('does not let an epic with only open tickets in another repository block a later epic', () => {
+    const tickets = [ticket('other-org/dash#1', 'open', [], 'E1'), ticket('2', 'open', [], 'E2')]
+    const status = run(tickets, [['other-org/dash#1', '2']], { scope: { kind: 'initiative', id: 'I', title: 'Init' }, epicOrder: ['E1', 'E2'] })
+    expect(status.epicInFlight).toBe('E2')
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['2'])
+  })
+
+  it('does not let an epic with only open tickets in another repository win when no subset ticket is open', () => {
+    const tickets = [ticket('other-org/dash#1', 'open', [], 'E1'), ticket('2', 'open', [], 'E2')]
+    const status = run(tickets, [['other-org/dash#1', '2']], { scope: { kind: 'initiative', id: 'I', title: 'Init' }, epicOrder: ['E1', 'E2'], run: stored([], ['3']) })
+    expect(status.epicInFlight).toBe('E2')
+  })
+
+  it('does not count tickets in another repository toward maxTicketsInFlight', () => {
+    const foreign = ['other-org/dash#1', 'other-org/dash#2', 'other-org/dash#3'].map((id) => ticket(id, 'in-progress'))
+    const local = ticket('1')
+    const status = run([local, ...foreign], [[local.id], foreign.map((item) => item.id)])
+    expect(status.startable.map((item) => item.ticket.id)).toEqual(['1'])
   })
 })

@@ -1,13 +1,14 @@
 import type { graphql } from "@octokit/graphql";
 import { z } from "zod";
+import type { IssueRefCodec } from "./github-issue-ref-codec.js";
+import type { GitHubIssueRef } from "./github-issue-ref.schema.js";
 import { BlockerPageResponseSchema, EpicPageSchema, type BlockerPageSchema } from "./epic-progress-reader.schema.js";
 
 export type GraphqlClient = ReturnType<typeof graphql.defaults>;
 
 const ReaderPropsSchema = z.object({
   gql: z.custom<GraphqlClient>((value) => typeof value === "function"),
-  owner: z.string(),
-  repo: z.string(),
+  refs: z.custom<IssueRefCodec>((value) => typeof value === "object" && value !== null),
   /** Finished tickets are reported without blockers, so their blocker pages are never read. */
   isDone: z.custom<(issue: DoneCandidate) => boolean>((value) => typeof value === "function"),
 });
@@ -30,6 +31,7 @@ const epicQuery = `
           pageInfo { hasNextPage endCursor }
           nodes {
             number
+            repository { name owner { login } }
             title
             state
             body
@@ -37,7 +39,7 @@ const epicQuery = `
             labels(first: 100) { nodes { name } }
             blockedBy(first: ${blockerPageSize}) {
               pageInfo { hasNextPage endCursor }
-              nodes { number }
+              nodes { number repository { name owner { login } } }
             }
           }
         }
@@ -52,7 +54,7 @@ const blockerQuery = `
       issue(number: $number) {
         blockedBy(first: ${blockerPageSize}, after: $after) {
           pageInfo { hasNextPage endCursor }
-          nodes { number }
+          nodes { number repository { name owner { login } } }
         }
       }
     }
@@ -61,9 +63,10 @@ const blockerQuery = `
 
 /**
  * One ticket of an epic as GitHub reports it: the issue fields ticket mapping
- * reads, and the numbers of the tickets blocking it.
+ * reads, and the ids of the tickets blocking it.
  */
 export interface EpicProgressTicket {
+  id: string;
   issue: {
     number: number;
     title: string;
@@ -81,7 +84,7 @@ export interface EpicProgressSnapshot {
 }
 
 export interface EpicProgressReader {
-  read(issueNumber: number): Promise<EpicProgressSnapshot>;
+  read(epic: GitHubIssueRef): Promise<EpicProgressSnapshot>;
 }
 
 /**
@@ -92,27 +95,25 @@ export interface EpicProgressReader {
  */
 export class GraphqlEpicProgressReader implements EpicProgressReader {
   private readonly gql: GraphqlClient;
-  private readonly owner: string;
-  private readonly repo: string;
+  private readonly refs: IssueRefCodec;
   private readonly isDone: (issue: DoneCandidate) => boolean;
 
   constructor(props: z.input<typeof ReaderPropsSchema>) {
     const valid = ReaderPropsSchema.parse(props);
     this.gql = valid.gql;
-    this.owner = valid.owner;
-    this.repo = valid.repo;
+    this.refs = valid.refs;
     this.isDone = valid.isDone;
   }
 
-  async read(issueNumber: number): Promise<EpicProgressSnapshot> {
+  async read(epic: GitHubIssueRef): Promise<EpicProgressSnapshot> {
     const tickets: EpicProgressTicket[] = [];
     let after: string | null = null;
 
     for (;;) {
       const raw: unknown = await this.gql(epicQuery, {
-        owner: this.owner,
-        name: this.repo,
-        number: issueNumber,
+        owner: epic.owner,
+        name: epic.repo,
+        number: epic.number,
         after,
       });
       const { issue } = EpicPageSchema.parse(raw).repository;
@@ -120,8 +121,10 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
       for (const node of issue.subIssues.nodes) {
         if (node === null) continue;
         const done = this.isDone({ state: node.issue.state, labels: node.issue.labels.map((label) => label.name) });
-        const blockedBy = done ? [] : await this.allBlockers(node.issue.number, node.blockers);
+        const ref = { owner: node.issue.owner, repo: node.issue.repo, number: node.issue.number };
+        const blockedBy = done ? [] : await this.allBlockers(ref, node.blockers);
         tickets.push({
+          id: this.refs.format(ref),
           issue: { ...node.issue, body: node.issue.body ?? "" },
           blockedBy,
         });
@@ -133,25 +136,29 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
     }
   }
 
-  private async allBlockers(issueNumber: number, first: z.output<typeof BlockerPageSchema>): Promise<string[]> {
-    const numbers = this.blockerNumbers(first);
+  private async allBlockers(ticket: GitHubIssueRef, first: z.output<typeof BlockerPageSchema>): Promise<string[]> {
+    const ids = this.blockerIds(first);
     let page = first;
 
     while (page.pageInfo.hasNextPage && page.pageInfo.endCursor !== null) {
       const raw: unknown = await this.gql(blockerQuery, {
-        owner: this.owner,
-        name: this.repo,
-        number: issueNumber,
+        owner: ticket.owner,
+        name: ticket.repo,
+        number: ticket.number,
         after: page.pageInfo.endCursor,
       });
       page = BlockerPageResponseSchema.parse(raw).repository.issue.blockedBy;
-      numbers.push(...this.blockerNumbers(page));
+      ids.push(...this.blockerIds(page));
     }
 
-    return numbers;
+    return ids;
   }
 
-  private blockerNumbers(page: z.output<typeof BlockerPageSchema>): string[] {
-    return page.nodes.flatMap((node) => (node === null ? [] : [String(node.number)]));
+  private blockerIds(page: z.output<typeof BlockerPageSchema>): string[] {
+    return page.nodes.flatMap((node) =>
+      node === null
+        ? []
+        : [this.refs.format({ owner: node.repository.owner.login, repo: node.repository.name, number: node.number })],
+    );
   }
 }
