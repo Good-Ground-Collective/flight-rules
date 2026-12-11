@@ -70,7 +70,7 @@ export class TrackerTicketLifecycleAdvancer implements TicketLifecycleAdvancer {
       try {
         status = await this.props.tracker.getTicketStatus(id)
       } catch (error) {
-        return result('failed', `could not read the ticket's status: ${this.describe(error)}`)
+        return result('failed', `could not read the ticket's status: ${TrackerTicketLifecycleAdvancer.describe(error)}`)
       }
       from ??= status
       if (!this.statuses.isRecognized(status)) return result('failed', `status "${status}" is not one flight-rules knows, so it will not guess where the ticket belongs; move it by hand`)
@@ -82,7 +82,7 @@ export class TrackerTicketLifecycleAdvancer implements TicketLifecycleAdvancer {
       try {
         available = await this.props.tracker.listTransitions(id)
       } catch (error) {
-        return result('failed', `could not list transitions: ${this.describe(error)}`)
+        return result('failed', `could not list transitions: ${TrackerTicketLifecycleAdvancer.describe(error)}`)
       }
       const next = this.nextStatus(target, current, available)
       if (next === undefined) return result('failed', `no transition from "${status}" reaches ${target.stage} (available: ${available.join(', ') || 'none'})`)
@@ -91,7 +91,7 @@ export class TrackerTicketLifecycleAdvancer implements TicketLifecycleAdvancer {
         if (latest !== status) continue
         await this.props.tracker.transitionTicket(id, next)
       } catch (error) {
-        return result('failed', `could not move to "${next}": ${this.describe(error)}`)
+        return result('failed', `could not move to "${next}": ${TrackerTicketLifecycleAdvancer.describe(error)}`)
       }
       moved.push(next)
     }
@@ -131,9 +131,6 @@ export class TrackerTicketLifecycleAdvancer implements TicketLifecycleAdvancer {
     return 'verificationStatus'
   }
 
-  private describe(error: unknown): string {
-    return error instanceof Error ? error.message : String(error)
-  }
 
   static fromConfig(
     tracker: TrackerTicketLifecycleAdvancerProps['tracker'],
@@ -150,6 +147,10 @@ export class TrackerTicketLifecycleAdvancer implements TicketLifecycleAdvancer {
 
   /** The failed result for an advancer that threw, so callers that guard a call build it the same way. */
   static failed(id: string, event: TicketLifecycleEvent, error: unknown): TicketAdvanceResult {
-    return { id, event, outcome: 'failed', from: null, moved: [], reason: error instanceof Error ? error.message : String(error) }
+    return { id, event, outcome: 'failed', from: null, moved: [], reason: TrackerTicketLifecycleAdvancer.describe(error) }
+  }
+
+  private static describe(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
   }
 }
