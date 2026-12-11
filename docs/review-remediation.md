@@ -64,8 +64,11 @@ for the packages that hold the PR's changed paths (`gh pr diff <number> --name-o
 they never depend on reading the ticket. A PR whose ticket cannot be read still gets
 gates, after zero original criteria. The gates' base is the PR's base branch,
 `origin/<base>` from `gh pr view <number> --json baseRefName --jq .baseRefName`, and not
-the run's fixed base. When `git rev-parse origin/<base>` cannot find it, fetch it as the
-Base bullet of that rule says.
+the run's fixed base. Resolve `origin/<base>`, fetching it when it is missing as the Base
+bullet of that rule says, then pin `<sha>` with `git merge-base HEAD origin/<base>`. When
+no merge base is found, as in a shallow clone, deepen the fetch once as that bullet says;
+if that still fails, pin `git rev-parse origin/<base>` and report the fallback with the
+gates.
 
 Gates alone never start a pass: with no accepted fixes there is no pass. The implementer's
 brief carries the gates and the PR's changed paths, so a failure in a path the PR changed

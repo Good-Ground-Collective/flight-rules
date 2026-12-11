@@ -9,6 +9,11 @@ const text = readFileSync(join(root, "skills", "remediate-review", "SKILL.md"), 
 );
 
 describe("remediate-review repository gates", () => {
+  it("pins the gate base at the merge base", () => {
+    expect(text).toContain("`git merge-base HEAD origin/<base>`");
+    expect(text).toContain("pin `git rev-parse origin/<base>` and report the fallback in step 8");
+  });
+
   it("carries the gates in the dispatch brief", () => {
     expect(text).toContain("It also gets the repository gates and the PR's changed paths");
   });

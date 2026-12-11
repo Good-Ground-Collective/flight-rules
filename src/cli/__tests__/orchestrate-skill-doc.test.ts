@@ -34,6 +34,17 @@ describe("orchestrate check-fix route", () => {
     expect(orchestrate).toContain(sentence);
   });
 
+  it("resolves gates for the check-fix pass and lists their criteria before the checks", () => {
+    const route = orchestrate.slice(
+      orchestrate.indexOf(routeStart),
+      orchestrate.indexOf(routeEnd),
+    );
+    expect(route).toContain("Resolve the repository gates as that doc's \"Gates\" paragraph");
+    expect(route).toContain(
+      "`flight-rules ticket get <key>`, then the `[gate:<name>]` criteria, then the `[check:<name>]` criteria",
+    );
+  });
+
   it("works open threads when only the review bot's check fails, and settles after them", () => {
     const start = orchestrate.indexOf(routeStart);
     const end = orchestrate.indexOf(routeEnd);

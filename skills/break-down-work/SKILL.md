@@ -127,11 +127,14 @@ Turn each sketched item into a **research brief** for the #22 `research-agent`:
 - **mode** — `internal` by default; `external` when the item leans on an outside library/API/pattern; `mixed` when both.
 - **depth** — `deep` for epic→ticket, `survey` for initiative→epic.
 
-On a hop that produces tickets (`deep`, `mode: internal`), add a cross-cutting brief for
-the repository's build, test and lint commands, package names and module layout: the exact
-commands as the repository defines them, with where each is defined. Static reads only.
+On a hop that produces tickets, always add a cross-cutting brief, itself sent with
+`depth: deep` and `mode: internal`, for the repository's build, test and lint commands,
+package names and module layout: the exact commands as the repository defines them, with
+where each is defined. Static reads only. It comes in addition to the one or two other
+cross-cutting briefs below.
 
-Add one or two **cross-cutting briefs** for shared concerns the sketch implies (a data model, an auth boundary, an existing convention all children must follow).
+Add one or two more **cross-cutting briefs** for shared concerns the sketch implies
+(a data model, an auth boundary, an existing convention all children must follow).
 
 ### 4. Fan out the research — in bounded batches
 

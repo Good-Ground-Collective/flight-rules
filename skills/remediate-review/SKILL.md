@@ -108,7 +108,10 @@ Run `flight-rules doc review-remediation` and read the full output. Follow it wi
 - **Gates.** Resolve them once, before the first attempt, as the doc's "Gates" paragraph
   says, using the rule in `execute-work` step 5, "Repository gates". Their base is the
   PR's base branch: `gh pr view <number> --json baseRefName --jq .baseRefName`, and not
-  the PR head branch used as this run's fixed base.
+  the PR head branch used as this run's fixed base. Pin `<sha>` with
+  `git merge-base HEAD origin/<base>`. When no merge base is found, as in a shallow clone,
+  deepen the fetch once as that Base bullet says; if that still fails, pin
+  `git rev-parse origin/<base>` and report the fallback in step 8.
 - **Summary comment.** Exactly one summary comment is allowed and is posted in step 7.
 - **Initial loop.** There is no initial loop in this run. The bounded remediation pass in the doc is the only pass: at most three attempts, attempts 1 and 2 on `code-implementation`, attempt 3 on `code-implementation-escalated` only after two verifier FAILs.
 - **Dispatch modes.** Every `dispatch` sets `input.mode`: `code-verifier` with `mode: triage` for triage and `mode: verify` for each verification, `code-implementation` and `code-implementation-escalated` with `mode: implement`. Their report shapes are `ReviewTriageReportSchema`, `VerificationReportSchema` and `ImplementationReportSchema`. A dispatch rejected for its mode is corrected and sent again; it is not an attempt.

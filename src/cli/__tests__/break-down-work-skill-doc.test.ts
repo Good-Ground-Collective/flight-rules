@@ -13,4 +13,9 @@ describe("break-down-work walkthrough command checks", () => {
     expect(text).toContain("Check every walkthrough command against the default branch");
     expect(text).toContain("git show origin/HEAD:<dir>/go.mod");
   });
+
+  it("sends the commands brief as deep and internal, on top of the other briefs", () => {
+    expect(text).toContain("itself sent with `depth: deep` and `mode: internal`");
+    expect(text).toContain("in addition to the one or two other cross-cutting briefs");
+  });
 });

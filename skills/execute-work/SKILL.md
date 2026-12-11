@@ -248,17 +248,23 @@ invent one.
   when the gate covers the whole repository, and the package path otherwise
   (`lint:packages/api`), so names stay distinct.
 - **Base.** Use the caller-supplied base, else the default branch. A caller supplies it
-  as `origin/<base>` already, so never prefix it twice. Pin its commit once with
-  `git rev-parse origin/<base>`: other worktrees' fetches move that ref. When it cannot
-  find the ref, as in an unattended clone, fetch the ref once through the raw git
-  command, giving a reason, with the arguments
-  `fetch origin refs/heads/<base>:refs/remotes/origin/<base>`:
-  `flight-rules git raw --reason "<why>" -- <arguments>`.
+  as `origin/<base>` already, so never prefix it twice. When `origin/<base>` is missing,
+  as in an unattended clone, fetch the ref once through the raw git command, giving a
+  reason, with the arguments `fetch origin refs/heads/<base>:refs/remotes/origin/<base>`:
+  `flight-rules git raw --reason "<why>" -- <arguments>`. Then pin the commit once with
+  `git merge-base HEAD origin/<base>`, the point where the branch left its base, so
+  failures the base fixed later do not count against the branch. Pin it once because
+  other worktrees' fetches move that ref. When no merge base is found, as in a shallow
+  clone, deepen the fetch once with the arguments `fetch --unshallow origin`, through
+  the same raw git command, and try again. If that still fails, pin
+  `git rev-parse origin/<base>` instead and report that fallback in step 9.
 - **One criterion per gate**, worded exactly:
   `[gate:<name>] <command> introduces no new failures versus origin/<base> at <sha>`.
   The verifier gets only criteria and changed paths, so the criterion carries everything
   it needs.
-- **No code, no gates.** A ticket that changes no code has none.
+- **No code, no gates.** A ticket expected to add or change tests, or any other code
+  files, counts as changing code and gets gates. Only a ticket expected to change no code
+  files has none.
 - **Check each command starts.** Run it once. Run the repository's install command first
   only when dependencies are not installed yet. Leave out a gate whose tool or
   dependencies are missing on this machine, and report it in step 9 as a gate that did not
@@ -530,9 +536,7 @@ Run `flight-rules doc review-remediation` and read the full output. Follow it wi
 Give the user, in this order:
 
 - **Iterations used** — initial implementation attempts (1–3) and remediation attempts (0–3), separately. Triage is not an implementation attempt.
-- **Per-criterion verdicts** — every original criterion and accepted review criterion with
-  its verdict and evidence, including any `UNVERIFIABLE`. Distinguish the published head
-  from unverified local edits.
+- **Per-criterion verdicts** — every original criterion and accepted review criterion with its verdict and evidence, including any `UNVERIFIABLE`. Distinguish the published head from unverified local edits.
 - **Gates** — each `[gate:<name>]` verdict with its criterion, the failures that also
   occur on the base, the gates that did not run and why, and any changed package that has
   no gate.

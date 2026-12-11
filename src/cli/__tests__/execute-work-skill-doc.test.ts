@@ -22,6 +22,19 @@ describe("execute-work repository gates", () => {
     );
   });
 
+  it("pins the base at the merge base with a shallow fallback", () => {
+    expect(text).toContain("`git merge-base HEAD origin/<base>`");
+    expect(text).toContain("`fetch --unshallow origin`");
+    expect(text).toContain(
+      "pin `git rev-parse origin/<base>` instead and report that fallback in step 9",
+    );
+  });
+
+  it("gives a ticket that adds tests gates", () => {
+    expect(text).toContain("counts as changing code and gets gates");
+    expect(text).toContain("Only a ticket expected to change no code files has none");
+  });
+
   it("treats an UNVERIFIABLE gate as an environment gap", () => {
     expect(text).toContain("is an environment gap");
   });
