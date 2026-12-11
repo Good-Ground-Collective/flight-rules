@@ -31,7 +31,7 @@ const setup = () => {
   const state = temporary();
   const repository = temporary();
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
-  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
   const leases = new RepositoryLeaseStore();
   const holders = new SessionLeaseHolders({ host: "host-a" });
   const heartbeat = new MissionLeaseHeartbeat({ markers, leases, holders });

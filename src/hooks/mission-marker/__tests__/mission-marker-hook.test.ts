@@ -26,8 +26,8 @@ const setup = () => {
   const state = temporary();
   const repository = temporary();
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
-  const store = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
-  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state } });
+  const store = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
+  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
   return { store, runs, hook: new MissionMarkerHook({ store, runs }), repository, state };
 };
 
@@ -238,10 +238,10 @@ describe("MissionMarkerHook", () => {
 
   it("never throws when the marker cannot be written", () => {
     const { hook, repository, state } = setup();
-    execFileSync("touch", [join(state, "flight-rules")]);
+    execFileSync("touch", [join(state, "missions")]);
 
     expect(() => hook.handle("claude-code", payload(repository, "flight-rules mission start epic 1"))).not.toThrow();
-    expect(readdirSync(state)).toEqual(["flight-rules"]);
+    expect(readdirSync(state)).toEqual(["missions"]);
   });
 });
 
