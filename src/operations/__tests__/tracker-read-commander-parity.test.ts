@@ -90,6 +90,10 @@ const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => {
     getEpic: vi.fn(async (id: string) => epics.find((item) => item.id === id) ?? epic(id, [])),
     getEpicProgress: vi.fn((id: string) => tracker.getEpic(id)),
     getTicketStatus: vi.fn(async (id: string) => (await tracker.getTicket(id)).status),
+    getTicketFormatSignals: vi.fn(async (id: string) => {
+      const ticket = await tracker.getTicket(id);
+      return { issueType: ticket.issueType, metadata: ticket.metadata };
+    }),
     createTicket: vi.fn(),
     getTicket: vi.fn(async (id: string) => ticket(id)),
     linkTicketToEpic: vi.fn(),

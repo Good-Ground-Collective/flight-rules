@@ -358,8 +358,12 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
 
   private async createTicket(input: z.infer<typeof createTicketInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body, input.metadata));
-    const fields = CreateTicketInputSchema.parse(input);
+    if (input.kind !== undefined && input.metadata?.kind !== undefined && input.metadata.kind !== input.kind) {
+      throw new Error(`--kind ${input.kind} conflicts with metadata.kind ${input.metadata.kind}`);
+    }
+    const metadata = input.kind === undefined ? input.metadata : { ...input.metadata, kind: input.kind };
+    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat({ body: input.body, metadata: metadata ?? {} }));
+    const fields = CreateTicketInputSchema.parse({ ...input, ...(metadata === undefined ? {} : { metadata }) });
     try {
       return await this.props.getTracker().createTicket(fields);
     } catch (error) {
@@ -373,7 +377,14 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   }
 
   private async editTicket(id: string, input: z.infer<typeof updateTicketInput>) {
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body));
+    if (!input.skipBodyValidation) {
+      const stored = await this.props.getTracker().getTicketFormatSignals(id);
+      this.assertBodyFormat(
+        input.body,
+        false,
+        this.ticketBodyFormat({ body: input.body, metadata: stored.metadata, issueType: stored.issueType }),
+      );
+    }
     const specs = input.attach;
     const safeSpecs = specs.map((spec) => {
       const parsed = AttachmentSpecSchema.parse(spec);
@@ -565,9 +576,9 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     };
   }
 
-  /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
-  private ticketBodyFormat(body: string, metadata: EntityMetadata = {}): BodyFormat {
-    return bodyFormatDetector.detect({ body, metadata });
+  /** Epics and initiatives are layered bodies; a ticket's format follows its metadata kind, then its issue type, then a leading `## Symptom`. */
+  private ticketBodyFormat(signals: { body: string; metadata: EntityMetadata; issueType?: string }): BodyFormat {
+    return bodyFormatDetector.detect(signals);
   }
 
   private assertBodyFormat(

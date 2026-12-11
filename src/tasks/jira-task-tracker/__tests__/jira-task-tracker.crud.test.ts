@@ -59,6 +59,7 @@ const createMeta = {
   issueTypes: [
     { id: "10000", name: "Epic" },
     { id: "10001", name: "Story" },
+    { id: "10002", name: "Bug" },
   ],
 };
 const blocksLinkTypes = {
@@ -166,6 +167,43 @@ describe("JiraTaskTracker.createTicket", () => {
     expect(body.fields["parent"]).toEqual({ key: "PROJ-1" });
     expect(body.fields["assignee"]).toEqual({ accountId: "acct-1" });
     expect(body.fields["labels"]).toEqual(["backend"]);
+  });
+
+  it("creates a Bug-typed issue for kind bug", async () => {
+    request.mockImplementation((method: string, path: string) => {
+      if (path.startsWith("/issue/createmeta")) return Promise.resolve(createMeta);
+      if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+      if (method === "POST" && path === "/issue")
+        return Promise.resolve({ id: "id-PROJ-4", key: "PROJ-4" });
+      if (method === "GET" && path === "/issue/PROJ-4")
+        return Promise.resolve(issue("PROJ-4", { summary: "Crash", issuetype: "Bug" }));
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    await makeTracker().createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" });
+
+    expect(postCallBody().fields["issuetype"]).toEqual({ name: "Bug" });
+  });
+
+  it("reads issue type and metadata with a narrow issue read", async () => {
+    request.mockImplementation((method: string, path: string) => {
+      if (method === "GET" && path === "/issue/PROJ-5")
+        return Promise.resolve(
+          issue("PROJ-5", {
+            issuetype: "Bug",
+            description: descriptionWith("body", { kind: "bug" }),
+          }),
+        );
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    await expect(makeTracker().getTicketFormatSignals("PROJ-5")).resolves.toEqual({
+      issueType: "Bug",
+      metadata: { kind: "bug" },
+    });
+    expect(request).toHaveBeenCalledWith("GET", "/issue/PROJ-5", undefined, {
+      fields: "issuetype,description",
+    });
   });
 
   it("omits parent entirely when no epicId is given", async () => {

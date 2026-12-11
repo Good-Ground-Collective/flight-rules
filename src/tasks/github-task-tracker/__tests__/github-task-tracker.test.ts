@@ -439,6 +439,32 @@ describe("GitHubTracker.createTicket", () => {
     },
   };
 
+  it("sends the Bug issue type for kind bug and none otherwise", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockResolvedValue(createdIssue as never);
+
+    await tracker.createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" });
+    await tracker.createTicket({ title: "Feature", body: "b", labels: [], kind: "story" });
+
+    expect(mockCreate.mock.calls[0]?.[0]).toMatchObject({ type: "Bug" });
+    expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
+  });
+
+  it("reads issue type and stored metadata with one issue read", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    mockGet.mockResolvedValueOnce({ data: { number: 7, body: "Details", type: { name: "Bug" } } } as never);
+
+    await expect(tracker.getTicketFormatSignals("7")).resolves.toEqual({
+      issueType: "Bug",
+      metadata: {},
+    });
+    expect(mockGet).toHaveBeenCalledOnce();
+  });
+
   it("links the new ticket to its epic as a sub-issue", async () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup

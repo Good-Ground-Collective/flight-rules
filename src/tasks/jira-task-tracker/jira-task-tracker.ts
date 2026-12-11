@@ -205,7 +205,7 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
-    const issuetype = await this.resolveIssueType("Story");
+    const issuetype = await this.resolveIssueType(input.kind === "bug" ? "Bug" : "Story");
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input.body),
       input.metadata ?? {},
@@ -240,6 +240,16 @@ export class JiraTaskTracker implements TaskTracker {
 
   async getTicketStatus(id: string): Promise<string> {
     return (await this.getTicket(id)).status;
+  }
+
+  async getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }> {
+    const issue = await this.client.request<JiraIssue>("GET", `/issue/${id}`, undefined, {
+      fields: "issuetype,description",
+    });
+    return {
+      issueType: issue.fields.issuetype?.name ?? "unknown",
+      metadata: this.parseMetadata(issue),
+    };
   }
 
   async linkTicketToEpic(ticketId: string, epicId: string): Promise<void> {

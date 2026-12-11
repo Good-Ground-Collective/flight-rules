@@ -124,8 +124,18 @@ is a problem that names its section.
   meant to follow the format.
 
 A ticket is validated as a bug report when `PrecedenceBodyFormatDetector` picks
-this format: an issue type of `Bug`, then `metadata.kind`, then the leading
+this format: `metadata.kind`, then an issue type of `Bug`, then the leading
 `## Symptom` heading.
+
+`ticket create --kind bug` chooses this format explicitly: the body is
+validated as a bug report, `metadata.kind: bug` is stored, and the tracker
+creates a Bug-typed ticket (Jira fails with a clear error when the project has
+no Bug type; GitHub drops the type without push access or when the organization
+has no Bug type, so `metadata.kind` is the durable signal). `--kind story`
+creates a layered-body ticket. A `--kind` that conflicts with `metadata.kind`
+is rejected. `ticket edit` reads the ticket's stored `metadata.kind` and issue
+type with one extra tracker read, so a Bug ticket is checked against the bug
+report sections even when the new body lacks `## Symptom`.
 
 ## Rules
 
@@ -139,10 +149,11 @@ this format: an issue type of `Bug`, then `metadata.kind`, then the leading
   Steps To Reproduce maps to an Atlassian Document Format (ADF) panel, so the
 warning survives the trip from
   markdown to Jira instead of flattening to a quote.
-- **The format is identified by issue type, then `metadata.kind`, then the
-  heading.** A Jira issue type of `Bug` selects this format first. An explicit
-  `metadata.kind` in the LLM Context YAML overrides it. A leading `## Symptom`
-  heading is the last fallback.
+- **The format is identified by `metadata.kind`, then issue type, then the
+  heading.** An explicit `metadata.kind` in the LLM Context YAML wins. Without
+  one, an issue type of `Bug` selects this format and any other real type
+  selects the layered body. A leading `## Symptom` heading is the last
+  fallback.
 - **Only the sentinel-keyed YAML is managed by `BodyMetadataService`.** It keys off
   the `<!-- flight-rules:metadata -->` sentinel and rewrites only the fenced YAML
   beneath it; everything above, all prose and both `<details>` blocks, is left

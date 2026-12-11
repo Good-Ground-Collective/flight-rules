@@ -324,6 +324,7 @@ export class GitHubTaskTracker implements TaskTracker {
       title: input.title,
       body,
       labels: ["ticket", ...input.labels],
+      ...(input.kind === "bug" ? { type: "Bug" } : {}),
       ...(input.assignee !== undefined ? { assignee: input.assignee } : {}),
     });
     if (input.epicId !== undefined) {
@@ -385,6 +386,18 @@ export class GitHubTaskTracker implements TaskTracker {
       issue_number: parseInt(id, 10),
     });
     return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
+  }
+
+  async getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }> {
+    const { data } = await this.octokit.rest.issues.get({
+      owner: this.owner,
+      repo: this.repo,
+      issue_number: parseInt(id, 10),
+    });
+    return {
+      issueType: data.type?.name ?? "Issue",
+      metadata: this.bodyMetadata.parse(data.body ?? ""),
+    };
   }
 
   async linkTicketToEpic(ticketId: string, epicId: string): Promise<void> {

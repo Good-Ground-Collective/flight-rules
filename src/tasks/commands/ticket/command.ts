@@ -1,4 +1,4 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
 import { resolveBody } from "../resolve-body.js";
 import { collect } from "../../../shared/collect.js";
@@ -17,6 +17,7 @@ type CreateTicketOptions = {
   epicId?: string;
   labels?: string;
   assignee?: string;
+  kind?: "bug" | "story";
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
 };
@@ -55,6 +56,12 @@ export function createTicketCommand(
     .option("--epic-id <id>", "parent epic id; omit to create a standalone ticket")
     .option("--labels <labels>", "comma-separated labels")
     .option("--assignee <user>", "assignee login")
+    .addOption(
+      new Option(
+        "--kind <kind>",
+        "ticket kind: bug creates a Bug-typed ticket validated as a bug report (see docs/bug-report-format.md); story is the layered-body default",
+      ).choices(["bug", "story"]),
+    )
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -73,6 +80,7 @@ export function createTicketCommand(
           labels: opts.labels !== undefined ? opts.labels.split(",") : [],
           ...(opts.epicId !== undefined ? { epicId: opts.epicId } : {}),
           ...(opts.assignee !== undefined ? { assignee: opts.assignee } : {}),
+          ...(opts.kind !== undefined ? { kind: opts.kind } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
           skipBodyValidation: opts.skipBodyValidation ?? false,
         },
