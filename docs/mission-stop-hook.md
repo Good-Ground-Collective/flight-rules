@@ -54,9 +54,12 @@ A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-ru
     "bases": { "acme/gadgets": "develop" },
     "subset": null
   },
-  "settled": []
+  "settled": [],
+  "repositories": [{ "repository": "acme/gadgets", "mainCheckout": "/Users/me/Developer/gadgets" }]
 }
 ```
+
+`repositories` lists every repository the mission has created a worktree in. `flight-rules worktree add <ticket> --mission <scope> <id>` appends `{ repository, mainCheckout }` once per repository, with `repository` the lowercased `owner/repo` of the main checkout's `origin` remote (SSH and HTTPS URLs alike). The same entry is added to the calling session's marker. A repository with no usable `origin`, a mission with no stored run, and a session with no marker are left alone; adding the worktree never fails because of it. A run stored without `repositories` is a mission that has recorded none.
 
 ### Runs stored under the checkout
 
@@ -76,6 +79,7 @@ Before missions were keyed by tracker, a run (`"v": 1`, with a `repositoryRoot` 
   "repositoryRoot": "/Users/me/Developer/repo",
   "launchDir": "/Users/me/Developer/repo/packages/app",
   "trackerIdentity": "github:acme/widgets",
+  "repositories": [{ "repository": "acme/gadgets", "mainCheckout": "/Users/me/Developer/gadgets" }],
   "startedAt": "2026-12-06T14:00:00Z",
   "consecutiveBlocks": 0,
   "lastFingerprint": null
@@ -90,6 +94,7 @@ Before missions were keyed by tracker, a run (`"v": 1`, with a `repositoryRoot` 
 | `launchDir` | The payload's `cwd`: the directory the mission was launched from. The Stop hook resolves config and tracker from here. |
 | `repositoryRoot` | The main checkout of the payload's `cwd`: its git top level, or the main checkout when `cwd` is in a linked worktree. Absent when the mission was launched outside a repository. |
 | `trackerIdentity` | The tracker identity resolved from `launchDir` when the mission started. Absent when it could not be resolved, and in a marker written before missions were keyed by tracker; the hooks then resolve it from `launchDir` or `repositoryRoot`. |
+| `repositories` | Every repository the mission has created a worktree in, `{ repository, mainCheckout }` each, added by `worktree add --mission`. Absent until the first one. |
 | `consecutiveBlocks`, `lastFingerprint` | The Stop hook's loop guard. They start at `0` and `null`. |
 
 ## What writes and removes it
@@ -129,7 +134,7 @@ With no marker for the payload's `session_id`, or with an `agent_id` in the payl
 | --- | --- |
 | `next` has `start`, `merge`, `remediate` or `close` | Blocks: prints `{"decision":"block","reason":"…"}` and exit 0. |
 | `next` is empty: only `wait`, `human`, `blocked`, settled or out-of-subset items remain, including startable tickets held back with `wip-limit` because the work-in-progress set is full | Allows: prints nothing. |
-| `complete` is true | Allows, and removes the stored run and the marker. The detached worktree sweep starts only when the mission was launched from a repository. |
+| `complete` is true | Allows, and removes the stored run and the marker. One detached worktree sweep starts per repository: the one the mission was launched from, when it was launched from one, and each repository the mission recorded, from the marker and the run. |
 
 The hook works from the same items as `next`: it leaves out every item with an `excludedBy`, that is settled items that still hold and tickets outside the go-ahead's subset. The reason names up to five items as `#<ticket> <action>`, one per line, and says to run them before stopping. Items are listed mergeable first, then in-flight (`remediate`, `close`), then startable, and within each bucket in the order mission status reports them. When more than five qualify the reason says how many more there are. Running workers show as `wait` items, so the hook does not read `background_tasks`.
 
@@ -197,6 +202,10 @@ Commands that change the main checkout take its lease, renew it every 30 seconds
 A lease frees itself: a crashed session's scope lease lapses within 10 minutes of its last tool call, and a checkout lease within 2 minutes. To clear one sooner, run `flight-rules mission stop <scope> <id>` in the holding session, or delete the file from `<flight-rules home>/leases/` (or, for a lease taken before the move, `<git common dir>/flight-rules/leases/`; `git rev-parse --git-common-dir` prints the directory). A leftover `*.break` file older than 10 seconds is ignored and replaced; each session writes its own token into the guard and only ever removes a guard that still holds that token.
 
 ## Worktree sweep and live sessions
+
+`mission stop <scope> <id>` sweeps the mission's worktrees in every repository the run recorded, and in the checkout it runs from. With one repository the answer is `sweep` or `sweepError`, as before. With several it is `sweeps`, one `{ repository, mainCheckout, sweep | sweepError }` per repository; a repository that cannot be swept reports its own `sweepError` and the others are still swept.
+
+While a mission runs, the sub-agent guard against mutating git in a main checkout covers the checkout the mission started in and every `mainCheckout` in the marker's `repositories`; a repository the mission has not recorded is not guarded. The lease heartbeat also looks for earlier leases in each recorded repository.
 
 A sweep never removes a worktree with `--force`, never removes one held by a live mission scope lease, and never removes one that contains the working directory of a live session. Two records back the last rule:
 

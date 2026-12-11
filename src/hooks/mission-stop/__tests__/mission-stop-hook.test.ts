@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MissionMarker } from "../../mission-marker/mission-marker.schema.js";
 import { MissionMarkerStore } from "../../mission-marker/mission-marker-store.js";
 import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
 import { FlightRulesHome } from "../../../shared/flight-rules-home/flight-rules-home.js";
@@ -196,6 +197,31 @@ describe("MissionStopHook", () => {
     const pending = setup(() => Promise.resolve(status({ startable: [item("1", "start")] })));
     await pending.hook.handle("claude-code", stopPayload);
     expect(pending.startSweep).not.toHaveBeenCalled();
+  });
+
+  it("starts one detached sweep per recorded repository, once each, including the one it launched from", async () => {
+    const { markers, runs, startSweep, hook } = setup(() => Promise.resolve(status({}, true)));
+    markers.write({
+      ...(markers.read("claude-code", "s1") as MissionMarker),
+      repositories: [{ repository: "acme/widgets", mainCheckout: "/repo" }, { repository: "acme/gadgets", mainCheckout: "/gadgets" }],
+    });
+    runs.write({
+      v: 2,
+      trackerIdentity: tracker,
+      scope: "epic",
+      id: "100",
+      goAhead,
+      settled: [],
+      repositories: [{ repository: "acme/gadgets", mainCheckout: "/gadgets" }, { repository: "acme/tools", mainCheckout: "/tools" }],
+    });
+
+    await hook.handle("claude-code", stopPayload);
+
+    expect(startSweep.mock.calls).toEqual([
+      ["epic", "100", "/repo"],
+      ["epic", "100", "/gadgets"],
+      ["epic", "100", "/tools"],
+    ]);
   });
 
   it("leaves holding settled items and tickets outside the subset out of the block", async () => {

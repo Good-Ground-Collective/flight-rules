@@ -9,7 +9,7 @@ import { LaunchTrackerIdentity } from "../mission-marker/launch-tracker-identity
 import { DetachedWorktreeSweepStarter } from "./detached-worktree-sweep-starter.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
-import type { MissionMarker, MissionScope } from "../mission-marker/mission-marker.schema.js";
+import type { MissionMarker, MissionRepository, MissionScope } from "../mission-marker/mission-marker.schema.js";
 
 const StopPayloadSchema = z.looseObject({
   session_id: z.string().min(1),
@@ -58,7 +58,8 @@ class MissionStatusDeadlineError extends Error {
  * the same next-items blocked it several times in a row, so an item that
  * cannot actually move never traps the session. Any failure allows the stop. A complete mission also releases the
  * scope lease the session holds, then starts a detached sweep of the mission's
- * worktrees in the repository it was launched from, when it was launched from one.
+ * worktrees in each repository the mission recorded and in the one it was launched
+ * from, when it was launched from one.
  * Config and tracker are resolved from the marker's launch directory, falling back
  * to its repository root for a marker written before missions could start anywhere.
  */
@@ -111,6 +112,7 @@ export class MissionStopHook {
     const status = await this.statusWithinDeadline(marker, launchDir);
     if (status.complete) {
       const trackerIdentity = marker.trackerIdentity ?? this.trackerIdentity(launchDir);
+      const recorded = trackerIdentity === undefined ? undefined : this.runs.read({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.repositories;
       if (trackerIdentity !== undefined) {
         this.runs.remove(
           { trackerIdentity, scope: marker.scope, id: marker.id },
@@ -123,8 +125,7 @@ export class MissionStopHook {
         );
       }
       this.markers.remove(harness, sessionId);
-      if (marker.repositoryRoot !== undefined)
-        this.startSweep(marker.scope, marker.id, marker.repositoryRoot);
+      for (const root of this.sweepRoots(marker, recorded)) this.startSweep(marker.scope, marker.id, root);
       return undefined;
     }
 
@@ -143,6 +144,11 @@ export class MissionStopHook {
 
     this.markers.update(harness, sessionId, { consecutiveBlocks: blocks + 1, lastFingerprint: fingerprint });
     return { decision: "block", reason: this.reason(marker, items) };
+  }
+
+  private sweepRoots(marker: MissionMarker, recorded: MissionRepository[] | undefined): string[] {
+    const roots = [marker.repositoryRoot, ...(marker.repositories ?? []).map((entry) => entry.mainCheckout), ...(recorded ?? []).map((entry) => entry.mainCheckout)];
+    return [...new Set(roots.filter((root): root is string => root !== undefined))];
   }
 
   private resetGuard(harness: SubagentHarness, marker: MissionMarker): void {

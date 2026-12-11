@@ -46,6 +46,27 @@ describe("CommitGuard.commitsWithMessage", () => {
   });
 });
 
+describe("CommitGuard directory resolution", () => {
+  const inRepo = (dir: string): boolean => dir.startsWith("/flight");
+  const guard = new CommitGuard({ isConfigured: inRepo, env: { CLAUDE_PROJECT_DIR: "/plain" } });
+
+  it("judges a commit by the directory it cd's into", () => {
+    expect(guard.decide(bash("cd /flight/other && git commit -m x", "/plain"))).toBeDefined();
+    expect(guard.decide(bash("cd /elsewhere && git commit -m x", "/flight/a"))).toBeUndefined();
+  });
+
+  it("judges a commit by git -C", () => {
+    expect(guard.decide(bash("git -C /flight/other commit -m x", "/plain"))).toBeDefined();
+    expect(guard.decide(bash("git -C /elsewhere commit -m x", "/flight/a"))).toBeUndefined();
+  });
+
+  it("falls back to the project directory when the command does not move", () => {
+    expect(guard.decide(bash("git commit -m x", "/plain"))).toBeUndefined();
+    const flightProject = new CommitGuard({ isConfigured: inRepo, env: { CLAUDE_PROJECT_DIR: "/flight/p" } });
+    expect(flightProject.decide(bash("git commit -m x", "/plain"))).toBeDefined();
+  });
+});
+
 describe("CommitGuard.decide", () => {
   it("denies with a reason naming the CLI verbs and git raw", () => {
     const decision = configured.decide(bash('git commit -m "fix: x"'));

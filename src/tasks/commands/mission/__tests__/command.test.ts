@@ -552,6 +552,41 @@ describe("createMissionCommand", () => {
       expect(existsSync(path)).toBe(false);
     });
 
+    it("sweeps every recorded repository and reports an error per repository without stopping at the first", async () => {
+      const { run, runs, repository } = setup();
+      const second = temporary("flight-rules-mission-second-");
+      execFileSync("git", ["init", "-q", "-b", "main", second]);
+      const missing = join(temporary("flight-rules-mission-gone-"), "gone");
+      const git = (cwd: string, ...args: string[]): string =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
+      const origin = temporary("flight-rules-mission-origin-");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+      git(second, "commit", "-q", "--allow-empty", "-m", "root");
+      git(second, "remote", "add", "origin", origin);
+      git(second, "push", "-q", "origin", "main");
+      const path = join(second, ".claude", "worktrees", "T-2");
+      await new NodeGitExecutor({ cwd: second }).worktreeAdd(path, "feat/T-2-x", "origin/main");
+      new GitDirWorktreeRegistry({ cwd: second }).record({ ticket: "T-2", path, branch: "feat/T-2-x", base: "main", createdAt: "2026-12-01T00:00:00.000Z", missionScope: "epic", missionId: "352" });
+      await run(["start", "epic", "352"]);
+      const started = runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" });
+      if (started === undefined) throw new Error("run missing");
+      runs.write({
+        ...started,
+        repositories: [
+          { repository: "acme/gone", mainCheckout: missing },
+          { repository: "acme/second", mainCheckout: second },
+        ],
+      });
+
+      const stopped = await run(["stop", "epic", "352"]);
+
+      const sweeps = stopped["sweeps"] as Record<string, unknown>[];
+      expect(sweeps.map((entry) => entry["repository"])).toEqual(["acme/gone", "acme/second", repository]);
+      expect(sweeps[0]).toHaveProperty("sweepError");
+      expect(sweeps[1]?.["sweep"]).toEqual({ removed: [{ ticket: "T-2", path, branch: "feat/T-2-x" }], parked: [], kept: [], skipped: [] });
+      expect(existsSync(path)).toBe(false);
+    });
+
     it("refuses start and resume without a session id, taking no lease and writing no run", async () => {
       const { run, runs, world } = setup();
       await run(["start", "epic", "352", "--base", "main"]);

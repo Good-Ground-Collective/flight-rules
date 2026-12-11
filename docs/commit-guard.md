@@ -8,7 +8,7 @@ The plugin ships a `PreToolUse` hook (`hooks/hooks.json`) that stops an agent fr
 
 - Some part of the command is `git … commit`, including after `&&`, `;`, a pipe, or inside a subshell, and with global options such as `-C dir` before `commit`.
 - The commit writes a message: it does not pass `--no-edit`. Finishing a merge or `git commit --amend --no-edit` is allowed.
-- The project has its own flight-rules config: a `project` or `local` settings layer, or a config file. The hook asks the same store as `flight-rules config show`, looking in `$CLAUDE_PROJECT_DIR` (else the payload's `cwd`). Config at `user` scope alone does not count, because it applies to every repo on the machine.
+- The project has its own flight-rules config: a `project` or `local` settings layer, or a config file. The hook asks the same store as `flight-rules config show`, looking in the directory the commit runs in, which follows `cd`, `pushd` and `git -C` through the command, and in `$CLAUDE_PROJECT_DIR` (else the payload's `cwd`) when the command does not change directory. Config at `user` scope alone does not count, because it applies to every repo on the machine.
 - The command does not set `FLIGHT_RULES_RAW_GIT=1` (see [the human fallback](#human-fallback-flight_rules_raw_git)).
 
 Only message-writing `git commit` calls are guarded. `git push`, `git merge`, `git reset` and `--no-edit` commits are never blocked, so none of them needs a bypass.
