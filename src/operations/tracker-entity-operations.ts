@@ -77,6 +77,7 @@ const createTicketInput = z
   .object({
     ...CreateTicketInputSchema.shape,
     labels: labelsSchema,
+    kindInferred: z.never().optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
   })
@@ -385,6 +386,15 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         `--kind ${input.kind} conflicts with the body's LLM Context kind ${blockKind}`,
       );
     }
+    if (
+      input.metadata?.kind !== undefined &&
+      blockKind !== undefined &&
+      input.metadata.kind !== blockKind
+    ) {
+      throw new TicketKindConflictError(
+        `metadata.kind ${input.metadata.kind} conflicts with the body's LLM Context kind ${blockKind}`,
+      );
+    }
     const headingKind =
       bodyFormatDetector.detect({ body: input.body, metadata: {} }) === "bug-report"
         ? "bug"
@@ -400,6 +410,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     const fields = CreateTicketInputSchema.parse({
       ...input,
       ...(kind === undefined ? {} : { kind }),
+      ...(kind !== undefined && input.kind === undefined ? { kindInferred: true } : {}),
       ...(metadata === undefined ? {} : { metadata }),
     });
 

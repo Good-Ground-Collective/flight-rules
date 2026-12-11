@@ -205,7 +205,7 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
-    const issuetype = await this.resolveIssueType(input.kind === "bug" ? "Bug" : "Story");
+    const issuetype = await this.resolveTicketIssueType(input);
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input.body),
       input.metadata ?? {},
@@ -923,6 +923,18 @@ export class JiraTaskTracker implements TaskTracker {
 
   private isMetadataNode(node: AdfNode): boolean {
     return node.type === "expand" && node.attrs?.["title"] === metadataExpandTitle;
+  }
+
+  /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+  private async resolveTicketIssueType(input: CreateTicketInput): Promise<string> {
+    if (input.kind !== "bug") return this.resolveIssueType("Story");
+    if (input.kindInferred === true) {
+      const available = await this.availableIssueTypes();
+      if (!available.some((type) => type.toLowerCase() === "bug")) {
+        return this.resolveIssueType("Story");
+      }
+    }
+    return this.resolveIssueType("Bug");
   }
 
   private async resolveIssueType(name: string): Promise<string> {

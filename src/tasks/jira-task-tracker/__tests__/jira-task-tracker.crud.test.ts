@@ -185,6 +185,49 @@ describe("JiraTaskTracker.createTicket", () => {
     expect(postCallBody().fields["issuetype"]).toEqual({ name: "Bug" });
   });
 
+  describe("on a project without a Bug type", () => {
+    const noBugMeta = {
+      issueTypes: [
+        { id: "10000", name: "Epic" },
+        { id: "10001", name: "Story" },
+      ],
+    };
+    const mockNoBug = () =>
+      request.mockImplementation((method: string, path: string) => {
+        if (path.startsWith("/issue/createmeta")) return Promise.resolve(noBugMeta);
+        if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+        if (method === "POST" && path === "/issue")
+          return Promise.resolve({ id: "id-PROJ-4", key: "PROJ-4" });
+        if (method === "GET" && path === "/issue/PROJ-4")
+          return Promise.resolve(issue("PROJ-4", { summary: "Crash", issuetype: "Story" }));
+        throw new Error(`unexpected ${method} ${path}`);
+      });
+
+    it("creates a Story with metadata kind bug when the bug kind was inferred", async () => {
+      mockNoBug();
+
+      await makeTracker().createTicket({
+        title: "Crash",
+        body: "b",
+        labels: [],
+        kind: "bug",
+        kindInferred: true,
+        metadata: { kind: "bug" },
+      });
+
+      expect(postCallBody().fields["issuetype"]).toEqual({ name: "Story" });
+      expect(JSON.stringify(postCallBody().fields["description"])).toContain("bug");
+    });
+
+    it("still fails for an explicit kind bug", async () => {
+      mockNoBug();
+
+      await expect(
+        makeTracker().createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" }),
+      ).rejects.toThrow('Issue type "Bug" is not available');
+    });
+  });
+
   it("reads issue type and metadata with a narrow issue read", async () => {
     request.mockImplementation((method: string, path: string) => {
       if (method === "GET" && path === "/issue/PROJ-5")

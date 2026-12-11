@@ -955,6 +955,48 @@ describe("tracker entity body validation", () => {
     expect(tracker.createTicket).not.toHaveBeenCalled();
   });
 
+  it("marks a Symptom body with no kind as inferred, and an explicit kind as not", async () => {
+    const { tracker, registry } = writer();
+
+    await registry.invoke("ticket-create", { title: "T", body: bugReportBody("It crashes") });
+    expect(tracker.createTicket).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "bug", kindInferred: true }),
+    );
+    await registry.invoke("ticket-create", {
+      title: "T",
+      body: bugReportBody("It crashes"),
+      kind: "bug",
+    });
+    expect(tracker.createTicket).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ kindInferred: true }),
+    );
+  });
+
+  it("rejects a metadata kind that conflicts with the body's LLM Context kind", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(bugReportBody("x"), { kind: "bug" }),
+        metadata: { kind: "story" },
+      }),
+    ).resolves.toMatchObject({ status: "error", error: { name: "TicketKindConflictError" } });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("accepts a metadata kind that matches the body's LLM Context kind", async () => {
+    const { registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(bugReportBody("x"), { kind: "bug" }),
+        metadata: { kind: "bug" },
+      }),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
   it("rejects a kind that conflicts with the body's LLM Context kind", async () => {
     const { tracker, registry } = writer();
 
