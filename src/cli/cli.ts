@@ -39,6 +39,9 @@ import { createAgentsCommand } from "../plugins/commands/agents/command.js";
 import { cliRouteCoverage } from "../operations/cli-coverage.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 import { createMcpCommand } from "../mcp/command.js";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import { DefaultRepositoryOperations } from "../operations/repository-operations.js";
+import { createRepositoryCommand } from "../git/commands/repository/command.js";
 import { DefaultPrOperations } from "../operations/pr-operations.js";
 import { TrackerTicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 
@@ -59,7 +62,8 @@ export function buildProgram(
     | "installation"
     | "host"
     | "evidence"
-  > = createFlightRules(),
+  > &
+    Partial<Pick<FlightRules, "cloneLocator">> = createFlightRules(),
 ): Command {
   const launchCwd = process.cwd();
   const program = new Command("flight-rules");
@@ -96,6 +100,7 @@ export function buildProgram(
     getTracker: tracker,
     getConfigPath,
   });
+  let cloneLocator: CloneLocator | undefined;
   const operationRegistry = new MapOperationRegistry({
     operations: [
       docOperation,
@@ -116,6 +121,10 @@ export function buildProgram(
         getPrHost: prHost,
         getConfig: config,
         cwd: launchCwd,
+      }).operations(),
+      ...new DefaultRepositoryOperations({
+        getCloneLocator: () =>
+          (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator()),
       }).operations(),
       ...new DefaultPrOperations({
         cwd: launchCwd,
@@ -143,6 +152,7 @@ export function buildProgram(
   program.addCommand(createUsersCommand(tracker, operationRegistry));
   program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
   program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()) }));
+  program.addCommand(createRepositoryCommand(operationRegistry));
   program.addCommand(createCommitMessageCommand(operationRegistry));
   program.addCommand(createBranchNameCommand(operationRegistry));
   new CommanderLocalDiscoveryCli({

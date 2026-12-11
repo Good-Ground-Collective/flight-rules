@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
+import { RepositorySlugSchema } from "../git/clone-locator/repository-slug.schema.js";
 import { JiraHostSchema } from "../tasks/jira-task-tracker/jira-host.js";
 
 export const ConfigSchema = z
@@ -67,6 +68,18 @@ export const ConfigSchema = z
       .optional()
       .describe(
         "Directory, relative to the main checkout, that holds one git worktree per ticket; defaults to .claude/worktrees",
+      ),
+    repositoryRoots: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Directories scanned for local clones of repositories; a leading tilde and relative paths resolve against the home directory; defaults to Developer",
+      ),
+    repositories: z
+      .record(RepositorySlugSchema, z.string())
+      .optional()
+      .describe(
+        "Explicit owner/repo to local clone path entries that win over scanning repositoryRoots; set with owner/repo=path pairs in a JSON-backed scope",
       ),
     defaultLabels: z.array(z.string()).default([]),
     rfcStorage: z.enum(["local", "global"]).default("local"),

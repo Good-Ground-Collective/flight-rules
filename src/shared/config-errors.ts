@@ -1,0 +1,17 @@
+export class RepositoriesInFileScopeError extends Error {
+  override name = "RepositoriesInFileScopeError";
+
+  constructor(path: string) {
+    super(
+      `The repositories map cannot be stored in the markdown config file (${path}); use --scope user, project or local`,
+    );
+  }
+}
+
+export class RepositoryEntryFormatError extends Error {
+  override name = "RepositoryEntryFormatError";
+
+  constructor(item: string) {
+    super(`Invalid repositories entry "${item}" — expected owner/repo=path`);
+  }
+}

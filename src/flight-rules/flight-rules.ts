@@ -1,5 +1,6 @@
 import { FileDocResolver, type DocResolver } from "../bundled-docs/doc-resolver/doc-resolver.js";
 import { resolve } from "node:path";
+import { z } from "zod";
 import { NodeGitExecutor, type GitExecutor } from "../git/git-executor/git-executor.js";
 import { GhPullRequestHost } from "../pr/pull-request-host/gh-pull-request-host.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
@@ -12,6 +13,9 @@ import {
   type NativeInstallation,
 } from "../plugins/native-installation/native-installation.js";
 import type { HostSettingsSource } from "../shared/host-settings/host-settings-source.js";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import { DirectoryScanCloneLocator } from "../git/clone-locator/directory-scan-clone-locator.js";
+import { ConfigSchema } from "../shared/config.js";
 import { WorktreeLocator } from "../git/worktree-locator/worktree-locator.js";
 import { EvidenceLocation } from "../tasks/evidence/evidence-location.js";
 import { EnvLoader } from "../shared/env.js";
@@ -57,6 +61,8 @@ export interface FlightRules {
   configStore(): ConfigStore;
   /** The main checkout when the working directory is a linked git worktree. */
   mainCheckout(): string | undefined;
+  /** Finds local clones from the configured repositoryRoots and repositories; one instance, so each root is scanned once. */
+  cloneLocator(): CloneLocator;
   evidence(): EvidenceLocation;
   config(overrideTracker?: string): Config;
   tracker(overrideTracker?: string): TaskTracker;
@@ -81,6 +87,7 @@ export class DefaultFlightRules implements FlightRules {
   private readonly hostSettings: HostSettingsSource | undefined;
   private readonly explicitHost: NativeHost | undefined;
   private readonly configWritePolicy: FlightRulesProps["configWritePolicy"];
+  private locator: CloneLocator | undefined;
   private untrackedRoot: { value: string | undefined } | undefined;
 
   constructor(props: FlightRulesProps = {}) {
@@ -142,6 +149,22 @@ export class DefaultFlightRules implements FlightRules {
   mainCheckout(): string | undefined {
     this.untrackedRoot ??= { value: new WorktreeLocator().mainCheckoutFor(this.cwd) };
     return this.untrackedRoot.value;
+  }
+
+  cloneLocator(): CloneLocator {
+    if (this.locator === undefined) {
+      const { repositoryRoots, repositories } = z
+        .object({
+          repositoryRoots: ConfigSchema.shape.repositoryRoots,
+          repositories: ConfigSchema.shape.repositories,
+        })
+        .parse(this.configStore().inspect().values);
+      this.locator = new DirectoryScanCloneLocator({
+        ...(repositoryRoots === undefined ? {} : { roots: repositoryRoots }),
+        ...(repositories === undefined ? {} : { repositories }),
+      });
+    }
+    return this.locator;
   }
 
   evidence(): EvidenceLocation {

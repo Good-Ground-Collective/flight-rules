@@ -14,6 +14,7 @@ import {
 } from "../operations/operation-registry.js";
 import { ReviewOperationsLaunchPropsSchema } from "../operations/review-operations.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
+import { DefaultRepositoryOperations } from "../operations/repository-operations.js";
 import { DefaultPrOperations } from "../operations/pr-operations.js";
 import { TrackerTicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 import { DefaultFlightRules } from "../flight-rules/flight-rules.js";
@@ -278,6 +279,7 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
         getConfig: () => core.config(),
         cwd,
       }).operations(),
+      ...new DefaultRepositoryOperations({ getCloneLocator: () => core.cloneLocator() }).operations(),
       ...new DefaultPrOperations({
         cwd,
         getHost: () => core.prHost(),
