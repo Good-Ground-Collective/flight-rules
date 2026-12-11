@@ -41,6 +41,13 @@ describe('TicketStatusClassifier', () => {
     expect(classifier.stage('In Review')).toBe('in-review')
   })
 
+  it('recognizes known to-do names and configured statuses but not unfamiliar ones', () => {
+    const classifier = new TicketStatusClassifier({ inReviewStatus: 'Code Review' })
+    expect(['To Do', 'open', 'Backlog', 'Code Review', 'Done', 'Verification'].every((status) => classifier.isRecognized(status))).toBe(true)
+    expect(classifier.isRecognized('QA')).toBe(false)
+    expect(classifier.isRecognized('Blocked')).toBe(false)
+  })
+
   it('reports open exactly when the status is not done', () => {
     const classifier = new TicketStatusClassifier()
     expect(classifier.isOpen('Done')).toBe(false)

@@ -16,6 +16,7 @@ const propsSchema = z
 export type TicketStatusClassifierProps = z.input<typeof propsSchema>
 
 const doneStatuses = new Set(['closed', 'done', 'resolved', 'complete', 'completed'])
+const todoStatuses = new Set(['open', 'to-do', 'todo', 'backlog', 'new', 'ready', 'ready-for-development', 'selected-for-development', 'planned', 'triage'])
 
 /**
  * The one tracker-neutral answer to "where is this ticket": every tracker status
@@ -46,6 +47,11 @@ export class TicketStatusClassifier {
     if (normalized === 'in-review' || normalized === this.inReview) return 'in-review'
     if (normalized === 'in-progress' || normalized === this.inProgress) return 'in-progress'
     return 'todo'
+  }
+
+  /** Whether the status is one this classifier knows, rather than an unfamiliar one it files under todo. */
+  isRecognized(status: string): boolean {
+    return this.stage(status) !== 'todo' || todoStatuses.has(this.normalize(status))
   }
 
   classify(status: string): TicketStatusClass {

@@ -26,15 +26,20 @@ const propsSchema = z.object({
 
 export type TicketLifecycleAdvancerProps = z.input<typeof propsSchema>
 
+type Stage = Exclude<TicketLifecycleStage, 'todo'>
+type Step = { stage: Stage; status: string | undefined }
+
 const rank: Record<TicketLifecycleStage, number> = { todo: 0, 'in-progress': 1, 'in-review': 2, verification: 3, done: 4 }
-type Step = { stage: Exclude<TicketLifecycleStage, 'todo'>; status: string | undefined }
+const targetOf: Record<TicketLifecycleEvent, Stage> = { started: 'in-progress', 'pr-opened': 'in-review', merged: 'done' }
+const maxMoves = 3
 
 /**
  * Moves a ticket forward to where a lifecycle event says it belongs, never backward.
- * A merge never moves a ticket out of verification: only a person or verify-ticket's caller finishes that.
- * Steps through each configured status between the current one and the target, because
- * gated workflows refuse to skip a column. Tracker failures come back as a `failed` result
- * rather than an exception, so the command that raised the event still succeeds.
+ * It re-reads the status before every move, refuses to move from a status it does not
+ * recognize, jumps straight to the target when the workflow offers it, and otherwise steps
+ * through the configured statuses in between. A merge never moves a ticket out of
+ * verification. Tracker failures come back as a `failed` result rather than an exception,
+ * so the command that raised the event still succeeds.
  */
 export class TicketLifecycleAdvancer {
   private readonly props: z.output<typeof propsSchema>
@@ -50,74 +55,80 @@ export class TicketLifecycleAdvancer {
   }
 
   async advance(id: string, event: TicketLifecycleEvent): Promise<TicketAdvanceResult> {
-    const result = (outcome: TicketAdvanceResult['outcome'], from: string | null, moved: string[], reason: string | null): TicketAdvanceResult => ({
+    const moved: string[] = []
+    let from: string | null = null
+    const result = (outcome: TicketAdvanceResult['outcome'], reason: string | null): TicketAdvanceResult => ({
       id,
       event,
-      outcome,
+      outcome: outcome === 'unchanged' && moved.length > 0 ? 'moved' : outcome,
       from,
       moved,
       reason,
     })
 
-    let from: string
-    try {
-      from = await this.props.tracker.getTicketStatus(id)
-    } catch (error) {
-      return result('failed', null, [], `could not read the ticket's status: ${this.describe(error)}`)
-    }
+    const target = this.targetStep(event)
+    const floor = Math.min(rank[target.stage], rank.verification)
+    if (target.stage !== 'done' && target.status === undefined) return result('unchanged', `${this.configKey(target.stage)} is not configured`)
 
-    const steps = this.stepsFor(event)
-    const target = steps[steps.length - 1]
-    const current = rank[this.statuses.stage(from)]
-    if (target !== undefined && current >= Math.min(rank[target.stage], rank.verification)) {
-      return result('unchanged', from, [], `already at or past ${target.stage === 'done' && current < rank.done ? 'verification' : target.stage}`)
-    }
-
-    const pending = steps.filter((step) => rank[step.stage] > current)
-    const moved: string[] = []
-    for (const step of pending) {
-      const isTarget = step === target
-      let status = step.status
-      if (status === undefined && step.stage === 'done') {
-        try {
-          status = await this.doneStatus(id)
-        } catch (error) {
-          return result('failed', from, moved, `could not list transitions: ${this.describe(error)}`)
-        }
-        if (status === undefined) return result('failed', from, moved, 'no transition reaches a done status')
-      }
-      if (status === undefined) {
-        if (isTarget) return result(moved.length > 0 ? 'moved' : 'unchanged', from, moved, `${this.configKey(step.stage)} is not configured`)
-        continue
-      }
+    for (let attempt = 0; attempt <= maxMoves; attempt += 1) {
+      let status: string
       try {
-        await this.props.tracker.transitionTicket(id, status)
-        moved.push(status)
+        status = await this.props.tracker.getTicketStatus(id)
       } catch (error) {
-        return result('failed', from, moved, `could not move to "${status}": ${this.describe(error)}`)
+        return result('failed', `could not read the ticket's status: ${this.describe(error)}`)
       }
+      from ??= status
+      if (!this.statuses.isRecognized(status)) return result('failed', `status "${status}" is not one flight-rules knows, so it will not guess where the ticket belongs; move it by hand`)
+      const current = rank[this.statuses.stage(status)]
+      if (current >= floor) return result('unchanged', moved.length > 0 ? null : `already at or past ${current >= rank.verification ? 'verification' : target.stage}`)
+      if (attempt === maxMoves) break
+
+      let available: string[]
+      try {
+        available = await this.props.tracker.listTransitions(id)
+      } catch (error) {
+        return result('failed', `could not list transitions: ${this.describe(error)}`)
+      }
+      const next = this.nextStatus(target, current, available)
+      if (next === undefined) return result('failed', `no transition from "${status}" reaches ${target.stage} (available: ${available.join(', ') || 'none'})`)
+      try {
+        await this.props.tracker.transitionTicket(id, next)
+      } catch (error) {
+        return result('failed', `could not move to "${next}": ${this.describe(error)}`)
+      }
+      moved.push(next)
     }
-    return result(moved.length > 0 ? 'moved' : 'unchanged', from, moved, moved.length > 0 ? null : 'no configured status to move to')
+    return result('failed', `still short of ${target.stage} after ${maxMoves} moves`)
   }
 
-  private stepsFor(event: TicketLifecycleEvent): Step[] {
-    const started: Step = { stage: 'in-progress', status: this.props.inProgressStatus }
-    const opened: Step = { stage: 'in-review', status: this.props.inReviewStatus }
-    if (event === 'started') return [started]
-    if (event === 'pr-opened') return [started, opened]
-    const landed: Step =
-      this.props.verificationStatus === undefined
-        ? { stage: 'done', status: undefined }
-        : { stage: 'verification', status: this.props.verificationStatus }
-    return [started, opened, landed]
+  /** The target when the workflow offers it, else the furthest configured status in between that it offers, else the configured target to try directly. */
+  private nextStatus(target: Step, current: number, available: string[]): string | undefined {
+    const offered = (status: string | undefined): string | undefined =>
+      status === undefined ? undefined : available.find((candidate) => this.statuses.normalize(candidate) === this.statuses.normalize(status))
+    const targetStatus = target.status ?? available.find((status) => this.statuses.stage(status) === 'done')
+    const direct = offered(targetStatus)
+    if (direct !== undefined) return direct
+    const between: Step[] = [
+      { stage: 'in-progress', status: this.props.inProgressStatus },
+      { stage: 'in-review', status: this.props.inReviewStatus },
+    ]
+    const intermediate = between
+      .filter((step) => rank[step.stage] > current && rank[step.stage] < rank[target.stage])
+      .map((step) => offered(step.status))
+      .filter((status) => status !== undefined)
+      .pop()
+    return intermediate ?? targetStatus
   }
 
-  private async doneStatus(id: string): Promise<string | undefined> {
-    const available = await this.props.tracker.listTransitions(id)
-    return available.find((status) => this.statuses.stage(status) === 'done')
+  private targetStep(event: TicketLifecycleEvent): Step {
+    if (event === 'started') return { stage: 'in-progress', status: this.props.inProgressStatus }
+    if (event === 'pr-opened') return { stage: 'in-review', status: this.props.inReviewStatus }
+    return this.props.verificationStatus === undefined
+      ? { stage: targetOf.merged, status: undefined }
+      : { stage: 'verification', status: this.props.verificationStatus }
   }
 
-  private configKey(stage: Step['stage']): string {
+  private configKey(stage: Stage): string {
     if (stage === 'in-progress') return 'inProgressStatus'
     if (stage === 'in-review') return 'inReviewStatus'
     return 'verificationStatus'

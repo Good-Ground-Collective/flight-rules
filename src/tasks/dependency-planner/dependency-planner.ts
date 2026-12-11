@@ -1,4 +1,4 @@
-import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
+import { TicketStatusClassifier, type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js'
 
 export interface PlannerTicket {
   id: string
@@ -14,7 +14,12 @@ export interface DependencyPlan {
 }
 
 export class DependencyPlannerService {
-  private readonly statuses = new TicketStatusClassifier()
+  private readonly statuses: TicketStatusClassifier
+
+  /** Takes the configured status names, so a custom verification status unblocks dependents. */
+  constructor(props: TicketStatusClassifierProps = {}) {
+    this.statuses = new TicketStatusClassifier(props)
+  }
 
   plan(tickets: PlannerTicket[]): DependencyPlan {
     const byId = new Map(tickets.map((t) => [t.id, t]))
