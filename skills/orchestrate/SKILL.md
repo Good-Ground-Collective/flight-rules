@@ -485,7 +485,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
 two cases, decided below:
 
 ```bash
-flight-rules pr rerun-review <number>
+flight-rules --repository <owner/repo> pr rerun-review <number>
 ```
 
 It prints the run it re-ran and the attempt it started, and needs no worktree: run it, and
