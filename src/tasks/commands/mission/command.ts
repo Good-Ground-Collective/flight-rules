@@ -88,7 +88,7 @@ interface StartOptions {
 export function createMissionCommand(
   getTracker: () => TaskTracker,
   getPrHost: () => PullRequestHost,
-  getConfig: () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "maxTicketsInFlight"> = () => ({}),
+  getConfig: () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight"> = () => ({}),
   registry?: OperationRegistry,
   localProps: MissionCommandLocalProps = {},
 ): Command {

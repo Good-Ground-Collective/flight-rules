@@ -22,6 +22,7 @@ const propsSchema = z.object({
   inProgressStatus: z.string().min(1).optional(),
   inReviewStatus: z.string().min(1).optional(),
   verificationStatus: z.string().min(1).optional(),
+  doneStatus: z.string().min(1).optional(),
 })
 
 export type TicketLifecycleAdvancerProps = z.input<typeof propsSchema>
@@ -36,7 +37,8 @@ const maxMoves = 3
 /**
  * Moves a ticket forward to where a lifecycle event says it belongs, never backward.
  * It re-reads the status before every move, refuses to move from a status it does not
- * recognize, jumps straight to the target when the workflow offers it, and otherwise steps
+ * recognize, and re-checks it just before writing, which narrows but does not close the window for
+ * two events racing on one ticket. It jumps straight to the target when the workflow offers it, and otherwise steps
  * through the configured statuses in between. A merge never moves a ticket out of
  * verification. Tracker failures come back as a `failed` result rather than an exception,
  * so the command that raised the event still succeeds.
@@ -51,6 +53,7 @@ export class TicketLifecycleAdvancer {
       inProgressStatus: this.props.inProgressStatus,
       inReviewStatus: this.props.inReviewStatus,
       verificationStatus: this.props.verificationStatus,
+      doneStatus: this.props.doneStatus,
     })
   }
 
@@ -92,6 +95,8 @@ export class TicketLifecycleAdvancer {
       const next = this.nextStatus(target, current, available)
       if (next === undefined) return result('failed', `no transition from "${status}" reaches ${target.stage} (available: ${available.join(', ') || 'none'})`)
       try {
+        const latest = await this.props.tracker.getTicketStatus(id)
+        if (latest !== status) continue
         await this.props.tracker.transitionTicket(id, next)
       } catch (error) {
         return result('failed', `could not move to "${next}": ${this.describe(error)}`)
@@ -105,7 +110,7 @@ export class TicketLifecycleAdvancer {
   private nextStatus(target: Step, current: number, available: string[]): string | undefined {
     const offered = (status: string | undefined): string | undefined =>
       status === undefined ? undefined : available.find((candidate) => this.statuses.normalize(candidate) === this.statuses.normalize(status))
-    const targetStatus = target.status ?? available.find((status) => this.statuses.stage(status) === 'done')
+    const targetStatus = target.status ?? this.props.doneStatus ?? available.find((status) => this.statuses.stage(status) === 'done')
     const direct = offered(targetStatus)
     if (direct !== undefined) return direct
     const between: Step[] = [
@@ -124,7 +129,7 @@ export class TicketLifecycleAdvancer {
     if (event === 'started') return { stage: 'in-progress', status: this.props.inProgressStatus }
     if (event === 'pr-opened') return { stage: 'in-review', status: this.props.inReviewStatus }
     return this.props.verificationStatus === undefined
-      ? { stage: targetOf.merged, status: undefined }
+      ? { stage: targetOf.merged, status: this.props.doneStatus }
       : { stage: 'verification', status: this.props.verificationStatus }
   }
 
@@ -140,13 +145,14 @@ export class TicketLifecycleAdvancer {
 
   static fromConfig(
     tracker: TicketLifecycleAdvancerProps['tracker'],
-    config: { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined; verificationStatus?: string | undefined },
+    config: { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined; verificationStatus?: string | undefined; doneStatus?: string | undefined },
   ): TicketLifecycleAdvancer {
     return new TicketLifecycleAdvancer({
       tracker,
       inProgressStatus: config.inProgressStatus,
       inReviewStatus: config.inReviewStatus,
       verificationStatus: config.verificationStatus,
+      doneStatus: config.doneStatus,
     })
   }
 }

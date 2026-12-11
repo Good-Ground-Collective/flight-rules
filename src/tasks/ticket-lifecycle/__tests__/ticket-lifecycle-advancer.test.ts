@@ -61,16 +61,20 @@ describe('TicketLifecycleAdvancer', () => {
     expect(tracker.transitionTicket).not.toHaveBeenCalled()
   })
 
-  it('re-reads the status before each move, so a later event that already landed wins', async () => {
-    const { tracker, board, advancer } = advancerFor({ status: 'To Do', workflow: gated })
+  it('re-reads the status just before writing and does not overwrite a later move', async () => {
+    const { tracker, board, advancer } = advancerFor({ status: 'To Do', workflow: gated }, { ...configured, verificationStatus: 'Verification' })
     tracker.listTransitions.mockImplementationOnce(async () => {
-      board.status = 'In Review'
+      board.status = 'Verification'
       return ['In Progress']
     })
-    tracker.transitionTicket.mockImplementationOnce(async () => undefined)
-    await advancer.advance('FRT-1', 'pr-opened')
-    expect(board.status).toBe('In Review')
-    expect(tracker.getTicketStatus).toHaveBeenCalledTimes(2)
+    expect(await advancer.advance('FRT-1', 'started')).toMatchObject({ outcome: 'unchanged', moved: [] })
+    expect(board.status).toBe('Verification')
+    expect(tracker.transitionTicket).not.toHaveBeenCalled()
+  })
+
+  it('moves a merged ticket to the configured done status when the workflow names it differently', async () => {
+    const { advancer } = advancerFor({ status: 'In Review', workflow: { 'In Review': ['Shipped'] } }, { ...configured, doneStatus: 'Shipped' })
+    expect(await advancer.advance('FRT-1', 'merged')).toMatchObject({ outcome: 'moved', moved: ['Shipped'] })
   })
 
   it('refuses to move a ticket from a status it does not recognize', async () => {

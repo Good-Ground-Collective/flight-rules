@@ -130,8 +130,9 @@ flight-rules check --workflow orchestrate
 Confirm the main checkout is clean (`git status --porcelain` is empty; read-only `git` is
 fine). Confirm `repo` is in config. The CLI moves tickets itself: `worktree add` moves a
 ticket to `inProgressStatus`, `pr create` to `inReviewStatus`, and a merge to
-`verificationStatus` when that optional key is set, otherwise to a done status. Never
-set `verificationStatus` on your own; it is the board owner's choice.
+`verificationStatus` when that optional key is set, otherwise to `doneStatus` or the
+first offered status named done, closed, resolved or complete. Never set
+`verificationStatus` or `doneStatus` on your own; they are the board owner's choice.
 
 Then forget and sweep worktrees a crashed session left behind, before any dispatch:
 
@@ -261,8 +262,8 @@ Work the items in this order on each pass, because merging first unblocks the mo
    flight-rules ticket advance <id> --event merged
    ```
 
-   The CLI picks the status: `verificationStatus` when it is configured, otherwise the
-   first done status the workflow offers. It never moves a ticket out of verification or
+   The CLI picks the status: `verificationStatus` when it is configured, otherwise
+   `doneStatus` or the first done status the workflow offers. It never moves a ticket out of verification or
    back from done. On GitHub the closed status label counts as done, even where the issue
    stays open. When it prints `"outcome":"failed"`, settle the item with its `reason`.
 2. **`merge`**: the policy says the PR is ready. Run:

@@ -10,6 +10,7 @@ const propsSchema = z
     inProgressStatus: z.string().optional(),
     inReviewStatus: z.string().optional(),
     verificationStatus: z.string().optional(),
+    doneStatus: z.string().optional(),
   })
   .default({})
 
@@ -28,12 +29,14 @@ export class TicketStatusClassifier {
   private readonly inProgress: string | undefined
   private readonly inReview: string | undefined
   private readonly verification: string | undefined
+  private readonly done: string | undefined
 
   constructor(props: TicketStatusClassifierProps = {}) {
     const parsed = propsSchema.parse(props)
     this.inProgress = parsed.inProgressStatus === undefined ? undefined : this.normalize(parsed.inProgressStatus)
     this.inReview = parsed.inReviewStatus === undefined ? undefined : this.normalize(parsed.inReviewStatus)
     this.verification = parsed.verificationStatus === undefined ? undefined : this.normalize(parsed.verificationStatus)
+    this.done = parsed.doneStatus === undefined ? undefined : this.normalize(parsed.doneStatus)
   }
 
   normalize(status: string): string {
@@ -42,7 +45,7 @@ export class TicketStatusClassifier {
 
   stage(status: string): TicketLifecycleStage {
     const normalized = this.normalize(status)
-    if (doneStatuses.has(normalized)) return 'done'
+    if (doneStatuses.has(normalized) || normalized === this.done) return 'done'
     if (normalized === 'verification' || normalized === this.verification) return 'verification'
     if (normalized === 'in-review' || normalized === this.inReview) return 'in-review'
     if (normalized === 'in-progress' || normalized === this.inProgress) return 'in-progress'

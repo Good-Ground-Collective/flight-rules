@@ -28,7 +28,7 @@ import type { OperationDescriptor, OperationHandlerResult } from "./operation-re
 const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getConfig: z
-    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus">>(
+    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus">>(
       (value) => typeof value === "function",
     )
     .optional(),
