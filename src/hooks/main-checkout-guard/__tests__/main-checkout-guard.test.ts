@@ -31,7 +31,7 @@ describe("MainCheckoutGuard", () => {
     worktree = join(main, ".claude", "worktrees", "t1");
     execFileSync("git", ["worktree", "add", "-q", "-b", "t1", worktree], { cwd: main });
 
-    env = { XDG_STATE_HOME: join(root, "state") };
+    env = { XDG_STATE_HOME: join(root, "state"), FLIGHT_RULES_HOME: join(root, "state") };
     new MissionMarkerStore({ env }).write({
       v: 1,
       harness: "claude-code",

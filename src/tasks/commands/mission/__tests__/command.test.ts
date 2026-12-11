@@ -60,8 +60,8 @@ const setup = () => {
   const state = temporary("flight-rules-mission-state-");
   const repository = temporary("flight-rules-mission-repo-");
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
-  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state } });
-  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
+  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
   const world = { cwd: repository, head: "a".repeat(40), env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
   const tickets: MissionTicket[] = [
     { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", blockedBy: [] },

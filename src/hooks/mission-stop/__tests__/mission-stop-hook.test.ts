@@ -54,8 +54,8 @@ const stopPayload = { session_id: "s1", hook_event_name: "Stop", stop_hook_activ
 const setup = (statusFn: MissionStatusFunction, armed = true) => {
   const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
   directories.push(state);
-  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
-  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state } });
+  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
+  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
   if (armed) {
     markers.write({
       v: 1,
@@ -133,7 +133,7 @@ describe("MissionStopHook", () => {
     execFileSync("git", ["init", "--quiet"], { cwd: repository });
     const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
     directories.push(state);
-    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
     markers.write({ v: 1, harness: "claude-code", sessionId: "s1", scope: "epic", id: "100", repositoryRoot: repository, startedAt: "2026-12-06T14:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
     const leases = new RepositoryLeaseStore();
     const key = { kind: "scope", scope: "epic", id: "100" } as const;
@@ -154,7 +154,7 @@ describe("MissionStopHook", () => {
     expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
     expect(markers.read("claude-code", "s1")).toBeUndefined();
     expect(runs.read({ repositoryRoot: "/repo", scope: "epic", id: "100" })).toBeUndefined();
-    expect(readdirSync(markers.folder())).toEqual(["runs"]);
+    expect(readdirSync(markers.folder())).toEqual([]);
   });
 
   it("starts one detached worktree sweep for the mission when it is complete, and none while work remains", async () => {
@@ -163,7 +163,7 @@ describe("MissionStopHook", () => {
     execFileSync("git", ["init", "--quiet"], { cwd: repository });
     const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
     directories.push(state);
-    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
     markers.write({ v: 1, harness: "claude-code", sessionId: "s1", scope: "epic", id: "100", repositoryRoot: repository, startedAt: "2026-12-06T14:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
     const startSweep = vi.fn<StartSweepFunction>();
     const finished = new MissionStopHook({ markers, status: () => Promise.resolve(status({}, true)), startSweep, deadlineMs: 50 });

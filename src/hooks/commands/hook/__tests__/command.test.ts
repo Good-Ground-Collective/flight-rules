@@ -81,7 +81,7 @@ describe("hook mission-stop", () => {
   };
 
   const markerFor = (state: string): MissionMarkerStore => {
-    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
     markers.write({
       v: 1,
       harness: "claude-code",
@@ -97,7 +97,7 @@ describe("hook mission-stop", () => {
   };
 
   const hookFor = (state: string, status: () => Promise<never>): MissionStopHook =>
-    new MissionStopHook({ markers: new MissionMarkerStore({ env: { XDG_STATE_HOME: state } }), status });
+    new MissionStopHook({ markers: new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } }), status });
 
   it("prints nothing for a session without a marker and on invalid JSON", async () => {
     const state = mkdtempSync(join(tmpdir(), "flight-rules-hook-command-"));
@@ -111,7 +111,7 @@ describe("hook mission-stop", () => {
 
   it("prints the block decision for the harness named by --harness", async () => {
     const state = mkdtempSync(join(tmpdir(), "flight-rules-hook-command-"));
-    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state } });
+    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
     markers.write({
       v: 1,
       harness: "codex",

@@ -25,9 +25,15 @@ Each prints one line of JSON. No command writes a marker; the hook below does th
 
 `mission start` and `mission settle` must run inside a git checkout. Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
 
+## The flight-rules home
+
+flight-rules keeps its own state in `~/.flight-rules`, or in the directory named by `FLIGHT_RULES_HOME` when that is set. Mission runs and markers live there because a mission that spans repositories has no repository to hold them. Directories are created `0700` and files `0600`.
+
+A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-rules/missions/runs/` and `$XDG_STATE_HOME/flight-rules/missions/`, default `~/.local/state/flight-rules/...`) is still read. The next write puts it in the new location and removes the old file, and removing a run or marker removes it from both.
+
 ## The stored run
 
-`$XDG_STATE_HOME/flight-rules/missions/runs/` (default `~/.local/state/flight-rules/missions/runs/`), one file per run, named by a hash of the main checkout's root, the scope and the id. The file repeats those three, and a lookup ignores a file whose recorded values differ from the ones it asked for. The folder belongs to one person, and each repository has one root, the main checkout, even when the command runs from a linked worktree, so a run started in either is found from both and a lookup never finds another person's or another repository's run. `mission status` returns the run as its `run` field (see `mission-status`).
+`missions/runs/` in the flight-rules home directory, one file per run, named by a hash of the main checkout's root, the scope and the id. The file repeats those three, and a lookup ignores a file whose recorded values differ from the ones it asked for. The folder belongs to one person, and each repository has one root, the main checkout, even when the command runs from a linked worktree, so a run started in either is found from both and a lookup never finds another person's or another repository's run. `mission status` returns the run as its `run` field (see `mission-status`).
 
 ```json
 {
@@ -42,7 +48,7 @@ Each prints one line of JSON. No command writes a marker; the hook below does th
 
 ## Where the marker lives
 
-`$XDG_STATE_HOME/flight-rules/missions/` (default `~/.local/state/flight-rules/missions/`), one file per session named `<harness>-<session_id>.json`, with every character outside `[A-Za-z0-9._-]` replaced by `_`. Each write goes to a temp file in the same folder and is renamed into place, so a reader never sees a partial marker.
+`missions/markers/` in the flight-rules home directory, one file per session named `<harness>-<session_id>.json`, with every character outside `[A-Za-z0-9._-]` replaced by `_`. Each write goes to a temp file in the same folder and is renamed into place, so a reader never sees a partial marker.
 
 ```json
 {
