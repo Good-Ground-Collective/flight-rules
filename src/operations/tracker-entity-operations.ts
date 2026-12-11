@@ -465,7 +465,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       try {
         return await tracker.getTicket(id);
       } catch (error) {
-        return this.partialRepositoryWrite({ id, attachments: [], completedSteps: ["repository-updated"] }, error);
+        return this.partialTicketEdit({ id, attachments: [], completedSteps: ["repository-updated"] }, error);
       }
     }
 
@@ -482,20 +482,20 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     try {
       await tracker.updateTicketMetadata(id, { repository: input.repository });
     } catch (error) {
-      return this.partialRepositoryWrite({ ...bodyWritten, completedSteps: ["body-updated"] }, error);
+      return this.partialTicketEdit({ ...bodyWritten, completedSteps: ["body-updated"] }, error);
     }
 
     try {
       return await tracker.getTicket(id);
     } catch (error) {
-      return this.partialRepositoryWrite(
+      return this.partialTicketEdit(
         { ...bodyWritten, completedSteps: ["body-updated", "repository-updated"] },
         error,
       );
     }
   }
 
-  private partialRepositoryWrite(data: Record<string, unknown>, error: unknown) {
+  private partialTicketEdit(data: Record<string, unknown>, error: unknown) {
     return {
       status: "partial" as const,
       data,
@@ -546,16 +546,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
           if (error instanceof EvidenceUploadFailure) throw error.cause;
           throw error;
         }
-        return {
-          partial: {
-            status: "partial" as const,
-            data: { id, attachments: error.attachments, body: input.body },
-            error: {
-              name: error.cause instanceof Error ? error.cause.name : "Error",
-              message: error.cause instanceof Error ? error.cause.message : String(error.cause),
-            },
-          },
-        };
+        return { partial: this.partialTicketEdit({ id, attachments: error.attachments, body: input.body }, error.cause) };
       }
     } else {
       this.assertPortable(body, input.allowLocalPaths);
@@ -567,16 +558,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     } catch (error) {
       if (attachments.length === 0 && !TaskTrackerPartialWriteError.isPartialWrite(error))
         throw error;
-      return {
-        partial: {
-          status: "partial" as const,
-          data: { id, attachments, body },
-          error: {
-            name: error instanceof Error ? error.name : "Error",
-            message: error instanceof Error ? error.message : String(error),
-          },
-        },
-      };
+      return { partial: this.partialTicketEdit({ id, attachments, body }, error) };
     }
   }
 

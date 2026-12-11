@@ -8,7 +8,6 @@ const t = (id: string, blockedBy: string[] = [], status = 'open'): PlannerTicket
   id,
   status,
   blockedBy,
-  repository: null,
 })
 
 const ids = (wave: PlannerTicket[]): string[] => wave.map((x) => x.id)
@@ -18,6 +17,12 @@ describe('DependencyPlannerService.plan', () => {
     const plan = planner.plan([t('1'), t('2'), t('3')])
     expect(plan.waves.map(ids)).toEqual([['1', '2', '3']])
     expect(plan.cycles).toEqual([])
+  })
+
+  it('plans tickets that omit repository', () => {
+    const plan = planner.plan([{ id: '1', status: 'open', blockedBy: [] }])
+    expect(plan.waves.map(ids)).toEqual([['1']])
+    expect(plan.waves[0]?.[0]?.repository).toBeNull()
   })
 
   it('treats a configured verification status as done, so its dependents start', () => {

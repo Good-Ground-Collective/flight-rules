@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { ReviewPlanService, ReviewRouteClassifier, type BlockedTicket } from '../review-plan.js'
-import type { DependencyPlan, PlannerTicket } from '../../dependency-planner/dependency-planner.js'
+import type { DependencyPlan, PlannedTicket } from '../../dependency-planner/dependency-planner.js'
 import type { Ticket } from '../../task-tracker/task-tracker.js'
 import type { OpenPullRequest } from '../../../pr/pull-request-host/pull-request-host.js'
 
-const planned = (id: string, status = 'in-review', blockedBy: string[] = []): PlannerTicket => ({ id, status, blockedBy, repository: null })
+const planned = (id: string, status = 'in-review', blockedBy: string[] = []): PlannedTicket => ({ id, status, blockedBy, repository: null })
 
 const ticket = (id: string): Ticket => ({
   id,
