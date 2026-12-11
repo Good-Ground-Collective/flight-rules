@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { CloneLocator } from '../../git/clone-locator/clone-locator.js'
 import type { CloneLocation } from '../../git/clone-locator/clone-locator.schema.js'
 import type { MissionTicket } from './mission-classifier.js'
+import { MissionRepositoryPlacement } from './mission-repository-placement.js'
 
 const PropsSchema = z.object({
   repository: z.string().optional().describe('The `repo` from config: where a ticket that names no repository belongs unless the mission is mixed.'),
@@ -42,14 +43,11 @@ export class MissionRepositoryResolver {
   }
 
   async resolve(tickets: MissionScopeTicket[], isOpen: (ticket: MissionScopeTicket) => boolean): Promise<ResolvedMission> {
-    const spellings = this.spellings(tickets)
+    const placement = new MissionRepositoryPlacement({ ...(this.props.repository === undefined ? {} : { repository: this.props.repository }), tickets })
     const configured = this.props.repository === undefined ? null : this.props.repository.toLowerCase()
-    const mixed = tickets.some((ticket) => ticket.repository !== null && ticket.repository.toLowerCase() !== configured)
+    const mixed = placement.mixed
     const warnings: string[] = []
-
-    const spellingFor = (ticket: MissionScopeTicket): string | null => (ticket.repository === null ? null : (spellings.get(ticket.repository.toLowerCase()) ?? null))
-    const fallback = mixed || this.props.repository === undefined ? null : this.props.repository
-    const placed = tickets.map((ticket) => ({ ticket, resolved: spellingFor(ticket) ?? fallback }))
+    const placed = tickets.map((ticket) => ({ ticket, resolved: placement.place(ticket.repository) }))
 
     const readable = new Set(placed.flatMap(({ ticket, resolved }) => (resolved !== null && isOpen(ticket) ? [resolved] : [])))
     const locations = new Map<string, CloneLocation>()
@@ -64,15 +62,6 @@ export class MissionRepositoryResolver {
       repositories: [...locations.entries()].map(([repository, location]) => ({ repository, location })).sort((a, b) => (a.repository < b.repository ? -1 : 1)),
       warnings,
     }
-  }
-
-  private spellings(tickets: MissionScopeTicket[]): Map<string, string> {
-    const spellings = new Map<string, string>()
-    if (this.props.repository !== undefined) spellings.set(this.props.repository.toLowerCase(), this.props.repository)
-    for (const ticket of tickets) {
-      if (ticket.repository !== null && !spellings.has(ticket.repository.toLowerCase())) spellings.set(ticket.repository.toLowerCase(), ticket.repository)
-    }
-    return spellings
   }
 
   private async locate(repository: string, configured: string | null, warnings: string[]): Promise<CloneLocation> {

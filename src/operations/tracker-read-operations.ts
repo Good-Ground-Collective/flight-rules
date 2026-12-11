@@ -1,12 +1,12 @@
 import { z } from "zod";
 import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import type { MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
-import type { OpenPullRequest, PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
-import { PullRequestHostSelector } from "../pr/pull-request-host/pull-request-host-selector.js";
+import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
 import { CrossEpicEdgeFinder } from "../tasks/epic-boundary/epic-boundary.js";
 import { DependencyPlannerService } from "../tasks/dependency-planner/dependency-planner.js";
 import { ReviewPlanService } from "../tasks/review-plan/review-plan.js";
+import { PullRequestHostUnavailableError, ReviewPlanPullRequestReader } from "../tasks/review-plan/review-plan-pull-request-reader.js";
 import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
 import { bodyValidationGuard, type BodyValidation } from "../tasks/body-validation/body-validation.js";
 import { blobSectionSource, sectionSelector } from "../tasks/body-sections/body-sections.js";
@@ -446,74 +446,12 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
     };
   }
 
-  /**
-   * Lists the open pull requests of the in-review tickets from the repository each ticket belongs to, one read
-   * per repository (compared case-insensitively), concurrently. A ticket with no repository, or naming the
-   * configured `repo`, belongs to the configured repository, unless a ticket names another repository: then
-   * an unset ticket is left out with a warning, as the mission status does.
-   *
-   * A repository whose host is missing or whose read rejects does not stop the others: a warning names it and
-   * its tickets are planned as having no open pull request. Only when no repository could be read at all is
-   * there no default branch to judge stacking against, and the plan throws PullRequestHostUnavailableError.
-   * The reported default branch is the configured repository's when it was read, otherwise that of the first
-   * repository read in name order.
-   */
-  private async readOpenPullRequests(
-    tickets: readonly Ticket[],
-    ids: string[],
-    configuredRepository: string | undefined,
-  ): Promise<{ pullRequests: OpenPullRequest[]; defaultBranch: string; defaultBranchByTicket: Record<string, string>; warnings: string[] }> {
-    const configured = configuredRepository?.toLowerCase();
-    const repositoryOf = new Map(tickets.map((ticket) => [ticket.id, ticket.repository ?? null]));
-    const mixed = tickets.some((ticket) => ticket.repository != null && ticket.repository.toLowerCase() !== configured);
-    const warnings: string[] = [];
-    const groups = new Map<string, { repository: string | null; ids: string[] }>();
-    const addTo = (key: string, repository: string | null, id: string) => {
-      const group = groups.get(key) ?? { repository, ids: [] };
-      group.ids.push(id);
-      groups.set(key, group);
-    };
-    for (const id of ids) {
-      const repository = repositoryOf.get(id) ?? null;
-      if (repository === null && mixed) {
-        warnings.push(`${id}: in review with no repository while other tickets name different repositories; its repository is unset, so its pull request was not read`);
-      } else if (repository === null || repository.toLowerCase() === configured) {
-        addTo("", null, id);
-      } else {
-        addTo(repository.toLowerCase(), repository, id);
-      }
-    }
-    if (groups.size === 0) groups.set("", { repository: null, ids: [] });
-
-    const hosts = new PullRequestHostSelector({
+  private readOpenPullRequests(tickets: readonly Ticket[], ids: string[], configuredRepository: string | undefined) {
+    return new ReviewPlanPullRequestReader({
       ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
       ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
       ...(configuredRepository === undefined ? {} : { repository: configuredRepository }),
-    });
-    const reads = await Promise.all(
-      [...groups.entries()].map(async ([key, group]) => {
-        const label = group.repository ?? configuredRepository ?? "the launch repository";
-        try {
-          const host = hosts.select(group.repository);
-          if (host === undefined) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
-          const pullRequests = group.ids.length > 0 ? await host.listOpenPullRequestsForTickets(group.ids) : [];
-          return { key, ids: group.ids, pullRequests, defaultBranch: await host.defaultBranch() };
-        } catch (error) {
-          warnings.push(`pull requests of ${label} could not be read; its tickets are planned as having no open pull request: ${error instanceof Error ? error.message : String(error)}`);
-          return { key, ids: group.ids, pullRequests: [], defaultBranch: null };
-        }
-      }),
-    );
-
-    const succeeded = reads.filter((read): read is typeof read & { defaultBranch: string } => read.defaultBranch !== null);
-    const primary = succeeded.find((read) => read.key === "") ?? [...succeeded].sort((a, b) => (a.key < b.key ? -1 : 1))[0];
-    if (primary === undefined) throw new PullRequestHostUnavailableError(`no pull request host could be read for review planning: ${warnings.join("; ")}`);
-    return {
-      pullRequests: reads.flatMap((read) => read.pullRequests),
-      defaultBranch: primary.defaultBranch,
-      defaultBranchByTicket: Object.fromEntries(succeeded.flatMap((read) => read.ids.map((id) => [id, read.defaultBranch]))),
-      warnings,
-    };
+    }).read(tickets, ids);
   }
 
   private plannerTickets(tickets: readonly Ticket[]) {
@@ -531,6 +469,4 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
   }
 }
 
-export class PullRequestHostUnavailableError extends Error {
-  override name = "PullRequestHostUnavailableError";
-}
+export { PullRequestHostUnavailableError };
