@@ -237,8 +237,8 @@ describe("shared operations", () => {
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "process", "network"] }),
     });
     const routes = cliRouteCoverage.check(program, registry);
-    expect(routes).toHaveLength(82);
-    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(60);
+    expect(routes).toHaveLength(83);
+    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(61);
     expect(
       cliRouteCoverage.list().filter((item) => item.status === "pending-migration"),
     ).toHaveLength(0);
@@ -316,6 +316,7 @@ describe("shared operations", () => {
       "ticket-block",
       "ticket-unblock",
       "ticket-status",
+      "ticket-advance",
       "ticket-comment",
       "ticket-label",
       "epic-create",

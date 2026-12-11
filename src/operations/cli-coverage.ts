@@ -314,6 +314,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["ticket block", "ticket-block"],
       ["ticket unblock", "ticket-unblock"],
       ["ticket status", "ticket-status"],
+      ["ticket advance", "ticket-advance"],
       ["ticket comment", "ticket-comment"],
       ["ticket label", "ticket-label"],
       ["users get", "users-get"],

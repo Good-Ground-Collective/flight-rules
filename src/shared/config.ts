@@ -41,6 +41,18 @@ export const ConfigSchema = z
       .describe(
         "Tracker status meaning a PR is open; discovered and stored on first run",
       ),
+    verificationStatus: z
+      .string()
+      .optional()
+      .describe(
+        "Optional tracker status for merged work awaiting verification; when set, a merge moves the ticket here instead of to done",
+      ),
+    doneStatus: z
+      .string()
+      .optional()
+      .describe(
+        "Optional tracker status for finished work; when unset, a merge picks the first offered status named done, closed, resolved or complete",
+      ),
     maxTicketsInFlight: z.coerce
       .number()
       .int()

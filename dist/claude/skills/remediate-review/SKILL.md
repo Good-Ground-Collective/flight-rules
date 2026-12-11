@@ -71,6 +71,8 @@ Take the ticket key from the first place that yields one:
 2. the branch name, in `type/KEY-…` form;
 3. the PR body (a ticket link or `KEY` reference).
 
+Also take the commit `<type>` from the PR title when it matches `^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([^)]*\))?!?:`; otherwise from the branch's `type/` prefix when that is one of the same types; otherwise `fix`.
+
 In this repository tickets are GitHub issue numbers (`feat(42): …`); on a Jira-tracked repository they are Jira keys (`feat(ABC-123): …`), resolved through the configured tracker.
 
 With a key, run `flight-rules ticket get <key>` and apply `execute-work` step 1's format detection exactly: `issueType` of `Bug` is a bug report, anything else a layered body, `metadata.kind` overrides, and otherwise the first level-2 heading decides (`## Symptom` or `## Problem Statement`). Extract the contract section for that format (Acceptance Criteria, or Fixed When) verbatim and in order. These are the **original criteria** the verifier rechecks. Read the Problem Statement or Symptom and the Solution as context, not contract.
@@ -105,10 +107,10 @@ Run `flight-rules doc review-remediation` and read the full output. Follow it wi
 **Commit and push only after a PASS.** Once every original criterion and every accepted review criterion passed, commit the union of paths changed across every attempt, writing a body file outside the repo first:
 
 ```bash
-flight-rules git commit --type fix --scope <key> --description "<description>" --body-file "$TMPDIR/<number>-remediation.md" --file <path> --file <path>
+flight-rules git commit --type <type> --scope <key> --description "<description>" --body-file "$TMPDIR/<number>-remediation.md" --file <path> --file <path>
 ```
 
-Without a ticket key use `--scope <number>`, the PR number. `--description` is at most 50 characters; the CLI rejects a longer one. Then, where the repository has it:
+`<type>` is the commit type derived in step 3, so a remediation commit matches its PR. Without a ticket key use `--scope <number>`, the PR number. `--description` is at most 50 characters; the CLI rejects a longer one. Then, where the repository has it:
 
 ```bash
 npm run check:source-status

@@ -128,7 +128,11 @@ flight-rules check --workflow orchestrate
 ```
 
 Confirm the main checkout is clean (`git status --porcelain` is empty; read-only `git` is
-fine). Confirm `repo` is in config.
+fine). Confirm `repo` is in config. The CLI moves tickets itself: `worktree add` moves a
+ticket to `inProgressStatus`, `pr create` to `inReviewStatus`, and a merge to
+`verificationStatus` when that optional key is set, otherwise to `doneStatus` or the
+first offered status named done, closed, resolved or complete. Never set
+`verificationStatus` or `doneStatus` on your own; they are the board owner's choice.
 
 Then forget and sweep worktrees a crashed session left behind, before any dispatch:
 
@@ -201,6 +205,10 @@ agents per iteration, and up to `maxTicketsInFlight` tickets run at the same tim
 spend and pull requests for review arrive in parallel. Each ticket's transcript stays in
 its ticket subagent; this session holds only each ticket's report. Offer to work a subset.
 
+Write the go-ahead per "Write a question people can scan" in
+`flight-rules doc human-interaction`: the short question first, then a blank line and a few
+bullets on what it covers.
+
 Never start without that go-ahead. Then record it and announce the mission, with one
 `--trust` per confirmed login, the base branch from step 2, and `--subset` only when the
 user chose a subset:
@@ -254,23 +262,26 @@ counts as a `human` item.
 
 Work the items in this order on each pass, because merging first unblocks the most work:
 
-1. **`close`**: the PR merged but the ticket is open. Pick the done status from the
-   ticket's workflow, such as `Done`, `Closed` or `Resolved`:
+1. **`close`**: the PR merged but the ticket has not moved past in review, usually because
+   a person, the merge queue or auto-merge merged it. Run:
 
    ```bash
-   flight-rules ticket transitions <id>
-   flight-rules ticket status <id> --to <done status>
+   flight-rules ticket advance <id> --event merged
    ```
 
-   On GitHub the closed status label counts as done, even where the issue stays open. If
-   no transition reaches a done status, or the call fails, settle the item.
+   The CLI picks the status: `verificationStatus` when it is configured, otherwise
+   `doneStatus` or the first done status the workflow offers. It never moves a ticket out of verification or
+   back from done. On GitHub the closed status label counts as done, even where the issue
+   stays open. When it prints `"outcome":"failed"` (it also exits non-zero), settle the item with its `reason`.
 2. **`merge`**: the policy says the PR is ready. Run:
 
    ```bash
-   flight-rules pr merge <number>
+   flight-rules pr merge <number> --ticket-id <ticket>
    ```
 
-   Do not retry a `MergeBlocked` exit blindly. Re-read `mission status`, and
+   When the PR merges at once, the same call moves the ticket as `close` would and reports
+   it in the `ticket` field; a `"failed"` outcome there turns into a `close` item on the
+   next pass. Do not retry a `MergeBlocked` exit blindly. Re-read `mission status`, and
    treat the PR as the item it now reports. A `queued` or `auto-merge-enabled` result
    settles the PR head: GitHub finishes the merge, so never call `pr merge` on it again.
 3. **`remediate`**: read the item's `reasons` first. They name what blocks the PR, and
@@ -530,8 +541,9 @@ independent work. Keep working every other item first.
 
 When the unsettled `next` is empty, no `wait` items are left, and the queue is non-empty,
 ask the whole queue in one batch through
-the host's question mechanism. Reuse answers that already authorize the work. Apply each
-answer, then re-read `mission status`. With `allowHumanQuestions` false, skip the ask and
+the host's question mechanism. Write each one per "Write a question people can scan" in
+`flight-rules doc human-interaction`. Reuse answers that already authorize the work. Apply
+each answer, then re-read `mission status`. With `allowHumanQuestions` false, skip the ask and
 return the queue as `QUESTIONS_DISABLED`. With no way to ask, return it as
 `QUESTIONS_UNAVAILABLE`.
 
