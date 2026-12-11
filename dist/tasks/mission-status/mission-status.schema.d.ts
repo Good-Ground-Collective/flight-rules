@@ -35,6 +35,7 @@ export declare const MissionReasonCodeSchema: z.ZodEnum<{
     "no-reviewer-verdict": "no-reviewer-verdict";
     "verdict-not-approved": "verdict-not-approved";
     "verdict-stale": "verdict-stale";
+    "reviewer-usage-limit": "reviewer-usage-limit";
     "checks-pending": "checks-pending";
     "checks-failed": "checks-failed";
     "checks-truncated": "checks-truncated";
@@ -127,6 +128,7 @@ export declare const MissionItemSchema: z.ZodObject<{
             "no-reviewer-verdict": "no-reviewer-verdict";
             "verdict-not-approved": "verdict-not-approved";
             "verdict-stale": "verdict-stale";
+            "reviewer-usage-limit": "reviewer-usage-limit";
             "checks-pending": "checks-pending";
             "checks-failed": "checks-failed";
             "checks-truncated": "checks-truncated";
@@ -254,6 +256,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "no-reviewer-verdict": "no-reviewer-verdict";
                 "verdict-not-approved": "verdict-not-approved";
                 "verdict-stale": "verdict-stale";
+                "reviewer-usage-limit": "reviewer-usage-limit";
                 "checks-pending": "checks-pending";
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
@@ -324,6 +327,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "no-reviewer-verdict": "no-reviewer-verdict";
                 "verdict-not-approved": "verdict-not-approved";
                 "verdict-stale": "verdict-stale";
+                "reviewer-usage-limit": "reviewer-usage-limit";
                 "checks-pending": "checks-pending";
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
@@ -394,6 +398,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "no-reviewer-verdict": "no-reviewer-verdict";
                 "verdict-not-approved": "verdict-not-approved";
                 "verdict-stale": "verdict-stale";
+                "reviewer-usage-limit": "reviewer-usage-limit";
                 "checks-pending": "checks-pending";
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
@@ -464,6 +469,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "no-reviewer-verdict": "no-reviewer-verdict";
                 "verdict-not-approved": "verdict-not-approved";
                 "verdict-stale": "verdict-stale";
+                "reviewer-usage-limit": "reviewer-usage-limit";
                 "checks-pending": "checks-pending";
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
@@ -534,6 +540,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "no-reviewer-verdict": "no-reviewer-verdict";
                 "verdict-not-approved": "verdict-not-approved";
                 "verdict-stale": "verdict-stale";
+                "reviewer-usage-limit": "reviewer-usage-limit";
                 "checks-pending": "checks-pending";
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";
@@ -604,6 +611,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "no-reviewer-verdict": "no-reviewer-verdict";
                 "verdict-not-approved": "verdict-not-approved";
                 "verdict-stale": "verdict-stale";
+                "reviewer-usage-limit": "reviewer-usage-limit";
                 "checks-pending": "checks-pending";
                 "checks-failed": "checks-failed";
                 "checks-truncated": "checks-truncated";

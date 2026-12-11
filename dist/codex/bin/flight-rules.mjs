@@ -33390,6 +33390,37 @@ var MergeNotConfirmedError = class extends Error {
     super(`pull request #${props.number} is ${props.state} after the merge call; it is not merged, queued or set to auto-merge`);
   }
 };
+var ReviewerRunNotFoundError = class extends Error {
+  name = "ReviewerRunNotFoundError";
+  constructor(props) {
+    super(`no reviewer run to re-run on pull request #${props.number} at ${props.headSha}: ${props.reason}`);
+  }
+};
+var ReviewerRunAmbiguousError = class extends Error {
+  name = "ReviewerRunAmbiguousError";
+  constructor(props) {
+    super(`reviewer checks on pull request #${props.number} at ${props.headSha} belong to several runs (${props.runIds.join(", ")}); re-run the right one by hand`);
+  }
+};
+
+// src/pr/pull-request-host/reviewer-usage-limit-parser.ts
+var titleLine = /^[ \t]*(?:>[ \t]*)?\*\*Incomplete: Claude usage limit reached\.\*\*/m;
+var resetsLine = /^[ \t]*(?:>[ \t]*)?\*\*Resets:\*\*[ \t]*(.*?)[ \t]*$/m;
+var utcTime = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC$/;
+var ReviewerUsageLimitParser = class {
+  /** The usage limit a state comment reports, or null when its title line is not the bot's usage-limit title. */
+  parse(body) {
+    if (!titleLine.test(body)) return null;
+    const value = resetsLine.exec(body)?.[1] ?? "";
+    if (value === "" || /^unknown\b/i.test(value)) return { resetsAt: null, resetText: null };
+    const utc = utcTime.exec(value);
+    if (utc !== null) {
+      const time3 = /* @__PURE__ */ new Date(`${utc[1]}T${utc[2]}:00.000Z`);
+      if (!Number.isNaN(time3.getTime())) return { resetsAt: time3.toISOString(), resetText: null };
+    }
+    return { resetsAt: null, resetText: value };
+  }
+};
 
 // src/pr/pull-request-host/gh-pull-request-signals-reader.ts
 var GhPullRequestSignalsReaderPropsSchema = external_exports.object({
@@ -33512,6 +33543,7 @@ var GhPullRequestSignalsReader = class {
   name;
   execFile;
   codec;
+  usageLimitParser = new ReviewerUsageLimitParser();
   constructor(props) {
     const parsed = GhPullRequestSignalsReaderPropsSchema.parse(props);
     this.repo = parsed.repo;
@@ -33572,6 +33604,7 @@ ${pullRequestFragment}`;
     const contexts = node3.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
     const { unresolvedThreads, outdatedThreads } = await this.countUnresolvedThreads(node3);
     const bodies = [...await this.readAllBodies(node3, "reviews"), ...await this.readAllBodies(node3, "comments")];
+    const { verdict, usageLimit } = this.readVerdict(bodies, options.reviewer);
     return {
       number: node3.number,
       url: node3.url,
@@ -33588,7 +33621,8 @@ ${pullRequestFragment}`;
       checksTruncated: contexts?.pageInfo.hasNextPage ?? false,
       unresolvedThreads,
       outdatedThreads,
-      reviewerVerdict: this.readVerdict(bodies, options.reviewer)
+      reviewerVerdict: verdict,
+      reviewerUsageLimit: usageLimit
     };
   }
   toCheck(context) {
@@ -33651,22 +33685,145 @@ ${pullRequestFragment}`;
     return bodies;
   }
   readVerdict(entries, reviewer) {
-    if (reviewer === void 0) return null;
+    const none = { verdict: null, usageLimit: null };
+    if (reviewer === void 0) return none;
     const newestFirst = entries.filter((entry) => this.isReviewer(entry.author, reviewer) && entry.body.includes(stateMarkerPrefix)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
     for (const entry of newestFirst) {
       try {
         const state = this.codec.parseState(entry.body);
-        if (state !== null) return { sha: state.sha, outcome: state.outcome };
+        if (state !== null) {
+          const usageLimit = state.outcome === "INCOMPLETE" ? this.usageLimitParser.parse(entry.body) : null;
+          return { verdict: { sha: state.sha, outcome: state.outcome }, usageLimit };
+        }
       } catch {
-        return null;
+        return none;
       }
     }
-    return null;
+    return none;
   }
   isReviewer(author, reviewer) {
     if (author === null) return false;
     if (reviewer.endsWith("[bot]")) return author.type === "Bot" && `${author.login.replace(/\[bot\]$/, "")}[bot]` === reviewer;
     return author.type === "User" && author.login === reviewer;
+  }
+};
+
+// src/pr/pull-request-host/reviewer-check-matcher.ts
+var ReviewerCheckMatcher = class {
+  matches(name, reviewer) {
+    const lower = name.toLowerCase();
+    if (lower.includes("review")) return true;
+    return this.mentionsLogin(lower, reviewer);
+  }
+  /** Stricter than `matches`: "review" must not follow a letter, so a `preview` check is not the reviewer's. */
+  matchesReviewerRun(name, reviewer) {
+    const lower = name.toLowerCase();
+    return /(^|[^a-z])review/.test(lower) || this.mentionsLogin(lower, reviewer);
+  }
+  mentionsLogin(lower, reviewer) {
+    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
+    return login !== void 0 && login !== "" && lower.includes(login);
+  }
+};
+
+// src/pr/pull-request-host/gh-reviewer-run-rerunner.ts
+var GhReviewerRunRerunnerPropsSchema = external_exports.object({
+  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  execFile: external_exports.custom((value) => typeof value === "function")
+});
+var headChecksQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                pageInfo { hasNextPage }
+                nodes { type: __typename ... on CheckRun { name detailsUrl } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+var GhHeadChecksSchema = external_exports.object({
+  data: external_exports.object({
+    repository: external_exports.object({
+      pullRequest: external_exports.object({
+        headRefOid: external_exports.string(),
+        commits: external_exports.object({
+          nodes: external_exports.array(
+            external_exports.object({
+              commit: external_exports.object({
+                statusCheckRollup: external_exports.object({
+                  contexts: external_exports.object({
+                    pageInfo: external_exports.object({ hasNextPage: external_exports.boolean() }),
+                    nodes: external_exports.array(
+                      external_exports.union([
+                        external_exports.object({ type: external_exports.literal("CheckRun"), name: external_exports.string(), detailsUrl: external_exports.string().nullable() }),
+                        external_exports.object({ type: external_exports.string() })
+                      ])
+                    )
+                  })
+                }).nullable()
+              })
+            })
+          )
+        })
+      })
+    })
+  })
+});
+var GhRunAttemptSchema = external_exports.object({ attempt: external_exports.number().int().positive() });
+var actionsRunUrl = /\/actions\/runs\/(\d+)(?:[/?#]|$)/;
+var GhReviewerRunRerunner = class {
+  repo;
+  execFile;
+  reviewerChecks = new ReviewerCheckMatcher();
+  constructor(props) {
+    const parsed = GhReviewerRunRerunnerPropsSchema.parse(props);
+    this.repo = parsed.repo;
+    this.execFile = parsed.execFile;
+  }
+  async rerun(number4, options) {
+    const [owner = "", name = ""] = this.repo.split("/");
+    const { stdout } = await this.execFile("gh", ["api", "graphql", "-f", `query=${headChecksQuery}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number4}`]);
+    const { headRefOid: headSha, commits } = GhHeadChecksSchema.parse(JSON.parse(stdout)).data.repository.pullRequest;
+    const contexts = commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+    const truncated = contexts?.pageInfo.hasNextPage === true ? "; the head has more checks than were read" : "";
+    const reviewerChecks = (contexts?.nodes ?? []).flatMap(
+      (node3) => "name" in node3 && this.reviewerChecks.matchesReviewerRun(node3.name, options.reviewer) ? [{ name: node3.name, detailsUrl: node3.detailsUrl }] : []
+    );
+    if (reviewerChecks.length === 0) {
+      throw new ReviewerRunNotFoundError({ number: number4, headSha, reason: `no reviewer check is on the head commit${truncated}` });
+    }
+    const runs = /* @__PURE__ */ new Map();
+    for (const check2 of reviewerChecks) {
+      const runId2 = actionsRunUrl.exec(check2.detailsUrl ?? "")?.[1];
+      if (runId2 === void 0) continue;
+      const entry = runs.get(Number(runId2)) ?? { checkName: check2.name, names: /* @__PURE__ */ new Set() };
+      entry.names.add(check2.name);
+      runs.set(Number(runId2), entry);
+    }
+    const ordered = [...runs].sort(([a], [b]) => b - a);
+    const [first, ...others] = ordered;
+    if (first === void 0) {
+      const listed = reviewerChecks.map((check2) => check2.name).join(", ");
+      throw new ReviewerRunNotFoundError({ number: number4, headSha, reason: `the reviewer check (${listed}) has no GitHub Actions run${truncated}` });
+    }
+    const key = (names) => [...names].sort().join("\n");
+    if (others.some(([, other]) => key(other.names) !== key(first[1].names))) {
+      throw new ReviewerRunAmbiguousError({ number: number4, headSha, runIds: [...runs.keys()] });
+    }
+    const [runId, { checkName: checkName2 }] = first;
+    const viewed = await this.execFile("gh", ["run", "view", String(runId), "--repo", this.repo, "--json", "attempt"]);
+    const previous3 = GhRunAttemptSchema.parse(JSON.parse(viewed.stdout)).attempt;
+    await this.execFile("gh", ["run", "rerun", String(runId), "--repo", this.repo]);
+    return { number: number4, headSha, runId, checkName: checkName2, attempt: previous3 + 1 };
   }
 };
 
@@ -33809,6 +33966,7 @@ var GhPullRequestHost = class {
   codec;
   execFile;
   signalReader;
+  rerunner;
   constructor(props) {
     const parsed = GhPullRequestHostPropsSchema.parse(props);
     this.repo = parsed.repo;
@@ -33819,6 +33977,7 @@ var GhPullRequestHost = class {
     const env = { ...props.env ?? process.env };
     this.execFile = props.execFileFn ?? ((file2, args) => promisified(file2, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }));
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile });
+    this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile });
   }
   async createPullRequest(input2, options) {
     const template = PullRequestTemplateSchema.parse(input2);
@@ -33939,6 +34098,9 @@ var GhPullRequestHost = class {
       }
     }
     return result;
+  }
+  async rerunReview(number4, options) {
+    return this.rerunner.rerun(number4, options);
   }
   async listReviewThreads(number4, options) {
     const [owner = "", name = ""] = this.repo.split("/");
@@ -52162,7 +52324,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.38.0";
+var appVersion = false ? devAppVersion : "3.39.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -54490,6 +54652,7 @@ var TrackerDependencyPlanSchema = dependencyPlan.extend({
 var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
 var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
 var MergePolicyEvaluator = class {
+  reviewerChecks = new ReviewerCheckMatcher();
   evaluate(policy, signals) {
     const reasons = [];
     const block = (code2, detail, human = humanCodes.has(code2)) => {
@@ -54502,19 +54665,24 @@ var MergePolicyEvaluator = class {
     const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
     if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
     const verdict = signals.reviewerVerdict;
+    const usageLimit = verdict !== null && verdict.sha === signals.headSha && verdict.outcome === "INCOMPLETE" ? signals.reviewerUsageLimit : null;
     if (verdict === null) {
       block("no-reviewer-verdict", "no reviewer verdict marker found");
     } else {
       if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
-      if (verdict.outcome !== "APPROVED") {
+      if (usageLimit !== null) {
+        block("reviewer-usage-limit", `the reviewer hit its usage limit; ${this.describeReset(usageLimit)}`);
+      } else if (verdict.outcome !== "APPROVED") {
         block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
       }
     }
     const pending = signals.checks.filter((check2) => check2.status !== "completed");
     if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check2) => check2.name).join(", ")}`);
-    const failed = signals.checks.filter(
-      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.isReviewerCheck(check2.name, policy.reviewer))
+    const unsuccessful = signals.checks.filter(
+      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.reviewerChecks.matches(check2.name, policy.reviewer))
     );
+    const limitFailures = usageLimit === null ? [] : unsuccessful.filter((check2) => this.reviewerChecks.matchesReviewerRun(check2.name, policy.reviewer));
+    const failed = unsuccessful.filter((check2) => !limitFailures.includes(check2));
     if (failed.length > 0) {
       block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
     }
@@ -54532,7 +54700,7 @@ var MergePolicyEvaluator = class {
     const state = signals.mergeStateStatus;
     if (state === "BEHIND") block("behind", "branch is behind its base");
     if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
-    if (state === "UNSTABLE" && failed.length === 0) block("checks-failed", "merge state is UNSTABLE");
+    if (state === "UNSTABLE" && failed.length === 0 && limitFailures.length === 0) block("checks-failed", "merge state is UNSTABLE");
     if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
     if (state === "BLOCKED") {
       const explained = reasons.some((reason) => reason.clearedBy === "agent");
@@ -54541,15 +54709,9 @@ var MergePolicyEvaluator = class {
     if (reasons.length > 0) return { status: "blocked", reasons };
     return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
   }
-  /**
-   * The policy names the reviewer by login, not by check, so a skipped check is treated as the reviewer's own when
-   * its name mentions "review" or the reviewer login; a skipped review job must never pass for a review.
-   */
-  isReviewerCheck(name, reviewer) {
-    const lower = name.toLowerCase();
-    if (lower.includes("review")) return true;
-    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
-    return login !== void 0 && login !== "" && lower.includes(login);
+  describeReset(usageLimit) {
+    const reset = usageLimit.resetsAt ?? usageLimit.resetText;
+    return reset === null ? "reset time unknown" : `resets ${reset}`;
   }
 };
 
@@ -54577,6 +54739,7 @@ var MergeBlockerCodeSchema = external_exports.enum([
   "no-reviewer-verdict",
   "verdict-not-approved",
   "verdict-stale",
+  "reviewer-usage-limit",
   "checks-pending",
   "checks-failed",
   "checks-truncated",
@@ -62726,6 +62889,9 @@ var CommanderPrCommand = class {
     pr.command("request-review").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--reviewer <login>", "reviewer to request (repeatable, required)", collect, []).action(async (number4, opts, command) => {
       await this.invokeAndPrint("pr-request-review", { number: number4, reviewer: opts.reviewer }, command);
     });
+    pr.command("rerun-review").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
+      await this.invokeAndPrint("pr-rerun-review", { number: number4 }, command);
+    });
     pr.command("merge-status").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
       await this.invokeAndPrint("pr-merge-status", { number: number4 }, command);
     });
@@ -63089,6 +63255,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr threads", "pr-threads"],
       ["pr thread-reply", "pr-thread-reply"],
       ["pr request-review", "pr-request-review"],
+      ["pr rerun-review", "pr-rerun-review"],
       ["pr merge-status", "pr-merge-status"],
       ["pr merge", "pr-merge"]
     ].map(([path5, operationId]) => ({
@@ -77996,6 +78163,13 @@ var openPullRequestSchema = external_exports.object({
   baseRefName: external_exports.string(),
   title: external_exports.string()
 });
+var rerunReviewResultSchema = external_exports.object({
+  number: external_exports.number().int().positive(),
+  headSha: external_exports.string(),
+  runId: external_exports.number().int().positive(),
+  checkName: external_exports.string(),
+  attempt: external_exports.number().int().positive()
+});
 var reviewerResultSchema = external_exports.object({
   number: external_exports.number().int().positive(),
   requested: external_exports.array(external_exports.string()),
@@ -78086,6 +78260,11 @@ var DefaultPrOperations = class {
           };
         }
         return result;
+      }),
+      this.descriptor("pr-rerun-review", "Re-run the reviewer's workflow run on a pull request's head commit.", effects, ["pr", "rerun-review"], mergeStatusInput, rerunReviewResultSchema, async (input2) => {
+        const defaultBranch = await this.getHost().defaultBranch();
+        const { policy } = await this.getMergePolicySource(defaultBranch).read({ refresh: false });
+        return this.getHost().rerunReview(input2.number, { reviewer: policy.reviewer });
       }),
       this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeStatusInput, mergeStatusSchema, async (input2) => {
         const { decision, ...status } = await this.evaluate(input2.number, false);

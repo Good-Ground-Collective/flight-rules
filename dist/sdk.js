@@ -2280,6 +2280,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr threads", "pr-threads"],
       ["pr thread-reply", "pr-thread-reply"],
       ["pr request-review", "pr-request-review"],
+      ["pr rerun-review", "pr-rerun-review"],
       ["pr merge-status", "pr-merge-status"],
       ["pr merge", "pr-merge"]
     ].map(([path, operationId]) => ({
@@ -5296,10 +5297,29 @@ var TrackerDependencyPlanSchema = dependencyPlan.extend({
 // src/tasks/mission-status/mission-status-reader.ts
 import { z as z44 } from "zod";
 
+// src/pr/pull-request-host/reviewer-check-matcher.ts
+var ReviewerCheckMatcher = class {
+  matches(name, reviewer) {
+    const lower = name.toLowerCase();
+    if (lower.includes("review")) return true;
+    return this.mentionsLogin(lower, reviewer);
+  }
+  /** Stricter than `matches`: "review" must not follow a letter, so a `preview` check is not the reviewer's. */
+  matchesReviewerRun(name, reviewer) {
+    const lower = name.toLowerCase();
+    return /(^|[^a-z])review/.test(lower) || this.mentionsLogin(lower, reviewer);
+  }
+  mentionsLogin(lower, reviewer) {
+    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
+    return login !== void 0 && login !== "" && lower.includes(login);
+  }
+};
+
 // src/pr/merge-policy/merge-policy-evaluator.ts
 var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
 var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
 var MergePolicyEvaluator = class {
+  reviewerChecks = new ReviewerCheckMatcher();
   evaluate(policy, signals) {
     const reasons = [];
     const block = (code, detail, human = humanCodes.has(code)) => {
@@ -5312,19 +5332,24 @@ var MergePolicyEvaluator = class {
     const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
     if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
     const verdict = signals.reviewerVerdict;
+    const usageLimit = verdict !== null && verdict.sha === signals.headSha && verdict.outcome === "INCOMPLETE" ? signals.reviewerUsageLimit : null;
     if (verdict === null) {
       block("no-reviewer-verdict", "no reviewer verdict marker found");
     } else {
       if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
-      if (verdict.outcome !== "APPROVED") {
+      if (usageLimit !== null) {
+        block("reviewer-usage-limit", `the reviewer hit its usage limit; ${this.describeReset(usageLimit)}`);
+      } else if (verdict.outcome !== "APPROVED") {
         block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
       }
     }
     const pending = signals.checks.filter((check) => check.status !== "completed");
     if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check) => check.name).join(", ")}`);
-    const failed = signals.checks.filter(
-      (check) => check.status === "completed" && (check.conclusion === null || !passingConclusions.has(check.conclusion) || check.conclusion === "skipped" && this.isReviewerCheck(check.name, policy.reviewer))
+    const unsuccessful = signals.checks.filter(
+      (check) => check.status === "completed" && (check.conclusion === null || !passingConclusions.has(check.conclusion) || check.conclusion === "skipped" && this.reviewerChecks.matches(check.name, policy.reviewer))
     );
+    const limitFailures = usageLimit === null ? [] : unsuccessful.filter((check) => this.reviewerChecks.matchesReviewerRun(check.name, policy.reviewer));
+    const failed = unsuccessful.filter((check) => !limitFailures.includes(check));
     if (failed.length > 0) {
       block("checks-failed", `checks did not succeed: ${failed.map((check) => `${check.name} (${check.conclusion})`).join(", ")}`);
     }
@@ -5342,7 +5367,7 @@ var MergePolicyEvaluator = class {
     const state = signals.mergeStateStatus;
     if (state === "BEHIND") block("behind", "branch is behind its base");
     if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
-    if (state === "UNSTABLE" && failed.length === 0) block("checks-failed", "merge state is UNSTABLE");
+    if (state === "UNSTABLE" && failed.length === 0 && limitFailures.length === 0) block("checks-failed", "merge state is UNSTABLE");
     if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
     if (state === "BLOCKED") {
       const explained = reasons.some((reason) => reason.clearedBy === "agent");
@@ -5351,15 +5376,9 @@ var MergePolicyEvaluator = class {
     if (reasons.length > 0) return { status: "blocked", reasons };
     return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
   }
-  /**
-   * The policy names the reviewer by login, not by check, so a skipped check is treated as the reviewer's own when
-   * its name mentions "review" or the reviewer login; a skipped review job must never pass for a review.
-   */
-  isReviewerCheck(name, reviewer) {
-    const lower = name.toLowerCase();
-    if (lower.includes("review")) return true;
-    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
-    return login !== void 0 && login !== "" && lower.includes(login);
+  describeReset(usageLimit) {
+    const reset = usageLimit.resetsAt ?? usageLimit.resetText;
+    return reset === null ? "reset time unknown" : `resets ${reset}`;
   }
 };
 
@@ -5389,6 +5408,7 @@ var MergeBlockerCodeSchema = z41.enum([
   "no-reviewer-verdict",
   "verdict-not-approved",
   "verdict-stale",
+  "reviewer-usage-limit",
   "checks-pending",
   "checks-failed",
   "checks-truncated",
@@ -7900,6 +7920,13 @@ var openPullRequestSchema = z59.object({
   baseRefName: z59.string(),
   title: z59.string()
 });
+var rerunReviewResultSchema = z59.object({
+  number: z59.number().int().positive(),
+  headSha: z59.string(),
+  runId: z59.number().int().positive(),
+  checkName: z59.string(),
+  attempt: z59.number().int().positive()
+});
 var reviewerResultSchema = z59.object({
   number: z59.number().int().positive(),
   requested: z59.array(z59.string()),
@@ -7990,6 +8017,11 @@ var DefaultPrOperations = class {
           };
         }
         return result;
+      }),
+      this.descriptor("pr-rerun-review", "Re-run the reviewer's workflow run on a pull request's head commit.", effects, ["pr", "rerun-review"], mergeStatusInput, rerunReviewResultSchema, async (input) => {
+        const defaultBranch = await this.getHost().defaultBranch();
+        const { policy } = await this.getMergePolicySource(defaultBranch).read({ refresh: false });
+        return this.getHost().rerunReview(input.number, { reviewer: policy.reviewer });
       }),
       this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeStatusInput, mergeStatusSchema, async (input) => {
         const { decision, ...status } = await this.evaluate(input.number, false);

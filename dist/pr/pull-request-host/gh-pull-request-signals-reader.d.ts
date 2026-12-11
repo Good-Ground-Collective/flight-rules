@@ -1,9 +1,6 @@
 import { z } from 'zod';
+import type { ExecFileFn } from './exec-file.js';
 import type { PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js';
-type ExecFileFn = (file: string, args: readonly string[]) => Promise<{
-    stdout: string;
-    stderr: string;
-}>;
 declare const GhPullRequestSignalsReaderPropsSchema: z.ZodObject<{
     repo: z.ZodString;
     execFile: z.ZodCustom<ExecFileFn, ExecFileFn>;
@@ -19,6 +16,7 @@ export declare class GhPullRequestSignalsReader {
     private readonly name;
     private readonly execFile;
     private readonly codec;
+    private readonly usageLimitParser;
     constructor(props: GhPullRequestSignalsReaderProps);
     /** Signals keyed by pull request number, with the default branch name for callers that filter merged PRs by base. */
     readMany(numbers: readonly number[], options: PullRequestSignalsOptions): Promise<{
