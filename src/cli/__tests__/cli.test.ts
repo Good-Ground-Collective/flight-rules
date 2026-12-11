@@ -198,6 +198,7 @@ describe("injected core", () => {
       host: vi.fn(),
       mainCheckout: vi.fn(),
       evidence: vi.fn(),
+      cloneLocator: vi.fn(),
     };
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     try {

@@ -240,3 +240,38 @@ describe("createFlightRules", () => {
     expect(() => core.docs()).toThrow("does not exist or is not a directory");
   });
 });
+
+describe("cloneLocator", () => {
+  const writeClone = (relative: string, url: string): string => {
+    const path = join(cwd, "home", relative);
+    mkdirSync(join(path, ".git"), { recursive: true });
+    writeFileSync(join(path, ".git", "config"), `[remote "origin"]\n\turl = ${url}\n`);
+    return path;
+  };
+
+  it("scans the default Developer root without any config, and builds one locator", async () => {
+    const path = writeClone("Developer/widget", "git@github.com:acme/widget.git");
+    const core = createFlightRules({ cwd });
+    expect(await core.cloneLocator().locate("acme/widget")).toMatchObject({ status: "found", paths: [path] });
+    expect(core.cloneLocator()).toBe(core.cloneLocator());
+  });
+
+  it("scans the configured repositoryRoots and honors the repositories map", async () => {
+    const scanned = writeClone("Code/widget", "git@github.com:acme/widget.git");
+    const mapped = writeClone("Elsewhere/gadget", "https://github.com/acme/gadget.git");
+    mkdirSync(join(cwd, ".claude"), { recursive: true });
+    writeFileSync(
+      join(cwd, ".claude", "settings.json"),
+      JSON.stringify({
+        pluginConfigs: {
+          "flight-rules@flight-rules": {
+            options: { repositoryRoots: ["~/Code"], repositories: { "acme/gadget": mapped } },
+          },
+        },
+      }),
+    );
+    const locator = createFlightRules({ cwd }).cloneLocator();
+    expect(await locator.locate("acme/widget")).toMatchObject({ status: "found", paths: [scanned] });
+    expect(await locator.locate("acme/gadget")).toMatchObject({ status: "found", paths: [mapped] });
+  });
+});
