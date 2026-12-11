@@ -68,8 +68,9 @@ does not drive single tickets.
 ### 2. Preflight, once per repository
 
 Run the precondition checks now rather than letting `execute-work` discover them
-per ticket. First read the repositories in scope. The command only reads and runs from any
-directory:
+per ticket. First read the repositories in scope. The command runs from the launch directory, or from
+the repository's clone when the mission has one repository and the launch directory's config
+resolves no tracker:
 
 ```bash
 flight-rules mission status <scope> <id>
