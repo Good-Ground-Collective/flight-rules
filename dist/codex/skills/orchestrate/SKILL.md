@@ -16,18 +16,19 @@ You act on what it says, and you decide nothing else.
 **The hard rule: keep going until `mission status` says `complete`, or only human items
 remain. Merge only through `flight-rules pr merge`.** You never ask "shall I continue?"
 between actions. You never merge with any other command. You never pass `--admin`. The
-merge policy file on the default branch is the only merge authority.
+merge policy file on the default branch of the ticket's repository is the only merge
+authority.
 
-**The run survives compaction.** The go-ahead, the trusted review logins, the base branch,
-the subset and the settled items live with the mission, not in this conversation.
+**The run survives compaction.** The go-ahead, the trusted review logins, the base branch of each
+repository, the subset and the settled items live with the mission, not in this conversation.
 `flight-rules mission status` returns them as its `run` field. Whenever you are unsure of
 them, such as after the host compacts the context or in a resumed session, re-read
 `mission status` and take them from `run`. Never ask for the go-ahead again while `run`
 is set.
 
-**Terminal state:** `flight-rules mission stop <scope> <id>` has run, the main checkout is
-clean and on the base branch, and no mission worktrees are left. The user holds a report
-they can act on.
+**Terminal state:** `flight-rules mission stop <scope> <id>` has run, every involved
+repository's main checkout is clean and on its base branch, and no mission worktrees are
+left. The user holds a report they can act on.
 
 ## Orchestration context
 
@@ -59,26 +60,70 @@ answer, reusing answers that already authorize the work. A timeout is not an ans
 ## Preconditions
 
 - You are handed an **epic id** or an **initiative id**.
-- Run each repository-specific command from the target **repo root**, even when the
-  session started elsewhere. Give sibling skills the same path.
-- The **main checkout is clean**. Checked once, here, before any mutation. From then on
-  this skill never checks out a branch, merges or fast-forwards in the main checkout; the
-  base branch only changes through `git fetch`. All branch work happens in worktrees.
+- **A mission can span repositories.** A ticket's repository is its own `repository` field,
+  or config `repo` when no ticket in the mission names a different one. `mission status`
+  resolves it and reports `repository` and `clonePath` on every item. In a mixed mission an
+  unset ticket is a `human` item (`repository-unset`), never a guess. A mission whose
+  tickets name no repository has one repository, config `repo`, and runs as it always did.
+- **Mission and ticket commands run from the launch directory**, wherever it is: `mission start`,
+  `mission status`, `mission settle` and `mission stop` need no repository. When the launch
+  directory's config resolves no tracker and the mission has one repository, they run from
+  that repository's clone instead. Every
+  repository-specific command (the preflight `check`, the clean check, `worktree prune`,
+  `worktree add`, `worktree list`, `worktree remove`, `worktree sweep`) runs from the
+  **clone root of the ticket's repository**, even when the session started elsewhere. Find
+  the clone with:
+
+  ```bash
+  flight-rules repository locate <owner/repo>
+  ```
+
+  It prints `status` (`found`, `missing` or `ambiguous`) and the matching `paths`. Only
+  `found` names a clone, and its single path is the clone root. A missing or ambiguous clone
+  is a `human` question; never clone it, and never pick one of several paths yourself. Give
+  sibling skills the clone root or worktree path they work in.
+- **Pull request commands name the ticket's repository.** Every `flight-rules pr` command
+  takes the global `--repository <owner/repo>` option before `pr`, and runs with the
+  ticket's worktree as its working directory. A ticket with no worktree (a merge, or a
+  `wait` item) uses its clone root. Plain `gh pr checks` and `gh run view` run from that
+  same directory, because `gh` infers the repository from it. For example:
+
+  ```bash
+  flight-rules --repository <owner/repo> pr merge-status <number>
+  ```
+
+  Every `flight-rules pr` command carries it, and the examples below show it.
+- **Tracker configuration resolves the same from every clone.** `ticket ...`, `config
+  show`, `config set` and `mission ...` commands run from the launch directory, and the
+  tracker repository for a ticket URL or `--closes` comes from that directory's config.
+  `worktree add --mission`, `pr create --ticket-id` and `pr merge --ticket-id` run in a
+  clone and read the tracker there, so every clone must resolve the same tracker as the
+  directory tracker commands run from. Step 2 compares them. In a single-repository mission
+  whose launch directory resolves no tracker, that directory is the clone and no user-scope
+  config is needed. User-scope or aligned config is needed only when clones resolve
+  differently in a multi-repository mission, or when a clone differs from a launch
+  directory that resolves a tracker.
+- **Every involved repository's main checkout is clean.** Checked once per repository, in
+  step 2, before any mutation. From then on this skill never checks out a branch, merges or
+  fast-forwards in any main checkout; a base branch only changes through `git fetch`. All
+  branch work happens in worktrees.
 - Before the first repository or tracker mutation, run `flight-rules check --workflow orchestrate`
-  and require `"ok": true`. Resolve failed required checks before continuing.
-- Config carries a **`repo`** field (`owner/repo`). Settle it now, not on ticket four.
+  in each repository's clone and require `"ok": true`. Resolve failed required checks before
+  continuing.
+- Every ticket has a repository, or the mission is single-repository. Settle it now, not on
+  ticket four.
 
 ## The ticket subagent
 
 `execute-wave` uses this same brief. Dispatch one general subagent per ticket in the
 background, with this brief and nothing inherited from this session's transcript:
 
-- the **ticket id**, the **run ID** and **task ID**, attempt 1, and the **base branch** as a
-  bare name;
-- the **mission scope and id**, and the **main checkout root** for the one command that runs
-  there;
+- the **ticket id**, the **run ID** and **task ID**, attempt 1, and the ticket's
+  **repository** (`owner/repo`), the **clone root** of that repository and the **base branch**
+  of that repository as a bare name;
+- the **mission scope and id**, and the **clone root** for the one command that runs there;
 - "Read the ticket, choose the branch type and a kebab description as `execute-work` step 4
-  would, and run this first, from the main checkout root:
+  would, and run this first, from the clone root:
 
   ```bash
   flight-rules worktree add <ticket> --type <type> --scope <ticket> --description <slug> --base <base> --mission <scope> <id>
@@ -86,14 +131,15 @@ background, with this brief and nothing inherited from this session's transcript
 
   It prints one JSON line with the worktree `path` and `branch`.";
 - "Load `execute-work` and run it in that worktree: the run's repository root and working
-  directory are the `path`, the base is `origin/<base>` as its `--from` value, and human
-  questions are disabled. In the worktree the branch already exists, so its branch step is a
-  no-op.";
+  directory are the `path`, the repository is the one in this brief, the base is
+  `origin/<base>` as its `--from` value, and human questions are disabled. In the worktree the
+  branch already exists, so its branch step is a no-op. Run every `flight-rules pr` command
+  from the worktree with `--repository <owner/repo>` for that repository.";
 - "Dispatch your implementer and verifier in the foreground and wait for each to finish
   before you continue. Never dispatch them in the background.";
-- "Never run git in the main checkout. Every git command runs with the worktree `path` as its
-  working directory. Do not remove the worktree; the orchestrator does that once the PR is
-  open.";
+- "Never run git in any repository's main checkout. Every git command runs with the worktree
+  `path` as its working directory. Do not remove the worktree; the orchestrator does that once
+  the PR is open.";
 - "Return `execute-work`'s report unchanged, plus the worktree `path` and `branch`."
 
 ## Process
@@ -121,44 +167,85 @@ try both, and if both resolve, ask which one the user meant before step 3.
 State which one you resolved it as. If the id is a **ticket**, stop and point the user at
 `/execute-work`. This skill does not drive single tickets.
 
-### 2. Preflight, once
+### 2. Preflight, once per repository
+
+Read the repositories in scope first. This command only reads, and runs from the launch directory:
+
+```bash
+flight-rules mission status <scope> <id>
+```
+
+The repositories in scope are the entries of its `repositories` summary, which carries
+each one's `clonePath`, and the `repository` of every item. Name them to the user. A
+mission whose tickets name no repository has one, config `repo`, and the rest of this step
+runs once.
+
+For each repository, find its clone with `flight-rules repository locate <owner/repo>`
+(Preconditions). `missing` and `ambiguous` are not clones: queue a `human` question naming
+the repository, the status and its `paths` or `reason`, and clone nothing. Items reporting
+`repository-no-clone`, `repository-ambiguous-clone` or `repository-unset` are `human`
+items and get the same question. Ask these questions before the go-ahead in step 3, which
+cannot name a base for a repository with no clone. Their tickets stay `human` items until
+the user answers, and the go-ahead may go ahead without them when the user says so.
+
+Then, for each repository that has a single clone, run these from that clone, one
+repository at a time:
 
 ```bash
 flight-rules check --workflow orchestrate
 ```
 
-Confirm the main checkout is clean (`git status --porcelain` is empty; read-only `git` is
-fine). Confirm `repo` is in config. The CLI moves tickets itself: `worktree add` moves a
+Confirm its main checkout is clean (`git status --porcelain` is empty; read-only `git` is
+fine).
+
+Compare its tracker configuration with the directory tracker commands run from. Run this
+in the clone and in that directory (the launch directory, or the clone itself when the
+launch directory resolves no tracker in a single-repository mission):
+
+```bash
+flight-rules config show
+```
+
+Compare `tracker`, the tracker `repo` (GitHub), `jiraHost` and the status names. Any
+difference is a `human` question before the go-ahead: move the tracker config to user
+scope, or align it. A single-repository mission whose launch directory resolves no tracker
+compares the clone with itself, so it never raises this question.
+
+The CLI moves tickets itself: `worktree add` moves a
 ticket to `inProgressStatus`, `pr create` to `inReviewStatus`, and a merge to
 `verificationStatus` when that optional key is set, otherwise to `doneStatus` or the
 first offered status named done, closed, resolved or complete. Never set
 `verificationStatus` or `doneStatus` on your own; they are the board owner's choice.
 
-Then forget and sweep worktrees a crashed session left behind, before any dispatch:
+Then forget and sweep worktrees a crashed session left behind in that repository, before
+any dispatch:
 
 ```bash
 flight-rules worktree prune
 ```
 
 It prints one JSON line. It only sweeps worktrees whose mission lease is missing or
-expired, so it never touches live work. Report what it forgot or swept in the final report.
+expired, so it never touches live work. Report what it forgot or swept, per repository, in
+the final report.
 
-**Pick the base branch.** Read the current branch and keep its name. Every ticket branches
-from `origin/<base>`, which `flight-rules worktree add` fetches itself. The run stores the
-bare base name; `origin/<base>` appears only in `--from` and merge arguments. It is
-stored with the go-ahead in step 3. If it is not the repo's default branch, say so and
-confirm it as part of that go-ahead, not before. A resumed run already has an approved base
-branch in `run.goAhead.baseBranch`, so it never asks about the base again.
+**Pick each repository's base branch.** Read the branch its main checkout is on and keep
+its bare name. Every ticket of that repository branches from `origin/<base>`, which
+`flight-rules worktree add` fetches itself. The run stores the bare base names; `origin/<base>` appears only
+in `--from` and merge arguments. They are stored with the go-ahead in step 3. If a base is
+not that repository's default branch, say so and confirm it as part of that go-ahead, not
+before. A resumed run already has approved bases in `run.goAhead.bases` (keyed by
+the lowercased `owner/repo`, matched case-insensitively) and `run.goAhead.baseBranch`, so it never asks about a base again.
 
-Read the merge policy rules from `flight-rules doc merge-policy`. Check a pull request's
-decision with:
+Read the merge policy rules from `flight-rules doc merge-policy`. The `repositories`
+summary gives each repository's `policyMode`. Check a pull request's decision with:
 
 ```bash
-flight-rules pr merge-status <number>
+flight-rules --repository <owner/repo> pr merge-status <number>
 ```
 
-Say plainly whether this repository's policy lets you merge. With `mode: "never"` or
-no policy file, every PR becomes a human item, and the user should know that before the go-ahead.
+For each repository, say plainly whether its policy lets you merge. With `mode: "never"`
+or no policy file, every PR in that repository becomes a human item, and the user should
+know that before the go-ahead.
 
 ### 3. Read the mission and confirm
 
@@ -169,21 +256,22 @@ flight-rules mission status <scope> <id>
 Here `<scope>` is `epic` or `initiative`.
 
 **Resume when a run is stored.** If `run` is not `null`, a person already gave the
-go-ahead for this scope in this checkout. Resume it instead of asking again, unless the
+go-ahead for this scope. Resume it instead of asking again, unless the
 user asked for a fresh start. Say so in your first message: you are resuming, when the
-go-ahead was given, the trusted logins, the base branch, the subset and how many items are
-settled. Then run, as its own bare command:
+go-ahead was given, the trusted logins, the base of each repository, the subset and how many
+items are settled. Then run, as its own bare command:
 
 ```bash
 flight-rules mission start <scope> <id> --resume
 ```
 
-Take the base from `run.goAhead.baseBranch` (the current branch when it is `null`), confirm
-the main checkout is clean, and go to step 4. Never check the base out to do this; the main
-checkout stays where it is. A resume never widens the go-ahead. Worktrees from the earlier
-session can still exist: `flight-rules worktree list` shows them. Before dispatching
+Take each repository's base from `run.goAhead.bases`, then `run.goAhead.baseBranch`, then
+the branch its main checkout is on when both are empty. Run the preflight in step 2 for
+every repository in scope, confirm each main checkout is clean, and go to step 4. Never
+check a base out to do this; a main checkout stays where it is. A resume never widens the go-ahead. Worktrees from the earlier
+session can still exist: `flight-rules worktree list` shows them, run from each repository's clone. Before dispatching
 anything, sweep or settle every ticket worktree the earlier session left with
-`flight-rules worktree sweep --ticket <ticket>`. Never treat one as a running subagent: no
+`flight-rules worktree sweep --ticket <ticket>`, run from that ticket's clone root. Never treat one as a running subagent: no
 subagent of this session owns it, and the sweep parks any unfinished work. Report what it
 parked. The `remediate` and `behind` routes below recreate the worktrees they need. If the user wants more tickets or more trusted logins, ask for
 a new go-ahead below; a new `mission start` replaces the stored run and its settled items.
@@ -197,8 +285,8 @@ Ask for **one go-ahead covering the whole scope**. Name the review logins whose 
 `remediate-review` may fix: the policy's `reviewer` from `pr merge-status`, plus any the user
 adds. Only the logins the user confirms here count as trusted. A bare login such as
 `review-bot` trusts the user and the bot of that name, however the host spells the bot;
-`review-bot[bot]` trusts only the bot. Name the base branch from
-step 2. It covers every build, remediation,
+`review-bot[bot]` trusts only the bot. Name the base branch of each
+repository from step 2. It covers every build, remediation,
 merge and close until the mission completes. Past five startable tickets, make the cost
 explicit. Each ticket runs an implement/verify loop of up to three iterations with two
 agents per iteration, and up to `maxTicketsInFlight` tickets run at the same time, so
@@ -210,11 +298,18 @@ Write the go-ahead per "Write a question people can scan" in
 bullets on what it covers.
 
 Never start without that go-ahead. Then record it and announce the mission, with one
-`--trust` per confirmed login, the base branch from step 2, and `--subset` only when the
-user chose a subset:
+`--trust` per confirmed login, the base branches from step 2, and `--subset` only when the
+user chose a subset. With one repository pass its bare base branch:
 
 ```bash
 flight-rules mission start <scope> <id> --trust <login> --base <base branch> --subset <id>,<id>
+```
+
+With several repositories pass one `--base <owner/repo>=<base branch>` per repository, so
+each repository branches from its own base:
+
+```bash
+flight-rules mission start <scope> <id> --trust <login> --base <owner/repo>=<base branch> --base <owner/repo>=<base branch> --subset <id>,<id>
 ```
 
 Run it as its own command, with the options after the id: no pipe, no redirection,
@@ -276,7 +371,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
 2. **`merge`**: the policy says the PR is ready. Run:
 
    ```bash
-   flight-rules pr merge <number> --ticket-id <ticket>
+   flight-rules --repository <owner/repo> pr merge <number> --ticket-id <ticket>
    ```
 
    When the PR merges at once, the same call moves the ticket as `close` would and reports
@@ -287,24 +382,25 @@ Work the items in this order on each pass, because merging first unblocks the mo
 3. **`remediate`**: read the item's `reasons` first. They name what blocks the PR, and
    each reason has its own route:
 
-   The routes below work in the ticket's worktree, never in the main checkout. Read
-   the PR's `headRefName` from `flight-rules pr threads <number>`, which names it under
-   `pullRequest`. Recreate the worktree on that branch, whatever it is called;
-   `worktree add --branch` checks out the existing branch, from its local copy or from
-   `origin`, and does not cut a new one:
+   The routes below work in the ticket's worktree, never in a main checkout. Read
+   the PR's `headRefName` from `flight-rules --repository <owner/repo> pr threads <number>`,
+   which names it under `pullRequest`. Recreate the worktree on that branch from the
+   ticket's clone root, whatever the branch is called, with the base of the ticket's
+   repository; `worktree add --branch` checks out the existing branch, from its local copy
+   or from `origin`, and does not cut a new one:
 
    ```bash
    flight-rules worktree add <ticket> --branch <headRefName> --base <base> --mission <scope> <id>
    ```
 
    It prints one JSON line with the worktree `path`. Run every command below with that
-   `path` as its working directory, and run `flight-rules worktree remove <ticket>` when
-   the route is done.
+   `path` as its working directory, including `gh` and every `flight-rules pr` command, and run
+   `flight-rules worktree remove <ticket>` from the clone root when the route is done.
 
    - `unresolved-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
      skill on the PR in that worktree, with human questions disabled. The branch is already
-     checked out there at the PR head. Pass the trusted reviewer logins from
-     `run.goAhead.trustedLogins`, or it skips bot-authored threads. Run it at most once per PR head.
+     checked out there at the PR head. Pass the PR's repository and the trusted reviewer
+     logins from `run.goAhead.trustedLogins`, or it skips bot-authored threads. Run it at most once per PR head.
      If it replied to every thread without pushing, see "Re-run the review".
    - `behind` alone: in the worktree, bring the PR branch up to date and push it. A
      new head reruns CI and review. Do this at most once per PR head; if the merge changes
@@ -337,8 +433,8 @@ Work the items in this order on each pass, because merging first unblocks the mo
         procedure as the `behind` route (fetch and merge `origin/<headRefName>`, then
         check again). If HEAD still differs, settle the item without running either pass.
      3. Decide the check-fix pass. Read the failing checks and their links from
-        `gh pr checks <number>`; this also names the checks when the reason detail does
-        not. A check-fix pass covers only failing checks whose link names a GitHub Actions
+        `gh pr checks <number>`, run in the worktree; this also names the checks when the
+        reason detail does not. A check-fix pass covers only failing checks whose link names a GitHub Actions
         run. Note every other failing check for step 7: the review bot's check, a failed
         commit status, a third-party check, or the reason detail `merge state is
         UNSTABLE`. While `reviewer-usage-limit` is among the reasons, the review bot's
@@ -354,7 +450,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
         naming a check that is failing again, on any head, start no pass for that check
         and note it for step 7.
      5. Run the check-fix pass for the checks that remain. Read each log read-only with
-        `gh run view <run-id> --log-failed`. Run `execute-work`'s remediation loop on the
+        `gh run view <run-id> --log-failed`, also in the worktree. Run `execute-work`'s remediation loop on the
         PR branch with one criterion per failing check, formatted
         `[check:<name>] <check> passes`, added the way
         `flight-rules doc review-remediation` adds `[review:<id>]` criteria. Resolve the
@@ -395,15 +491,18 @@ Work the items in this order on each pass, because merging first unblocks the mo
    - `reviewer-usage-limit` next to other reasons: work the other reasons first, as above.
      The usage limit is waited out under "Re-run the review", and settled
      for only at its bounds.
-4. **`start`**: before each dispatch, run `flight-rules worktree list` and skip any ticket that
-   already has a worktree. Dispatch one ticket subagent per remaining `start` item, in the
+4. **`start`**: before each dispatch, run `flight-rules worktree list` from the ticket's clone
+   root and skip any ticket that already has a worktree. Take the ticket's `repository`
+   and `clonePath` from its item, and that repository's base from the go-ahead; an item
+   without a clone path is a `human` item, never a `start`. Dispatch one ticket subagent per remaining `start` item, in the
    background, so this loop keeps running. `mission status` already limits the `start` items to the free slots
    under `maxTicketsInFlight` and reports the rest as `wip-limit`, so never dispatch more
    than it offers. Keep a list of the tickets whose subagents are running, and never
    dispatch a ticket that is on it. A dispatched ticket still shows as `start` until its
    subagent moves it to in progress, so after dispatching, wait until each one shows as in
    flight (or its subagent has returned) before you dispatch again. Give each subagent the
-   brief in "The ticket subagent" above, with a distinct run ID and task ID.
+   brief in "The ticket subagent" above, with a distinct run ID and task ID, and the ticket's
+   own repository, clone root and base.
 5. **`wait`**: nothing to fix yet; time clears it. Read each item's reasons on every pass:
    a `reviewer-usage-limit` reason is worked as in "Re-run the review", so a reset
    that has passed is acted on while other work continues. Otherwise see step 5.
@@ -413,10 +512,11 @@ Work the items in this order on each pass, because merging first unblocks the mo
 two cases, decided below:
 
 ```bash
-flight-rules pr rerun-review <number>
+flight-rules --repository <owner/repo> pr rerun-review <number>
 ```
 
-It prints the run it re-ran and the attempt it started, and needs no worktree. It fails
+It prints the run it re-ran and the attempt it started, and needs no worktree: run it, and
+the `gh` commands below, from the ticket's worktree when it has one, else its clone root. It fails
 with a named error when the head has no reviewer run or has reviewer runs with different
 check names (runs with the same names re-run the newest), and then you settle the item
 with the action it reports (`wait` or `remediate`) and its head, queue a question naming
@@ -492,12 +592,13 @@ running list, and do not carry its transcript forward.
 flight-rules worktree remove <ticket>
 ```
 
-It refuses a worktree with uncommitted changes or unpushed commits and never forces. If it
+Run it from the ticket's clone root. It refuses a worktree with uncommitted changes or unpushed commits and never forces. If it
 refuses, run `flight-rules worktree sweep --ticket <ticket>` and report what it parked.
 The `remediate`, `behind` and `checks-failed` routes recreate the worktree as above.
 
 **Park on failure.** When a ticket subagent, `remediate-review` or a check-fix pass stops
-without finishing, run `flight-rules worktree sweep --ticket <ticket>`. It parks
+without finishing, run `flight-rules worktree sweep --ticket <ticket>` from the ticket's
+clone root. It parks
 uncommitted work on a local `chore/<ticket>-park-<timestamp>` branch, keeps any branch
 with unpushed commits, removes the worktree and never forces. Never push the park branch,
 leave the ticket's status as it is, and keep going. Queue any `openQuestions` and
@@ -513,7 +614,7 @@ tickets, then exit through step 7 instead of waiting or looping.
 `start`; it already restricts them to `epicInFlight`. Never open a second epic by hand.
 
 **Halt, don't park,** when the environment becomes untrustworthy: `flight-rules check`
-starts failing, a cycle appears, or the tree is dirty from something you did not cause.
+starts failing in any repository, a cycle appears, or a main checkout is dirty from something you did not cause.
 Stop dispatching, then go to step 7, which waits for every running ticket subagent to
 return. Sweep a subagent's worktree only after that subagent has returned or been stopped.
 
@@ -582,13 +683,13 @@ Run it as its own bare command, like `mission start`. Never chain it with anythi
 session's marker, so the Stop hook no longer acts and a later session starts with a fresh
 go-ahead. Check that its output lists the run under `cleared`.
 
-`mission stop` also sweeps this mission's worktrees, which is why no subagent may still be
-running. A subagent that never returns is reported and stopped before its worktree is
-swept. Then confirm the end state with
-read-only commands: `git status --porcelain` is empty, the main checkout is still on the
-base branch, and `flight-rules worktree list` shows no worktree for this mission. Do not
-check out the base branch; if the main checkout is not on it, report that instead of
-fixing it.
+`mission stop` also sweeps this mission's worktrees in every repository it recorded, which
+is why no subagent may still be running. A subagent that never returns is reported and
+stopped before its worktree is swept. Then confirm the end state with read-only commands,
+in the clone of every involved repository: `git status --porcelain` is empty, the main
+checkout is still on that repository's base branch, and `flight-rules worktree list` shows
+no worktree for this mission. Do not check out a base branch; if a main checkout is not on
+its base, report that instead of fixing it.
 
 ### 8. Report
 
@@ -603,13 +704,13 @@ Give the user, in this order:
 - **Every `charterConcerns` and `openQuestions`** a sibling raised, verbatim.
 - **Cross-epic edges**: every `crossEpicEdges` entry, with its justification or "no justification recorded".
 - **Merges**: each PR merged, its method and its result (`merged`, `queued` or `auto-merge-enabled`).
-- **Worktree prune**: what `flight-rules worktree prune` forgot or swept in preflight, or that it found nothing.
+- **Worktree prune**: what `flight-rules worktree prune` forgot or swept in each repository in preflight, or that it found nothing.
 - **The next step, plainly**: the questions to answer or PRs to merge, then run this skill again on the same id.
 
 ## Guardrails
 
 - **Merge only through `flight-rules pr merge`.** Never use `gh pr merge`, never pass `--admin`, and never edit the merge policy.
-- **The policy on the default branch is the only merge authority.** A blocked merge becomes a human question, never a bypass.
+- **The policy on the default branch of the ticket's repository is the only merge authority.** A blocked merge becomes a human question, never a bypass.
 - **Never start without the go-ahead** from step 3, and never ask for another between actions or after compaction. A stored `run` is the go-ahead.
 - **A resume never widens the go-ahead.** More tickets or more trusted logins need a new go-ahead and a new `mission start`.
 - **Every exit path runs `flight-rules mission stop <scope> <id>`.**
@@ -617,8 +718,9 @@ Give the user, in this order:
 - **Ticket subagents and siblings run with questions disabled.** Only this skill asks, and only when nothing else can move.
 - **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`.
 - **Never run more than `maxTicketsInFlight` ticket subagents at once**, and never two for the same ticket.
-- **Never check out a branch, merge or fast-forward the base in the main checkout.** It only gets fetched. Every branch lives in a worktree created by `flight-rules worktree add`.
-- **`flight-rules worktree prune` runs in preflight, before any dispatch,** and its result goes in the report.
+- **Never check out a branch, merge or fast-forward the base in any main checkout.** It only gets fetched. Every branch lives in a worktree created by `flight-rules worktree add`.
+- **Each ticket runs in its own repository's clone,** wherever this session was launched. Repository commands run from that clone root or the ticket's worktree, and every `flight-rules pr` command takes `--repository <owner/repo>`. A missing or ambiguous clone is a `human` question; never clone one.
+- **`flight-rules worktree prune` runs in each repository's preflight, before any dispatch,** and its result goes in the report.
 - **Every `flight-rules worktree add` passes `--mission <scope> <id>`.** Without it `worktree sweep --mission` and `worktree prune` never find the worktree.
 - **One epic in flight.** Never open a second epic by hand.
 - **Never build or fix the ticket yourself.** A parked ticket is the outcome. Hand-built work removes the verifier from the loop.
@@ -636,9 +738,10 @@ Give the user, in this order:
 - **Id resolves to neither an epic nor an initiative**: stop and ask. Do not guess the level.
 - **Id is a ticket**: point at `/execute-work` and stop.
 - **Cycle in `mission status`**: stop, show the cycle, send the user to `/break-down-work`. Once a mission has started, run `flight-rules mission stop <scope> <id>` first.
-- **Dirty tree at preflight**: stop before any mutation and report the dirty paths.
-- **`flight-rules check` fails**: stop and show the report.
-- **`repo` missing from config**: settle it before the first ticket.
+- **Dirty main checkout at preflight**: stop before any mutation and report the repository and the dirty paths.
+- **`flight-rules check` fails** in any repository: stop and show the report.
+- **A repository has no single clone, or a ticket's repository is unset in a mixed mission**: queue a `human` question before the go-ahead and never clone it.
+- **`repo` missing from config and no ticket names a repository**: settle it before the first ticket.
 - **`mission status` warns that PR signals were unavailable**: items wait on `merge-state-unknown`. Wait and re-read, then report the warning.
 - **`pr merge` exits with `MergeBlocked`**: re-read `mission status`; do not retry in a loop.
 - **`worktree add --branch` fails** (the branch is gone from `origin` and local): settle the item and queue a question naming the PR.
@@ -658,11 +761,11 @@ Give the user, in this order:
 ## What Good Looks Like
 
 - The mission ended with `flight-rules mission stop <scope> <id>`, whatever way the run ended.
-- `worktree prune` ran in preflight and the report says what it forgot or swept.
-- Every merge went through `flight-rules pr merge`, under a policy that allowed it, with no `--admin`.
+- `worktree prune` ran in each repository's preflight and the report says what it forgot or swept.
+- Every merge went through `flight-rules pr merge` with the ticket's `--repository`, under that repository's policy, with no `--admin`.
 - Merged tickets are closed, and later tickets started without a human saying keep going.
 - The user saw at most one batch of questions per time nothing could move, never one per sibling.
-- Every PR's diff contains only its own ticket's commits.
+- Every ticket was built in its own repository's clone, and every PR's diff contains only its own ticket's commits.
 - Up to `maxTicketsInFlight` tickets built at once, with merging and remediation continuing meanwhile.
-- The main checkout is clean and on the base branch, and no mission worktrees are left.
+- Every involved repository's main checkout is clean and on its base branch, and no mission worktrees are left.
 - The report names every parked ticket, every unanswered question and every merge.

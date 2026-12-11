@@ -13,18 +13,19 @@ This is the skill that builds the thing. You are handed a **ticket id**; you han
 
 ## Orchestration context
 
-Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration` before dispatch. Initialize one run context with the ticket ID, unique run ID, active checkout root, working directory, fixed base and attempt 1, or preserve the context supplied by the ticket subagent brief that `orchestrate` or `execute-wave` gave you. A ticket subagent runs this skill inside the worktree `flight-rules worktree add` created, so that worktree is the active checkout and its path is the repository root and working directory; dispatch your implementer and verifier in the foreground and wait for each to finish before continuing. Select agents by registry name through `dispatch`, validate each role report with its original request identity, and retain the paired receipts across retries. An unavailable dispatch is a named stop, never inline replacement work.
+Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration` before dispatch. Initialize one run context with the ticket ID, unique run ID, active checkout root, working directory, fixed base and attempt 1, or preserve the context supplied by the ticket subagent brief that `orchestrate` or `execute-wave` gave you; the brief also names the ticket's repository, its clone root and its base. A ticket subagent runs this skill inside the worktree `flight-rules worktree add` created in that clone, so that worktree is the active checkout and its path is the repository root and working directory. A run launched on its own works in the ticket's repository too: step 1 settles which repository that is and finds its clone; dispatch your implementer and verifier in the foreground and wait for each to finish before continuing. Select agents by registry name through `dispatch`, validate each role report with its original request identity, and retain the paired receipts across retries. An unavailable dispatch is a named stop, never inline replacement work.
 
 Run `flight-rules doc human-interaction` and read the full output; it sets the route order for showing evidence and the pinned-comment loop used in step 7. Human questions require invocation-level `allowHumanQuestions: true` and supported `ask`; otherwise every instruction below to ask means return `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE` with the unresolved question. When opted in, wait for an actual answer before dependent work. Existing user answers and authorizations remain valid; do not ask again for an already settled decision. Invoke sibling skills in this caller context, without adding a worker nesting level.
 
 ## Preconditions
 
-- You are handed a **ticket id**, and optionally a **base branch**. `orchestrate` and `execute-wave` supply the base as `origin/<base>` when a ticket subagent drives you as one ticket of a wave; a human invoking you directly normally doesn't. When you start inside a `flight-rules worktree add` worktree, the ticket's branch already exists there, so step 4 is a no-op.
-- The session may start outside the repository, such as in `~/Developer`. Run each repository-specific command from the target **repo root**, using the tool’s working-directory option or `cd <repo> && <command>`. This includes the parent’s preflight, tracker, Git and PR commands; changing only a worker’s directory is insufficient. Initialize task context for that repository and give workers the same target path. No session restart is needed.
+- You are handed a **ticket id**, and optionally a **base branch**. `orchestrate` and `execute-wave` supply the base as `origin/<base>` when a ticket subagent drives you as one ticket of a wave; a human invoking you directly normally doesn't, and a ticket subagent also receives the ticket's repository and clone root. When you start inside a `flight-rules worktree add` worktree, the ticket's branch already exists there, so step 4 is a no-op.
+- The session may start outside the ticket's repository, such as in `~/Developer`, or in a different repository. A ticket's work lives in its own repository: the `repository` field `flight-rules ticket get` returns, or config `repo` when the ticket names none and its parent epic has no ticket naming another repository (step 1 checks). Step 1 settles it and finds its clone with `flight-rules repository locate <owner/repo>`, so launching from somewhere else needs no session restart. Run each repository-specific command from the target **repo root**, which is that clone (or the ticket's worktree), using the tool’s working-directory option or `cd <repo> && <command>`. This includes the parent’s preflight, worktree, Git and PR commands; changing only a worker’s directory is insufficient. Initialize task context for that repository and give workers the same target path. Tracker and config commands (`ticket ...`, `config show`, `config set`, `mission ...`) run from the **launch directory**, not the clone. When the launch directory's config resolves no tracker, they run from the ticket's clone instead. Step 1 compares the clone's tracker configuration with the directory they run from.
+- Every `flight-rules pr` command takes the global `--repository <owner/repo>` option before `pr`, naming the ticket's repository, and runs from the ticket's worktree, or from its clone when there is none. Plain `gh` commands run from that same directory.
 - **Read and write config only through the CLI.** Config can live in several places that the CLI merges key by key: the user's `~/.claude/settings.json`, the project's `.claude/settings.json` and `.claude/settings.local.json` (each under `pluginConfigs["flight-rules@flight-rules"].options`), and the config file that `flight-rules config path` prints. `flight-rules config show` prints the merged values and where each came from; `flight-rules config set` writes one. Never hand-edit any of these files — a value written to the wrong layer is shadowed by another and silently ignored.
-- Before the first repository or tracker mutation, run `flight-rules check --workflow execute-work` and require `"ok": true` for the workflow’s environment checks. Resolve failed required checks before continuing. Use the native harness for permissions and worker dispatch; no runtime evidence file is required.
-- Config carries a **`repo`** field (`owner/repo`). `flight-rules pr create` needs it regardless of tracker — the PR always lands on GitHub — and it throws before parsing a single option when it is missing. On a Jira-tracked repo `repo` is often absent, because the tracker doesn't need it and `skills/setup/SKILL.md` doesn't ask for it. **Step 2 discovers and stores it**, and it must be settled _before_ the loop runs: reaching step 7 without it means a pushed branch and no PR.
-- The **working tree is clean**. A dirty tree stops the run _before any mutation_: the commit step commits by explicit path, so pre-existing edits to a file the implementer also touched would be swept into the commit silently.
+- Before the first repository or tracker mutation, run `flight-rules check --workflow execute-work` in the ticket's clone and require `"ok": true` for the workflow’s environment checks. Resolve failed required checks before continuing. Use the native harness for permissions and worker dispatch; no runtime evidence file is required.
+- The PR host is the ticket's repository, passed to `flight-rules pr` as `--repository`. A ticket that names no repository uses config **`repo`** (`owner/repo`) instead. `flight-rules pr create` throws before parsing a single option when neither is given — the PR always lands on GitHub, whatever the tracker. On a Jira-tracked repo `repo` is often absent, because the tracker doesn't need it and `skills/setup/SKILL.md` doesn't ask for it. **Step 2 settles it** (discovers and stores `repo` for a ticket with no repository, checks the clone's origin for a ticket with one), and it must be settled _before_ the loop runs: reaching step 7 without it means a pushed branch and no PR.
+- The **working tree is clean**, in the ticket's clone or worktree. A dirty tree stops the run _before any mutation_: the commit step commits by explicit path, so pre-existing edits to a file the implementer also touched would be swept into the commit silently.
 
 ### Plain-git mode
 
@@ -98,7 +99,17 @@ Also note the ticket's title (for the branch slug), its labels, and its `metadat
 
 **On any of these, stop and report a ticket defect.** Name each unresolvable reference and say the ticket needs it inlined or published (see the Portable context section of `flight-rules doc layered-body-format`). Do not look for the file on this machine, even if it happens to exist. A run that works only on the author's laptop hides the defect from the next engineer.
 
-Confirm the working tree is clean before going further:
+**Settle the ticket's repository and its clone** before anything runs in a repository. Read the `repository` field of the `ticket get` output: that is the repository the work belongs in. When it is `null` and the ticket has a parent epic (`metadata.epicId`), run `flight-rules mission status epic <parent>` from the launch directory first; it only reads. If any sibling ticket names a repository other than config `repo`, stop and return a `repository-unset` question to the caller (`QUESTIONS_DISABLED` when questions are off), and do not default to config `repo`. Otherwise a `null` repository means config `repo`. Compare it with where you are, read-only (`git remote get-url origin`, or `gh repo view --json nameWithOwner --jq .nameWithOwner`, run in the current directory). When the current directory is a clone or worktree of that repository, work here. When it is not, because the session started elsewhere or in another repository, find the ticket's clone:
+
+```bash
+flight-rules repository locate <owner/repo>
+```
+
+`found` names the clone in `paths`: from now on its root is the repository root, and every command below runs there. `missing` and `ambiguous` are not clones: stop, name the repository and the `status`, `paths` and `reason`, and return the question to the caller (`QUESTIONS_DISABLED` when questions are off). Never clone the repository yourself, never pick one of several paths, and never build the ticket in the launch repository. Say which repository and clone you settled on.
+
+**Compare the clone's tracker configuration with the directory tracker commands run from.** `ticket ...`, `config` and `mission ...` commands run from the launch directory. `worktree add --mission`, `pr create --ticket-id` and `pr merge --ticket-id` run in the clone and read the tracker there, so the clone must resolve the same tracker as that directory. Run `flight-rules config show` in each and compare `tracker`, the tracker `repo` (GitHub), `jiraHost` and the status names. When the launch directory's config resolves no tracker, run the tracker commands from the clone instead; the comparison is then against the clone, trivially satisfied, and needs no user-scope config. Otherwise, on any difference, stop and return the question to the caller: move the tracker config to user scope, or align it. Skip this when the launch directory is the clone.
+
+Confirm the working tree is clean in that clone before going further:
 
 ```bash
 git status --porcelain
@@ -108,11 +119,11 @@ Any output means stop, per Preconditions. (Read-only git inspection like this is
 
 ### 2. Resolve the config the run depends on
 
-Three config values decide whether step 7 can finish, and none of them is guaranteed to be there. The skill has to move the ticket twice — into "work started" and into "PR open" — but only the board knows what those statuses are called; and it has to open a PR on GitHub, which needs `owner/repo` even when the tracker is Jira. `Config.inProgressStatus`, `Config.inReviewStatus` and `Config.repo` are all **optional with no defaults**; their absence is precisely the signal to discover and store. Never assume a value.
+Three config values decide whether step 7 can finish, and none of them is guaranteed to be there; `repo` only matters when the ticket names no repository. The skill has to move the ticket twice — into "work started" and into "PR open" — but only the board knows what those statuses are called; and it has to open a PR on GitHub, which needs `owner/repo` even when the tracker is Jira. `Config.inProgressStatus`, `Config.inReviewStatus` and `Config.repo` are all **optional with no defaults**; their absence is precisely the signal to discover and store. Never assume a value.
 
 This step is **discover → ask → store**, and it is interactive **once per repo**. After the first run it is a silent config read.
 
-**Read** the merged config with `flight-rules config show`. If `values.inProgressStatus`, `values.inReviewStatus` and `values.repo` are all present, use them and move on.
+**Read** the merged config with `flight-rules config show`, run from the launch directory (or the clone, when the launch directory resolves no tracker) like every `config` and `ticket` command. If `values.inProgressStatus` and `values.inReviewStatus` are present, and `values.repo` too when the ticket names no repository, use them and move on.
 
 **Discover** the reachable statuses when either status is missing:
 
@@ -124,19 +135,21 @@ It prints something like `{"id":"…","transitions":["In Progress","Done"]}` and
 
 **That list is not the board.** On **Jira** it is scoped to the ticket's **current** status — only transitions reachable from where the issue sits right now. You are taking this snapshot while the ticket is still in to-do, so on any gated company-managed workflow the in-review status is simply **not in it**; you won't reach that status until step 7. The illustrative list above shows that restrictive case — a permissive team-managed board might return every status at once, but do not count on it. On **GitHub** the list is the repo's existing `status:` labels, lowercased, which is likewise whatever happens to have been used before; a Jira board returns its own capitalisation (`In Review`), so the two trackers legitimately differ in form.
 
-**Discover** `repo` when it is missing — read it from the git remote, read-only:
+**Check the clone against the ticket's repository.** Run this in the clone, read-only:
 
 ```bash
 gh repo view --json nameWithOwner --jq .nameWithOwner
 ```
 
-**Ask the human and wait for an answer**, once per missing field:
+When the ticket names a repository, the clone's origin must be that repository (compare case-insensitively). A different one means the wrong clone: stop and report it, and do not store the answer as `repo`. When the ticket names no repository and `repo` is missing, this is how you **discover** it: read it from the git remote and ask below.
+
+**Ask the human and wait for an answer**, once per missing field (`repo` only for a ticket that names no repository):
 
 - **Always offer a free-text answer**, whatever the discovered list contains. The correct status name may not be in it — see above — and a discovered name that merely _looks_ plausible is how a wrong `inReviewStatus` gets stored and a run dies at the final transition. Offer the discovered names as convenience options, never as the closed set.
 - When the list is **empty**, that is a valid state, not an error (a fresh GitHub repo has no `status:` labels yet). Free text is then the only answer; explain that the tracker will create the status on first use.
-- For `repo`, present what `gh` returned and ask the user to confirm or correct it. It must be exactly `owner/repo` — the CLI splits on `/` and rejects anything else.
+- For `repo`, when the ticket names no repository, present what `gh` returned and ask the user to confirm or correct it. It must be exactly `owner/repo` — the CLI splits on `/` and rejects anything else.
 
-Questions to ask: "Which status means work has started?", "Which status means a PR is open and awaiting review? (it may not appear in the list — the tracker only reports statuses reachable from where the ticket sits now)", and "PRs will be opened against `<owner/repo>` — is that right?"
+Questions to ask: "Which status means work has started?", "Which status means a PR is open and awaiting review? (it may not appear in the list — the tracker only reports statuses reachable from where the ticket sits now)", and, for a ticket with no repository, "PRs will be opened against `<owner/repo>` — is that right?"
 
 If the answer to the repo question is no, ask for the right `owner/repo`.
 
@@ -148,7 +161,7 @@ flight-rules config set inProgressStatus "<the chosen in-progress status>"
 flight-rules config set inReviewStatus "<the chosen in-review status>"
 ```
 
-Without `--scope`, each value lands where the key already lives, else in the config file when one exists, else in `.claude/settings.local.json`. That default is right for `repo`, which is per project. Status names belong to the board, and a board is usually shared across repos, so when no layer holds them yet, ask the user whether to store them for every project (`--scope user`) or just this one. If the command's JSON carries a `warning`, a higher-precedence layer still holds an older value — show the warning and offer to `flight-rules config unset <key> --scope <that scope>`.
+Store `repo` only for a ticket with no repository; a ticket that names one never changes it. Without `--scope`, each value lands where the key already lives, else in the config file when one exists, else in `.claude/settings.local.json`. That default is right for `repo`, which is per project. Status names belong to the board, and a board is usually shared across repos, so when no layer holds them yet, ask the user whether to store them for every project (`--scope user`) or just this one. If the command's JSON carries a `warning`, a higher-precedence layer still holds an older value — show the warning and offer to `flight-rules config unset <key> --scope <that scope>`.
 
 Confirm with `flight-rules config show` that the merged values are the ones you stored; a re-prompt on the next run means the write was shadowed.
 
@@ -166,7 +179,7 @@ Do this before writing code, so the board reflects reality while the loop runs. 
 
 ### 4. Create the branch
 
-Use the deterministic CLI command — never hand-roll `git checkout`:
+Use the deterministic CLI command, run from the ticket's clone or worktree — never hand-roll `git checkout`:
 
 ```bash
 flight-rules git checkout --type <type> --scope <id> --description <slug> [--from <base>]
@@ -218,7 +231,7 @@ Build the brief you will hand `code-implementation`. It gets exactly:
 
 #### Repository gates
 
-Resolve the gates once, here, before the first dispatch. Never take them from the
+Resolve the gates once, here, before the first dispatch, in the ticket's clone: the gates belong to the ticket's repository, never to the launch directory's. Never take them from the
 implementer's report. They stay fixed for the run and its retries, and the step 8
 remediation pass reuses them unchanged.
 
@@ -241,7 +254,7 @@ invent one.
 - **Check-only commands.** Skip a source whose command rewrites files (`--fix`,
   `--write`), needs a secret, or cannot run outside CI (a `uses:` action, `${{ }}`), and
   try the next source.
-- **Run from the repository root.** Write every command so it does: for example
+- **Run from the ticket's repository root.** Write every command so it does: for example
   `npm --prefix packages/api run lint` or `(cd services/api && go vet ./...)`.
 - **One gate per distinct command.** Packages that resolve to the same command (the
   root's script) share one gate. `<name>` is `lint` or `typecheck`, with no package path
@@ -480,30 +493,31 @@ verbatim — fences and all; GitHub renders them in the PR body. Surface any
 `openQuestions` it raises to the user with the run summary; do not answer them on
 its behalf.
 
-**Open the PR.** The base is the repository's default branch — read it read-only, and ask for the bare string rather than a nested object:
+**Open the PR.** The base is the default branch of the ticket's repository — read it read-only from its clone, and ask for the bare string rather than a nested object:
 
 ```bash
 gh repo view --json defaultBranchRef --jq .defaultBranchRef.name
 ```
 
-Build the **ticket URL** from config: Jira is `https://<jiraHost>/browse/<id>`; a
-GitHub-tracked repo is `https://github.com/<repo>/issues/<id>`. The head is the
+Build the **ticket URL** from the tracker, not from the code repository: Jira is `https://<jiraHost>/browse/<id>`; a
+GitHub-tracked ticket is `https://github.com/<tracker repo>/issues/<id>`, where the tracker repository is config `repo` read from the directory tracker commands run from (the launch directory, or the clone when the launch directory resolves no tracker), or the mission's tracker identity. The head is the
 branch `git checkout` printed in step 4. Pass each `whatWasChanged` bullet as its
 own repeated `--what`:
 
 ```bash
-flight-rules pr create --type <type> --scope <id> --description "<description>" --why "<whyWasItChanged>" --what "<bullet>" --what "<bullet>" --ots "<otsMaterials>" --ticket-id <id> --ticket-url <url> --closes <id> --attach <path>#<caption> --attach <path>#<caption> --base <default-branch> --head <branch>
+flight-rules --repository <owner/repo> pr create --type <type> --scope <id> --description "<description>" --why "<whyWasItChanged>" --what "<bullet>" --what "<bullet>" --ots "<otsMaterials>" --ticket-id <id> --ticket-url <url> --closes <id> --attach <path>#<caption> --attach <path>#<caption> --base <default-branch> --head <branch>
 ```
 
 - `--description` — the same prose phrase as the commit, since it becomes the PR title. Not the kebab branch slug.
 - `--why` — the agent's `whyWasItChanged` prose, verbatim. Grounded in the ticket, phrased for a human.
 - `--what` — one per `whatWasChanged` bullet, repeated. The schema caps these at five bullets of 256 characters; if the agent somehow overran, it re-runs, you do not truncate by hand.
 - `--ots` — the agent's `otsMaterials`, verbatim. It carries the evidence references or the no-evidence line, so it is present on every run this pipeline produces.
-- `--ticket-url` — the link the reviewer follows back to the ticket.
-- `--closes` — on a GitHub-tracked repo, the ticket's issue number, so the issue closes when the PR merges. The CLI writes the `Closes #<id>` line; never append one to `--why`. Omit it for a Jira ticket, and omit it when `verificationStatus` is configured: a closed issue skips verification, and the merge moves the ticket to verification instead.
+- `--ticket-url` — the link the reviewer follows back to the ticket, built from the tracker repository taken from the config of the directory tracker commands run from.
+- `--repository` — the global option before `pr`: the ticket's repository, which is where the PR opens.
+- `--closes` — on a GitHub-tracked repo, the ticket's issue number, so the issue closes when the PR merges. When the code repository differs from the tracker repository, pass `<tracker owner/repo>#<id>` instead, with the tracker repository read from the config of the directory tracker commands run from, so the line closes the tracker's issue and not another issue with that number. The CLI writes the `Closes` line; never append one to `--why`. Omit it for a Jira ticket, and omit it when `verificationStatus` is configured: a closed issue skips verification, and the merge moves the ticket to verification instead.
 - `--attach` — one per evidence manifest item, as `<path>#<caption>`, using the manifest's `path` exactly. The command uploads each file and rewrites the matching `![caption](<path>)` reference in the OTS Materials block to the hosted asset; a file the block does not reference is appended at the end. So the paths in `--ots` and the paths in `--attach` must be the same strings, or the body ships a dead link and an orphaned image below it. When the capture step produced `No visual evidence: <reason>`, pass no `--attach` at all; the agent has put that line in `otsMaterials`.
 
-To fix the title or body of a PR that already exists, write the whole new body to a file and run `flight-rules pr edit <number> --body-file <path>` (add `--title "<title>"` to change the title). Never use `gh pr edit`.
+To fix the title or body of a PR that already exists, write the whole new body to a file and run `flight-rules --repository <owner/repo> pr edit <number> --body-file <path>` (add `--title "<title>"` to change the title). Never use `gh pr edit`.
 
 **Check the ticket moved.** `pr create` moves the ticket given by `--ticket-id` to `inReviewStatus` once the PR exists, and reports the move in the `ticket` field of its JSON. `"outcome":"moved"` or `"unchanged"` is fine. When it is `"failed"`, the PR stands and the CLI printed a warning; see Failure handling.
 
@@ -523,7 +537,7 @@ Continue to the private review in step 8. Do not merge or approve your own PR.
 
 Pass the PR URL, current head SHA, the verifier's `charterConcerns` verbatim, and outstanding questions. Validate the returned object with `flight-rules review validate <review-json-file>` and require its `head_sha` to match the current PR head and the clean local checkout. A failed, partial or stale review is incomplete, never an empty successful review. Distinguish incomplete review execution from a complete review that identifies an unresolved `clarify` or `decide` finding: the latter proceeds to triage with its evidence gap explicit. Preserve the result in the caller's private run artifacts, outside the committed tree.
 
-Run `flight-rules doc review-remediation` and read the full output. Follow it with the private review's findings plus other reviewers' open threads from `flight-rules pr threads <number>`. For `execute-work` it applies as follows:
+Run `flight-rules doc review-remediation` and read the full output. Follow it with the private review's findings plus other reviewers' open threads from `flight-rules --repository <owner/repo> pr threads <number>`, run from the ticket's worktree or clone. For `execute-work` it applies as follows:
 
 - **Scope.** The findings in scope are the private review's findings and other reviewers' existing threads. Nothing else.
 - **No summary comment.** Post no summary, decision or self-review comment. Replies in other reviewers' existing threads are the only review comments this step authorizes.
@@ -564,6 +578,7 @@ Give the user, in this order:
 
 When a red gate below stops the run, report it, with the step you were on and the gate's one-line reason, before you stop.
 
+- **The ticket's repository has no single clone** (`missing` or `ambiguous`), or the clone's origin is not that repository → stop before mutating anything and return the question to the caller. Never clone it or build the ticket in the launch repository.
 - **Dirty working tree** → stop before mutating anything. Report the dirty paths and ask the user to commit or stash. No branch, no transition, no dispatch.
 - **Missing or empty contract section** (Acceptance Criteria, or Fixed When on a bug report) → stop and ask. Never invent the contract.
 - **Ticket references something a fresh clone can't resolve** (step 1 or step 5) → stop before mutating anything and report a ticket defect, listing each reference. Don't search this machine for the file. The fix belongs in the ticket, so the next engineer gets it too.
@@ -578,7 +593,7 @@ When a red gate below stops the run, report it, with the step you were on and th
 - **Either agent returns `openQuestions`** → surface them unanswered, alongside whatever else that iteration produced.
 - **Third consecutive FAIL in either pass** → stop. Present the itemized evidence from the final verification, state that three iterations were used, and **leave the branch intact** with the work in place so a human can pick it up. Do not commit, do not push, do not open a PR, and do not move the ticket to in-review. For initial implementation, leave it in-progress. If remediation failed after the PR opened, keep that PR and the in-review status, and report the unpushed work to the caller.
 - **`git push` rejected** → stop and report. Force needs the human's approval (the permission prompt, or a human-run `! flight-rules git force-grant`); never run `force-grant` yourself, and do not work around the rejection with raw git.
-- **`pr create` fails on `repo`** — either `repo (owner/repo) is required in config to create pull requests` or `Invalid repo format …`. This is a config error, not a work error, and by the time you see it **the commit has landed and the branch is pushed**. So: fix `repo` with `flight-rules config set repo "<owner/repo>"` (confirm the value with the user first) and re-run **only** the `pr create` command, which also moves the ticket to in-review. Do **not** redo the implement/verify loop, do not re-commit, and do **not** fall back to raw `gh pr create` — that bypasses the PR template, so the body would lose the authored What/Why sections, the OTS Materials block and the ticket link, which is the whole point of routing through the CLI. Re-run `pr create` with the same authored fields the tech-writer produced and the same `--attach` set — don't re-summon the agent and don't hand-write a body. If the user can't supply a valid `owner/repo`, stop and report the branch name and commit sha so the PR can be opened by hand.
+- **`pr create` fails on `repo`** — either `repo (owner/repo) is required in config to create pull requests`, `Invalid repo format …` or `Invalid --repository …`. This is a config error, not a work error, and by the time you see it **the commit has landed and the branch is pushed**. So: pass the ticket's `--repository <owner/repo>`, or for a ticket with no repository fix `repo` with `flight-rules config set repo "<owner/repo>"` (confirm the value with the user first), and re-run **only** the `pr create` command, which also moves the ticket to in-review. Do **not** redo the implement/verify loop, do not re-commit, and do **not** fall back to raw `gh pr create` — that bypasses the PR template, so the body would lose the authored What/Why sections, the OTS Materials block and the ticket link, which is the whole point of routing through the CLI. Re-run `pr create` with the same authored fields the tech-writer produced and the same `--attach` set — don't re-summon the agent and don't hand-write a body. If the user can't supply a valid `owner/repo`, stop and report the branch name and commit sha so the PR can be opened by hand.
 - **`pr create` exits non-zero but printed a PR URL** → a partial attachment upload. The PR exists, with the files that did upload. Do **not** run `pr create` again — that opens a duplicate. Record the URL, note which attachments failed for the step 9 report, and move the ticket yourself with `flight-rules ticket advance <id> --event pr-opened`, since `pr create` stopped before it did. The missing images can be attached to the PR later by hand.
 - **`ticket comment` fails** → report it in step 9 and finish the run. The PR is open, the work is verified, and the ticket has moved; the comment is the only thing missing, and it can be posted by hand from the manifest. Do not roll the ticket status back and do not retry the loop.
 - **Private review or triage fails** → report the incomplete stage in step 9. Keep the existing PR and ticket status; do not substitute an empty review, skip a finding, publish a self-review, or reset either attempt budget.

@@ -13,6 +13,8 @@ Everything below applies to whichever findings the caller puts in scope.
 
 ## Reading and replying
 
+A ticket's PR lives in the ticket's own repository, which may not be the repository the session started in. Every `flight-rules pr` command takes the global `--repository <owner/repo>` option, written before `pr`, naming the PR's repository, and runs from the ticket's worktree. Plain `gh pr` and `gh run` commands run from that same directory, because `gh` infers the repository from it. The examples below omit the option.
+
 Read other reviewers' threads with the trusted authors named explicitly:
 
 ```bash

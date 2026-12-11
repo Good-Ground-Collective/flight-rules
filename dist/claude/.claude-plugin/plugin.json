@@ -6,7 +6,7 @@
     "name": "Good Ground Collective"
   },
   "license": "MIT",
-  "version": "3.46.0",
+  "version": "3.47.0",
   "skills": "./skills/",
   "agents": [
     "./agents/code-implementation.md",

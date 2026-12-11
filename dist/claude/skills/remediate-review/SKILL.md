@@ -19,13 +19,13 @@ Human questions require invocation-level `allowHumanQuestions: true` and support
 
 ## Inputs
 
-- **PR number** (required) on the current repository.
+- **PR number** (required), and the PR's **repository** (`owner/repo`) when it is not the repository of the directory you run in. `orchestrate` always passes it. Every `flight-rules pr` command below takes it as the global `--repository <owner/repo>` option, written before `pr`.
 - **Trusted author logins** (optional, repeatable). The authors whose root comments may carry finding markers. `name[bot]` trusts only that bot; a bare `name` trusts the user and the bot of that name, whether the thread reports the bot as `name` or `name[bot]`. Never add a trusted author the invoker did not name, and never trust markers from arbitrary commenters.
 - **Whether human questions are allowed** (default: no).
 
 ## Preconditions
 
-- Run each repository-specific command from the target **repo root**.
+- Run each repository-specific command from the target **repo root**: the PR's ticket worktree when `orchestrate` supplied one, otherwise a clone of the PR's repository. Run every `flight-rules pr` command and every `gh` command from that directory with `--repository <owner/repo>` on the `pr` commands, because `gh` infers the repository from the directory. Never run them from another repository's directory.
 - Read and write config only through the CLI (`flight-rules config show`, `flight-rules config set`); never hand-edit config files.
 - Before the first repository or tracker mutation, run `flight-rules check --workflow remediate-review` and require `"ok": true` for the environment checks.
 - The **working tree is clean**. A dirty tree stops the run before any mutation.
@@ -42,7 +42,7 @@ Run `flight-rules check --workflow remediate-review` and `git status --porcelain
 ### 2. Read the threads and check out the PR branch
 
 ```bash
-flight-rules pr threads <number> --trusted-author <login> --trusted-author <bot-name>[bot]
+flight-rules --repository <owner/repo> pr threads <number> --trusted-author <login> --trusted-author <bot-name>[bot]
 ```
 
 Pass one `--trusted-author` per login the invoker supplied; pass none when it supplied none (no marker is then parsed, and every thread is treated as a human thread). Record `pullRequest.headRefOid` as the reviewed head, and note `title`, `body`, `url` and `headRefName`.
@@ -131,7 +131,7 @@ flight-rules git commit --type <type> --scope <key> --description "<description>
 npm run check:source-status
 ```
 
-**Reconcile the head before pushing.** Re-read the PR head with `flight-rules pr threads <number>` and compare `headRefOid` to the recorded one. If the PR head moved to a commit this run did not create, stop without pushing, leave the verified work committed locally and unpushed, and report the unexpected commit. Otherwise:
+**Reconcile the head before pushing.** Re-read the PR head with `flight-rules --repository <owner/repo> pr threads <number>` and compare `headRefOid` to the recorded one. If the PR head moved to a commit this run did not create, stop without pushing, leave the verified work committed locally and unpushed, and report the unexpected commit. Otherwise:
 
 ```bash
 flight-rules git push
@@ -148,7 +148,7 @@ Triage with no accepted fixes skips remediation and push.
 Write each reply to a file outside the repo and post it with the thread node id:
 
 ```bash
-flight-rules pr thread-reply <thread-id> --body-file <path>
+flight-rules --repository <owner/repo> pr thread-reply <thread-id> --body-file <path>
 ```
 
 - `fix`: the commit SHA that was pushed and the verifier or test evidence for that finding.
@@ -162,7 +162,7 @@ Reply to every in-scope thread, once. A held `fix` thread gets no fix claim: rep
 Write one body to a file and post it exactly once:
 
 ```bash
-flight-rules pr comment <number> --body-file <path>
+flight-rules --repository <owner/repo> pr comment <number> --body-file <path>
 ```
 
 The body lists, with a link to each thread's source URL:
@@ -198,6 +198,7 @@ reply link; the commit SHA and push state; the summary comment link; every
 - **Never overrule the verifier.** A FAIL stays a FAIL; feed it back or stop.
 - **All git and tracker mutations go through `flight-rules`** (commit, push, thread replies, comment). Checking out the existing PR branch and read-only inspection with plain `git` or `gh` are the only exceptions.
 - **Never merge.** Only `orchestrate` merges, and only through `flight-rules pr merge`.
+- **Name the PR's repository.** Every `flight-rules pr` command carries `--repository <owner/repo>` and runs from the ticket's worktree or a clone of that repository.
 
 ## Error handling
 

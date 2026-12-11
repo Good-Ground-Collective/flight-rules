@@ -13,7 +13,7 @@ flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--a
 flight-rules mission stop [<epic|initiative> <id>] [--session <id>]
 ```
 
-Each prints one line of JSON. A mission is identified by the tracker it reads, its scope and its id, so every command runs from any directory, inside a git checkout or not. No command writes a marker; the hook below does that. A bare `mission stop` reads the session's marker to find its run. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
+Each prints one line of JSON. A mission is identified by the tracker it reads, its scope and its id, so every command runs from the launch directory, or any directory whose config resolves the same tracker, inside a git checkout or not. No command writes a marker; the hook below does that. A bare `mission stop` reads the session's marker to find its run. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
 
 | Command | What it does |
 | --- | --- |
@@ -24,6 +24,8 @@ Each prints one line of JSON. A mission is identified by the tracker it reads, i
 | `mission stop [--session <id>]` | Removes only the run this session started, found through the session's marker; the session id comes from `--session`, then `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. It never removes another session's run. With no session id it removes nothing and prints `{"mission":"stopped","cleared":[],"reason":"no session id; …"}`; pass the scope and id to stop a specific mission. Same output otherwise. |
 
 `--base` takes a bare branch, which every repository branches from, or `owner/repo=branch` for one repository's own base; repeat it for more. At most one bare branch is allowed. A repository with no base of its own uses the bare branch, or its default branch when there is none. The stored run holds both, as `goAhead.baseBranch` and `goAhead.bases`.
+
+`orchestrate` passes one `--base owner/repo=branch` per repository when the mission spans several, and the bare branch when it has one.
 
 Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
 
