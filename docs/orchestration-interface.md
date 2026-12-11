@@ -14,9 +14,9 @@ The snapshot, policy and queue APIs below describe programmatic adapters that ow
 
 ## Caller context and optional SDK runtime evidence
 
-`RunContext` carries `runId`, `taskId`, `cwd`, `repositoryRoot`, `baseRef` and the originating `skill`. `CallerContext` adds the implementation `attempt`, starting at one. Use a unique run ID per execution. `repositoryRoot` identifies the active checkout, including a linked worktree; `cwd` must be an absolute path lexically inside it. `baseRef` is the caller's fixed comparison base (prefer a resolved commit). These fields identify a run; path validation does not resolve symlinks or establish filesystem access.
+`RunContext` carries `runId`, `taskId`, `cwd`, `repositoryRoot`, `baseRef` and the originating `skill`. `CallerContext` adds the implementation `attempt`, starting at one. Use a unique run ID per execution. `repositoryRoot` identifies the active checkout, including a linked worktree; `cwd` must be an absolute path lexically inside it. `baseRef` is the caller's fixed comparison base (prefer a resolved commit). A mission can span repositories, so each ticket's run carries its own repository's worktree as `repositoryRoot` and that repository's base as `baseRef`; the ticket subagent brief also names the ticket's `owner/repo` and the clone root it was cut from. These fields identify a run; path validation does not resolve symlinks or establish filesystem access.
 
-Carry the exact context through dispatch and outcome. Do not reset the attempt on sibling-skill invocation, substitute the main checkout, change the base, or reuse a report from another task. Host-native identifiers may be recorded separately by the adapter; they do not replace the shared dispatch identity.
+Carry the exact context through dispatch and outcome. Do not reset the attempt on sibling-skill invocation, substitute the main checkout (of any repository), change the base, or reuse a report from another task. Host-native identifiers may be recorded separately by the adapter; they do not replace the shared dispatch identity.
 
 When using `RegistryOrchestrationPolicy`, a programmatic adapter supplies a `RuntimeSnapshot` scoped to the exact context and selected agent:
 
