@@ -26,6 +26,11 @@ describe("review remediation doc", () => {
     expect(doc).toContain(sentence);
   });
 
+  it("derives the remediation commit type instead of hardcoding fix", () => {
+    expect(remediateReview).not.toContain("--type fix");
+    expect(remediateReview).toContain("flight-rules git commit --type <type> --scope <key>");
+  });
+
   it("names the thread commands and the caller-specific points", () => {
     expect(doc).toContain("flight-rules pr threads <number> --trusted-author");
     expect(doc).toContain("flight-rules pr thread-reply <thread-id> --body-file");
