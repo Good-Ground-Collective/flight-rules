@@ -373,9 +373,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         status: ticket.status,
         epicId: epic.id,
         blockedBy: ticket.blockedBy,
-        statusLabels: ticket.labels
-          .filter((label) => label.startsWith("status:"))
-          .map((label) => label.slice("status:".length)),
+        statusLabels: ticket.statusLabels ?? [],
       })),
     );
   }

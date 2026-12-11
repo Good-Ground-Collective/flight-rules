@@ -431,6 +431,36 @@ describe("GitHubTracker.getTicket", () => {
     expect(ticket.issueType).toBe("Bug");
     expect(ticket.attachments).toEqual([]);
   });
+
+  it("supplies the status: labels as statusLabels, even on a closed issue", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    // @ts-expect-error — accessing private field for test setup
+    const mockListComments = vi.mocked(tracker.octokit.rest.issues.listComments);
+    // @ts-expect-error — accessing private field for test setup
+    const mockRequest = vi.mocked(tracker.octokit.request);
+    mockGet.mockResolvedValueOnce({
+      data: {
+        number: 8,
+        state: "closed",
+        labels: [{ name: "ticket" }, { name: "status:in-review" }],
+        title: "T",
+        body: "Details",
+        updated_at: "2026-01-01T00:00:00Z",
+        assignee: null,
+        user: { login: "alice" },
+        type: { name: "Issue" },
+      },
+    } as never);
+    mockListComments.mockResolvedValueOnce({ data: [] } as never);
+    mockRequest.mockResolvedValue({ data: [] } as never);
+
+    const ticket = await tracker.getTicket("8");
+
+    expect(ticket.status).toBe("closed");
+    expect(ticket.statusLabels).toEqual(["in-review"]);
+  });
 });
 
 describe("GitHubTracker.createTicket", () => {

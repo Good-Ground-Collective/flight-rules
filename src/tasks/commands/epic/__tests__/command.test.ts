@@ -109,6 +109,15 @@ describe('epic command', () => {
     output.mockRestore()
   })
 
+  it('closes the epic through the tracker and prints its id for "close"', async () => {
+    const tracker = makeTracker()
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(tracker, ['close', '42'])
+    expect(tracker.closeEpic).toHaveBeenCalledWith('42')
+    expect(output).toHaveBeenCalledWith(JSON.stringify({ id: '42' }) + '\n')
+    output.mockRestore()
+  })
+
   it('splits --labels on comma', async () => {
     const tracker = makeTracker()
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)

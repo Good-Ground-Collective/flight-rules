@@ -218,6 +218,45 @@ describe("tracker read operations", () => {
     expect(tracker.getEpic).not.toHaveBeenCalled();
   });
 
+  describe("mission status close items", () => {
+    const status = async (tickets: Ticket[]) => {
+      const result = await makeRegistry(makeTracker([epic("E-1", tickets)])).invoke(
+        "mission-status",
+        { scope: "epic", id: "E-1" },
+      );
+      if (result.status !== "success") throw new Error("mission-status failed");
+      return result.data as { complete: boolean; next: Array<Record<string, unknown>> };
+    };
+    const closeItems = (data: { next: Array<Record<string, unknown>> }) =>
+      JSON.stringify(data).includes('"action":"close"');
+
+    it("reports an open epic whose tickets are all done as close/epic-complete and incomplete", async () => {
+      const data = await status([ticket("A", { status: "closed" })]);
+      const json = JSON.stringify(data);
+      expect(json).toContain('"action":"close"');
+      expect(json).toContain("epic-complete");
+      expect(data.complete).toBe(false);
+    });
+
+    it("reports a closed ticket carrying tracker-supplied status labels as close/closed-with-stale-status", async () => {
+      const data = await status([ticket("A", { status: "closed", statusLabels: ["in-review"] })]);
+      const json = JSON.stringify(data);
+      expect(json).toContain("closed-with-stale-status");
+      expect(json).toContain('"action":"close"');
+      expect(data.complete).toBe(false);
+    });
+
+    it("ignores a status: label on a done ticket whose tracker supplies no status labels (Jira)", async () => {
+      const data = await status([
+        ticket("A", { status: "Done", labels: ["status:blocked"] }),
+        ticket("B", { status: "Done" }),
+      ]);
+      expect(JSON.stringify(data)).not.toContain("closed-with-stale-status");
+      expect(closeItems(data)).toBe(true); // only the epic-complete close
+      expect(JSON.stringify(data)).toContain("epic-complete");
+    });
+  });
+
   it("aggregates initiative cycles, cross-epic warnings, and missing pull requests", async () => {
     const tracker = makeTracker([
       epic("E-1", [

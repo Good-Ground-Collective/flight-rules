@@ -56,6 +56,12 @@ export const TicketSchema = z.object({
   size: z.literal("ticket"),
   status: z.string(),
   labels: z.array(z.string()),
+  /**
+   * Status values the tracker encodes as labels on the ticket (GitHub's
+   * `status:<value>` labels). Absent for trackers whose status lives in a
+   * workflow field, so labels there never read as a leftover status.
+   */
+  statusLabels: z.array(z.string()).optional(),
   title: z.string(),
   body: z.string(),
   comments: z.array(CommentSchema),

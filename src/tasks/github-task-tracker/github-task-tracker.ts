@@ -1085,6 +1085,9 @@ export class GitHubTaskTracker implements TaskTracker {
       size: "ticket",
       status: this.ticketStatus(issue.state, labels),
       labels,
+      statusLabels: labels
+        .filter((name) => name.startsWith("status:"))
+        .map((name) => name.slice("status:".length)),
       title: issue.title,
       body: issue.body ?? "",
       comments: comments.map((c) => this.mapComment(c)),
