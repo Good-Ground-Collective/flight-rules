@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GitHubTaskTracker } from "../github-task-tracker.js";
 import { BodyMetadataService } from "../../body-metadata/body-metadata.js";
 import { UnsupportedTrackerOperationError } from "../../task-tracker/unsupported-tracker-operation-error.js";
+import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../operations/operation-registry.js";
+import { DefaultTrackerReadOperations } from "../../../operations/tracker-read-operations.js";
 import type { TaskTrackerPartialWriteError } from "../../task-tracker/task-tracker.js";
 
 vi.mock("@octokit/rest", () => ({
@@ -194,14 +196,114 @@ describe("GitHubTracker.getEpicProgress", () => {
     const tracker = makeTracker();
     const { gql } = clients(tracker);
     const body = new BodyMetadataService().splice("Details", {
-      crossEpicBlockers: { "900": "needs the shared schema" },
-    } as never);
+      crossEpicReasons: { "900": "needs the shared schema" },
+    });
     gql.mockResolvedValue(epicPage([{ ...node(5, "OPEN", ["ticket"], [900]), body }]) as never);
 
     const epic = await tracker.getEpicProgress("887");
 
-    expect(epic.childIssues[0]?.metadata).toEqual(new BodyMetadataService().parse(body));
+    expect(epic.childIssues[0]?.metadata.crossEpicReasons).toEqual({ "900": "needs the shared schema" });
     expect(epic.childIssues[0]?.blockedBy).toEqual(["900"]);
+  });
+
+  it.each([
+    ["a closed issue", "CLOSED", ["ticket"]],
+    ["an open issue labelled status:closed", "OPEN", ["ticket", "status:closed"]],
+  ])("reads no blockers of %s, even when it has an external blocker and a further blocker page", async (_name, state, labels) => {
+    const tracker = makeTracker();
+    const { gql, request } = clients(tracker);
+    const crowded = {
+      ...node(7, state, labels, [800]),
+      blockedBy: {
+        pageInfo: { hasNextPage: true, endCursor: "b-1" },
+        nodes: [{ number: 800 }],
+      },
+    };
+    gql.mockResolvedValue(epicPage([crowded]) as never);
+
+    const epic = await tracker.getEpicProgress("887");
+
+    expect(gql).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
+    expect(epic.childIssues[0]?.blockedBy).toEqual([]);
+  });
+
+  describe("mission status through the tracker", () => {
+    const missionStatus = async (tracker: GitHubTaskTracker) => {
+      const registry = new MapOperationRegistry({
+        operations: new DefaultTrackerReadOperations({ getTracker: () => tracker }).operations(),
+        policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] }),
+      });
+      return registry.invoke("mission-status", { scope: "epic", id: "887" });
+    };
+
+    it.each([
+      ["a closed issue", "CLOSED", ["ticket"]],
+      ["an open issue labelled status:closed", "OPEN", ["ticket", "status:closed"]],
+    ])("looks up no cross-epic edge for %s with an external blocker", async (_name, state, labels) => {
+      const tracker = makeTracker();
+      const { gql, request } = clients(tracker);
+      const crowded = {
+        ...node(7, state, labels, [800]),
+        blockedBy: {
+          pageInfo: { hasNextPage: true, endCursor: "b-1" },
+          nodes: [{ number: 800 }],
+        },
+      };
+      gql.mockResolvedValue(epicPage([crowded]) as never);
+
+      const result = await missionStatus(tracker);
+
+      expect(result.status).toBe("success");
+      expect(gql).toHaveBeenCalledTimes(1);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it("reports waves, a cycle and a recorded cross-epic reason from a GraphQL epic read", async () => {
+      const tracker = makeTracker();
+      const { gql, request, get } = clients(tracker);
+      const reasoned = new BodyMetadataService().splice("Details", {
+        crossEpicReasons: { "900": "needs the shared schema" },
+      });
+      gql.mockResolvedValue(
+        epicPage([
+          node(1, "CLOSED", ["ticket"], [800]),
+          { ...node(2, "OPEN", ["ticket"], [900]), body: reasoned },
+          node(3, "OPEN", ["ticket"], [4]),
+          node(4, "OPEN", ["ticket"], [3]),
+        ]) as never,
+      );
+      request.mockResolvedValue({ data: { number: 700 } } as never);
+      get.mockResolvedValue({ data: { number: 900, state: "open", labels: [], title: "Blocker", body: "" } } as never);
+
+      const result = await missionStatus(tracker);
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") return;
+      const data = result.data as {
+        cycles: unknown;
+        crossEpicEdges: unknown;
+        blocked: Array<{ ticket: { id: string }; wave: number }>;
+        done: Array<{ ticket: { id: string } }>;
+      };
+      expect(data.crossEpicEdges).toEqual([
+        {
+          ticket: "2",
+          ticketEpic: "887",
+          blockedBy: "900",
+          blockerEpic: "700",
+          justification: "needs the shared schema",
+        },
+      ]);
+      expect(data.cycles).toEqual([["3", "4"]]);
+      expect(data.blocked.map((item) => [item.ticket.id, item.wave])).toEqual([
+        ["2", 0],
+        ["3", 1],
+        ["4", 1],
+      ]);
+      expect(data.done.map((item) => item.ticket.id)).toEqual(["1"]);
+      expect(request).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("follows the pages of an epic with more than 100 tickets", async () => {

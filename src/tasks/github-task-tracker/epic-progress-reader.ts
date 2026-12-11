@@ -1,5 +1,6 @@
 import type { graphql } from "@octokit/graphql";
 import { z } from "zod";
+import { BlockerPageResponseSchema, EpicPageSchema, type BlockerPageSchema } from "./epic-progress-reader.schema.js";
 
 export type GraphqlClient = ReturnType<typeof graphql.defaults>;
 
@@ -7,58 +8,18 @@ const ReaderPropsSchema = z.object({
   gql: z.custom<GraphqlClient>((value) => typeof value === "function"),
   owner: z.string(),
   repo: z.string(),
+  /** Finished tickets are reported without blockers, so their blocker pages are never read. */
+  isDone: z.custom<(issue: DoneCandidate) => boolean>((value) => typeof value === "function"),
 });
+
+/** What decides whether a ticket is finished: its issue state and label names. */
+export interface DoneCandidate {
+  state: string;
+  labels: string[];
+}
 
 const subIssuePageSize = 100;
 const blockerPageSize = 50;
-
-const PageInfoSchema = z.object({
-  hasNextPage: z.boolean(),
-  endCursor: z.string().nullable(),
-});
-
-const BlockerPageSchema = z.object({
-  pageInfo: PageInfoSchema,
-  nodes: z.array(z.object({ number: z.number() }).nullable()),
-});
-
-const SubIssueNodeSchema = z
-  .object({
-    number: z.number(),
-    title: z.string(),
-    state: z.string(),
-    body: z.string().nullable(),
-    updatedAt: z.string(),
-    labels: z.object({ nodes: z.array(z.object({ name: z.string() }).nullable()) }),
-    blockedBy: BlockerPageSchema,
-  })
-  .transform((node) => ({
-    issue: {
-      number: node.number,
-      title: node.title,
-      state: node.state.toLowerCase(),
-      body: node.body,
-      labels: node.labels.nodes.flatMap((label) => (label === null ? [] : [{ name: label.name }])),
-      updated_at: node.updatedAt,
-    },
-    blockers: node.blockedBy,
-  }));
-
-const EpicPageSchema = z.object({
-  repository: z.object({
-    issue: z.object({
-      title: z.string(),
-      subIssues: z.object({
-        pageInfo: PageInfoSchema,
-        nodes: z.array(SubIssueNodeSchema.nullable()),
-      }),
-    }),
-  }),
-});
-
-const BlockerPageResponseSchema = z.object({
-  repository: z.object({ issue: z.object({ blockedBy: BlockerPageSchema }) }),
-});
 
 const epicQuery = `
   query ($owner: String!, $name: String!, $number: Int!, $after: String) {
@@ -109,7 +70,7 @@ export interface EpicProgressTicket {
     state: string;
     body: string;
     labels: Array<{ name: string }>;
-    updated_at: string;
+    updatedAt: string;
   };
   blockedBy: string[];
 }
@@ -125,19 +86,22 @@ export interface EpicProgressReader {
 
 /**
  * Reads an epic's title, every ticket under it and what blocks each ticket
- * with one GraphQL request per 100 tickets. A ticket with more blockers than
- * one page holds costs one further request per extra page.
+ * with one GraphQL request per 100 tickets. A finished ticket has no blockers.
+ * An unfinished ticket with more blockers than one page holds costs one
+ * further request per extra page.
  */
 export class GraphqlEpicProgressReader implements EpicProgressReader {
   private readonly gql: GraphqlClient;
   private readonly owner: string;
   private readonly repo: string;
+  private readonly isDone: (issue: DoneCandidate) => boolean;
 
   constructor(props: z.input<typeof ReaderPropsSchema>) {
     const valid = ReaderPropsSchema.parse(props);
     this.gql = valid.gql;
     this.owner = valid.owner;
     this.repo = valid.repo;
+    this.isDone = valid.isDone;
   }
 
   async read(issueNumber: number): Promise<EpicProgressSnapshot> {
@@ -155,7 +119,8 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
 
       for (const node of issue.subIssues.nodes) {
         if (node === null) continue;
-        const blockedBy = await this.allBlockers(node.issue.number, node.blockers);
+        const done = this.isDone({ state: node.issue.state, labels: node.issue.labels.map((label) => label.name) });
+        const blockedBy = done ? [] : await this.allBlockers(node.issue.number, node.blockers);
         tickets.push({
           issue: { ...node.issue, body: node.issue.body ?? "" },
           blockedBy,

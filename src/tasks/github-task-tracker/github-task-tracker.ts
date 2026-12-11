@@ -4,6 +4,7 @@ import { BodyMetadataService } from "../body-metadata/body-metadata.js";
 import { z } from "zod";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
+import { TicketStatusClassifier } from "../ticket-status/ticket-status-classifier.js";
 import { GraphqlEpicProgressReader, type EpicProgressReader } from "./epic-progress-reader.js";
 import type {
   Attachment,
@@ -104,7 +105,12 @@ export class GitHubTaskTracker implements TaskTracker {
     this.gql = graphql.defaults({ headers: { authorization: `token ${config.token}` } });
     this.owner = config.owner;
     this.repo = config.repo;
-    this.epicProgress = new GraphqlEpicProgressReader({ gql: this.gql, owner: this.owner, repo: this.repo });
+    this.epicProgress = new GraphqlEpicProgressReader({
+      gql: this.gql,
+      owner: this.owner,
+      repo: this.repo,
+      isDone: (issue) => new TicketStatusClassifier().isDone(this.ticketStatus(issue.state, issue.labels)),
+    });
   }
 
   async createEpic(input: CreateEpicInput): Promise<Epic> {
@@ -298,7 +304,13 @@ export class GitHubTaskTracker implements TaskTracker {
     const snapshot = await this.epicProgress.read(parseInt(id, 10));
 
     const childIssues = snapshot.tickets.map(({ issue, blockedBy }) =>
-      this.mapTicket(issue, [], blockedBy, [], this.bodyMetadata.parse(issue.body)),
+      this.mapTicket(
+        { ...issue, updated_at: issue.updatedAt },
+        [],
+        blockedBy,
+        [],
+        this.bodyMetadata.parse(issue.body),
+      ),
     );
 
     return { id, title: snapshot.title, childIssues };
@@ -1034,6 +1046,11 @@ export class GitHubTaskTracker implements TaskTracker {
     };
   }
 
+  private ticketStatus(state: string, labels: string[]): string {
+    const statusLabel = labels.find((name) => name.startsWith("status:"));
+    return state === "closed" || statusLabel === undefined ? state : statusLabel.slice("status:".length);
+  }
+
   private mapTicket(
     issue: OctokitTicketIssueData,
     comments: OctokitCommentData[],
@@ -1042,14 +1059,10 @@ export class GitHubTaskTracker implements TaskTracker {
     metadata: EntityMetadata = {},
   ): Ticket {
     const labels = issue.labels.map((l) => this.labelName(l)).filter(Boolean);
-    const statusLabel = labels.find((name) => name.startsWith("status:"));
     return {
       id: String(issue.number),
       size: "ticket",
-      status:
-        issue.state === "closed" || statusLabel === undefined
-          ? issue.state
-          : statusLabel.slice("status:".length),
+      status: this.ticketStatus(issue.state, labels),
       labels,
       title: issue.title,
       body: issue.body ?? "",
