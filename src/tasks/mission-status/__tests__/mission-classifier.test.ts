@@ -156,6 +156,42 @@ describe('MissionClassifier closes', () => {
     expect(status.done[0]?.action).toBe('none')
     expect(status.complete).toBe(true)
   })
+
+  const closeSettled = (id: string, headSha: string | null = null) => [{ ticket: id, action: 'close' as const, headSha, reason: 'close given up', settledAt: '2026-12-07T11:00:00Z' }]
+  const storedRun = (subset: string[] | null, settled: MissionRun['settled']): MissionRun => ({
+    v: 1,
+    repositoryRoot: '/repo',
+    scope: 'epic',
+    id: 'E1',
+    goAhead: { givenAt: '2026-12-10T00:00:00Z', trustedLogins: [], baseBranch: null, subset },
+    settled,
+  })
+
+  it('does not hold complete false for a close outside the subset', () => {
+    const status = run([staleLabelled('1', ['in-review']), ticket('2', 'closed')], [], { run: storedRun(['2'], []) })
+    const item = status.inFlight.find((i) => i.ticket.id === '1')
+    expect(item).toMatchObject({ action: 'close', excludedBy: 'subset' })
+    expect(status.complete).toBe(true)
+  })
+
+  it('does not hold complete false for a settled close', () => {
+    const status = run([staleLabelled('1', ['in-review'])], [], { run: storedRun(null, closeSettled('1')) })
+    expect(status.inFlight[0]).toMatchObject({ action: 'close', excludedBy: 'settled' })
+    expect(status.complete).toBe(true)
+  })
+
+  it('does not hold complete false for a merged-but-open ticket whose close is settled', () => {
+    const status = run([ticket('1')], [['1']], { prs: [pr('1', 5, 'merged')], run: storedRun(null, closeSettled('1', 'a'.repeat(40))) })
+    expect(status.inFlight[0]).toMatchObject({ action: 'close', excludedBy: 'settled' })
+    expect(status.inFlight[0]?.ticket.status).not.toBe('done')
+    expect(status.complete).toBe(true)
+  })
+
+  it('keeps complete false for an included close', () => {
+    const status = run([staleLabelled('1', ['in-review'])], [], { run: storedRun(null, []) })
+    expect(status.inFlight[0]).toMatchObject({ action: 'close', excludedBy: null })
+    expect(status.complete).toBe(false)
+  })
 })
 
 describe('MissionClassifier shape', () => {

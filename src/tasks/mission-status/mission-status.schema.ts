@@ -131,7 +131,7 @@ export const MissionStatusSchema = z.object({
   v: z.literal(1),
   scope: z.object({ kind: z.enum(['epic', 'initiative']), id: TicketIdSchema, title: z.string().min(1).max(500) }),
   epicInFlight: TicketIdSchema.nullable().describe('Null when no epic has open tickets.'),
-  complete: z.boolean().describe('True only when every ticket is done and no close is pending, whether for an open epic or a stale status label.'),
+  complete: z.boolean().describe('True only when every ticket is done and no close is pending, whether for an open epic or a stale status label. A close the mission was told to leave out (subset) or gave up on (settled) does not keep it false.'),
   next: z
     .array(z.enum(missionAgentActions))
     .describe('The sorted set of `start`, `merge`, `remediate` and `close` present, leaving out settled items and tickets outside the subset.'),

@@ -177,7 +177,7 @@ export class MissionClassifier {
       v: 1,
       scope: { kind: input.scope.kind, id: input.scope.id, title: this.fit(input.scope.title, 500, input.scope.id) },
       epicInFlight,
-      complete: items.every((item) => item.ticket.status === 'done' && item.action !== 'close'),
+      complete: items.every((item) => (item.action === 'close' ? item.excludedBy !== null : item.ticket.status === 'done')),
       next,
       counts: {
         startable: grouped.startable.length,

@@ -51,7 +51,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `v` | Always `1`. |
 | `scope` | `kind` is `epic` or `initiative`; `id` and `title` are as the tracker reports them. |
 | `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. With a subset, a started ticket counts wherever it is, but only an open subset ticket opens a new epic. |
-| `complete` | True only when every ticket is done and no `close` item is pending: neither an open epic whose tickets are all done nor a closed ticket with a leftover status label. |
+| `complete` | True only when every ticket is done and no `close` item is pending: neither an open epic whose tickets are all done nor a closed ticket with a leftover status label. A `close` item whose `excludedBy` is `subset` or `settled` is not pending, whatever its ticket's status. |
 | `next` | The sorted set of agent actions (`close`, `merge`, `remediate`, `start`) present in any item whose `excludedBy` is `null`. It names actions only; pick the tickets from the buckets. |
 | `counts` | The number of items listed in each bucket. |
 | `startable`, `inFlight`, `mergeable`, `awaitingHuman`, `blocked`, `done` | Buckets of items; every ticket is in exactly one. |
