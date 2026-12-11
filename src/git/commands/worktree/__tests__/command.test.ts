@@ -151,6 +151,34 @@ describe("flight-rules worktree against real repos", () => {
       expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
     });
 
+    it("records the repository when the worktree already exists", async () => {
+      const { runs, markers, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      markers.write({ v: 1, harness: "claude-code", sessionId: "sess-1", scope: "epic", id: "7", trackerIdentity: tracker, startedAt: "2026-12-10T00:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+      await add();
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toBeUndefined();
+
+      await invoke("T-1");
+
+      const expected = [{ repository: "acme/widgets", mainCheckout: main }];
+      expect(lastLine()["worktree"]).toBe("existing");
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual(expected);
+      expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
+    });
+
+    it("warns that the repository was not recorded when its origin cannot be read, and still adds the worktree", async () => {
+      const { runs, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      git(main, "config", "--unset-all", `url.${join(root, "origin.git")}.insteadOf`);
+      git(main, "config", "remote.origin.url", join(root, "origin.git"));
+
+      await invoke("T-1");
+
+      expect(stderr).toContain(`warning: ${main} was not recorded on the mission: its origin remote is missing or not a recognised repository URL\n`);
+      expect(lastLine()["worktree"]).toBe("added");
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toBeUndefined();
+    });
+
     it("leaves a mission without a run or a marker alone and still adds the worktree", async () => {
       const { runs, markers, invoke } = recording(main, {});
       await invoke("T-1");

@@ -158,6 +158,8 @@ export function createWorktreeCommand(
 
       const existing = registry.find(ticket);
       if (existing !== undefined && existsSync(existing.path)) {
+        const existingMission = parseMission(opts.mission);
+        if (existingMission !== undefined) await recorder.record(existingMission, main);
         const advanced = await startTicket(ticket, opts.advance);
         process.stdout.write(JSON.stringify({ worktree: "existing", ...describe(existing), ...advanced }) + "\n");
         return;

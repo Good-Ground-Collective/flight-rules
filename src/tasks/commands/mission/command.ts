@@ -16,12 +16,13 @@ import { RegistryCommandOperationClient } from "../../../operations/command-oper
 import { DefaultTrackerReadOperations } from "../../../operations/tracker-read-operations.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
-import { MissionIdSchema, MissionScopeSchema, type MissionRepository, type MissionScope } from "../../../hooks/mission-marker/mission-marker.schema.js";
+import { MissionIdSchema, MissionScopeSchema, type MissionScope } from "../../../hooks/mission-marker/mission-marker.schema.js";
 import { MissionMarkerStore } from "../../../hooks/mission-marker/mission-marker-store.js";
 import { EnvHostSession, type HostSession } from "../../../session-mailbox/host-session/host-session.js";
 import type { SubagentHarness } from "../../../hooks/subagent-status/subagent-status.js";
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
+import { MissionSweepTargets, type MissionSweepTarget } from "../../mission-run/mission-sweep-targets.js";
 import { MissionRunError } from "../../mission-run/mission-run-error.js";
 import { LaunchTrackerIdentity } from "../../../hooks/mission-marker/launch-tracker-identity.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
@@ -69,11 +70,6 @@ const LoginSchema = z.string().regex(/^\S{1,100}$/);
 const TicketIdSchema = z.string().regex(/^\S{1,64}$/);
 
 const BaseSpecSchema = z.string().regex(/^[^/\s=]+\/[^/\s=]+=\S{1,256}$/);
-
-interface SweepTarget {
-  mainCheckout: string;
-  repository?: string;
-}
 
 interface StartOptions {
   trust: string[];
@@ -193,23 +189,14 @@ export function createMissionCommand(
       return { sweepError: error instanceof Error ? error.message : String(error) };
     }
   };
-  const sweepTargets = (repositoryRoot: string | undefined, ...recorded: (MissionRepository[] | undefined)[]): SweepTarget[] => {
-    const targets: SweepTarget[] = [];
-    const add = (mainCheckout: string, repository?: string): void => {
-      if (!targets.some((target) => target.mainCheckout === mainCheckout)) targets.push({ mainCheckout, ...(repository === undefined ? {} : { repository }) });
-    };
-    for (const entry of recorded.flatMap((entries) => entries ?? [])) add(entry.mainCheckout, entry.repository);
-    if (repositoryRoot !== undefined) add(repositoryRoot);
-    return targets;
-  };
-  const sweepWorktrees = async (key: MissionRunKey, targets: SweepTarget[], holder: LeaseHolder): Promise<Record<string, unknown>> => {
+  const sweepWorktrees = async (key: MissionRunKey, targets: MissionSweepTarget[], holder: LeaseHolder): Promise<Record<string, unknown>> => {
     if (targets.length === 0) return {};
     const [only] = targets;
     if (targets.length === 1 && only !== undefined) return sweepRepository(key, only.mainCheckout, holder);
 
     const sweeps: Record<string, unknown>[] = [];
     for (const target of targets) {
-      sweeps.push({ repository: target.repository ?? target.mainCheckout, mainCheckout: target.mainCheckout, ...(await sweepRepository(key, target.mainCheckout, holder)) });
+      sweeps.push({ mainCheckout: target.mainCheckout, ...(target.repository === undefined ? {} : { repository: target.repository }), ...(await sweepRepository(key, target.mainCheckout, holder)) });
     }
     return { sweeps };
   };
@@ -264,9 +251,11 @@ export function createMissionCommand(
         return;
       }
 
+      const previous = local.runs.readIfUnambiguous(key, launchRepository());
       const run: MissionRun = {
         v: 2,
         ...key,
+        ...(previous?.repositories === undefined ? {} : { repositories: previous.repositories }),
         goAhead: {
           givenAt: timestamp(),
           trustedLogins: parseList(opts.trust, LoginSchema, missionTrustedLoginLimit, "--trust login"),
@@ -332,7 +321,7 @@ export function createMissionCommand(
         const cleared = run === undefined ? [] : [{ scope, id: key.id }];
         local.runs.remove(key, repositoryRoot);
         releaseScopeLease(key, holder);
-        process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...(await sweepWorktrees(key, sweepTargets(repositoryRoot, run?.repositories), holder)) }) + "\n");
+        process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...(await sweepWorktrees(key, MissionSweepTargets.of(repositoryRoot, run?.repositories), holder)) }) + "\n");
         return;
       }
 
@@ -350,10 +339,10 @@ export function createMissionCommand(
         const markerTracker = markerDirectory === undefined ? undefined : local.directoryTrackerIdentity(markerDirectory);
         const key = { trackerIdentity: marker.trackerIdentity ?? markerTracker ?? local.trackerIdentity(), scope: marker.scope, id: marker.id };
         const repositoryRoot = marker.repositoryRoot ?? launchRepository();
-        const run = local.runs.read(key, repositoryRoot);
+        const run = local.runs.readIfUnambiguous(key, repositoryRoot);
         local.runs.remove(key, repositoryRoot);
         releaseScopeLease(key, holder);
-        sweep = await sweepWorktrees(key, sweepTargets(repositoryRoot, marker.repositories, run?.repositories), holder);
+        sweep = await sweepWorktrees(key, MissionSweepTargets.of(repositoryRoot, marker.repositories, run?.repositories), holder);
       }
       const cleared = marker === undefined ? [] : [{ scope: marker.scope, id: marker.id }];
       process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");

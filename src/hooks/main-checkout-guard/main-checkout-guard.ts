@@ -46,9 +46,9 @@ const branchRewriteFlag = /^(--(move|delete)|-[A-Za-z]*[mMdD][A-Za-z]*)$/;
  * subagent's `git checkout`, `commit`, `merge` and the like, or the
  * matching `flight-rules git` verb, is denied there and pointed at the
  * ticket's worktree. Every main checkout the mission recorded is guarded, not
- * only the one it started in. The orchestrating session, sessions with no mission,
- * and read-only git are never restricted. Directory tracking follows `cd`,
- * `pushd` and `git -C`; anything it cannot resolve is allowed. It is a
+ * only the one it started in. The orchestrating session, sessions with no
+ * mission, and read-only git are never restricted. Directory tracking follows
+ * `cd`, `pushd` and `git -C`; anything it cannot resolve is allowed. It is a
  * guardrail, not a security boundary.
  */
 export class MainCheckoutGuard {

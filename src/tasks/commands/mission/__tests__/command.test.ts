@@ -553,7 +553,7 @@ describe("createMissionCommand", () => {
     });
 
     it("sweeps every recorded repository and reports an error per repository without stopping at the first", async () => {
-      const { run, runs, repository } = setup();
+      const { run, runs } = setup();
       const second = temporary("flight-rules-mission-second-");
       execFileSync("git", ["init", "-q", "-b", "main", second]);
       const missing = join(temporary("flight-rules-mission-gone-"), "gone");
@@ -581,10 +581,63 @@ describe("createMissionCommand", () => {
       const stopped = await run(["stop", "epic", "352"]);
 
       const sweeps = stopped["sweeps"] as Record<string, unknown>[];
-      expect(sweeps.map((entry) => entry["repository"])).toEqual(["acme/gone", "acme/second", repository]);
+      expect(sweeps.map((entry) => entry["repository"])).toEqual(["acme/gone", "acme/second", undefined]);
+      expect(sweeps[2]).not.toHaveProperty("repository");
+      expect(sweeps[2]).toHaveProperty("mainCheckout");
       expect(sweeps[0]).toHaveProperty("sweepError");
       expect(sweeps[1]?.["sweep"]).toEqual({ removed: [{ ticket: "T-2", path, branch: "feat/T-2-x" }], parked: [], kept: [], skipped: [] });
       expect(existsSync(path)).toBe(false);
+    });
+
+    it("sweeps the launch root and the checkouts on the marker and the run, each once, when stopping without arguments", async () => {
+      const { run, runs, markers, markSession, repository } = setup();
+      const second = temporary("flight-rules-mission-second-");
+      const third = temporary("flight-rules-mission-third-");
+      for (const directory of [second, third]) execFileSync("git", ["init", "-q", "-b", "main", directory]);
+      const git = (cwd: string, ...args: string[]): string =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
+      const origin = temporary("flight-rules-mission-origin-");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+      git(second, "commit", "-q", "--allow-empty", "-m", "root");
+      git(second, "remote", "add", "origin", origin);
+      git(second, "push", "-q", "origin", "main");
+      const path = join(second, ".claude", "worktrees", "T-2");
+      await new NodeGitExecutor({ cwd: second }).worktreeAdd(path, "feat/T-2-x", "origin/main");
+      new GitDirWorktreeRegistry({ cwd: second }).record({ ticket: "T-2", path, branch: "feat/T-2-x", base: "main", createdAt: "2026-12-01T00:00:00.000Z", missionScope: "epic", missionId: "352" });
+      await run(["start", "epic", "352"]);
+      const started = runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" });
+      if (started === undefined) throw new Error("run missing");
+      runs.write({
+        ...started,
+        repositories: [
+          { repository: "acme/second", mainCheckout: second },
+          { repository: "acme/third", mainCheckout: third },
+        ],
+      });
+      markSession("session-1", "epic", "352");
+      const marker = markers.read("claude-code", "session-1");
+      if (marker === undefined) throw new Error("marker missing");
+      markers.write({ ...marker, repositories: [{ repository: "acme/second", mainCheckout: second }] });
+
+      const stopped = await run(["stop"]);
+
+      const sweeps = stopped["sweeps"] as Record<string, unknown>[];
+      expect(sweeps.map((entry) => entry["mainCheckout"])).toEqual([second, third, new GitRepositoryRootFinder().findMain(repository)]);
+      expect(sweeps[0]?.["sweep"]).toEqual({ removed: [{ ticket: "T-2", path, branch: "feat/T-2-x" }], parked: [], kept: [], skipped: [] });
+      expect(existsSync(path)).toBe(false);
+    });
+
+    it("keeps the repositories recorded on the run when a new go-ahead replaces it", async () => {
+      const { run, runs } = setup();
+      await run(["start", "epic", "352"]);
+      const started = runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" });
+      if (started === undefined) throw new Error("run missing");
+      const repositories = [{ repository: "acme/second", mainCheckout: "/somewhere/second" }];
+      runs.write({ ...started, repositories });
+
+      await run(["start", "epic", "352", "--base", "release"]);
+
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toMatchObject({ repositories, goAhead: { baseBranch: "release" } });
     });
 
     it("refuses start and resume without a session id, taking no lease and writing no run", async () => {
@@ -676,6 +729,20 @@ describe("createMissionCommand", () => {
       await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(new RegExp(`${repository}|${other}`));
       await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(MissionRunError);
     });
+  });
+
+  it("still clears the run and the marker's mission when no-argument stop meets two earlier runs for the scope", async () => {
+    const { run, runs, markers, world } = setup();
+    const digest = (parts: string[]): string => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+    mkdirSync(runs.folder(), { recursive: true });
+    const goAhead = { givenAt: "2026-12-07T09:00:00Z", trustedLogins: [], baseBranch: "main", subset: null };
+    for (const root of ["/legacy-a", "/legacy-b"]) {
+      writeFileSync(join(runs.folder(), `${digest([root, "epic", "352"])}.json`), JSON.stringify({ v: 1, repositoryRoot: root, scope: "epic", id: "352", goAhead, settled: [] }));
+    }
+    world.cwd = temporary("flight-rules-mission-nogit-");
+    markers.write({ v: 1, harness: "claude-code", sessionId: "session-1", scope: "epic", id: "352", launchDir: world.cwd, trackerIdentity: tracker, startedAt: "2026-12-07T10:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+
+    expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
   });
 
   describe("mission lease", () => {

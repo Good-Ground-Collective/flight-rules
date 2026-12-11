@@ -131,7 +131,7 @@ export class MissionMarkerHook {
     });
   }
 
-  /** The repositories already recorded for this scope and id, from the stored run or else the session's existing marker. */
+  /** The repositories already recorded for this scope and id: the stored run's, then the session's existing marker's, each once. */
   private recordedRepositories(
     harness: SubagentHarness,
     sessionId: string,
@@ -139,10 +139,14 @@ export class MissionMarkerHook {
     trackerIdentity: string | undefined,
     repositoryRoot: string | undefined,
   ): MissionRepository[] {
-    const run = trackerIdentity === undefined ? undefined : this.runs.read({ trackerIdentity, scope: command.scope, id: command.id }, repositoryRoot);
-    if (run?.repositories !== undefined && run.repositories.length > 0) return run.repositories;
+    const run = trackerIdentity === undefined ? undefined : this.runs.readIfUnambiguous({ trackerIdentity, scope: command.scope, id: command.id }, repositoryRoot);
     const marker = this.store.read(harness, sessionId);
-    return marker !== undefined && marker.scope === command.scope && marker.id === command.id ? (marker.repositories ?? []) : [];
+    const sameMission = marker !== undefined && marker.scope === command.scope && marker.id === command.id;
+    const merged: MissionRepository[] = [];
+    for (const entry of [...(run?.repositories ?? []), ...(sameMission ? (marker.repositories ?? []) : [])]) {
+      if (!merged.some((known) => known.repository === entry.repository && known.mainCheckout === entry.mainCheckout)) merged.push(entry);
+    }
+    return merged;
   }
 
   private applyStop(

@@ -3,13 +3,14 @@ import { z } from "zod";
 import type { MissionItem, MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import { MissionNextItemSelector } from "../../tasks/mission-status/mission-next-items.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
+import { MissionSweepTargets } from "../../tasks/mission-run/mission-sweep-targets.js";
 import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
 import { LaunchTrackerIdentity } from "../mission-marker/launch-tracker-identity.js";
 import { DetachedWorktreeSweepStarter } from "./detached-worktree-sweep-starter.js";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
-import type { MissionMarker, MissionRepository, MissionScope } from "../mission-marker/mission-marker.schema.js";
+import type { MissionMarker, MissionScope } from "../mission-marker/mission-marker.schema.js";
 
 const StopPayloadSchema = z.looseObject({
   session_id: z.string().min(1),
@@ -112,7 +113,8 @@ export class MissionStopHook {
     const status = await this.statusWithinDeadline(marker, launchDir);
     if (status.complete) {
       const trackerIdentity = marker.trackerIdentity ?? this.trackerIdentity(launchDir);
-      const recorded = trackerIdentity === undefined ? undefined : this.runs.read({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.repositories;
+      const runRepositories =
+        trackerIdentity === undefined ? undefined : this.runs.readIfUnambiguous({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.repositories;
       if (trackerIdentity !== undefined) {
         this.runs.remove(
           { trackerIdentity, scope: marker.scope, id: marker.id },
@@ -125,7 +127,7 @@ export class MissionStopHook {
         );
       }
       this.markers.remove(harness, sessionId);
-      for (const root of this.sweepRoots(marker, recorded)) this.startSweep(marker.scope, marker.id, root);
+      for (const target of MissionSweepTargets.of(marker.repositoryRoot, marker.repositories, runRepositories)) this.startSweep(marker.scope, marker.id, target.mainCheckout);
       return undefined;
     }
 
@@ -144,11 +146,6 @@ export class MissionStopHook {
 
     this.markers.update(harness, sessionId, { consecutiveBlocks: blocks + 1, lastFingerprint: fingerprint });
     return { decision: "block", reason: this.reason(marker, items) };
-  }
-
-  private sweepRoots(marker: MissionMarker, recorded: MissionRepository[] | undefined): string[] {
-    const roots = [marker.repositoryRoot, ...(marker.repositories ?? []).map((entry) => entry.mainCheckout), ...(recorded ?? []).map((entry) => entry.mainCheckout)];
-    return [...new Set(roots.filter((root): root is string => root !== undefined))];
   }
 
   private resetGuard(harness: SubagentHarness, marker: MissionMarker): void {

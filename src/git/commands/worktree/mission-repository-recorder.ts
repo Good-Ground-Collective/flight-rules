@@ -13,7 +13,7 @@ const MissionRepositoryRecorderPropsSchema = z.object({
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   session: z.custom<HostSession>((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
-  env: z.record(z.string(), z.string().optional()).default(() => process.env),
+  env: z.record(z.string(), z.string().optional()),
   trackerIdentity: z
     .custom<() => string | undefined>((value) => typeof value === "function")
     .describe("The tracker the mission is keyed by; when it cannot be resolved the run is left alone"),
@@ -25,7 +25,8 @@ export type MissionRepositoryRecorderProps = z.input<typeof MissionRepositoryRec
  * `origin` remote, to the mission's stored run and to the calling session's
  * marker, once per repository. A repository without a usable origin is not
  * recorded, and the run or marker the mission does not have is left absent.
- * It never throws, so recording never fails a worktree that already exists.
+ * It never throws, writing a one-line warning to stderr when it cannot record,
+ * so recording never fails a worktree that already exists.
  */
 export class MissionRepositoryRecorder {
   private readonly runs: MissionRunStore;
@@ -46,12 +47,19 @@ export class MissionRepositoryRecorder {
   async record(mission: { scope: MissionScope; id: string }, mainCheckout: string): Promise<void> {
     try {
       const repository = await this.repositoryOf(mainCheckout);
-      if (repository === undefined) return;
+      if (repository === undefined) {
+        this.warn(mainCheckout, "its origin remote is missing or not a recognised repository URL");
+        return;
+      }
       this.recordOnRun(mission, { repository, mainCheckout });
       this.recordOnMarker(mission, { repository, mainCheckout });
-    } catch {
-      return;
+    } catch (error) {
+      this.warn(mainCheckout, error instanceof Error ? error.message : String(error));
     }
+  }
+
+  private warn(mainCheckout: string, reason: string): void {
+    process.stderr.write(`warning: ${mainCheckout} was not recorded on the mission: ${reason.split("\n")[0]?.trim() ?? reason}\n`);
   }
 
   private recordOnRun(mission: { scope: MissionScope; id: string }, entry: MissionRepository): void {
@@ -60,7 +68,7 @@ export class MissionRepositoryRecorder {
     const key = { trackerIdentity, ...mission };
     this.persist(
       entry,
-      () => this.runs.read(key, entry.mainCheckout),
+      () => this.runs.readIfUnambiguous(key, entry.mainCheckout),
       (run) => this.runs.write(run),
     );
   }
@@ -93,15 +101,15 @@ export class MissionRepositoryRecorder {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const current = read();
       if (current === undefined) return;
-      const repositories = this.added(current.repositories, entry);
+      const repositories = this.withNewRepository(current.repositories, entry);
       if (repositories === undefined) return;
       write({ ...current, repositories });
-      if (this.added(read()?.repositories, entry) === undefined) return;
+      if (this.withNewRepository(read()?.repositories, entry) === undefined) return;
     }
   }
 
   /** The list with `entry` appended, or undefined when the repository is already on it. */
-  private added(current: MissionRepository[] | undefined, entry: MissionRepository): MissionRepository[] | undefined {
+  private withNewRepository(current: MissionRepository[] | undefined, entry: MissionRepository): MissionRepository[] | undefined {
     const existing = current ?? [];
     return existing.some((candidate) => candidate.repository === entry.repository && candidate.mainCheckout === entry.mainCheckout) ? undefined : [...existing, entry];
   }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RepositorySlugSchema } from "../../git/clone-locator/repository-slug.schema.js";
+import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
 import { SubagentHarnessSchema } from "../subagent-status/subagent-status.js";
 
 export const MissionScopeSchema = z.enum(["epic", "initiative"]);

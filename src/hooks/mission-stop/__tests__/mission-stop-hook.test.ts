@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -222,6 +223,23 @@ describe("MissionStopHook", () => {
       ["epic", "100", "/gadgets"],
       ["epic", "100", "/tools"],
     ]);
+  });
+
+  it("still clears the marker and run and sweeps the launch root when two legacy runs make the stored run ambiguous", async () => {
+    const { markers, runs, leases, startSweep, hook } = setup(() => Promise.resolve(status({}, true)));
+    const digest = (parts: string[]): string => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+    mkdirSync(runs.folder(), { recursive: true });
+    for (const root of ["/legacy-a", "/legacy-b"]) {
+      writeFileSync(join(runs.folder(), `${digest([root, "epic", "100"])}.json`), JSON.stringify({ v: 1, repositoryRoot: root, scope: "epic", id: "100", goAhead, settled: [] }));
+    }
+    const holder = new SessionLeaseHolders().forSession("claude-code", "s1");
+    leases.acquire("/repo", { kind: "scope", trackerIdentity: tracker, scope: "epic", id: "100" }, holder, 600_000);
+
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+
+    expect(markers.read("claude-code", "s1")).toBeUndefined();
+    expect(leases.listScopes("/repo")).toEqual([]);
+    expect(startSweep.mock.calls).toEqual([["epic", "100", "/repo"]]);
   });
 
   it("leaves holding settled items and tickets outside the subset out of the block", async () => {
