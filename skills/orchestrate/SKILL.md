@@ -429,8 +429,8 @@ Decide in this order; the first line that applies wins:
    a re-run is running. Treat the item as a `wait` item, so step 5 waits for it and its
    fifteen-wait cap applies; at the cap, settle it with its action and head and queue a
    question. Right after `pr rerun-review`, wait before reading the run again.
-2. `attempt` is 4: start no re-run. Settle the item with its action and head and queue a
-   question. Both cases share this cap.
+2. `attempt` is 4 or more: start no re-run. Settle the item with its action and head and
+   queue a question. Both cases share this cap.
 3. A `reviewer-usage-limit` reason means the bot hit its Claude usage limit on this head,
    and its detail gives the reset time. Read it on `wait` and `remediate` items alike.
    Take the reset time as:

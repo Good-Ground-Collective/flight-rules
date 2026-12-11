@@ -79,7 +79,7 @@ describe("orchestrate review re-run routes", () => {
     expect(rerun).toContain("Every bound below is read from GitHub, never counted in this conversation");
     expect(rerun).toContain("gh pr checks <number> --json name,link,completedAt");
     expect(rerun).toContain("gh run view <run id> --json attempt,status,startedAt");
-    expect(rerun).toContain("`attempt` is 4: start no re-run");
+    expect(rerun).toContain("`attempt` is 4 or more: start no re-run");
     expect(rerun).not.toContain("third re-run");
     expect(rerun).not.toContain("at most six");
   });
