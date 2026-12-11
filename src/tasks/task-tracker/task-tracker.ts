@@ -98,7 +98,13 @@ export const CreateTicketInputSchema = z.object({
   labels: z.array(z.string()).default([]),
   assignee: z.string().optional(),
   metadata: EntityMetadataSchema.partial().optional(),
-  kind: z.enum(["bug", "story"]).optional().describe("Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."),
+  kind: z
+    .enum(["bug", "story"])
+    .optional()
+    .describe(
+      "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; " +
+        "`story` a layered-body ticket.",
+    ),
 });
 
 export const CreateTechnicalDesignInputSchema = z.object({
@@ -207,7 +213,10 @@ export interface TaskTracker {
   getTicket(id: string): Promise<Ticket>;
   /** A ticket's status alone: the one fact mission status needs about a blocker outside its scope. */
   getTicketStatus(id: string): Promise<string>;
-  /** The two facts body validation needs about an existing ticket: its issue type and stored metadata. Cheaper than `getTicket`. */
+  /**
+   * The two facts body validation needs about an existing ticket: its issue type and stored
+   * metadata. Cheaper than `getTicket`.
+   */
   getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }>;
   linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
   /** The ticket's parent epic id, or null when the ticket has no parent. */

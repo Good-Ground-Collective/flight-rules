@@ -126,7 +126,12 @@ is a problem that names its section.
 
 A ticket is validated as a bug report when `PrecedenceBodyFormatDetector` picks
 this format: `metadata.kind`, then an issue type of `Bug`, then the leading
-`## Symptom` heading.
+`## Symptom` heading. On `ticket edit`, only a stored `Bug` type counts as a
+type signal; any other stored type falls through to the heading, so a ticket
+created as a Story can still be edited into a bug report. On `ticket create`
+the kind is `--kind`, else `metadata.kind`, else the body's LLM Context kind,
+else `bug` when the body opens with `## Symptom`; the chosen kind is stored as
+`metadata.kind`.
 
 `ticket create --kind bug` chooses this format explicitly: the body is
 validated as a bug report, `metadata.kind: bug` is stored, and the tracker

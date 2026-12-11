@@ -465,6 +465,19 @@ describe("GitHubTracker.createTicket", () => {
     expect(mockGet).toHaveBeenCalledOnce();
   });
 
+  it("reads the stored kind from the body's LLM Context block when the issue has no type", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    const body = new BodyMetadataService().splice("Details", { kind: "bug" });
+    mockGet.mockResolvedValueOnce({ data: { number: 7, body, type: null } } as never);
+
+    await expect(tracker.getTicketFormatSignals("7")).resolves.toEqual({
+      issueType: "Issue",
+      metadata: { kind: "bug" },
+    });
+  });
+
   it("links the new ticket to its epic as a sub-issue", async () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup

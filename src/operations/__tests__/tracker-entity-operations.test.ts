@@ -856,6 +856,62 @@ describe("tracker entity body validation", () => {
     expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
   });
 
+  it("accepts a bug-report body on edit when the stored type is not Bug", async () => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.getTicketFormatSignals).mockResolvedValue({ issueType: "Story", metadata: {} });
+
+    await expect(
+      registry.invoke("ticket-edit", { id: "TICKET-1", body: bugReportBody("It crashes") }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(tracker.updateTicketDescription).toHaveBeenCalled();
+  });
+
+  it("creates a ticket opening with a Symptom heading as a bug without an explicit kind", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", { title: "T", body: bugReportBody("It crashes") }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(tracker.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "bug", metadata: { kind: "bug" } }),
+    );
+  });
+
+  it("passes metadata kind bug to the tracker as the ticket kind", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: bugReportBody("It crashes"),
+        metadata: { kind: "bug" },
+      }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(tracker.createTicket).toHaveBeenCalledWith(expect.objectContaining({ kind: "bug" }));
+  });
+
+  it("validates a body whose LLM Context kind is bug as a bug report without an explicit kind", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(layeredBody("x"), { kind: "bug" }),
+      }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { message: expect.stringMatching(/bug-report format[\s\S]*symptom/) },
+    });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(bugReportBody("It crashes"), { kind: "bug" }),
+      }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(tracker.createTicket).toHaveBeenCalledWith(expect.objectContaining({ kind: "bug" }));
+  });
+
   it("skips the format read on edit when skipBodyValidation is set", async () => {
     const { tracker, registry } = writer();
 
