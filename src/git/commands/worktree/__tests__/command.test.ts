@@ -65,7 +65,7 @@ describe("flight-rules worktree against real repos", () => {
     const tracker = "github:acme/widgets";
     const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };
 
-    const recording = (cwd: string, env: Record<string, string>) => {
+    const recording = (cwd: string, env: Record<string, string>, directoryTracker = tracker) => {
       const stateEnv = { FLIGHT_RULES_HOME: join(root, "home"), ...env };
       const runs = new MissionRunStore({ env: stateEnv });
       const markers = new MissionMarkerStore({ env: stateEnv });
@@ -76,7 +76,7 @@ describe("flight-rules worktree against real repos", () => {
           runs,
           markers,
           env: stateEnv,
-          trackerIdentity: () => tracker,
+          trackerIdentity: () => directoryTracker,
         });
         command.exitOverride();
         await command.parseAsync(["add", ticket, "--type", "feat", "--scope", ticket, "--base", "main", "--mission", "epic", "7"], { from: "user" });
@@ -99,6 +99,54 @@ describe("flight-rules worktree against real repos", () => {
       await invoke("T-2");
 
       const expected = [{ repository: "acme/widgets", mainCheckout: main }];
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual(expected);
+      expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
+    });
+
+    it("keys the run by the marker's tracker identity, not the directory's", async () => {
+      const { runs, markers, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" }, "github:other/repo");
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      markers.write({ v: 1, harness: "claude-code", sessionId: "sess-1", scope: "epic", id: "7", trackerIdentity: tracker, startedAt: "2026-12-10T00:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+
+      await invoke("T-1");
+
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual([{ repository: "acme/widgets", mainCheckout: main }]);
+    });
+
+    it("falls back to the directory's tracker identity when no marker matches", async () => {
+      const { runs, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" }, tracker);
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+
+      await invoke("T-1");
+
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual([{ repository: "acme/widgets", mainCheckout: main }]);
+    });
+
+    it("keeps both repositories when another write lands between reading and persisting", async () => {
+      const { runs, markers, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      markers.write({ v: 1, harness: "claude-code", sessionId: "sess-1", scope: "epic", id: "7", trackerIdentity: tracker, startedAt: "2026-12-10T00:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+      const other = { repository: "acme/other", mainCheckout: join(root, "other") };
+      const realRunWrite = runs.write.bind(runs);
+      const realMarkerWrite = markers.write.bind(markers);
+      let runClobbered = false;
+      let markerClobbered = false;
+      vi.spyOn(runs, "write").mockImplementation((run) => {
+        realRunWrite(run);
+        if (runClobbered) return;
+        runClobbered = true;
+        realRunWrite({ ...run, repositories: [other] });
+      });
+      vi.spyOn(markers, "write").mockImplementation((marker) => {
+        realMarkerWrite(marker);
+        if (markerClobbered) return;
+        markerClobbered = true;
+        realMarkerWrite({ ...marker, repositories: [other] });
+      });
+
+      await invoke("T-1");
+
+      const expected = [other, { repository: "acme/widgets", mainCheckout: main }];
       expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual(expected);
       expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
     });

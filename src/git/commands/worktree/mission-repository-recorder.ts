@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { MissionMarkerStore } from "../../../hooks/mission-marker/mission-marker-store.js";
-import type { MissionRepository, MissionScope } from "../../../hooks/mission-marker/mission-marker.schema.js";
+import type { MissionMarker, MissionRepository, MissionScope } from "../../../hooks/mission-marker/mission-marker.schema.js";
 import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
 import { EnvHostSession, type HostSession } from "../../../session-mailbox/host-session/host-session.js";
 import { GitRemoteUrlSchema } from "../../remote-url/git-remote-url.schema.js";
@@ -55,21 +55,49 @@ export class MissionRepositoryRecorder {
   }
 
   private recordOnRun(mission: { scope: MissionScope; id: string }, entry: MissionRepository): void {
-    const trackerIdentity = this.trackerIdentity();
+    const trackerIdentity = this.currentMarker(mission)?.trackerIdentity ?? this.trackerIdentity();
     if (trackerIdentity === undefined) return;
-    const run = this.runs.read({ trackerIdentity, ...mission }, entry.mainCheckout);
-    if (run === undefined) return;
-    const repositories = this.added(run.repositories, entry);
-    if (repositories !== undefined) this.runs.write({ ...run, repositories });
+    const key = { trackerIdentity, ...mission };
+    this.persist(
+      entry,
+      () => this.runs.read(key, entry.mainCheckout),
+      (run) => this.runs.write(run),
+    );
   }
 
   private recordOnMarker(mission: { scope: MissionScope; id: string }, entry: MissionRepository): void {
+    this.persist(
+      entry,
+      () => this.currentMarker(mission),
+      (marker) => this.markers.write(marker),
+    );
+  }
+
+  /** The calling session's marker, when it belongs to this mission. */
+  private currentMarker(mission: { scope: MissionScope; id: string }): MissionMarker | undefined {
     const session = this.session.resolve({ env: this.env });
-    if (session === undefined) return;
+    if (session === undefined) return undefined;
     const marker = this.markers.read(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
-    if (marker === undefined || marker.scope !== mission.scope || marker.id !== mission.id) return;
-    const repositories = this.added(marker.repositories, entry);
-    if (repositories !== undefined) this.markers.write({ ...marker, repositories });
+    return marker !== undefined && marker.scope === mission.scope && marker.id === mission.id ? marker : undefined;
+  }
+
+  /**
+   * Re-reads the record just before writing so a concurrent entry is merged
+   * rather than overwritten, then checks the entry persisted and tries once more if it did not.
+   */
+  private persist<T extends { repositories?: MissionRepository[] | undefined }>(
+    entry: MissionRepository,
+    read: () => T | undefined,
+    write: (next: T) => void,
+  ): void {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const current = read();
+      if (current === undefined) return;
+      const repositories = this.added(current.repositories, entry);
+      if (repositories === undefined) return;
+      write({ ...current, repositories });
+      if (this.added(read()?.repositories, entry) === undefined) return;
+    }
   }
 
   /** The list with `entry` appended, or undefined when the repository is already on it. */

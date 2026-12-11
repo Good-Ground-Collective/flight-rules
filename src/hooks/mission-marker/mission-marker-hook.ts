@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionCommandDetector, type MissionCommand } from "./mission-command-detector.js";
 import { MissionMarkerStore } from "./mission-marker-store.js";
-import type { MissionMarker } from "./mission-marker.schema.js";
+import type { MissionMarker, MissionRepository } from "./mission-marker.schema.js";
 import { GitRepositoryRootFinder } from "./repository-root-finder.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 import { LaunchTrackerIdentity } from "./launch-tracker-identity.js";
@@ -114,6 +114,7 @@ export class MissionMarkerHook {
 
     const repositoryRoot = this.repositoryRoots.findMain(launchDir);
     const trackerIdentity = this.trackerIdentity(launchDir);
+    const repositories = this.recordedRepositories(harness, sessionId, command, trackerIdentity, repositoryRoot);
     this.store.write({
       v: 1,
       harness,
@@ -123,10 +124,25 @@ export class MissionMarkerHook {
       launchDir,
       ...(repositoryRoot === undefined ? {} : { repositoryRoot }),
       ...(trackerIdentity === undefined ? {} : { trackerIdentity }),
+      ...(repositories.length === 0 ? {} : { repositories }),
       startedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       consecutiveBlocks: 0,
       lastFingerprint: null,
     });
+  }
+
+  /** The repositories already recorded for this scope and id, from the stored run or else the session's existing marker. */
+  private recordedRepositories(
+    harness: SubagentHarness,
+    sessionId: string,
+    command: Extract<MissionCommand, { kind: "start" }>,
+    trackerIdentity: string | undefined,
+    repositoryRoot: string | undefined,
+  ): MissionRepository[] {
+    const run = trackerIdentity === undefined ? undefined : this.runs.read({ trackerIdentity, scope: command.scope, id: command.id }, repositoryRoot);
+    if (run?.repositories !== undefined && run.repositories.length > 0) return run.repositories;
+    const marker = this.store.read(harness, sessionId);
+    return marker !== undefined && marker.scope === command.scope && marker.id === command.id ? (marker.repositories ?? []) : [];
   }
 
   private applyStop(
