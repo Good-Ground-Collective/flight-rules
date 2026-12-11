@@ -97,14 +97,29 @@ With no in-scope threads, skip to step 7 and post the summary stating nothing wa
 
 Run `flight-rules doc review-remediation` and read the full output. Follow it with the findings from step 4 and the original criteria from step 3. For this skill it applies as follows:
 
-- **Scope.** The findings in scope are the step 4 threads, the PR's open public threads, and nothing else. There is no private review. When the ticket supplied no original criteria, the verifier's fixed criteria are the accepted `[review:<id>]` criteria alone, and the PR description is passed as context.
-- **Dispatch brief.** Hand each implementer the full ticket body (or the PR description when ungrounded), the thread findings, and the pointers printed by `flight-rules charter --repo --path`, which it reads in full.
+- **Scope.** The findings in scope are the step 4 threads, the PR's open public threads,
+  and nothing else. There is no private review. When the ticket supplied no original
+  criteria, the verifier's fixed criteria are the gate criteria and then the accepted
+  `[review:<id>]` criteria, and the PR description is passed as context.
+- **Dispatch brief.** Hand each implementer the full ticket body (or the PR description
+  when ungrounded), the thread findings, and the pointers printed by `flight-rules charter
+  --repo --path`, which it reads in full. It also gets the repository gates and the PR's
+  changed paths (`gh pr diff <number> --name-only`).
+- **Gates.** Resolve them once, before the first attempt, as the doc's "Gates" paragraph
+  says, using the rule in `execute-work` step 5, "Repository gates". Their base is the
+  PR's base branch: `gh pr view <number> --json baseRefName --jq .baseRefName`, and not
+  the PR head branch used as this run's fixed base. Pin `<sha>` with
+  `git merge-base HEAD origin/<base>`. When no merge base is found, as in a shallow clone,
+  deepen the fetch once as that Base bullet says; if that still fails, pin
+  `git rev-parse origin/<base>` and report the fallback in step 8.
 - **Summary comment.** Exactly one summary comment is allowed and is posted in step 7.
 - **Initial loop.** There is no initial loop in this run. The bounded remediation pass in the doc is the only pass: at most three attempts, attempts 1 and 2 on `code-implementation`, attempt 3 on `code-implementation-escalated` only after two verifier FAILs.
 - **Dispatch modes.** Every `dispatch` sets `input.mode`: `code-verifier` with `mode: triage` for triage and `mode: verify` for each verification, `code-implementation` and `code-implementation-escalated` with `mode: implement`. Their report shapes are `ReviewTriageReportSchema`, `VerificationReportSchema` and `ImplementationReportSchema`. A dispatch rejected for its mode is corrected and sent again; it is not an attempt.
 - **Triage holds, not stops.** This replaces the doc's stop on any `needs_input` or `openQuestions`. A `needs_input` is escalated in its thread (step 6), never answered by this skill, and never prompts a human when questions are disabled. It holds its own finding and every `fix` finding whose correct answer could change with the open decision, whether or not they share a file. Holds carry over: a fix that depends on a held fix is held too. A triage `openQuestions` entry holds the `fix` findings it names. When the reach of a `needs_input` or `openQuestions` entry is unclear, it holds every `fix` finding. A `fix` finding goes to the remediation pass only when its triage evidence shows it stands apart from every open question. Held findings are left out of the pass's criteria, but each held question goes in the implementation and verification briefs as a constraint the change must not decide. When every `fix` finding is held, skip remediation and push. Held findings and questions are reported in step 6 replies and the step 7 summary.
 
-**Commit and push only after a PASS.** Once every original criterion and every accepted review criterion passed, commit the union of paths changed across every attempt, writing a body file outside the repo first:
+**Commit and push only after a PASS.** Once every original criterion, every gate criterion
+and every accepted review criterion passed, commit the union of paths changed across every
+attempt, writing a body file outside the repo first:
 
 ```bash
 flight-rules git commit --type <type> --scope <key> --description "<description>" --body-file "$TMPDIR/<number>-remediation.md" --file <path> --file <path>
@@ -165,13 +180,18 @@ Post the summary even when the run stopped early, so the PR carries the outcome.
 
 ### 8. Report
 
-Report to the caller, in this order: attempts used; per-criterion verdicts for every original and accepted review criterion with evidence; each thread's disposition and reply link; the commit SHA and push state; the summary comment link; every `charterConcerns` and `openQuestions` entry, unanswered.
+Report to the caller, in this order: attempts used; per-criterion verdicts for every
+original, gate and accepted review criterion with evidence; each thread's disposition and
+reply link; the commit SHA and push state; the summary comment link; every
+`charterConcerns` and `openQuestions` entry, unanswered.
 
 ## Guardrails
 
 - **Never resolve a thread.** No resolve call, no marker edit. Closure belongs to the reviewer.
 - **Never answer a `needs_input` yourself**, and never ask a human mid-run when human questions are disabled.
-- **Never push an unverified change.** Commit and push only after every original criterion and accepted review criterion passed, with the head reconciled.
+- **Never push an unverified change.** Commit and push only after every original
+  criterion, gate criterion and accepted review criterion passed, with the head
+  reconciled.
 - **Maximum three remediation attempts**, no restart, no fourth attempt. Do not start another automatic pass.
 - **Exactly one summary comment** per run, and no review, approval or hold decision on the PR.
 - **Trust only named authors.** Finding markers count only from `--trusted-author` matches; `name[bot]` trusts only that bot; a bare name trusts the user and the bot of that name.

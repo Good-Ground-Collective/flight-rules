@@ -127,7 +127,14 @@ Turn each sketched item into a **research brief** for the #22 `research-agent`:
 - **mode** — `internal` by default; `external` when the item leans on an outside library/API/pattern; `mixed` when both.
 - **depth** — `deep` for epic→ticket, `survey` for initiative→epic.
 
-Add one or two **cross-cutting briefs** for shared concerns the sketch implies (a data model, an auth boundary, an existing convention all children must follow).
+On a hop that produces tickets, always add a cross-cutting brief, itself sent with
+`depth: deep` and `mode: internal`, for the repository's build, test and lint commands,
+package names and module layout: the exact commands as the repository defines them, with
+where each is defined. Static reads only. It comes in addition to the one or two other
+cross-cutting briefs below.
+
+Add one or two more **cross-cutting briefs** for shared concerns the sketch implies
+(a data model, an auth boundary, an existing convention all children must follow).
 
 ### 4. Fan out the research — in bounded batches
 
@@ -170,6 +177,14 @@ Run `flight-rules doc layered-body-format`, read the full output, and follow it 
 - **Open the writeup with a `**Context:**` line** linking the parent initiative, the parent epic, and the technical artifact by key or URL. Leave out any that don't exist. `execute-work` follows this line to the initiative, which an epic payload does not name.
 - **Parents carry the decisions.** An epic or initiative body records the breakdown's decisions under `### Decisions` in its writeup, one bullet per choice with its reason. An initiative's decisions include the epic order. A ticket repeats any decision that shapes its own code. It doesn't send the implementer elsewhere for it.
 - **Repo-relative paths only for code on the default branch**, or for files the ticket itself creates. Research ran against your checkout, so confirm a cited path exists on the default branch with `git ls-tree -r --name-only origin/HEAD -- <path>` before you write it in.
+- **Check every walkthrough command against the default branch** before the ticket is
+  written. Static reads only. A command the ticket itself adds need not exist yet.
+  - Package names and scripts used in `--filter` or `-w`: read `name` and `scripts` with
+    `git show origin/HEAD:<dir>/package.json`.
+  - The Go module path and directory: `git show origin/HEAD:<dir>/go.mod`.
+  - The invocations CI really runs: the workflow files under `.github/workflows/`.
+  - Any wording the walkthrough asks for: `flight-rules charter` and the lint config, so
+    the ticket never asks for what they reject.
 - **Tickets only:** a `<details><summary>Guided Walkthrough</summary>` plain-markdown section (never inside the YAML — a nested fence would break it).
 - The `size` of the **child** is implied by the create command you run (`epic create` → epic, `ticket create` → ticket); it is derived from the entity's kind on read, never stored in the LLM-Context block.
 
@@ -244,6 +259,9 @@ For each one, check:
 
 - Every reference resolves from a fresh clone or a URL: tracker keys, artifact URLs, and repo-relative paths that exist on the default branch or that the ticket creates.
 - No sentence leans on something unwritten: "as discussed", "per the plan", "see my notes", or a decision ID such as `D14` that no body or artifact defines.
+- Every command in a Guided Walkthrough was checked against the default branch (package
+  names, scripts, module path and directory, CI invocations), and its wording passes the
+  charter and lint config.
 - The Acceptance Criteria and Guided Walkthrough make sense with only the ticket, its parents, and the linked artifact open.
 
 Any failure is a defect in what you emitted. Fix it now with `ticket edit`, `epic edit`, or a new artifact, then re-read. Don't finish with a node that fails.

@@ -9052,7 +9052,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.39.0";
+var appVersion = false ? devAppVersion : "3.40.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 import { z as z46 } from "zod";

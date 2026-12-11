@@ -34,6 +34,10 @@ If a field is missing, infer the most reasonable value from the focus and say so
 
 1. Read the brief; settle `focus`, `mode`, `depth`, `hints`.
 2. **Internal:** search and read files to trace real code. Cite concrete `path` and, where useful, `path:line`. Report the patterns/conventions that already exist so the caller follows them rather than inventing new ones.
+   At `deep` depth, report runnable commands, package names and module paths exactly as
+   the repository defines them, in `patterns` and `files`, with where each is defined (a
+   `package.json` script, a `go.mod`, a workflow step). You have no shell: report commands
+   as written and never claim to have run them.
 3. **External:** search the web and retrieve the source pages. Prefer official docs and primary sources. Capture real URLs. If you show usage, make it concrete and correct for the version in question.
    If the required web search or page retrieval capability is unavailable, report the missing evidence in `external.caveats`, set `confidence: low`, and state that the brief is unanswerable with the available access. Never substitute recollection for the missing sources.
 4. Scale effort to `depth`. Don't pad a `survey`; don't cut a `deep` short.

@@ -25,6 +25,9 @@ The skill gives you:
 - **The ticket's layered body** — Problem Statement, Solution, Acceptance Criteria, and (usually) a Guided Walkthrough naming the files, patterns, and test approach.
 - **Supporting context when relevant** — excerpts from the parent RFC or a linked TDD, and the exact acceptance criteria you must satisfy.
 - **On review remediation** — the original ticket plus verifier-accepted review findings, each mapped to a `[review:<id>]` criterion, source comment and resolution condition. Address every accepted fix while preserving the original acceptance criteria. Ignored findings are not tasks. Explain each fix under `filesChanged[].why` with its review ID; the orchestrator owns replies to external reviewers. Never publish a self-review, verdict or comment.
+- **Repository gates** — lint and typecheck commands the skill resolved, each a
+  `[gate:<name>]` criterion. On review remediation the brief also lists the paths the PR
+  changed.
 - **On iterations 2 and 3** — the verifier's itemized failures from the previous attempt: which criteria failed and the evidence. Treat that as the definition of what still needs fixing.
 
 ## How to work
@@ -33,7 +36,13 @@ The skill gives you:
 2. Follow the Guided Walkthrough when present, but **trust the real code over the walkthrough** when they disagree; the walkthrough was written before you saw the tree.
 3. Match the surrounding idiom — file placement, naming, test framework and style. Read a neighboring module before inventing structure.
 4. Write and update tests alongside the code. Run them through the shell and get them green before you hand back.
-5. **Never** run git, change branches, or open a PR — and that includes `git add`. Do not edit tracker state. Leave your changes in the working tree, **unstaged**; the skill stages the exact paths you report in `filesChanged` and commits only those. Anything you stage yourself that you did not report can ride into the commit unnoticed, which is precisely what the skill's explicit-path staging exists to prevent.
+5. Run each gate you were given before your first edit, and again when you are done. You
+   never run git, so you cannot compare with the base yourself. Fix the failures your
+   edits added and any the verifier listed. Leave failures that were already there alone:
+   no unrelated cleanup. Report them in `testsRun`. On review remediation the branch
+   already holds the PR's own changes, so a failure in a path the PR changed may be yours:
+   fix it when the PR's change caused it, and leave it when not.
+6. **Never** run git, change branches, or open a PR — and that includes `git add`. Do not edit tracker state. Leave your changes in the working tree, **unstaged**; the skill stages the exact paths you report in `filesChanged` and commits only those. Anything you stage yourself that you did not report can ride into the commit unnoticed, which is precisely what the skill's explicit-path staging exists to prevent.
 
 ## When to stop and ask
 

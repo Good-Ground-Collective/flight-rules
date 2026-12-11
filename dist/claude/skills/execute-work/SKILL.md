@@ -214,6 +214,67 @@ Build the brief you will hand `code-implementation`. It gets exactly:
 
   Fetch any other artifact that line links: a design by `flight-rules tdd get <id>`, a GitHub file or Discussion URL with `gh`. Include only what bears on this ticket. When a link cannot be fetched, stop and report it the way step 1 reports a ticket defect.
 
+- **The repository gates** resolved below, when there are any.
+
+#### Repository gates
+
+Resolve the gates once, here, before the first dispatch. Never take them from the
+implementer's report. They stay fixed for the run and its retries, and the step 8
+remediation pass reuses them unchanged.
+
+For each package whose code the ticket changes (read it from the walkthrough and the
+Solution; when that is unclear, use the repository root), resolve lint and typecheck
+separately. The first source that yields a command wins:
+
+1. A `package.json` script: `lint` for lint; `typecheck`, `type-check` or `check-types`
+   for typecheck. The package's own, else the repository root's.
+2. The lint or typecheck step in `.github/workflows/*.yml`: its `run:` command and its
+   `working-directory`.
+3. The tool's default config, with this command: an eslint config gives `npx eslint .`
+   run in the package's directory; `tsconfig.json` gives `npx tsc --noEmit`; for Go,
+   `golangci-lint run ./...` where a golangci config exists, else `go vet ./...` in a Go
+   module.
+
+When none yields a command there is no such gate. Say so in the step 9 report; never
+invent one.
+
+- **Check-only commands.** Skip a source whose command rewrites files (`--fix`,
+  `--write`), needs a secret, or cannot run outside CI (a `uses:` action, `${{ }}`), and
+  try the next source.
+- **Run from the repository root.** Write every command so it does: for example
+  `npm --prefix packages/api run lint` or `(cd services/api && go vet ./...)`.
+- **One gate per distinct command.** Packages that resolve to the same command (the
+  root's script) share one gate. `<name>` is `lint` or `typecheck`, with no package path
+  when the gate covers the whole repository, and the package path otherwise
+  (`lint:packages/api`), so names stay distinct.
+- **Base.** Use the caller-supplied base, else the default branch. A caller supplies it
+  as `origin/<base>` already, so never prefix it twice. When `origin/<base>` is missing,
+  as in an unattended clone, fetch the ref once through the raw git command, giving a
+  reason, with the arguments `fetch origin refs/heads/<base>:refs/remotes/origin/<base>`:
+  `flight-rules git raw --reason "<why>" -- <arguments>`. Then pin the commit once with
+  `git merge-base HEAD origin/<base>`, the point where the branch left its base, so
+  failures the base fixed later do not count against the branch. Pin it once because
+  other worktrees' fetches move that ref. When no merge base is found, as in a shallow
+  clone, deepen the fetch once with the arguments `fetch --unshallow origin`, through
+  the same raw git command, and try again. If that still fails, pin
+  `git rev-parse origin/<base>` instead and report that fallback in step 9.
+- **One criterion per gate**, worded exactly:
+  `[gate:<name>] <command> introduces no new failures versus origin/<base> at <sha>`.
+  The verifier gets only criteria and changed paths, so the criterion carries everything
+  it needs.
+- **No code, no gates.** A ticket expected to add or change tests, or any other code
+  files, counts as changing code and gets gates. Only a ticket expected to change no code
+  files has none.
+- **Check each command starts.** Run it once. Run the repository's install command first
+  only when dependencies are not installed yet. Leave out a gate whose tool or
+  dependencies are missing on this machine, and report it in step 9 as a gate that did not
+  run: it would otherwise stop every run as UNVERIFIABLE. A gate that runs and fails is
+  kept.
+
+Give the implementer the gates and their commands. Step 6b adds the criteria to the
+verifier's list. A gate is judged against the base, so a failure that also occurs there
+is reported and does not block.
+
 Do not include your own opinion on how to build it. The walkthrough and the charter are the guidance; anything you add is a third voice the agent has to reconcile.
 
 ### 6. The implement / verify loop — hard maximum 3 iterations
@@ -266,7 +327,22 @@ for a layered body, or
 flight-rules ticket get <id> --section fixed-when
 ```
 
-for a bug report. Either returns `{id, section, markdown, items:[{text,done}]}`. Compare the items to the original ordered contract from step 1; a changed contract stops this run for a caller decision, rather than silently changing what a retry must satisfy. Hand the verifier the original criteria and the union of changed paths across attempts as `filesChanged: [{ path }]` — **not** the implementer's `summary`, `approach`, `testsRun` or change descriptions. Require the verifier to quote every criterion exactly once, in its original order, so each verdict binds to its criterion without interpreting a paraphrase. A verifier that has read the implementer's victory lap is not an independent check.
+for a bug report. Either returns `{id, section, markdown, items:[{text,done}]}`. Compare
+the items to the original ordered contract from step 1; a changed contract stops this run
+for a caller decision, rather than silently changing what a retry must satisfy.
+
+Append the gate criteria from step 5 after the ticket's criteria, once, before the first
+verification, the way step 8 appends `[review:<id>]` criteria. The comparison above covers
+only the ticket's own items: gates are not in the ticket, so they never count as a changed
+contract. Never add a criterion mid-run; when the implementer changed a package that has
+no gate, report that in step 9.
+
+Hand the verifier the original criteria, then the gate criteria, and the union of changed
+paths across attempts as `filesChanged: [{ path }]` — **not** the implementer's `summary`,
+`approach`, `testsRun` or change descriptions. Require the verifier to quote every
+criterion exactly once, in its original order, so each verdict binds to its criterion
+without interpreting a paraphrase. A verifier that has read the implementer's victory lap
+is not an independent check.
 
 Use a fresh worker context for every verification. Do not fork the parent's conversation or resume an implementation worker as the verifier: inherited history would leak the implementation rationale even when the explicit brief is clean. If the host cannot isolate the verifier's context, stop with `DISPATCH_UNAVAILABLE` and the isolation requirement.
 
@@ -286,7 +362,14 @@ verified: true | false
 **c. Validate the report and handoff before reading `verified`:** reject mismatched context/attempt, missing or altered criteria, and a `verified` flag that disagrees with the itemized verdicts. Malformed or failed execution is a named stop, not a verifier FAIL. Surface any `openQuestions` and stop before shipping or retrying. Then branch in this order:
 
 1. **`verified: true`** → exit the loop and ship (step 7).
-2. **Any `UNVERIFIABLE` verdict** → **stop and ask the user**, before spending another iteration. UNVERIFIABLE takes precedence over FAIL. The verifier also reports `verified: false` in this case, so do not let that pull you into a retry: an UNVERIFIABLE criterion is untestable _as written_, which is a ticket bug the implementer cannot fix with code. Re-dispatching burns an iteration of a hard-capped three and changes nothing.
+2. **Any `UNVERIFIABLE` verdict** → **stop and ask the user**, before spending another
+   iteration. UNVERIFIABLE takes precedence over FAIL. The verifier also reports
+   `verified: false` in this case, so do not let that pull you into a retry. A ticket
+   criterion that is UNVERIFIABLE is untestable _as written_, which is a ticket bug. A
+   `[gate:<name>]` criterion that is UNVERIFIABLE is an environment gap: the gate cannot
+   run here, so report it as that and do not rewrite the ticket for it. The implementer
+   cannot fix either with code, so neither iterates: re-dispatching burns an iteration of
+   a hard-capped three and changes nothing.
 3. **FAIL only, no UNVERIFIABLE** → iterate. Go back to (a) with the FAIL evidence, unless you have already used three iterations, in which case stop (see Error handling).
 
 Only a FAIL-only result iterates.
@@ -444,6 +527,8 @@ Run `flight-rules doc review-remediation` and read the full output. Follow it wi
 
 - **Scope.** The findings in scope are the private review's findings and other reviewers' existing threads. Nothing else.
 - **No summary comment.** Post no summary, decision or self-review comment. Replies in other reviewers' existing threads are the only review comments this step authorizes.
+- **Gates.** The remediation pass reuses the step 5 gates and their pinned base commit
+  unchanged.
 - **Initial loop.** "The implement/verify loop the calling skill defines" is step 6; publishing uses step 7's commit/push procedure without creating another PR.
 
 ### 9. Report
@@ -452,6 +537,9 @@ Give the user, in this order:
 
 - **Iterations used** — initial implementation attempts (1–3) and remediation attempts (0–3), separately. Triage is not an implementation attempt.
 - **Per-criterion verdicts** — every original criterion and accepted review criterion with its verdict and evidence, including any `UNVERIFIABLE`. Distinguish the published head from unverified local edits.
+- **Gates** — each `[gate:<name>]` verdict with its criterion, the failures that also
+  occur on the base, the gates that did not run and why, and any changed package that has
+  no gate.
 - **The PR URL**, and the branch name.
 - **Evidence** — each manifest item's caption and path, the PR's OTS Materials, and the ticket comment that carries them; or the `No visual evidence: <reason>` line.
 - **Shown artifacts** — the artifact id of the evidence summary and of each image shown, or `not shown: <route reason>`. These ids appear only here, never in the PR body, a ticket comment or a commit.
@@ -481,7 +569,12 @@ When a red gate below stops the run, report it, with the step you were on and th
 - **Ticket references something a fresh clone can't resolve** (step 1 or step 5) → stop before mutating anything and report a ticket defect, listing each reference. Don't search this machine for the file. The fix belongs in the ticket, so the next engineer gets it too.
 - **`flight-rules check` fails** → stop and show the report. Fix config or credentials before running.
 - **A ticket move reports `"outcome":"failed"`** — from `ticket advance`, or the `ticket` field of `pr create` → read its `reason`. When the transition is unreachable, run `flight-rules ticket transitions <id>`, show the list to the user, ask which status they meant, then **store the corrected value** with `flight-rules config set inReviewStatus "<status>"` (or `inProgressStatus`) so the next run doesn't repeat the mistake, and re-run `flight-rules ticket advance <id> --event <started|pr-opened>`. Don't retry blind. A `reason` of `inProgressStatus is not configured` (or `inReviewStatus`) means step 2 was skipped: do it now.
-- **Verifier returns `UNVERIFIABLE`** → do not treat it as PASS and do not treat it as FAIL, and **do not iterate**. Stop before spending another iteration, surface the criterion and the verifier's question to the user, and ask how to proceed. An untestable criterion is usually a ticket bug, not a code bug — another implementation pass cannot fix it. This takes precedence over any FAIL in the same result.
+- **Verifier returns `UNVERIFIABLE`** → do not treat it as PASS and do not treat it as
+  FAIL, and **do not iterate**. Stop before spending another iteration, surface the
+  criterion and the verifier's question to the user, and ask how to proceed. An untestable
+  ticket criterion is usually a ticket bug, not a code bug, and an UNVERIFIABLE gate is an
+  environment gap. Another implementation pass cannot fix either. This takes precedence
+  over any FAIL in the same result.
 - **Either agent returns `openQuestions`** → surface them unanswered, alongside whatever else that iteration produced.
 - **Third consecutive FAIL in either pass** → stop. Present the itemized evidence from the final verification, state that three iterations were used, and **leave the branch intact** with the work in place so a human can pick it up. Do not commit, do not push, do not open a PR, and do not move the ticket to in-review. For initial implementation, leave it in-progress. If remediation failed after the PR opened, keep that PR and the in-review status, and report the unpushed work to the caller.
 - **`git push` rejected** → stop and report. Force needs the human's approval (the permission prompt, or a human-run `! flight-rules git force-grant`); never run `force-grant` yourself, and do not work around the rejection with raw git.
