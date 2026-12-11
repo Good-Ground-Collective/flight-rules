@@ -137,6 +137,39 @@ describe("GitHubTracker.getEpicProgress", () => {
     return { mockGet, mockListComments, mockRequest };
   };
 
+  it("stops after one sub_issues request when a full page has no next link", async () => {
+    const tracker = makeTracker();
+    const { mockGet, mockRequest } = routes(tracker);
+    const tickets = Array.from({ length: 100 }, (_, i) => subIssue(100 + i, "closed", ["ticket"]));
+    mockGet.mockResolvedValue({ data: subIssue(887, "open", ["epic"]) } as never);
+    mockRequest.mockResolvedValue({ data: tickets, headers: {} } as never);
+
+    const epic = await tracker.getEpicProgress("887");
+
+    const pageCalls = mockRequest.mock.calls.filter(([route]) => (route as string).endsWith("/sub_issues"));
+    expect(pageCalls).toHaveLength(1);
+    expect(epic.childIssues).toHaveLength(100);
+  });
+
+  it("keeps paging while a next link is present", async () => {
+    const tracker = makeTracker();
+    const { mockGet, mockRequest } = routes(tracker);
+    const first = Array.from({ length: 100 }, (_, i) => subIssue(100 + i, "closed", ["ticket"]));
+    const second = Array.from({ length: 5 }, (_, i) => subIssue(300 + i, "closed", ["ticket"]));
+    mockGet.mockResolvedValue({ data: subIssue(887, "open", ["epic"]) } as never);
+    mockRequest
+      .mockResolvedValueOnce({
+        data: first,
+        headers: { link: '<https://api.github.com/x?page=2>; rel="next"' },
+      } as never)
+      .mockResolvedValueOnce({ data: second, headers: {} } as never);
+
+    const epic = await tracker.getEpicProgress("887");
+
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(epic.childIssues).toHaveLength(105);
+  });
+
   it("spends two requests plus one per open ticket and never asks for comments or blocking", async () => {
     const tracker = makeTracker();
     const { mockGet, mockListComments, mockRequest } = routes(tracker);
@@ -180,7 +213,11 @@ describe("GitHubTracker.getEpicProgress", () => {
       Array.from({ length: count }, (_, i) => subIssue(from + i, "closed", ["ticket"]));
     mockGet.mockResolvedValue({ data: subIssue(1, "open", ["epic"]) } as never);
     mockRequest.mockImplementation((_route: string, params?: { page?: number } & Record<string, unknown>) =>
-      Promise.resolve({ data: params?.page === 1 ? page(10, 100) : page(200, 5) } as never),
+      Promise.resolve(
+        params?.page === 1
+          ? ({ data: page(10, 100), headers: { link: '<https://api.github.com/x?page=2>; rel="next"' } } as never)
+          : ({ data: page(200, 5), headers: {} } as never),
+      ),
     );
 
     const epic = await tracker.getEpicProgress("1");

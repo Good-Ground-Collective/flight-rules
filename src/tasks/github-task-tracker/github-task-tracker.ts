@@ -858,11 +858,6 @@ export class GitHubTaskTracker implements TaskTracker {
     });
   }
 
-  /**
-   * GitHub lists a new project item a few seconds after adding it, so a read
-   * straight after a link can miss the epic. Poll until it is listed, up to
-   * the timeout; the link has already succeeded, so a timeout is not an error.
-   */
   private async listSubIssues(issueNumber: number): Promise<OctokitTicketIssueData[]> {
     const subIssues: OctokitTicketIssueData[] = [];
     for (let page = 1; ; page += 1) {
@@ -878,7 +873,7 @@ export class GitHubTaskTracker implements TaskTracker {
       );
       const pageIssues: OctokitTicketIssueData[] = response.data;
       subIssues.push(...pageIssues);
-      if (pageIssues.length < this.subIssuePageSize) return subIssues;
+      if (!/<[^>]*>;\s*rel="next"/.test(response.headers?.link ?? "")) return subIssues;
     }
   }
 
@@ -894,6 +889,11 @@ export class GitHubTaskTracker implements TaskTracker {
     return IssueRefListSchema.parse(response.data).map((ref) => String(ref.number));
   }
 
+  /**
+   * GitHub lists a new project item a few seconds after adding it, so a read
+   * straight after a link can miss the epic. Poll until it is listed, up to
+   * the timeout; the link has already succeeded, so a timeout is not an error.
+   */
   private async waitForProjectItem(projectId: string, contentId: string): Promise<void> {
     const deadline = Date.now() + this.linkVisibilityTimeoutMs;
     while (!(await this.projectListsItem(projectId, contentId))) {
