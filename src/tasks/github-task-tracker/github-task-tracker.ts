@@ -1,3 +1,4 @@
+import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { Octokit } from "@octokit/rest";
 import { graphql } from "@octokit/graphql";
 import { BodyMetadataService } from "../body-metadata/body-metadata.js";
@@ -326,7 +327,10 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
-    const body = this.bodyMetadata.splice(input.body, input.metadata ?? {});
+    const body = this.bodyMetadata.splice(input.body, {
+      ...input.metadata,
+      ...(input.repository !== undefined ? { repository: input.repository } : {}),
+    });
     const request = {
       owner: this.owner,
       repo: this.repo,
@@ -1110,6 +1114,7 @@ export class GitHubTaskTracker implements TaskTracker {
       issueType: issue.type?.name ?? "Issue",
       blockedBy,
       blocking,
+      repository: StoredRepositorySchema.parse(metadata.repository),
       metadata,
       updatedAt: issue.updated_at,
     };

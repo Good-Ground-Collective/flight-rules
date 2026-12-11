@@ -27,6 +27,7 @@ const mockTicket: Ticket = {
   issueType: "Story",
   blockedBy: [],
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: "2026-01-01T00:00:00Z",
 };
@@ -122,6 +123,41 @@ describe("ticket command", () => {
     expect(tracker.createTicket).not.toHaveBeenCalled();
   });
 
+  it('passes --repository through "create"', async () => {
+    const tracker = makeTracker();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--repository", "acme/widget"]);
+    output.mockRestore();
+    expect(tracker.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ repository: "acme/widget" }),
+    );
+  });
+
+  it('rejects a malformed --repository on "create" before writing', async () => {
+    const tracker = makeTracker();
+    await expect(
+      run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--repository", "widget"]),
+    ).rejects.toThrow(/expected .*owner\/repo/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it('sets the repository with "edit --repository" and no body', async () => {
+    const tracker = makeTracker();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["edit", "7", "--repository", "acme/widget"]);
+    output.mockRestore();
+    expect(tracker.updateTicketMetadata).toHaveBeenCalledWith("7", { repository: "acme/widget" });
+    expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed --repository on "edit" before writing', async () => {
+    const tracker = makeTracker();
+    await expect(run(tracker, ["edit", "7", "--repository", "widget"])).rejects.toThrow(
+      /expected .*owner\/repo/,
+    );
+    expect(tracker.updateTicketMetadata).not.toHaveBeenCalled();
+  });
+
   it("rejects a --kind outside bug and story", async () => {
     const tracker = makeTracker();
     await expect(
@@ -194,9 +230,9 @@ describe("ticket command", () => {
     output.mockRestore();
   });
 
-  it('rejects "edit" when neither --body nor --body-file is given', async () => {
+  it('rejects "edit" when none of --body, --body-file or --repository is given', async () => {
     const tracker = makeTracker();
-    await expect(run(tracker, ["edit", "7"])).rejects.toThrow("one of --body or --body-file");
+    await expect(run(tracker, ["edit", "7"])).rejects.toThrow("one of --body, --body-file or --repository");
     expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
   });
 

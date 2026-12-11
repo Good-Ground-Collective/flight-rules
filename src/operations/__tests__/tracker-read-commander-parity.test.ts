@@ -39,6 +39,7 @@ const ticket = (id: string, status = "open", blockedBy: string[] = []): Ticket =
   issueType: "Story",
   blockedBy,
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: "2026-10-01T00:00:00Z",
 });

@@ -207,6 +207,23 @@ describe("GitHubTracker.getEpicProgress", () => {
   });
 
   it.each([
+    ["a stored repository", "acme/widget", "acme/widget"],
+    ["a malformed stored repository", "not a slug", null],
+    ["a numeric stored repository", 5, null],
+    ["a list stored repository", ["acme/widget"], null],
+    ["a map stored repository", { name: "acme/widget" }, null],
+  ])("reads %s from the ticket body metadata as the ticket's repository", async (_name, stored, expected) => {
+    const tracker = makeTracker();
+    const { gql } = clients(tracker);
+    const body = new BodyMetadataService().splice("Details", { repository: stored });
+    gql.mockResolvedValue(epicPage([{ ...node(5, "OPEN", ["ticket"]), body }]) as never);
+
+    const epic = await tracker.getEpicProgress("887");
+
+    expect(epic.childIssues[0]?.repository).toBe(expected);
+  });
+
+  it.each([
     ["a closed issue", "CLOSED", ["ticket"]],
     ["an open issue labelled status:closed", "OPEN", ["ticket", "status:closed"]],
   ])("reads no blockers of %s, even when it has an external blocker and a further blocker page", async (_name, state, labels) => {
@@ -257,6 +274,28 @@ describe("GitHubTracker.getEpicProgress", () => {
       expect(result.status).toBe("success");
       expect(gql).toHaveBeenCalledTimes(1);
       expect(request).not.toHaveBeenCalled();
+    });
+
+    it("carries each ticket's repository and still succeeds when one stored value is malformed", async () => {
+      const tracker = makeTracker();
+      const { gql } = clients(tracker);
+      const stored = (value: string) => new BodyMetadataService().splice("Details", { repository: value });
+      gql.mockResolvedValue(
+        epicPage([
+          { ...node(1, "OPEN", ["ticket"]), body: stored("acme/widget") },
+          { ...node(2, "OPEN", ["ticket"]), body: stored("not a slug") },
+        ]) as never,
+      );
+
+      const result = await missionStatus(tracker);
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") return;
+      const { startable } = result.data as { startable: Array<{ ticket: { id: string; repository: string | null } }> };
+      expect(startable.map((item) => [item.ticket.id, item.ticket.repository])).toEqual([
+        ["1", "acme/widget"],
+        ["2", null],
+      ]);
     });
 
     it("reports waves, a cycle and a recorded cross-epic reason from a GraphQL epic read", async () => {
@@ -450,6 +489,18 @@ describe("GitHubTracker.createTicket", () => {
 
     expect(mockCreate.mock.calls[0]?.[0]).toMatchObject({ type: "Bug" });
     expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
+  });
+
+  it("stores the repository in the body's LLM Context block", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockResolvedValue(createdIssue as never);
+
+    await tracker.createTicket({ title: "T", body: "b", labels: [], repository: "acme/widget" });
+
+    const sent = mockCreate.mock.calls[0]?.[0] as { body: string };
+    expect(new BodyMetadataService().parse(sent.body).repository).toBe("acme/widget");
   });
 
   it("retries once without the type when GitHub answers 422 to a typed create", async () => {

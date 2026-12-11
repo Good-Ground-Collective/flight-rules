@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import { CloneLocationSchema } from "../git/clone-locator/clone-locator.schema.js";
-import { RepositorySlugSchema } from "../git/clone-locator/repository-slug.schema.js";
+import { RepositorySlugSchema } from "../git/repository/repository-slug.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 
 const RepositoryLocateInputSchema = z.object({ repository: RepositorySlugSchema }).strict();
