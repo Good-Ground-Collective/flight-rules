@@ -15,7 +15,12 @@ export const LeaseHolderSchema = z.object({
 export type LeaseHolder = z.infer<typeof LeaseHolderSchema>;
 
 export const LeaseKeySchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("scope"), scope: MissionScopeSchema, id: MissionIdSchema }),
+  z.object({
+    kind: z.literal("scope"),
+    trackerIdentity: z.string().min(1).optional().describe("The tracker the mission reads; a scope lease without one is the earlier kind, kept in the repository's git common directory"),
+    scope: MissionScopeSchema,
+    id: MissionIdSchema,
+  }),
   z.object({ kind: z.literal("checkout") }),
 ]);
 export type LeaseKey = z.infer<typeof LeaseKeySchema>;
@@ -25,6 +30,7 @@ const timestamp = z.iso.datetime().describe("UTC instant, ISO 8601");
 export const RepositoryLeaseSchema = z.object({
   v: z.literal(1),
   kind: z.enum(["scope", "checkout"]),
+  trackerIdentity: z.string().min(1).optional(),
   scope: MissionScopeSchema.optional(),
   id: MissionIdSchema.optional(),
   holder: LeaseHolderSchema,

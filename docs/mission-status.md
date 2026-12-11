@@ -17,7 +17,7 @@ It is also the `mission-status` operation, available through the SDK and MCP wit
 
 Exit status is non-zero when the status lists a dependency cycle, after the JSON has been printed.
 
-The status also carries the run stored for this scope in the current checkout (see [The stored run](#the-stored-run)), so a session that lost its context to compaction gets everything it needs back from this one command.
+The status also carries the run stored for this mission (see [The stored run](#the-stored-run)), so a session that lost its context to compaction gets everything it needs back from this one command.
 
 Without a pull request host (no `repo` in config) or when the host fails, the command still runs: every `pr` is `null`, a warning says `PR signals were unavailable` with the reason, and every in-progress or in-review ticket waits with `merge-state-unknown`. When a configured host fails, `todo` tickets wait too, because a pull request already opened for one cannot be ruled out; with no host configured they can still start.
 
@@ -58,7 +58,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `cycles` | One sorted id list per dependency cycle among open tickets, ordered by first id. |
 | `crossEpicEdges` | `{ ticket, ticketEpic, blockedBy, blockerEpic, justification }` for each blocked-by link that crosses an epic boundary; `blockerEpic` and `justification` may be `null`. |
 | `warnings` | Human-readable notes, such as unavailable pull request signals or truncated lists. |
-| `run` | The stored go-ahead and settled items for this scope in this checkout, or `null` when none is stored. |
+| `run` | The stored go-ahead and settled items for this scope on this tracker, found by tracker identity, scope and id from any directory, or `null` when none is stored. |
 
 ### Item
 
@@ -121,7 +121,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 
 ## The stored run
 
-`flight-rules mission start` records the go-ahead a person gave for a mission, and `flight-rules mission settle` records the items a run has given up on. Both are stored per person and per checkout, so a run survives the session's context being compacted, and a new session in the same checkout can resume it. See `mission-stop-hook` for the commands and where the file lives.
+`flight-rules mission start` records the go-ahead a person gave for a mission, and `flight-rules mission settle` records the items a run has given up on. Both are stored per person and per tracker, scope and id, so a run survives the session's context being compacted, and a new session can resume it from any directory. A run stored under the old checkout key is found and adopted on the first lookup. See `mission-stop-hook` for the commands and where the file lives.
 
 ```json
 {
@@ -129,6 +129,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
     "givenAt": "2026-12-07T10:00:00Z",
     "trustedLogins": ["review-bot[bot]"],
     "baseBranch": "main",
+    "bases": {},
     "subset": ["353", "354"]
   },
   "settled": [
@@ -148,7 +149,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | --- | --- |
 | `goAhead.givenAt` | When `mission start` recorded the go-ahead, in UTC. |
 | `goAhead.trustedLogins` | Review logins whose threads remediation may fix. At most 50. |
-| `goAhead.baseBranch` | The branch every ticket branches from, or `null` when none was given. |
+| `goAhead.baseBranch` | The branch every repository branches from unless `bases` names its own, or `null` when none was given. |
+| `goAhead.bases` | The branch to start from in each repository, keyed by `owner/repo`, from `--base owner/repo=branch`; empty when none was given. A repository not listed uses `baseBranch`, or its default branch when that is `null`. |
 | `goAhead.subset` | The tickets the go-ahead covers, or `null` for the whole scope. At most 200. Tickets outside it stay in their buckets but are left out of `next`. |
 | `settled[].ticket`, `action`, `headSha` | The ticket, and the action and pull request head it reported when it was settled. `headSha` is `null` without a pull request. |
 | `settled[].reason`, `settledAt` | Why and when it was settled. The reason is at most 500 characters. |

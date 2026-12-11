@@ -7,8 +7,11 @@ import { createHookCommand } from "../../commands/hook/command.js";
 import { MissionMarkerHook } from "../mission-marker-hook.js";
 import { MissionMarkerStore } from "../mission-marker-store.js";
 import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
+import { FlightRulesHome } from "../../../shared/flight-rules-home/flight-rules-home.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
+
+const tracker = "github:acme/widgets";
 
 const directories: string[] = [];
 const temporary = (): string => {
@@ -28,7 +31,9 @@ const setup = () => {
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   const store = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
   const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
-  return { store, runs, hook: new MissionMarkerHook({ store, runs }), repository, state };
+  const leases = new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
+  const trackerIdentity = vi.fn<(launchDir: string) => string | undefined>(() => tracker);
+  return { store, runs, leases, trackerIdentity, hook: new MissionMarkerHook({ store, runs, leases, trackerIdentity }), repository, state };
 };
 
 const payload = (cwd: string, command: string, extra: Record<string, unknown> = {}) => ({
@@ -67,6 +72,8 @@ describe("MissionMarkerHook", () => {
       scope: "epic",
       id: "352",
       repositoryRoot: repository,
+      launchDir: repository,
+      trackerIdentity: tracker,
       startedAt: "2026-12-06T14:00:00Z",
       consecutiveBlocks: 0,
       lastFingerprint: null,
@@ -93,23 +100,22 @@ describe("MissionMarkerHook", () => {
 
   it("removes the run stored for the marker's checkout and scope on stop, and no other run", () => {
     const { store, runs, hook, repository } = setup();
-    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", subset: null };
-    runs.write({ v: 1, repositoryRoot: repository, scope: "epic", id: "352", goAhead, settled: [] });
-    runs.write({ v: 1, repositoryRoot: repository, scope: "epic", id: "400", goAhead, settled: [] });
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "352", goAhead, settled: [] });
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "400", goAhead, settled: [] });
     hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352 --resume"));
     expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
 
     hook.handle("claude-code", payload(repository, "flight-rules mission stop"));
 
-    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeUndefined();
-    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "400" })).toBeDefined();
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toBeUndefined();
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "400" })).toBeDefined();
   });
 
   it("releases the scope lease the session holds on stop, and not one another session holds", () => {
-    const { hook, repository } = setup();
-    const leases = new RepositoryLeaseStore();
+    const { hook, repository, leases } = setup();
     const holders = new SessionLeaseHolders();
-    const key = { kind: "scope", scope: "epic", id: "352" } as const;
+    const key = { kind: "scope", trackerIdentity: tracker, scope: "epic", id: "352" } as const;
     hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
     leases.acquire(repository, key, holders.forSession("claude-code", "session-1"), 60_000);
 
@@ -122,29 +128,25 @@ describe("MissionMarkerHook", () => {
     expect(leases.read(repository, key)?.holder.sessionId).toBe("other");
   });
 
-  it("keeps the session's marker and run when a stop names another scope, and clears them when it names this one", () => {
-    const { store, runs, hook, repository } = setup();
-    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", subset: null };
-    runs.write({ v: 1, repositoryRoot: repository, scope: "epic", id: "352", goAhead, settled: [] });
+  it("keeps the session's marker and run when a stop names another scope or runs against another tracker, and clears them when it names this one", () => {
+    const { store, runs, hook, repository, trackerIdentity } = setup();
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "352", goAhead, settled: [] });
     hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352 --resume"));
 
     hook.handle("claude-code", payload(repository, "flight-rules mission stop initiative 11"));
     expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
-    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeDefined();
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toBeDefined();
 
-    const other = realpathSync(mkdtempSync(join(tmpdir(), "flight-rules-other-checkout-")));
-    execFileSync("git", ["init", "--quiet"], { cwd: other });
-    try {
-      hook.handle("claude-code", payload(other, "flight-rules mission stop epic 352"));
-    } finally {
-      rmSync(other, { recursive: true, force: true });
-    }
+    const elsewhere = temporary();
+    trackerIdentity.mockImplementation((launchDir) => (launchDir === elsewhere ? "github:acme/other" : tracker));
+    hook.handle("claude-code", payload(elsewhere, "flight-rules mission stop epic 352"));
     expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
-    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeDefined();
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toBeDefined();
 
     hook.handle("claude-code", payload(repository, "flight-rules mission stop epic 352"));
     expect(store.read("claude-code", "session-1")).toBeUndefined();
-    expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "352" })).toBeUndefined();
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toBeUndefined();
   });
 
   it("applies every transition in order so the marker reflects the final state", () => {
@@ -219,12 +221,33 @@ describe("MissionMarkerHook", () => {
     expect(store.read("claude-code", "session-1")).toBeDefined();
   });
 
-  it("does nothing outside a git repository", () => {
-    const { store, hook } = setup();
+  it("writes a marker for a start outside a git repository, and clears the run and lease on stop from another directory", () => {
+    const { store, runs, leases, hook } = setup();
+    const outside = temporary();
+    const elsewhere = temporary();
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: null, bases: {}, subset: null };
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "1", goAhead, settled: [] });
+    const key = { kind: "scope", trackerIdentity: tracker, scope: "epic", id: "1" } as const;
+    leases.acquire(undefined, key, new SessionLeaseHolders().forSession("claude-code", "session-1"), 60_000);
 
-    hook.handle("claude-code", payload(temporary(), "flight-rules mission start epic 1"));
+    hook.handle("claude-code", payload(outside, "flight-rules mission start epic 1"));
+    const marker = store.read("claude-code", "session-1");
+    expect(marker).toMatchObject({ scope: "epic", id: "1", launchDir: outside, trackerIdentity: tracker });
+    expect(marker?.repositoryRoot).toBeUndefined();
 
-    expect(existsSync(store.folder())).toBe(false);
+    hook.handle("claude-code", payload(elsewhere, "flight-rules mission stop epic 1"));
+    expect(store.read("claude-code", "session-1")).toBeUndefined();
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "1" })).toBeUndefined();
+    expect(leases.read(undefined, key)).toBeUndefined();
+  });
+
+  it("still writes the marker, without a tracker identity, when the tracker cannot be resolved", () => {
+    const { store, hook, trackerIdentity, repository } = setup();
+    trackerIdentity.mockReturnValue(undefined);
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 1"));
+
+    expect(store.read("claude-code", "session-1")?.trackerIdentity).toBeUndefined();
   });
 
   it.each([null, "text", 3, {}, { session_id: "s" }, { session_id: "s", tool_name: "Bash", tool_input: { command: 4 } }])(

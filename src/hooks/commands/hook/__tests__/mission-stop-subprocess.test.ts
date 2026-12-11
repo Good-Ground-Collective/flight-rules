@@ -71,6 +71,7 @@ describe("hook mission-stop process", () => {
       scope: "epic",
       id: "PRJ-1",
       repositoryRoot,
+      launchDir: repositoryRoot,
       startedAt: "2026-12-06T14:00:00Z",
       consecutiveBlocks: 0,
       lastFingerprint: null,

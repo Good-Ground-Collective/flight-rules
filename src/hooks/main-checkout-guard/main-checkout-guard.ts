@@ -92,7 +92,7 @@ export class MainCheckoutGuard {
       const blocked = this.blockedCommand(segment, tokens, dir);
       if (blocked === undefined) continue;
       const root = this.detector.mainCheckoutOf(blocked.dir);
-      if (root !== undefined && this.sameDirectory(root, marker.repositoryRoot)) return this.deny(blocked.label, root);
+      if (root !== undefined && marker.repositoryRoot !== undefined && this.sameDirectory(root, marker.repositoryRoot)) return this.deny(blocked.label, root);
     }
     return undefined;
   }

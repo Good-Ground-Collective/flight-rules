@@ -39,6 +39,10 @@ const propsSchema = z.object({
       (value) => typeof value === "function",
     )
     .optional(),
+  getTrackerIdentity: z
+    .custom<() => string>((value) => typeof value === "function")
+    .optional()
+    .describe("The tracker identity a mission run is keyed by; without it `mission-status` reports no stored run."),
   cwd: z.string().min(1).default(() => process.cwd()),
   missionRuns: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
@@ -315,9 +319,13 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
 
   private async missionStatus(input: z.infer<typeof missionStatusInput>) {
     const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input);
-    const repositoryRoot = this.props.repositoryRoots.findMain(this.props.cwd);
     const run =
-      repositoryRoot === undefined ? undefined : this.props.missionRuns.read({ repositoryRoot, scope: input.scope, id: input.id });
+      this.props.getTrackerIdentity === undefined
+        ? undefined
+        : this.props.missionRuns.read(
+            { trackerIdentity: this.props.getTrackerIdentity(), scope: input.scope, id: input.id },
+            this.props.repositoryRoots.findMain(this.props.cwd),
+          );
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
       ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),

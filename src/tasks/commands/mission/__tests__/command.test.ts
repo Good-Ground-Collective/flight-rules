@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +10,9 @@ import { GitDirWorktreeRegistry } from "../../../../git/worktree-registry/git-di
 import { MissionRunError, createMissionCommand, missingSessionIdMessage } from "../command.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../../operations/operation-registry.js";
 import { MissionMarkerStore } from "../../../../hooks/mission-marker/mission-marker-store.js";
+import { FlightRulesHome } from "../../../../shared/flight-rules-home/flight-rules-home.js";
+import { SessionLeaseHolders } from "../../../../git/repository-lease/session-lease-holders.js";
+import { RepositoryLeaseStore } from "../../../../git/repository-lease/repository-lease-store.js";
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionClassifier, type MissionClassifierInput, type MissionTicket } from "../../../mission-status/mission-classifier.js";
@@ -18,6 +22,8 @@ import type { PullRequestSignals } from "../../../../pr/pull-request-host/pull-r
 const unused = (): never => {
   throw new Error("not used by these commands");
 };
+
+const tracker = "github:acme/widgets";
 
 const emptySweep = { removed: [], parked: [], kept: [], skipped: [] };
 
@@ -62,7 +68,8 @@ const setup = () => {
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
   const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
-  const world = { cwd: repository, head: "a".repeat(40), env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
+  const leases = new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
+  const world = { cwd: repository, head: "a".repeat(40), tracker, env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
   const tickets: MissionTicket[] = [
     { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", blockedBy: [] },
     { id: "354", title: "Ready to start", status: "todo", epicId: "352", blockedBy: [] },
@@ -76,7 +83,7 @@ const setup = () => {
       externalBlockerStatus: {},
       prs: [pr("353", world.head)],
       decisions: { 41: { status: "ready", headSha: world.head, method: "squash", deleteBranch: true } },
-      run: runs.read({ repositoryRoot: new GitRepositoryRootFinder().findMain(world.cwd) ?? "", scope, id }) ?? null,
+      run: runs.read({ trackerIdentity: world.tracker, scope, id }, new GitRepositoryRootFinder().findMain(world.cwd)) ?? null,
     };
     return new MissionClassifier().classify(input);
   };
@@ -102,6 +109,8 @@ const setup = () => {
       const command = createMissionCommand(unused, unused, () => ({}), registry, {
         runs,
         markers,
+        leases,
+        trackerIdentity: () => world.tracker,
         env: world.env,
         cwd: () => world.cwd,
         now: () => new Date("2026-12-07T10:00:00.123Z"),
@@ -120,12 +129,14 @@ const setup = () => {
       scope,
       id,
       repositoryRoot: new GitRepositoryRootFinder().findMain(world.cwd) ?? "",
+      launchDir: world.cwd,
+      trackerIdentity: world.tracker,
       startedAt: "2026-12-07T10:00:00Z",
       consecutiveBlocks: 0,
       lastFingerprint: null,
     });
   };
-  return { run, runs, repository, world, markSession };
+  return { run, runs, leases, state, repository, world, markSession };
 };
 
 describe("createMissionCommand", () => {
@@ -133,7 +144,7 @@ describe("createMissionCommand", () => {
     const { run } = setup();
 
     const started = await run(["start", "epic", "352", "--trust", "reviewer", "--trust", "bot[bot]", "--trust", "reviewer", "--base", "main", "--subset", "353, 354,"]);
-    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: ["reviewer", "bot[bot]"], baseBranch: "main", subset: ["353", "354"] };
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: ["reviewer", "bot[bot]"], baseBranch: "main", bases: {}, subset: ["353", "354"] };
     expect(started).toEqual({ mission: "started", scope: "epic", id: "352", goAhead, lease: expect.objectContaining({ sessionId: "session-1", harness: "claude-code" }) });
 
     const status = await run(["status", "epic", "352"]);
@@ -146,7 +157,7 @@ describe("createMissionCommand", () => {
       mission: "started",
       scope: "initiative",
       id: "FRT-9",
-      goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: null, subset: null },
+      goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: null, bases: {}, subset: null },
       lease: expect.objectContaining({ sessionId: "session-1", harness: "claude-code" }),
     });
     markSession("session-1", "initiative", "FRT-9");
@@ -281,16 +292,65 @@ describe("createMissionCommand", () => {
     await expect(run(["start", "initiative", "352", "--resume"])).rejects.toThrow(/no go-ahead is stored/);
   });
 
-  it("never resumes a run stored by another checkout", async () => {
+  it("resumes the same mission from another checkout, with its go-ahead and settled items intact", async () => {
     const { run, world } = setup();
-    await run(["start", "epic", "352", "--trust", "reviewer"]);
+    await run(["start", "epic", "352", "--trust", "reviewer", "--base", "main"]);
+    await run(["settle", "epic", "352", "354", "--reason", "parked"]);
 
     const other = temporary("flight-rules-mission-other-");
     execFileSync("git", ["init", "--quiet"], { cwd: other });
     world.cwd = other;
-    await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(/no go-ahead is stored/);
+
+    const resumed = await run(["start", "epic", "352", "--resume"]);
+    expect(resumed).toMatchObject({ mission: "resumed", goAhead: { trustedLogins: ["reviewer"], baseBranch: "main" }, settled: [{ ticket: "354", reason: "parked" }] });
+    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ settled: [{ ticket: "354" }] });
+  });
+
+  it("keeps two trackers' missions with the same epic number apart", async () => {
+    const { run, world } = setup();
+    await run(["start", "epic", "352", "--trust", "reviewer"]);
+
+    world.tracker = "github:acme/other";
     expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
+    await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(/no go-ahead is stored/);
     await expect(run(["settle", "epic", "352", "353", "--reason", "x"])).rejects.toThrow(/no go-ahead is stored/);
+
+    world.tracker = tracker;
+    expect((await run(["status", "epic", "352"]))["run"]).not.toBeNull();
+  });
+
+  it("runs start, settle, stop and the lease commands from a directory outside any git checkout", async () => {
+    const { run, world } = setup();
+    world.cwd = temporary("flight-rules-mission-nogit-");
+
+    expect((await run(["start", "epic", "352", "--trust", "reviewer"]))["mission"]).toBe("started");
+    expect(await run(["settle", "epic", "352", "354", "--reason", "parked"])).toMatchObject({ mission: "settled" });
+    expect((await run(["start", "epic", "352", "--resume"]))["mission"]).toBe("resumed");
+    expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "released", scope: "epic", id: "352" });
+    expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+    expect(await run(["stop", "epic", "352"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
+    expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
+  });
+
+  it("records --base owner/repo=branch per repository next to a bare base, and keeps a bare --base working", async () => {
+    const { run } = setup();
+
+    const perRepository = await run(["start", "epic", "352", "--base", "release", "--base", "Acme/Widgets=develop", "--base", "acme/gadgets=main"]);
+    expect(perRepository["goAhead"]).toMatchObject({ baseBranch: "release", bases: { "acme/widgets": "develop", "acme/gadgets": "main" } });
+    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ goAhead: { bases: { "acme/widgets": "develop" } } });
+
+    const bare = await run(["start", "epic", "353", "--base", "main"]);
+    expect(bare["goAhead"]).toMatchObject({ baseBranch: "main", bases: {} });
+
+    const onlyRepositories = await run(["start", "epic", "354", "--base", "acme/widgets=develop"]);
+    expect(onlyRepositories["goAhead"]).toMatchObject({ baseBranch: null, bases: { "acme/widgets": "develop" } });
+  });
+
+  it("rejects two bare --base values and a --base on --resume", async () => {
+    const { run } = setup();
+    await expect(run(["start", "epic", "352", "--base", "main", "--base", "develop"])).rejects.toThrow(/at most one --base/);
+    await run(["start", "epic", "352"]);
+    await expect(run(["start", "epic", "352", "--resume", "--base", "acme/widgets=develop"])).rejects.toThrow(/takes no --trust, --base/);
   });
 
   it("resolves the checkout from a subdirectory to the same run", async () => {
@@ -326,13 +386,10 @@ describe("createMissionCommand", () => {
     await expect(run(["settle", "epic", "352", "999", "--reason", "x"])).rejects.toThrow(/ticket 999 is not listed/);
   });
 
-  it("rejects a start outside a git checkout, an invalid subset and an invalid login", async () => {
-    const { run, world } = setup();
+  it("rejects an invalid subset and an invalid login", async () => {
+    const { run } = setup();
     await expect(run(["start", "epic", "352", "--subset", " , "])).rejects.toThrow(/list is empty/);
     await expect(run(["start", "epic", "352", "--trust", "two words"])).rejects.toThrow(/invalid --trust login/);
-
-    world.cwd = temporary("flight-rules-mission-nogit-");
-    await expect(run(["start", "epic", "352"])).rejects.toThrow(/inside a git checkout/);
   });
 
   it("rejects an unknown scope, a missing id and an invalid id", async () => {
@@ -465,7 +522,7 @@ describe("createMissionCommand", () => {
     });
 
     it("refuses start and resume without a session id, taking no lease and writing no run", async () => {
-      const { run, runs, repository, world } = setup();
+      const { run, runs, world } = setup();
       await run(["start", "epic", "352", "--base", "main"]);
       world.env = {};
 
@@ -473,7 +530,7 @@ describe("createMissionCommand", () => {
       await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(missingSessionIdMessage);
       await expect(run(["start", "epic", "353"])).rejects.toBeInstanceOf(MissionRunError);
       await expect(run(["start", "epic", "353", "--session", " "])).rejects.toBeInstanceOf(MissionRunError);
-      expect(runs.read({ repositoryRoot: repository, scope: "epic", id: "353" })).toBeUndefined();
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "353" })).toBeUndefined();
       world.env = { CLAUDE_CODE_SESSION_ID: "session-2" };
       await expect(run(["start", "epic", "353"])).resolves.toEqual(expect.objectContaining({ mission: "started" }));
     });
@@ -489,13 +546,79 @@ describe("createMissionCommand", () => {
     });
   });
 
+  describe("a mission in flight from before missions were keyed by tracker", () => {
+    const storeEarlierState = (repository: string, runs: MissionRunStore): { runFile: string; leaseFile: string; leases: RepositoryLeaseStore } => {
+      const root = new GitRepositoryRootFinder().findMain(repository) ?? "";
+      const digest = (parts: string[]): string => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+      mkdirSync(runs.folder(), { recursive: true });
+      const runFile = join(runs.folder(), `${digest([root, "epic", "352"])}.json`);
+      const goAhead = { givenAt: "2026-12-07T09:00:00Z", trustedLogins: ["reviewer"], baseBranch: "release", subset: ["353"] };
+      writeFileSync(runFile, JSON.stringify({ v: 1, repositoryRoot: root, scope: "epic", id: "352", goAhead, settled: [] }));
+
+      const leases = new RepositoryLeaseStore();
+      const holder = new SessionLeaseHolders().forSession("claude-code", "session-1");
+      leases.acquire(repository, { kind: "scope", scope: "epic", id: "352" }, holder, 600_000);
+      const folder = join(repository, ".git", "flight-rules", "leases");
+      return { runFile, leaseFile: join(folder, `scope-${digest(["epic", "352"])}.json`), leases };
+    };
+
+    it("adopts the stored run and keeps its bare base, moving the lease to the flight-rules home when the holder resumes", async () => {
+      const { run, runs, repository, state } = setup();
+      const { runFile, leaseFile } = storeEarlierState(repository, runs);
+
+      const resumed = await run(["start", "epic", "352", "--resume"]);
+
+      expect(resumed).toMatchObject({ mission: "resumed", goAhead: { baseBranch: "release", bases: {}, subset: ["353"] } });
+      expect(existsSync(runFile)).toBe(false);
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toMatchObject({ v: 2, goAhead: { baseBranch: "release" } });
+      expect(existsSync(leaseFile)).toBe(false);
+      expect(readdirSync(join(state, "leases")).filter((name) => name.startsWith("scope-") && name.endsWith(".json"))).toHaveLength(1);
+    });
+
+    it("refuses another session while the earlier lease is live, and stop releases it", async () => {
+      const { run, runs, repository, world } = setup();
+      const { leaseFile } = storeEarlierState(repository, runs);
+
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      await expect(run(["start", "epic", "352"])).rejects.toThrow(MissionRunError);
+      expect(existsSync(leaseFile)).toBe(true);
+
+      world.env = { CLAUDE_CODE_SESSION_ID: "session-1" };
+      expect(await run(["stop", "epic", "352"])).toMatchObject({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }] });
+      expect(existsSync(leaseFile)).toBe(false);
+      world.env = { CODEX_SESSION_ID: "session-2" };
+      expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
+    });
+
+    it("adopts the run when the command runs outside a checkout, by scanning", async () => {
+      const { run, runs, repository, world } = setup();
+      const { runFile } = storeEarlierState(repository, runs);
+      world.cwd = temporary("flight-rules-mission-nogit-");
+
+      expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ goAhead: { baseBranch: "release" } });
+      expect(existsSync(runFile)).toBe(false);
+    });
+
+    it("names the checkouts when the same scope was started in two of them", async () => {
+      const { run, runs, repository, world } = setup();
+      storeEarlierState(repository, runs);
+      const other = temporary("flight-rules-mission-other-");
+      execFileSync("git", ["init", "--quiet"], { cwd: other });
+      storeEarlierState(other, runs);
+      world.cwd = temporary("flight-rules-mission-nogit-");
+
+      await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(new RegExp(`${repository}|${other}`));
+      await expect(run(["start", "epic", "352", "--resume"])).rejects.toThrow(MissionRunError);
+    });
+  });
+
   describe("mission lease", () => {
     it("acquires the scope lease without writing a run or a marker, and the holder can acquire again", async () => {
-      const { run, runs, world, repository } = setup();
+      const { run, runs, world } = setup();
 
       const acquired = await run(["lease", "acquire", "epic", "352"]);
       expect(acquired).toMatchObject({ action: "acquired", scope: "epic", id: "352", lease: { sessionId: "session-1", harness: "claude-code" } });
-      expect(runs.read({ repositoryRoot: new GitRepositoryRootFinder().findMain(repository) ?? "", scope: "epic", id: "352" })).toBeUndefined();
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toBeUndefined();
       expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
 
       world.env = { CODEX_SESSION_ID: "session-2" };
@@ -520,9 +643,9 @@ describe("createMissionCommand", () => {
     });
 
     it("refuses to release without a session id and leaves the lease file unchanged", async () => {
-      const { run, world, repository } = setup();
+      const { run, world, state } = setup();
       await run(["lease", "acquire", "epic", "352"]);
-      const file = join(repository, ".git", "flight-rules", "leases", readdirSync(join(repository, ".git", "flight-rules", "leases"))[0] ?? "");
+      const file = join(state, "leases", readdirSync(join(state, "leases")).find((name) => name.startsWith("scope-") && name.endsWith(".json")) ?? "");
       const before = readFileSync(file, "utf8");
 
       world.env = {};

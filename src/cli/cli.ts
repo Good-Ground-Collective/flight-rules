@@ -63,7 +63,7 @@ export function buildProgram(
     | "host"
     | "evidence"
   > &
-    Partial<Pick<FlightRules, "cloneLocator">> = createFlightRules(),
+    Partial<Pick<FlightRules, "cloneLocator" | "trackerIdentity">> = createFlightRules(),
 ): Command {
   const launchCwd = process.cwd();
   const program = new Command("flight-rules");
@@ -84,6 +84,8 @@ export function buildProgram(
   const tracker = (): TaskTracker => getTracker(overrideTracker);
   const config = (): Config => getConfig(overrideTracker);
   const prHost = (): PullRequestHost => getPrHost(overrideTracker, overrideRepository);
+  const trackerIdentity = (): string =>
+    services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd }).trackerIdentity(overrideTracker);
 
   program.addCommand(createAgentsCommand(() => services.installation()));
   program.addCommand(createHookCommand());
@@ -120,6 +122,7 @@ export function buildProgram(
         getTracker: tracker,
         getPrHost: prHost,
         getConfig: config,
+        getTrackerIdentity: trackerIdentity,
         cwd: launchCwd,
       }).operations(),
       ...new DefaultRepositoryOperations({
@@ -145,13 +148,13 @@ export function buildProgram(
   );
   program.addCommand(createShowCommand());
   program.addCommand(createCommentsCommand());
-  program.addCommand(createMissionCommand(tracker, prHost, config, operationRegistry));
+  program.addCommand(createMissionCommand(tracker, prHost, config, operationRegistry, { trackerIdentity }));
   program.addCommand(createInitiativeCommand(tracker, prHost, config, operationRegistry));
   program.addCommand(createTicketCommand(tracker, operationRegistry));
   program.addCommand(createTddCommand(tracker, operationRegistry));
   program.addCommand(createUsersCommand(tracker, operationRegistry));
   program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
-  program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()) }));
+  program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()), trackerIdentity }));
   program.addCommand(createRepositoryCommand(operationRegistry));
   program.addCommand(createCommitMessageCommand(operationRegistry));
   program.addCommand(createBranchNameCommand(operationRegistry));

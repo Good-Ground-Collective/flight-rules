@@ -252,11 +252,11 @@ describe('MissionClassifier work-in-progress cap', () => {
     decisions: Object.fromEntries(ids.map((id) => [Number(id) + 100, blocked(blocker('checks-pending'))])),
   })
   const stored = (subset: string[] | null): MissionRun => ({
-    v: 1,
-    repositoryRoot: '/work/repo',
+    v: 2,
+    trackerIdentity: 'github:acme/widgets',
     scope: 'epic',
     id: 'E1',
-    goAhead: { givenAt: '2026-12-07T10:00:00Z', trustedLogins: [], baseBranch: 'main', subset },
+    goAhead: { givenAt: '2026-12-07T10:00:00Z', trustedLogins: [], baseBranch: 'main', bases: {}, subset },
     settled: [],
   })
 
@@ -336,11 +336,11 @@ describe('MissionClassifier work-in-progress cap', () => {
 })
 
 describe('MissionClassifier with a stored run', () => {
-  const goAhead = { givenAt: '2026-12-07T10:00:00Z', trustedLogins: ['reviewer'], baseBranch: 'main', subset: null }
+  const goAhead = { givenAt: '2026-12-07T10:00:00Z', trustedLogins: ['reviewer'], baseBranch: 'main', bases: {}, subset: null }
   const settledAt = '2026-12-07T11:00:00Z'
   const stored = (settled: MissionRun['settled'], subset: string[] | null = null): MissionRun => ({
-    v: 1,
-    repositoryRoot: '/work/repo',
+    v: 2,
+    trackerIdentity: 'github:acme/widgets',
     scope: 'epic',
     id: 'E1',
     goAhead: { ...goAhead, subset },

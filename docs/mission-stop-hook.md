@@ -7,23 +7,29 @@ A skill can't pass the hook a session id: skills never see one, and handing one 
 ## Commands
 
 ```sh
-flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch>] [--subset <ids>] [--session <id>]
+flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch|owner/repo=branch>]... [--subset <ids>] [--session <id>]
 flight-rules mission start <epic|initiative> <id> --resume [--session <id>]
 flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--action <action>] [--head <sha|none>]
 flight-rules mission stop [<epic|initiative> <id>] [--session <id>]
 ```
 
-Each prints one line of JSON. No command writes a marker; the hook below does that. A bare `mission stop` reads the session's marker to find its run. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
+Each prints one line of JSON. A mission is identified by the tracker it reads, its scope and its id, so every command runs from any directory, inside a git checkout or not. No command writes a marker; the hook below does that. A bare `mission stop` reads the session's marker to find its run. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
 
 | Command | What it does |
 | --- | --- |
-| `mission start <scope> <id>` | Records the go-ahead as the stored run for this scope in this checkout, replacing any earlier one and its settled items: the trusted review logins (`--trust`, repeat it for more), the base branch (`--base`) and an optional comma-separated ticket subset (`--subset`). Prints `{"mission":"started","scope":…,"id":…,"goAhead":{…}}`. |
-| `mission start <scope> <id> --resume` | Reads back the run already stored for this scope in this checkout and changes nothing. It fails when none is stored, and it takes no `--trust`, `--base` or `--subset`, so a new session can never widen a go-ahead. Prints `{"mission":"resumed",…,"goAhead":{…},"settled":[…]}`. |
+| `mission start <scope> <id>` | Records the go-ahead as the stored run for this scope on this tracker, replacing any earlier one and its settled items: the trusted review logins (`--trust`, repeat it for more), the base branches (`--base`) and an optional comma-separated ticket subset (`--subset`). Prints `{"mission":"started","scope":…,"id":…,"goAhead":{…}}`. |
+| `mission start <scope> <id> --resume` | Reads back the run already stored for this scope on this tracker, from whichever directory it runs in, and changes nothing. It fails when none is stored, and it takes no `--trust`, `--base` or `--subset`, so a new session can never widen a go-ahead. Prints `{"mission":"resumed",…,"goAhead":{…},"settled":[…]}`. |
 | `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. `--action` and `--head` (`none` for no pull request) name what was attempted; when the ticket now reports something else the settle fails and records nothing, so an item that moved on, such as a queued merge that landed, is never settled under its new action. It also fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
-| `mission stop <scope> <id> [--session <id>]` | Removes the run stored for this scope in this checkout and releases the scope lease held by this session. `--session` names the session that started the mission, so a stop from a terminal releases a lease taken with `mission start --session`; without it the holder comes from the environment. Prints `{"mission":"stopped","cleared":[{"scope":…,"id":…}]}`, with an empty `cleared` when none was stored. The hook clears the session's marker. |
+| `mission stop <scope> <id> [--session <id>]` | Removes the run stored for this scope on this tracker and releases the scope lease held by this session. `--session` names the session that started the mission, so a stop from a terminal releases a lease taken with `mission start --session`; without it the holder comes from the environment. Prints `{"mission":"stopped","cleared":[{"scope":…,"id":…}]}`, with an empty `cleared` when none was stored. The hook clears the session's marker. |
 | `mission stop [--session <id>]` | Removes only the run this session started, found through the session's marker; the session id comes from `--session`, then `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. It never removes another session's run. With no session id it removes nothing and prints `{"mission":"stopped","cleared":[],"reason":"no session id; …"}`; pass the scope and id to stop a specific mission. Same output otherwise. |
 
-`mission start` and `mission settle` must run inside a git checkout. Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
+`--base` takes a bare branch, which every repository branches from, or `owner/repo=branch` for one repository's own base; repeat it for more. At most one bare branch is allowed. A repository with no base of its own uses the bare branch, or its default branch when there is none. The stored run holds both, as `goAhead.baseBranch` and `goAhead.bases`.
+
+Put options after the id: the hook only recognises `mission start <scope> <id>` followed by options.
+
+## Tracker identity
+
+A mission is keyed by the tracker identity, the scope and the id. The identity is `github:owner/repo` or `jira:<host>`, lowercased, built after environment overrides: `JIRA_HOST` wins over `jiraHost` in the config, and a `--tracker` override picks the tracker. It is part of the key because GitHub epic ids are bare issue numbers that two trackers can share, so epic 352 on `github:acme/widgets` and on `github:acme/gadgets` are two missions.
 
 ## The flight-rules home
 
@@ -33,18 +39,28 @@ A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-ru
 
 ## The stored run
 
-`missions/runs/` in the flight-rules home directory, one file per run, named by a hash of the main checkout's root, the scope and the id. The file repeats those three, and a lookup ignores a file whose recorded values differ from the ones it asked for. The folder belongs to one person, and each repository has one root, the main checkout, even when the command runs from a linked worktree, so a run started in either is found from both and a lookup never finds another person's or another repository's run. `mission status` returns the run as its `run` field (see `mission-status`).
+`missions/runs/` in the flight-rules home directory, one file per run, named by a hash of the tracker identity, the scope and the id. The file repeats those three, and a lookup ignores a file whose recorded values differ from the ones it asked for. The folder belongs to one person, and a run is found from any directory, so a mission started in one checkout, or outside any, is resumed from another with its go-ahead and settled items intact. `mission status` returns the run as its `run` field (see `mission-status`).
 
 ```json
 {
-  "v": 1,
-  "repositoryRoot": "/Users/me/Developer/repo",
+  "v": 2,
+  "trackerIdentity": "github:acme/widgets",
   "scope": "epic",
   "id": "352",
-  "goAhead": { "givenAt": "2026-12-07T10:00:00Z", "trustedLogins": ["review-bot[bot]"], "baseBranch": "main", "subset": null },
+  "goAhead": {
+    "givenAt": "2026-12-07T10:00:00Z",
+    "trustedLogins": ["review-bot[bot]"],
+    "baseBranch": "main",
+    "bases": { "acme/gadgets": "develop" },
+    "subset": null
+  },
   "settled": []
 }
 ```
+
+### Runs stored under the checkout
+
+Before missions were keyed by tracker, a run (`"v": 1`, with a `repositoryRoot` instead of `trackerIdentity`) was keyed by the main checkout's root. Such a run is still found. When no run exists under the new key, the lookup tries the old key for the main checkout the command runs in, and otherwise scans the runs folders, this one and the old XDG one, for a v1 run with the same scope and id. One match is rewritten as a v2 run under the new key, keeping its go-ahead, its bare `baseBranch` and its settled items, with `bases` empty, and the old file is removed. Several matches, the same scope started in two checkouts, fail with an error naming each repository root, because merging them could lose a go-ahead; run `mission stop <scope> <id>` from the checkout whose run is not wanted.
 
 ## Where the marker lives
 
@@ -58,6 +74,8 @@ A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-ru
   "scope": "epic",
   "id": "352",
   "repositoryRoot": "/Users/me/Developer/repo",
+  "launchDir": "/Users/me/Developer/repo/packages/app",
+  "trackerIdentity": "github:acme/widgets",
   "startedAt": "2026-12-06T14:00:00Z",
   "consecutiveBlocks": 0,
   "lastFingerprint": null
@@ -69,7 +87,9 @@ A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-ru
 | `harness` | `claude-code` or `codex`, from the hook registration. |
 | `sessionId` | `session_id` from the hook payload. |
 | `scope`, `id` | The arguments of `mission start`. |
-| `repositoryRoot` | The main checkout of the payload's `cwd`: its git top level, or the main checkout when `cwd` is in a linked worktree. |
+| `launchDir` | The payload's `cwd`: the directory the mission was launched from. The Stop hook resolves config and tracker from here. |
+| `repositoryRoot` | The main checkout of the payload's `cwd`: its git top level, or the main checkout when `cwd` is in a linked worktree. Absent when the mission was launched outside a repository. |
+| `trackerIdentity` | The tracker identity resolved from `launchDir` when the mission started. Absent when it could not be resolved, and in a marker written before missions were keyed by tracker; the hooks then resolve it from `launchDir` or `repositoryRoot`. |
 | `consecutiveBlocks`, `lastFingerprint` | The Stop hook's loop guard. They start at `0` and `null`. |
 
 ## What writes and removes it
@@ -81,7 +101,7 @@ The hook sees only the overall exit status, so in a compound command a mission c
 | Shell command | Effect |
 | --- | --- |
 | `flight-rules mission start <scope> <id> [options]` | Writes the session's marker, replacing any earlier one. A `--resume` that fails writes nothing. |
-| `flight-rules mission stop [<scope> <id>]` | Removes the run stored for the marker's checkout, scope and id, then the session's marker. A stop that names another scope changes neither. |
+| `flight-rules mission stop [<scope> <id>]` | Removes the run stored for the marker's tracker, scope and id, then the session's marker. A stop that names another scope, or runs against another tracker, changes neither. |
 
 The hook changes nothing, prints nothing and never blocks when:
 
@@ -89,7 +109,9 @@ The hook changes nothing, prints nothing and never blocks when:
 - the command is anything else;
 - the command failed, by a non-zero exit code or an error flag;
 - the payload is not valid JSON or lacks a session id or a shell command;
-- `cwd` is not inside a git repository, so there is no `repositoryRoot` to record.
+- `cwd` is missing or not an absolute path, so there is no `launchDir` to record.
+
+A start outside a git repository does write a marker, with a `launchDir` and no `repositoryRoot`.
 
 ## Sessions without a marker
 
@@ -101,13 +123,13 @@ A session that never ran `flight-rules mission start` has no file, so the Stop h
 
 ## When it blocks and allows
 
-With no marker for the payload's `session_id`, or with an `agent_id` in the payload (a sub-agent's turn), the hook prints nothing and exits 0 before it loads config, builds a tracker or touches the network. With a marker it computes mission status in-process for the marker's scope and id, with config, tracker and git resolved for the marker's `repositoryRoot` rather than the hook's working directory.
+With no marker for the payload's `session_id`, or with an `agent_id` in the payload (a sub-agent's turn), the hook prints nothing and exits 0 before it loads config, builds a tracker or touches the network. With a marker it computes mission status in-process for the marker's scope and id, with config, tracker and git resolved for the marker's `launchDir` (its `repositoryRoot` for a marker without one) rather than the hook's working directory.
 
 | Mission status | Result |
 | --- | --- |
 | `next` has `start`, `merge`, `remediate` or `close` | Blocks: prints `{"decision":"block","reason":"…"}` and exit 0. |
 | `next` is empty: only `wait`, `human`, `blocked`, settled or out-of-subset items remain, including startable tickets held back with `wip-limit` because the work-in-progress set is full | Allows: prints nothing. |
-| `complete` is true | Allows, and removes the stored run and the marker. |
+| `complete` is true | Allows, and removes the stored run and the marker. The detached worktree sweep starts only when the mission was launched from a repository. |
 
 The hook works from the same items as `next`: it leaves out every item with an `excludedBy`, that is settled items that still hold and tickets outside the go-ahead's subset. The reason names up to five items as `#<ticket> <action>`, one per line, and says to run them before stopping. Items are listed mergeable first, then in-flight (`remediate`, `close`), then startable, and within each bucket in the order mission status reports them. When more than five qualify the reason says how many more there are. Running workers show as `wait` items, so the hook does not read `background_tasks`.
 
@@ -127,17 +149,18 @@ Claude Code's Stop payload carries `session_id`, `stop_hook_active`, `cwd` and `
 
 ## Leases
 
-Two sessions must not drive one mission, or change the main checkout at once. A lease records who holds a scope or the main checkout and when it lapses. Leases live in `<git common dir>/flight-rules/leases/`, which the main checkout, every linked worktree and any container mounting the repository share. Liveness is a renewed time limit, never a process id: a process id means nothing across containers. A holder is a session id, a harness and a host name; paths are never part of it, because a host and a container mount the repository at different paths.
+Two sessions must not drive one mission, or change the main checkout at once. A lease records who holds a scope or the main checkout and when it lapses. A mission scope lease lives in `<flight-rules home>/leases/`, keyed by tracker identity, scope and id, so it needs no repository; it is no longer shared with a container that mounts a repository, and container runs will revisit that. The main checkout lease lives in `<git common dir>/flight-rules/leases/`, which the main checkout, every linked worktree and any container mounting the repository share. Liveness is a renewed time limit, never a process id: a process id means nothing across containers. A holder is a session id, a harness and a host name; paths are never part of it, because a host and a container mount the repository at different paths.
 
 | Lease | File | Taken by | Time limit |
 | --- | --- | --- | --- |
-| Mission scope | `scope-<hash of scope and id>.json` | `mission start <scope> <id>`, with or without `--resume`, or `mission lease acquire <scope> <id>` | 10 minutes, renewed by the heartbeat, every lease the session holds in the repository |
-| Main checkout | `checkout.json` | `flight-rules git checkout`, `merge`, `commit` and `push` run in the main checkout, for the length of the command | 2 minutes, renewed every 30 seconds while the command runs |
+| Mission scope | `<flight-rules home>/leases/scope-<hash of tracker identity, scope and id>.json` | `mission start <scope> <id>`, with or without `--resume`, or `mission lease acquire <scope> <id>` | 10 minutes, renewed by the heartbeat, every lease the session holds in the repository |
+| Main checkout | `<git common dir>/flight-rules/leases/checkout.json` | `flight-rules git checkout`, `merge`, `commit` and `push` run in the main checkout, for the length of the command | 2 minutes, renewed every 30 seconds while the command runs |
 
 ```json
 {
   "v": 1,
   "kind": "scope",
+  "trackerIdentity": "github:acme/widgets",
   "scope": "epic",
   "id": "449",
   "holder": { "sessionId": "fb8583e4-97fb-4c10-83a9-5decbb6e3fe9", "harness": "claude-code", "host": "build-box" },
@@ -146,6 +169,8 @@ Two sessions must not drive one mission, or change the main checkout at once. A 
   "expiresAt": "2026-12-10T10:14:30.000Z"
 }
 ```
+
+A scope lease taken before the move still lives in `<git common dir>/flight-rules/leases/scope-<hash of scope and id>.json` and keeps working while it lasts: it blocks another session from taking the scope, the heartbeat renews it there, the worktree sweep treats it as live, `mission lease release` and `mission stop` remove it along with the new one, and the holder taking the scope again moves it to the home directory.
 
 A lease whose `expiresAt` has passed, or lies more than 24 hours ahead, no longer excludes anyone. Files appear whole or not at all, and an expired lease is taken over under a short-lived `.break` guard file beside it, so two sessions racing for it cannot both win.
 
@@ -161,7 +186,7 @@ The scope lease held by the session is released by `mission stop` (both forms), 
 
 ### Heartbeat
 
-The same PostToolUse `*` invocation of `flight-rules hook subagent-status` that keeps sub-agent status renews the leases; there is no second hook. A tool call renews every scope lease the session holds in the repository that was last renewed 30 or more seconds ago, whether the session started a mission or took the lease with `mission lease acquire`. A session with a mission marker renews in the repository its mission started in; one without renews in the repository the tool call ran in, resolved to the shared git common directory without starting git. A sub-agent's tool call carries its parent's session id and renews too, so a parent waiting on a long ticket keeps its leases. A session that holds no lease costs one directory read. It never fails the hook.
+The same PostToolUse `*` invocation of `flight-rules hook subagent-status` that keeps sub-agent status renews the leases; there is no second hook. A tool call renews every scope lease the session holds, in the flight-rules home and in the repository, that was last renewed 30 or more seconds ago, whether the session started a mission or took the lease with `mission lease acquire`. A session with a mission marker looks for earlier leases in the repository its mission started in, or the directory it was launched from; one without looks in the repository the tool call ran in, resolved to the shared git common directory without starting git. A sub-agent's tool call carries its parent's session id and renews too, so a parent waiting on a long ticket keeps its leases. A session that holds no lease costs two directory reads. It never fails the hook.
 
 ### Checkout lease
 
@@ -169,7 +194,7 @@ Commands that change the main checkout take its lease, renew it every 30 seconds
 
 ### Clearing a stuck lease
 
-A lease frees itself: a crashed session's scope lease lapses within 10 minutes of its last tool call, and a checkout lease within 2 minutes. To clear one sooner, run `flight-rules mission stop <scope> <id>` in the holding session, or delete the file from `<git common dir>/flight-rules/leases/` (`git rev-parse --git-common-dir` prints the directory). A leftover `*.break` file older than 10 seconds is ignored and replaced; each session writes its own token into the guard and only ever removes a guard that still holds that token.
+A lease frees itself: a crashed session's scope lease lapses within 10 minutes of its last tool call, and a checkout lease within 2 minutes. To clear one sooner, run `flight-rules mission stop <scope> <id>` in the holding session, or delete the file from `<flight-rules home>/leases/` (or, for a lease taken before the move, `<git common dir>/flight-rules/leases/`; `git rev-parse --git-common-dir` prints the directory). A leftover `*.break` file older than 10 seconds is ignored and replaced; each session writes its own token into the guard and only ever removes a guard that still holds that token.
 
 ## Worktree sweep and live sessions
 
@@ -178,7 +203,7 @@ A sweep never removes a worktree with `--force`, never removes one held by a liv
 | Record | Covers |
 | --- | --- |
 | Session directories: `$XDG_STATE_HOME/flight-rules/sessions/<harness>-<session>-<agent or main>.json` (default `~/.local/state/flight-rules/sessions/`), written by the same PostToolUse `*` invocation of `flight-rules hook subagent-status`, with the session's and each sub-agent's `cwd` and the time of its last tool call | Every session and sub-agent on this host, including the one whose Stop hook started the detached sweep, and the process running `worktree sweep` or `worktree prune` itself |
-| The mission scope lease | A session on another host or in a container, whose state files this host cannot see |
+| The mission scope lease, in the flight-rules home or, for one taken before the move, the git common directory | A session on another host whose state files this host cannot see |
 
 A record is rewritten at most every 30 seconds unless its directory changed, `SessionEnd` removes the session's records, and `SubagentStop` clears that sub-agent's presence, so a worktree whose only occupant was a finished sub-agent is no longer spared. A record counts while its last tool call is less than 30 minutes old: three times the 10 minute scope lease, because removing a directory out from under a session costs more than keeping a worktree a little longer, so an idle session is still spared while a person reads its answer. A crashed session lapses after the same 30 minutes, and records older than a day are deleted.
 
