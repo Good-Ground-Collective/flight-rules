@@ -201,6 +201,10 @@ agents per iteration, and up to `maxTicketsInFlight` tickets run at the same tim
 spend and pull requests for review arrive in parallel. Each ticket's transcript stays in
 its ticket subagent; this session holds only each ticket's report. Offer to work a subset.
 
+Write the go-ahead per "Write a question people can scan" in
+`flight-rules doc human-interaction`: the short question first, then a blank line and a few
+bullets on what it covers.
+
 Never start without that go-ahead. Then record it and announce the mission, with one
 `--trust` per confirmed login, the base branch from step 2, and `--subset` only when the
 user chose a subset:
@@ -438,8 +442,9 @@ independent work. Keep working every other item first.
 
 When the unsettled `next` is empty, no `wait` items are left, and the queue is non-empty,
 ask the whole queue in one batch through
-the host's question mechanism. Reuse answers that already authorize the work. Apply each
-answer, then re-read `mission status`. With `allowHumanQuestions` false, skip the ask and
+the host's question mechanism. Write each one per "Write a question people can scan" in
+`flight-rules doc human-interaction`. Reuse answers that already authorize the work. Apply
+each answer, then re-read `mission status`. With `allowHumanQuestions` false, skip the ask and
 return the queue as `QUESTIONS_DISABLED`. With no way to ask, return it as
 `QUESTIONS_UNAVAILABLE`.
 
