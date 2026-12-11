@@ -39052,6 +39052,184 @@ var UnsupportedTrackerOperationError = class extends Error {
   }
 };
 
+// src/tasks/ticket-status/ticket-status-classifier.ts
+var propsSchema = external_exports.object({
+  inProgressStatus: external_exports.string().optional(),
+  inReviewStatus: external_exports.string().optional()
+}).default({});
+var doneStatuses = /* @__PURE__ */ new Set(["closed", "done", "resolved", "complete", "completed"]);
+var TicketStatusClassifier = class {
+  inProgress;
+  inReview;
+  constructor(props = {}) {
+    const parsed = propsSchema.parse(props);
+    this.inProgress = parsed.inProgressStatus === void 0 ? void 0 : this.normalize(parsed.inProgressStatus);
+    this.inReview = parsed.inReviewStatus === void 0 ? void 0 : this.normalize(parsed.inReviewStatus);
+  }
+  normalize(status) {
+    return status.trim().toLowerCase().replace(/[\s-]+/g, "-");
+  }
+  classify(status) {
+    const normalized = this.normalize(status);
+    if (doneStatuses.has(normalized)) return "done";
+    if (normalized === "in-review" || normalized === this.inReview) return "in-review";
+    if (normalized === "in-progress" || normalized === this.inProgress) return "in-progress";
+    return "todo";
+  }
+  isDone(status) {
+    return this.classify(status) === "done";
+  }
+  isOpen(status) {
+    return !this.isDone(status);
+  }
+};
+
+// src/tasks/github-task-tracker/epic-progress-reader.schema.ts
+var PageInfoSchema = external_exports.object({
+  hasNextPage: external_exports.boolean(),
+  endCursor: external_exports.string().nullable()
+});
+var BlockerPageSchema = external_exports.object({
+  pageInfo: PageInfoSchema,
+  nodes: external_exports.array(external_exports.object({ number: external_exports.number() }).nullable())
+});
+var SubIssueNodeSchema = external_exports.object({
+  number: external_exports.number(),
+  title: external_exports.string(),
+  state: external_exports.string(),
+  body: external_exports.string().nullable(),
+  updatedAt: external_exports.string(),
+  labels: external_exports.object({ nodes: external_exports.array(external_exports.object({ name: external_exports.string() }).nullable()) }),
+  blockedBy: BlockerPageSchema
+}).transform((node3) => ({
+  issue: {
+    number: node3.number,
+    title: node3.title,
+    state: node3.state.toLowerCase(),
+    body: node3.body,
+    labels: node3.labels.nodes.flatMap((label) => label === null ? [] : [{ name: label.name }]),
+    updatedAt: node3.updatedAt
+  },
+  blockers: node3.blockedBy
+}));
+var EpicPageSchema = external_exports.object({
+  repository: external_exports.object({
+    issue: external_exports.object({
+      title: external_exports.string(),
+      subIssues: external_exports.object({
+        pageInfo: PageInfoSchema,
+        nodes: external_exports.array(SubIssueNodeSchema.nullable())
+      })
+    })
+  })
+});
+var BlockerPageResponseSchema = external_exports.object({
+  repository: external_exports.object({ issue: external_exports.object({ blockedBy: BlockerPageSchema }) })
+});
+
+// src/tasks/github-task-tracker/epic-progress-reader.ts
+var ReaderPropsSchema = external_exports.object({
+  gql: external_exports.custom((value) => typeof value === "function"),
+  owner: external_exports.string(),
+  repo: external_exports.string(),
+  /** Finished tickets are reported without blockers, so their blocker pages are never read. */
+  isDone: external_exports.custom((value) => typeof value === "function")
+});
+var subIssuePageSize = 100;
+var blockerPageSize = 50;
+var epicQuery = `
+  query ($owner: String!, $name: String!, $number: Int!, $after: String) {
+    repository(owner: $owner, name: $name) {
+      issue(number: $number) {
+        title
+        subIssues(first: ${subIssuePageSize}, after: $after) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            number
+            title
+            state
+            body
+            updatedAt
+            labels(first: 100) { nodes { name } }
+            blockedBy(first: ${blockerPageSize}) {
+              pageInfo { hasNextPage endCursor }
+              nodes { number }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+var blockerQuery = `
+  query ($owner: String!, $name: String!, $number: Int!, $after: String) {
+    repository(owner: $owner, name: $name) {
+      issue(number: $number) {
+        blockedBy(first: ${blockerPageSize}, after: $after) {
+          pageInfo { hasNextPage endCursor }
+          nodes { number }
+        }
+      }
+    }
+  }
+`;
+var GraphqlEpicProgressReader = class {
+  gql;
+  owner;
+  repo;
+  isDone;
+  constructor(props) {
+    const valid = ReaderPropsSchema.parse(props);
+    this.gql = valid.gql;
+    this.owner = valid.owner;
+    this.repo = valid.repo;
+    this.isDone = valid.isDone;
+  }
+  async read(issueNumber) {
+    const tickets = [];
+    let after = null;
+    for (; ; ) {
+      const raw = await this.gql(epicQuery, {
+        owner: this.owner,
+        name: this.repo,
+        number: issueNumber,
+        after
+      });
+      const { issue: issue2 } = EpicPageSchema.parse(raw).repository;
+      for (const node3 of issue2.subIssues.nodes) {
+        if (node3 === null) continue;
+        const done = this.isDone({ state: node3.issue.state, labels: node3.issue.labels.map((label) => label.name) });
+        const blockedBy = done ? [] : await this.allBlockers(node3.issue.number, node3.blockers);
+        tickets.push({
+          issue: { ...node3.issue, body: node3.issue.body ?? "" },
+          blockedBy
+        });
+      }
+      const { hasNextPage, endCursor } = issue2.subIssues.pageInfo;
+      if (!hasNextPage || endCursor === null) return { title: issue2.title, tickets };
+      after = endCursor;
+    }
+  }
+  async allBlockers(issueNumber, first) {
+    const numbers = this.blockerNumbers(first);
+    let page = first;
+    while (page.pageInfo.hasNextPage && page.pageInfo.endCursor !== null) {
+      const raw = await this.gql(blockerQuery, {
+        owner: this.owner,
+        name: this.repo,
+        number: issueNumber,
+        after: page.pageInfo.endCursor
+      });
+      page = BlockerPageResponseSchema.parse(raw).repository.issue.blockedBy;
+      numbers.push(...this.blockerNumbers(page));
+    }
+    return numbers;
+  }
+  blockerNumbers(page) {
+    return page.nodes.flatMap((node3) => node3 === null ? [] : [String(node3.number)]);
+  }
+};
+
 // src/tasks/github-task-tracker/github-task-tracker.ts
 var IssueRefSchema = external_exports.object({ number: external_exports.number() });
 var IssueRefListSchema = external_exports.array(IssueRefSchema);
@@ -39072,11 +39250,18 @@ var GitHubTaskTracker = class {
   bodyMetadata = new BodyMetadataService();
   linkVisibilityTimeoutMs = 1e4;
   linkPollIntervalMs = 1e3;
+  epicProgress;
   constructor(config2) {
     this.octokit = new Octokit2({ auth: config2.token });
     this.gql = graphql2.defaults({ headers: { authorization: `token ${config2.token}` } });
     this.owner = config2.owner;
     this.repo = config2.repo;
+    this.epicProgress = new GraphqlEpicProgressReader({
+      gql: this.gql,
+      owner: this.owner,
+      repo: this.repo,
+      isDone: (issue2) => new TicketStatusClassifier().isDone(this.ticketStatus(issue2.state, issue2.labels))
+    });
   }
   async createEpic(input2) {
     const body = this.bodyMetadata.splice(input2.body, input2.metadata ?? {});
@@ -39247,6 +39432,24 @@ var GitHubTaskTracker = class {
       updatedAt: issue2.updated_at
     };
   }
+  /**
+   * Reads an epic for progress reporting with one GraphQL request per 100
+   * tickets, which carries each ticket's title, state, labels, body and
+   * blockers. Comments and the blocking direction are never fetched.
+   */
+  async getEpicProgress(id) {
+    const snapshot = await this.epicProgress.read(parseInt(id, 10));
+    const childIssues = snapshot.tickets.map(
+      ({ issue: issue2, blockedBy }) => this.mapTicket(
+        { ...issue2, updated_at: issue2.updatedAt },
+        [],
+        blockedBy,
+        [],
+        this.bodyMetadata.parse(issue2.body)
+      )
+    );
+    return { id, title: snapshot.title, childIssues };
+  }
   async createTicket(input2) {
     const body = this.bodyMetadata.splice(input2.body, input2.metadata ?? {});
     const { data } = await this.octokit.rest.issues.create({
@@ -39305,6 +39508,14 @@ var GitHubTaskTracker = class {
       (ref) => String(ref.number)
     );
     return this.mapTicket(issueResponse.data, commentsResponse.data, blockedBy, blocking, metadata);
+  }
+  async getTicketStatus(id) {
+    const { data } = await this.octokit.rest.issues.get({
+      owner: this.owner,
+      repo: this.repo,
+      issue_number: parseInt(id, 10)
+    });
+    return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
   }
   async linkTicketToEpic(ticketId2, epicId) {
     const epicNumber = parseInt(epicId, 10);
@@ -39830,13 +40041,16 @@ var GitHubTaskTracker = class {
       updatedAt: c.updated_at
     };
   }
+  ticketStatus(state, labels) {
+    const statusLabel = labels.find((name) => name.startsWith("status:"));
+    return state === "closed" || statusLabel === void 0 ? state : statusLabel.slice("status:".length);
+  }
   mapTicket(issue2, comments, blockedBy = [], blocking = [], metadata = {}) {
     const labels = issue2.labels.map((l) => this.labelName(l)).filter(Boolean);
-    const statusLabel = labels.find((name) => name.startsWith("status:"));
     return {
       id: String(issue2.number),
       size: "ticket",
-      status: issue2.state === "closed" || statusLabel === void 0 ? issue2.state : statusLabel.slice("status:".length),
+      status: this.ticketStatus(issue2.state, labels),
       labels,
       title: issue2.title,
       body: issue2.body ?? "",
@@ -50070,6 +50284,10 @@ var JiraTaskTracker = class {
       updatedAt: issue2.fields.updated ?? ""
     };
   }
+  async getEpicProgress(id) {
+    const { title, childIssues } = await this.getEpic(id);
+    return { id, title, childIssues };
+  }
   async createTicket(input2) {
     const issuetype = await this.resolveIssueType("Story");
     const description = this.metadata.splice(
@@ -50099,6 +50317,9 @@ var JiraTaskTracker = class {
       this.resolveBlocksLinkType()
     ]);
     return this.mapTicket(issue2, blocksLinkType);
+  }
+  async getTicketStatus(id) {
+    return (await this.getTicket(id)).status;
   }
   async linkTicketToEpic(ticketId2, epicId) {
     const issue2 = await this.client.request("GET", `/issue/${ticketId2}`, void 0, {
@@ -51866,7 +52087,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.35.0";
+var appVersion = false ? devAppVersion : "3.36.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -53901,38 +54122,6 @@ var MapOperationRegistry = class {
   }
 };
 
-// src/tasks/ticket-status/ticket-status-classifier.ts
-var propsSchema = external_exports.object({
-  inProgressStatus: external_exports.string().optional(),
-  inReviewStatus: external_exports.string().optional()
-}).default({});
-var doneStatuses = /* @__PURE__ */ new Set(["closed", "done", "resolved", "complete", "completed"]);
-var TicketStatusClassifier = class {
-  inProgress;
-  inReview;
-  constructor(props = {}) {
-    const parsed = propsSchema.parse(props);
-    this.inProgress = parsed.inProgressStatus === void 0 ? void 0 : this.normalize(parsed.inProgressStatus);
-    this.inReview = parsed.inReviewStatus === void 0 ? void 0 : this.normalize(parsed.inReviewStatus);
-  }
-  normalize(status) {
-    return status.trim().toLowerCase().replace(/[\s-]+/g, "-");
-  }
-  classify(status) {
-    const normalized = this.normalize(status);
-    if (doneStatuses.has(normalized)) return "done";
-    if (normalized === "in-review" || normalized === this.inReview) return "in-review";
-    if (normalized === "in-progress" || normalized === this.inProgress) return "in-progress";
-    return "todo";
-  }
-  isDone(status) {
-    return this.classify(status) === "done";
-  }
-  isOpen(status) {
-    return !this.isDone(status);
-  }
-};
-
 // src/tasks/epic-boundary/epic-boundary.ts
 var TrackerRefFormatter = class {
   format(id) {
@@ -54832,8 +55021,7 @@ var TrackerMissionStatusReader = class {
     await Promise.all(
       blockers.map(async (id) => {
         try {
-          const blocker = await tracker.getTicket(id);
-          result[id] = statuses.classify(blocker.status) === "done" ? "done" : "open";
+          result[id] = statuses.classify(await tracker.getTicketStatus(id)) === "done" ? "done" : "open";
         } catch (error62) {
           result[id] = "open";
           warnings.push(`could not read blocker ${id}; treating it as open: ${this.describe(error62)}`);
@@ -55748,12 +55936,12 @@ var DefaultTrackerReadOperations = class {
     };
   }
   async loadEpicScope(tracker, id) {
-    const epic = await tracker.getEpic(id);
+    const epic = await tracker.getEpicProgress(id);
     return { title: epic.title, epics: [epic], tickets: this.missionTickets([epic]) };
   }
   async loadInitiativeScope(tracker, id) {
     const initiative = await tracker.getInitiative(id);
-    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpic(epic.id)));
+    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpicProgress(epic.id)));
     return { title: initiative.title, epics, tickets: this.missionTickets(epics) };
   }
   missionTickets(epics) {

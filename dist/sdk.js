@@ -5833,8 +5833,7 @@ var TrackerMissionStatusReader = class {
     await Promise.all(
       blockers.map(async (id) => {
         try {
-          const blocker = await tracker.getTicket(id);
-          result[id] = statuses.classify(blocker.status) === "done" ? "done" : "open";
+          result[id] = statuses.classify(await tracker.getTicketStatus(id)) === "done" ? "done" : "open";
         } catch (error) {
           result[id] = "open";
           warnings.push(`could not read blocker ${id}; treating it as open: ${this.describe(error)}`);
@@ -6348,12 +6347,12 @@ var DefaultTrackerReadOperations = class {
     };
   }
   async loadEpicScope(tracker, id) {
-    const epic = await tracker.getEpic(id);
+    const epic = await tracker.getEpicProgress(id);
     return { title: epic.title, epics: [epic], tickets: this.missionTickets([epic]) };
   }
   async loadInitiativeScope(tracker, id) {
     const initiative = await tracker.getInitiative(id);
-    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpic(epic.id)));
+    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpicProgress(epic.id)));
     return { title: initiative.title, epics, tickets: this.missionTickets(epics) };
   }
   missionTickets(epics) {

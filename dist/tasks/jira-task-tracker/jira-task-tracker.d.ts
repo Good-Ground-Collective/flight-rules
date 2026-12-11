@@ -1,5 +1,5 @@
 import type { JiraTrackerConfig } from "./jira-interfaces.js";
-import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTechnicalDesignInput, CreateTicketInput, EntityMetadata, Epic, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTechnicalDesignOptions, UpdateTicketInput } from "../task-tracker/task-tracker.js";
+import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTechnicalDesignInput, CreateTicketInput, EntityMetadata, Epic, EpicProgress, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTechnicalDesignOptions, UpdateTicketInput } from "../task-tracker/task-tracker.js";
 /**
  * The Jira / Jira Product Discovery backend. Epics map to the Epic issue type
  * and tickets to Story; parentage rides the native `parent` field, and entity
@@ -30,8 +30,10 @@ export declare class JiraTaskTracker implements TaskTracker {
     constructor(config: JiraTrackerConfig);
     createEpic(input: CreateEpicInput): Promise<Epic>;
     getEpic(id: string): Promise<Epic>;
+    getEpicProgress(id: string): Promise<EpicProgress>;
     createTicket(input: CreateTicketInput): Promise<Ticket>;
     getTicket(id: string): Promise<Ticket>;
+    getTicketStatus(id: string): Promise<string>;
     linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
     getTicketEpicId(ticketId: string): Promise<string | null>;
     blockTicket(ticketId: string, blockedById: string): Promise<void>;

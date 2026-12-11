@@ -1,4 +1,4 @@
-import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTicketInput, CreateTechnicalDesignInput, EntityMetadata, Epic, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTicketInput } from "../task-tracker/task-tracker.js";
+import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTicketInput, CreateTechnicalDesignInput, EntityMetadata, Epic, EpicProgress, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTicketInput } from "../task-tracker/task-tracker.js";
 export interface GitHubTrackerConfig {
     token: string;
     owner: string;
@@ -12,14 +12,22 @@ export declare class GitHubTaskTracker implements TaskTracker {
     private readonly bodyMetadata;
     private readonly linkVisibilityTimeoutMs;
     private readonly linkPollIntervalMs;
+    private readonly epicProgress;
     constructor(config: GitHubTrackerConfig);
     createEpic(input: CreateEpicInput): Promise<Epic>;
     createInitiative(input: CreateInitiativeInput): Promise<Initiative>;
     getInitiative(id: string): Promise<Initiative>;
     linkEpicToInitiative(epicId: string, initiativeId: string): Promise<void>;
     getEpic(id: string): Promise<Epic>;
+    /**
+     * Reads an epic for progress reporting with one GraphQL request per 100
+     * tickets, which carries each ticket's title, state, labels, body and
+     * blockers. Comments and the blocking direction are never fetched.
+     */
+    getEpicProgress(id: string): Promise<EpicProgress>;
     createTicket(input: CreateTicketInput): Promise<Ticket>;
     getTicket(id: string): Promise<Ticket>;
+    getTicketStatus(id: string): Promise<string>;
     linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
     getTicketEpicId(ticketId: string): Promise<string | null>;
     blockTicket(ticketId: string, blockedById: string): Promise<void>;
@@ -82,5 +90,6 @@ export declare class GitHubTaskTracker implements TaskTracker {
     private statusLabelNames;
     private labelName;
     private mapComment;
+    private ticketStatus;
     private mapTicket;
 }
