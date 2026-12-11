@@ -59,7 +59,16 @@ A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-ru
 }
 ```
 
-`repositories` lists every repository the mission has created a worktree in. `flight-rules worktree add <ticket> --mission <scope> <id>` appends `{ repository, mainCheckout }` once per repository, with `repository` the lowercased `owner/repo` of the main checkout's `origin` remote (SSH and HTTPS URLs alike). The same entry is added to the calling session's marker. A repository with no usable `origin`, a mission with no stored run, and a session with no marker are left alone, with a one-line warning on stderr when the repository could not be recorded; adding the worktree never fails because of it. A worktree that already exists is recorded the same way. A run stored without `repositories` is a mission that has recorded none. The run is found under the tracker identity on the session's marker when the marker is for this mission, and under the identity of the directory the command ran in otherwise. Each recording re-reads the run and marker just before writing, and checks afterwards that its entry persisted, trying once more if a concurrent write replaced it. A repeated `mission start` for the same scope and id keeps the run's recorded repositories, and writes a marker holding the stored run's repositories followed by those of the existing marker for the same mission, each once.
+`repositories` lists every repository the mission has created a worktree in.
+
+- `flight-rules worktree add <ticket> --mission <scope> <id>` appends `{ repository, mainCheckout }` once per repository, with `repository` the lowercased `owner/repo` of the main checkout's `origin` remote (SSH and HTTPS URLs alike).
+- The same entry is added to the calling session's marker.
+- A repository with no usable `origin`, a mission with no stored run, and a session with no marker are left alone, with a one-line warning on stderr when the repository could not be recorded. Adding the worktree never fails because of it.
+- A worktree that already exists is recorded the same way.
+- A run stored without `repositories` is a mission that has recorded none.
+- The run is found under the tracker identity on the session's marker when the marker is for this mission, and under the identity of the directory the command ran in otherwise.
+- Each recording re-reads the run and marker just before writing, and checks afterwards that its entry persisted, trying once more if a concurrent write replaced it.
+- A repeated `mission start` for the same scope and id keeps the run's recorded repositories, and writes a marker holding the stored run's repositories followed by those of the existing marker for the same mission, each once.
 
 ### Runs stored under the checkout
 
