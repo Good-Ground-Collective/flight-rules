@@ -216,7 +216,8 @@ describe("JiraTaskTracker.createTicket", () => {
       });
 
       expect(postCallBody().fields["issuetype"]).toEqual({ name: "Story" });
-      expect(JSON.stringify(postCallBody().fields["description"])).toContain("bug");
+      const description = postCallBody().fields["description"] as AdfDocNode;
+      expect(jiraAdfMetadataService.parse(description)).toEqual({ kind: "bug" });
     });
 
     it("still fails for an explicit kind bug", async () => {

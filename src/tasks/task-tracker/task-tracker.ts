@@ -105,11 +105,14 @@ export const CreateTicketInputSchema = z.object({
       "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; " +
         "`story` a layered-body ticket.",
     ),
-  /**
-   * Set by the operation layer when `kind` was inferred (heading, body block or metadata) rather
-   * than requested. A tracker without a Bug type then creates a Story instead of failing.
-   */
-  kindInferred: z.boolean().optional(),
+  kindInferred: z
+    .boolean()
+    .optional()
+    .describe(
+      "Set by the operation layer when `kind` was inferred (heading, LLM Context block or " +
+        "metadata) rather than requested; a tracker without a Bug type then creates a Story " +
+        "instead of failing.",
+    ),
 });
 
 export const CreateTechnicalDesignInputSchema = z.object({

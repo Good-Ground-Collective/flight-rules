@@ -137,14 +137,15 @@ else `bug` when the body opens with `## Symptom`; the chosen kind is stored as
 validated as a bug report, `metadata.kind: bug` is stored, and the tracker
 creates a Bug-typed ticket (Jira fails with a clear error when the project has
 no Bug type; GitHub drops the type without push access or when the organization
-has no Bug type, so `metadata.kind` is the durable signal). When the
-bug kind is only inferred (the `## Symptom` heading, the body's LLM Context
-kind, or `metadata.kind`, with no `--kind`), Jira creates a Story when the
-project has no Bug type, and `metadata.kind: bug` is still stored. `--kind story`
-creates a layered-body ticket. A `--kind` or `metadata.kind` that conflicts with
-another source of kind is rejected. `ticket edit` reads the ticket's stored `metadata.kind` and issue
-type with one extra tracker read, so a Bug ticket is checked against the bug
-report sections even when the new body lacks `## Symptom`.
+has no Bug type, so `metadata.kind` is the durable signal). When the bug kind
+is only inferred (the `## Symptom` heading, the body's LLM Context kind, or
+`metadata.kind`, with no `--kind`), Jira creates a Story when the project has
+no Bug type, and `metadata.kind: bug` is still stored. `--kind story` creates a
+layered-body ticket. A `--kind` or `metadata.kind` that conflicts with another
+source of kind is rejected. `ticket edit` reads the ticket's stored
+`metadata.kind` and issue type with one extra tracker read, so a Bug ticket is
+checked against the bug report sections even when the new body lacks
+`## Symptom`.
 
 ## Rules
 
