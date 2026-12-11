@@ -29,7 +29,7 @@ export type { SemanticType } from "./git/semantic-types.js";
 export { PullRequestTemplateSchema, DefaultPullRequestBuilder, pullRequestBuilder, } from "./git/pr-template/pr-template.js";
 export type { PullRequestTemplate, RenderedPullRequest, PullRequestBuilder, } from "./git/pr-template/pr-template.js";
 export { DependencyPlannerService } from "./tasks/dependency-planner/dependency-planner.js";
-export type { PlannerTicket, DependencyPlan, } from "./tasks/dependency-planner/dependency-planner.js";
+export type { PlannerTicket, PlannedTicket, DependencyPlan, } from "./tasks/dependency-planner/dependency-planner.js";
 export { BodyMetadataService } from "./tasks/body-metadata/body-metadata.js";
 export { BlobSectionSource, blobSectionSource, BodySectionSelector, sectionSelector, } from "./tasks/body-sections/body-sections.js";
 export type { BodyFormat, SectionKey, AcceptanceCriterion, BodySections, SectionReadResult, SectionSource, SectionSelector, } from "./tasks/body-sections/body-sections.js";

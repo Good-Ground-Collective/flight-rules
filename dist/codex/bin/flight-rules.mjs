@@ -30835,6 +30835,9 @@ import { tmpdir } from "node:os";
 import { join as join2 } from "node:path";
 import { promisify as promisify2 } from "node:util";
 
+// src/git/repository/repository-slug.schema.ts
+var RepositorySlugSchema = external_exports.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'expected "owner/repo"').describe("Repository as owner/repo, e.g. acme/widget");
+
 // src/code-review/review-codec.ts
 import { createHash } from "node:crypto";
 
@@ -33424,7 +33427,7 @@ var ReviewerUsageLimitParser = class {
 
 // src/pr/pull-request-host/gh-pull-request-signals-reader.ts
 var GhPullRequestSignalsReaderPropsSchema = external_exports.object({
-  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   execFile: external_exports.custom((value) => typeof value === "function")
 });
 var pullRequestFragment = `fragment PullRequestSignals on PullRequest {
@@ -33728,7 +33731,7 @@ var ReviewerCheckMatcher = class {
 
 // src/pr/pull-request-host/gh-reviewer-run-rerunner.ts
 var GhReviewerRunRerunnerPropsSchema = external_exports.object({
-  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   execFile: external_exports.custom((value) => typeof value === "function")
 });
 var headChecksQuery = `query($owner: String!, $name: String!, $number: Int!) {
@@ -33829,7 +33832,7 @@ var GhReviewerRunRerunner = class {
 
 // src/pr/pull-request-host/gh-pull-request-host.ts
 var GhPullRequestHostPropsSchema = external_exports.object({
-  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.custom(
     (value) => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -34297,9 +34300,6 @@ import { dirname as dirname6 } from "node:path";
 // src/shared/config.ts
 import { existsSync as existsSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
 import { dirname as dirname2, isAbsolute, join as join3, resolve as resolve2 } from "node:path";
-
-// src/git/clone-locator/repository-slug.schema.ts
-var RepositorySlugSchema = external_exports.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "expected owner/repo").describe("Repository as owner/repo, e.g. acme/widget");
 
 // src/tasks/jira-task-tracker/jira-host.ts
 var JiraHostSchema = external_exports.string().transform((host) => host.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, ""));
@@ -35109,6 +35109,9 @@ var EnvLoader = class {
     return this.cachedEnv;
   }
 };
+
+// src/tasks/task-tracker/stored-repository.schema.ts
+var StoredRepositorySchema = RepositorySlugSchema.nullable().catch(null);
 
 // node_modules/universal-user-agent/index.js
 function getUserAgent() {
@@ -39175,7 +39178,10 @@ var EntityMetadataSchema = external_exports.object({
   /** Explicit body-format override read first by BodyFormatDetector (docs/bug-report-format.md). */
   kind: external_exports.enum(["bug", "story"]).optional(),
   /** Why a blocked-by edge leaves this ticket's epic, keyed by blocker id (docs/epic-boundaries.md). */
-  crossEpicReasons: external_exports.record(external_exports.string(), external_exports.string()).optional()
+  crossEpicReasons: external_exports.record(external_exports.string(), external_exports.string()).optional(),
+  repository: external_exports.unknown().describe(
+    "Repository (`owner/repo`) the ticket's work belongs in; accepted as any value so a malformed stored value never fails a read; validated on write and narrowed on read by StoredRepositorySchema."
+  ).optional()
 }).passthrough();
 var CommentSchema = external_exports.object({
   id: external_exports.string(),
@@ -39215,6 +39221,7 @@ var TicketSchema = external_exports.object({
   issueType: external_exports.string().default("unknown"),
   blockedBy: external_exports.array(external_exports.string()).default([]),
   blocking: external_exports.array(external_exports.string()).default([]),
+  repository: external_exports.string().nullable().default(null),
   metadata: EntityMetadataSchema.default({}),
   updatedAt: external_exports.string()
 });
@@ -39245,6 +39252,7 @@ var CreateTicketInputSchema = external_exports.object({
   labels: external_exports.array(external_exports.string()).default([]),
   assignee: external_exports.string().optional(),
   metadata: EntityMetadataSchema.partial().optional(),
+  repository: RepositorySlugSchema.optional(),
   kind: external_exports.enum(["bug", "story"]).optional().describe(
     "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."
   ),
@@ -39787,7 +39795,10 @@ var GitHubTaskTracker = class {
     return { id, title: snapshot.title, childIssues };
   }
   async createTicket(input2) {
-    const body = this.bodyMetadata.splice(input2.body, input2.metadata ?? {});
+    const body = this.bodyMetadata.splice(input2.body, {
+      ...input2.metadata,
+      ...input2.repository !== void 0 ? { repository: input2.repository } : {}
+    });
     const request2 = {
       owner: this.owner,
       repo: this.repo,
@@ -40423,6 +40434,7 @@ var GitHubTaskTracker = class {
       issueType: issue2.type?.name ?? "Issue",
       blockedBy,
       blocking,
+      repository: StoredRepositorySchema.parse(metadata.repository),
       metadata,
       updatedAt: issue2.updated_at
     };
@@ -50654,7 +50666,10 @@ var JiraTaskTracker = class {
     const issuetype = await this.resolveTicketIssueType(input2);
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input2.body),
-      input2.metadata ?? {}
+      {
+        ...input2.metadata,
+        ...input2.repository !== void 0 ? { repository: input2.repository } : {}
+      }
     );
     const created = await this.client.request("POST", "/issue", {
       fields: {
@@ -51038,6 +51053,7 @@ var JiraTaskTracker = class {
       issue2.fields.issuelinks ?? [],
       blocksLinkType
     );
+    const metadata = this.parseMetadata(issue2);
     return {
       id: issue2.key,
       size: "ticket",
@@ -51052,7 +51068,8 @@ var JiraTaskTracker = class {
       issueType: issue2.fields.issuetype?.name ?? "unknown",
       blockedBy,
       blocking,
-      metadata: this.parseMetadata(issue2),
+      repository: StoredRepositorySchema.parse(metadata.repository),
+      metadata,
       updatedAt: issue2.fields.updated ?? ""
     };
   }
@@ -52469,7 +52486,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.42.0";
+var appVersion = false ? devAppVersion : "3.43.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -54265,6 +54282,12 @@ var bodyValidationGuard = new StandardsBodyValidationGuard();
 var TicketKindConflictError = class extends Error {
   name = "TicketKindConflictError";
 };
+var TicketRepositoryConflictError = class extends Error {
+  name = "TicketRepositoryConflictError";
+};
+var TicketEditEmptyError = class extends Error {
+  name = "TicketEditEmptyError";
+};
 
 // src/tasks/portable-context/portable-context.ts
 var tokenStart = String.raw`(?:^|(?<=[\s(\[<{"'\x60=,:;|]))`;
@@ -54687,7 +54710,7 @@ var DependencyPlannerService = class {
     const maxWave = scheduled.reduce((max, t) => Math.max(max, waveOf.get(t.id) ?? 0), -1);
     const waves = Array.from(
       { length: maxWave + 1 },
-      (_, i) => scheduled.filter((t) => waveOf.get(t.id) === i)
+      (_, i) => scheduled.filter((t) => waveOf.get(t.id) === i).map((t) => ({ ...t, repository: t.repository ?? null }))
     );
     return { waves, cycles };
   }
@@ -54782,6 +54805,7 @@ var planTicket = external_exports.object({
   id: external_exports.string(),
   status: external_exports.string(),
   blockedBy: external_exports.array(external_exports.string()),
+  repository: external_exports.string().nullable(),
   epicId: external_exports.string().optional()
 });
 var dependencyPlan = external_exports.object({
@@ -55039,7 +55063,8 @@ var MissionItemSchema = external_exports.object({
     id: TicketIdSchema,
     title: external_exports.string().min(1).max(500),
     status: external_exports.enum(["todo", "in-progress", "in-review", "done"]).describe("Normalized across trackers."),
-    epicId: TicketIdSchema
+    epicId: TicketIdSchema,
+    repository: external_exports.string().nullable().describe("Repository (owner/repo) the ticket belongs in; null when unset or malformed.")
   }),
   wave: external_exports.number().int().min(0).max(missionWaveLimit).describe("Never negative: a done ticket is wave 0; a ticket in or behind a dependency cycle is one past the last planned wave."),
   action: MissionActionSchema,
@@ -55145,7 +55170,7 @@ var MissionClassifier = class {
       const pr = this.pickPullRequest(ticket.id, input2.prs, warnings);
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input: input2, inScope, isOpen, epicInFlight });
       return {
-        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId },
+        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
         action,
         pr: pr === null ? null : { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft, headSha: pr.headSha, baseRefName: pr.baseRefName },
@@ -56436,6 +56461,7 @@ var DefaultTrackerReadOperations = class {
         id: ticket.id,
         status: ticket.status,
         blockedBy: ticket.blockedBy,
+        repository: ticket.repository,
         ...input2.scope === "initiative" ? { epicId: ticket.epicId } : {}
       }))
     );
@@ -56467,6 +56493,7 @@ var DefaultTrackerReadOperations = class {
         title: ticket.title,
         status: ticket.status,
         epicId: epic.id,
+        repository: ticket.repository,
         blockedBy: ticket.blockedBy
       }))
     );
@@ -56513,7 +56540,8 @@ var DefaultTrackerReadOperations = class {
     return tickets.map((ticket) => ({
       id: ticket.id,
       status: ticket.status,
-      blockedBy: ticket.blockedBy
+      blockedBy: ticket.blockedBy,
+      repository: ticket.repository
     }));
   }
   statusNames() {
@@ -56997,6 +57025,8 @@ var createTicketInput = external_exports.object({
 }).strict();
 var updateTicketInput = external_exports.object({
   ...UpdateTicketInputSchema.shape,
+  body: external_exports.string().optional(),
+  repository: RepositorySlugSchema.optional(),
   labels: labelListSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false),
@@ -57016,7 +57046,8 @@ var linkInput = external_exports.object({ epicId: entityId, initiativeId: entity
 var partialTicketEdit = external_exports.object({
   id: entityId,
   attachments: external_exports.array(AttachmentSchema),
-  body: external_exports.string()
+  body: external_exports.string().optional(),
+  completedSteps: external_exports.array(external_exports.enum(["body-updated", "repository-updated"])).optional().describe("Writes that landed before the failure.")
 });
 var ticketEditResult = external_exports.union([TicketSchema, partialTicketEdit]);
 var partialTicketCreate = external_exports.object({ id: entityId, title: external_exports.string() });
@@ -57240,17 +57271,34 @@ var DefaultTrackerEntityOperations = class {
       };
     }
   }
-  /** A malformed block yields undefined because body validation reports it separately. */
-  llmContextKind(body) {
+  /** A malformed block yields no metadata because body validation reports it separately. */
+  llmContextMetadata(body) {
     try {
-      return new BodyMetadataService().parse(body).kind;
+      return new BodyMetadataService().parse(body);
     } catch {
-      return void 0;
+      return {};
     }
+  }
+  assertRepositoryAgrees(input2, blockRepository) {
+    const sources = [
+      { name: "repository", value: input2.repository },
+      { name: "metadata.repository", value: input2.metadata?.repository },
+      { name: "the body's LLM Context repository", value: blockRepository }
+    ].filter((source) => source.value !== void 0);
+    const [first, ...rest] = sources;
+    const disagreeing = rest.find((source) => source.value !== first?.value);
+    if (first === void 0 || disagreeing === void 0) return;
+    throw new TicketRepositoryConflictError(
+      `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`
+    );
   }
   async createTicket(input2) {
     this.assertPortable(input2.body, input2.allowLocalPaths);
-    const blockKind = this.llmContextKind(input2.body);
+    const blockContext = this.llmContextMetadata(input2.body);
+    const blockKind = blockContext.kind;
+    this.assertRepositoryAgrees(input2, blockContext.repository);
+    if (input2.metadata?.repository !== void 0) RepositorySlugSchema.parse(input2.metadata.repository);
+    if (blockContext.repository !== void 0) RepositorySlugSchema.parse(blockContext.repository);
     if (input2.kind !== void 0 && input2.metadata?.kind !== void 0 && input2.metadata.kind !== input2.kind) {
       throw new TicketKindConflictError(
         `kind "${input2.kind}" conflicts with metadata.kind "${input2.metadata.kind}"`
@@ -57292,6 +57340,54 @@ var DefaultTrackerEntityOperations = class {
     }
   }
   async editTicket(id, input2) {
+    if (input2.body === void 0 && input2.repository === void 0) {
+      throw new TicketEditEmptyError("one of body or repository is required");
+    }
+    if (input2.body === void 0) {
+      if (input2.title !== void 0 || input2.labels !== void 0 || input2.attach.length > 0) {
+        throw new TicketEditEmptyError("title, labels and attach require a body");
+      }
+      const tracker2 = this.props.getTracker();
+      await tracker2.updateTicketMetadata(id, { repository: input2.repository });
+      try {
+        return await tracker2.getTicket(id);
+      } catch (error62) {
+        return this.partialTicketEditResult({ id, attachments: [], completedSteps: ["repository-updated"] }, error62);
+      }
+    }
+    const blockRepository = this.llmContextMetadata(input2.body).repository;
+    this.assertRepositoryAgrees({ repository: input2.repository }, blockRepository);
+    if (blockRepository !== void 0) RepositorySlugSchema.parse(blockRepository);
+    const written = await this.editTicketBody(id, { ...input2, body: input2.body });
+    if ("partial" in written) return written.partial;
+    if (input2.repository === void 0) return written.ticket;
+    const tracker = this.props.getTracker();
+    const bodyWritten = { id, attachments: written.attachments, body: input2.body };
+    try {
+      await tracker.updateTicketMetadata(id, { repository: input2.repository });
+    } catch (error62) {
+      return this.partialTicketEditResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error62);
+    }
+    try {
+      return await tracker.getTicket(id);
+    } catch (error62) {
+      return this.partialTicketEditResult(
+        { ...bodyWritten, completedSteps: ["body-updated", "repository-updated"] },
+        error62
+      );
+    }
+  }
+  partialTicketEditResult(data, error62) {
+    return {
+      status: "partial",
+      data,
+      error: {
+        name: error62 instanceof Error ? error62.name : "Error",
+        message: error62 instanceof Error ? error62.message : String(error62)
+      }
+    };
+  }
+  async editTicketBody(id, input2) {
     if (!input2.skipBodyValidation) {
       const stored = await this.props.getTracker().getTicketFormatSignals(id);
       const isBug = stored.issueType.toLowerCase() === "bug";
@@ -57330,32 +57426,19 @@ var DefaultTrackerEntityOperations = class {
           if (error62 instanceof EvidenceUploadFailure) throw error62.cause;
           throw error62;
         }
-        return {
-          status: "partial",
-          data: { id, attachments: error62.attachments, body: input2.body },
-          error: {
-            name: error62.cause instanceof Error ? error62.cause.name : "Error",
-            message: error62.cause instanceof Error ? error62.cause.message : String(error62.cause)
-          }
-        };
+        return { partial: this.partialTicketEditResult({ id, attachments: error62.attachments, body: input2.body }, error62.cause) };
       }
     } else {
       this.assertPortable(body, input2.allowLocalPaths);
     }
     try {
       const fields2 = UpdateTicketInputSchema.parse(input2);
-      return await tracker.updateTicketDescription(id, { ...fields2, body });
+      const ticket = await tracker.updateTicketDescription(id, { ...fields2, body });
+      return { ticket, attachments };
     } catch (error62) {
       if (attachments.length === 0 && !TaskTrackerPartialWriteError.isPartialWrite(error62))
         throw error62;
-      return {
-        status: "partial",
-        data: { id, attachments, body },
-        error: {
-          name: error62 instanceof Error ? error62.name : "Error",
-          message: error62 instanceof Error ? error62.message : String(error62)
-        }
-      };
+      return { partial: this.partialTicketEditResult({ id, attachments, body }, error62) };
     }
   }
   async createTdd(input2) {
@@ -60893,7 +60976,7 @@ function createTicketCommand(getTracker, registry2) {
       "--kind <kind>",
       "ticket kind: bug creates a Bug-typed ticket validated as a bug report (see docs/bug-report-format.md); story is the layered-body default"
     ).choices(["bug", "story"])
-  ).option(
+  ).option("--repository <owner/repo>", "repository the ticket's work belongs in").option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -60910,6 +60993,7 @@ function createTicketCommand(getTracker, registry2) {
         ...opts.epicId !== void 0 ? { epicId: opts.epicId } : {},
         ...opts.assignee !== void 0 ? { assignee: opts.assignee } : {},
         ...opts.kind !== void 0 ? { kind: opts.kind } : {},
+        ...opts.repository !== void 0 ? { repository: opts.repository } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
       },
@@ -60917,19 +61001,23 @@ function createTicketCommand(getTracker, registry2) {
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
-  ticket.command("edit").exitOverride().argument("<id>", "ticket id").option("--body <body>", "new ticket body (or use --body-file)").option("--body-file <path>", "read the new ticket body from a file").option("--title <title>", "new ticket title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).option(
+  ticket.command("edit").exitOverride().argument("<id>", "ticket id").option("--body <body>", "new ticket body (or use --body-file)").option("--body-file <path>", "read the new ticket body from a file").option("--title <title>", "new ticket title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option("--repository <owner/repo>", "set the repository the ticket's work belongs in").option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
     "--skip-body-validation",
     "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)"
   ).action(async (id, opts) => {
-    const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+    const hasBody = opts.body !== void 0 || opts.bodyFile !== void 0;
+    if (!hasBody && opts.repository === void 0) {
+      throw new Error("one of --body, --body-file or --repository is required");
+    }
     const result = await operations.invoke(
       "ticket-edit",
       {
         id,
-        body,
+        ...hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {},
+        ...opts.repository !== void 0 ? { repository: opts.repository } : {},
         ...opts.title !== void 0 ? { title: opts.title } : {},
         ...opts.labels !== void 0 ? { labels: opts.labels.split(",") } : {},
         attach: opts.attach,
