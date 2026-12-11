@@ -4,7 +4,7 @@ import { BodyMetadataService } from "../body-metadata/body-metadata.js";
 import { z } from "zod";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
-import { TicketStatusClassifier } from "../ticket-status/ticket-status-classifier.js";
+import { GraphqlEpicProgressReader, type EpicProgressReader } from "./epic-progress-reader.js";
 import type {
   Attachment,
   Comment,
@@ -97,14 +97,14 @@ export class GitHubTaskTracker implements TaskTracker {
   private readonly bodyMetadata = new BodyMetadataService();
   private readonly linkVisibilityTimeoutMs = 10_000;
   private readonly linkPollIntervalMs = 1_000;
-  private readonly statuses = new TicketStatusClassifier();
-  private readonly subIssuePageSize = 100;
+  private readonly epicProgress: EpicProgressReader;
 
   constructor(config: GitHubTrackerConfig) {
     this.octokit = new Octokit({ auth: config.token });
     this.gql = graphql.defaults({ headers: { authorization: `token ${config.token}` } });
     this.owner = config.owner;
     this.repo = config.repo;
+    this.epicProgress = new GraphqlEpicProgressReader({ gql: this.gql, owner: this.owner, repo: this.repo });
   }
 
   async createEpic(input: CreateEpicInput): Promise<Epic> {
@@ -290,32 +290,18 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   /**
-   * Reads an epic for progress reporting from its issue and its sub-issues
-   * listing, which already carries each ticket's title, state, labels and body.
-   * Only open tickets are asked what blocks them; comments and the blocking
-   * direction are never fetched.
+   * Reads an epic for progress reporting with one GraphQL request per 100
+   * tickets, which carries each ticket's title, state, labels, body and
+   * blockers. Comments and the blocking direction are never fetched.
    */
   async getEpicProgress(id: string): Promise<EpicProgress> {
-    const issueNumber = parseInt(id, 10);
-    const [issueResponse, subIssues] = await Promise.all([
-      this.octokit.rest.issues.get({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber,
-      }),
-      this.listSubIssues(issueNumber),
-    ]);
+    const snapshot = await this.epicProgress.read(parseInt(id, 10));
 
-    const childIssues = await Promise.all(
-      subIssues.map(async (subIssue) => {
-        const metadata = this.bodyMetadata.parse(subIssue.body ?? "");
-        const done = this.statuses.isDone(this.mapTicket(subIssue, [], [], [], metadata).status);
-        const blockedBy = done ? [] : await this.listBlockedBy(subIssue.number);
-        return this.mapTicket(subIssue, [], blockedBy, [], metadata);
-      }),
+    const childIssues = snapshot.tickets.map(({ issue, blockedBy }) =>
+      this.mapTicket(issue, [], blockedBy, [], this.bodyMetadata.parse(issue.body)),
     );
 
-    return { id, title: issueResponse.data.title, childIssues };
+    return { id, title: snapshot.title, childIssues };
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
@@ -856,37 +842,6 @@ export class GitHubTaskTracker implements TaskTracker {
       repo: this.repo,
       ...(options?.signal === undefined ? {} : { request: { signal: options.signal } }),
     });
-  }
-
-  private async listSubIssues(issueNumber: number): Promise<OctokitTicketIssueData[]> {
-    const subIssues: OctokitTicketIssueData[] = [];
-    for (let page = 1; ; page += 1) {
-      const response = await this.octokit.request(
-        "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
-        {
-          owner: this.owner,
-          repo: this.repo,
-          issue_number: issueNumber,
-          per_page: this.subIssuePageSize,
-          page,
-        },
-      );
-      const pageIssues: OctokitTicketIssueData[] = response.data;
-      subIssues.push(...pageIssues);
-      if (!/<[^>]*>;\s*rel="next"/.test(response.headers?.link ?? "")) return subIssues;
-    }
-  }
-
-  private async listBlockedBy(issueNumber: number): Promise<string[]> {
-    const response = await this.octokit.request(
-      "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
-      {
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber,
-      },
-    );
-    return IssueRefListSchema.parse(response.data).map((ref) => String(ref.number));
   }
 
   /**
