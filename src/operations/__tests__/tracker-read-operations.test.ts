@@ -23,6 +23,7 @@ const ticket = (id: string, overrides: Partial<Ticket> = {}): Ticket => ({
   issueType: "Story",
   blockedBy: [],
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: "2026-01-01T00:00:00Z",
   ...overrides,

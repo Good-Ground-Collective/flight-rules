@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 const item = (id: string, action: MissionAction): MissionItem => ({
-  ticket: { id, title: `Ticket ${id}`, status: "todo", epicId: "100" },
+  ticket: { id, title: `Ticket ${id}`, status: "todo", epicId: "100", repository: null },
   wave: 0,
   action,
   pr: null,

@@ -11,7 +11,8 @@ import {
 import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
 import { bodyValidationGuard } from "../tasks/body-validation/body-validation.js";
 import type { BodyFormat } from "../tasks/body-sections/body-sections.js";
-import { TicketKindConflictError } from "./tracker-entity-errors.js";
+import { TicketEditEmptyError, TicketKindConflictError, TicketRepositoryConflictError } from "./tracker-entity-errors.js";
+import { RepositorySlugSchema } from "../git/clone-locator/repository-slug.schema.js";
 import { BodyMetadataService } from "../tasks/body-metadata/body-metadata.js";
 import { portableContextGuard } from "../tasks/portable-context/portable-context.js";
 import {
@@ -85,6 +86,8 @@ const createTicketInput = z
 const updateTicketInput = z
   .object({
     ...UpdateTicketInputSchema.shape,
+    body: z.string().optional(),
+    repository: RepositorySlugSchema.optional(),
     labels: labelListSchema.optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
@@ -107,7 +110,8 @@ const linkInput = z.object({ epicId: entityId, initiativeId: entityId }).strict(
 const partialTicketEdit = z.object({
   id: entityId,
   attachments: z.array(AttachmentSchema),
-  body: z.string(),
+  body: z.string().optional(),
+  completedSteps: z.array(z.string()).optional(),
 });
 const ticketEditResult = z.union([TicketSchema, partialTicketEdit]);
 const partialTicketCreate = z.object({ id: entityId, title: z.string() });
@@ -360,19 +364,36 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
-  /** A malformed block yields undefined because body validation reports it separately. */
-  private llmContextKind(body: string) {
+  /** A malformed block yields no metadata because body validation reports it separately. */
+  private llmContextMetadata(body: string): EntityMetadata {
     try {
-      return new BodyMetadataService().parse(body).kind;
+      return new BodyMetadataService().parse(body);
     } catch {
-      return undefined;
+      return {};
     }
+  }
+
+  private assertRepositoryAgrees(input: z.infer<typeof createTicketInput>, blockRepository: unknown) {
+    const sources = [
+      { name: "repository", value: input.repository },
+      { name: "metadata.repository", value: input.metadata?.repository },
+      { name: "the body's LLM Context repository", value: blockRepository },
+    ].filter((source) => source.value !== undefined);
+    const [first, ...rest] = sources;
+    const disagreeing = rest.find((source) => source.value !== first?.value);
+    if (first === undefined || disagreeing === undefined) return;
+    throw new TicketRepositoryConflictError(
+      `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`,
+    );
   }
 
   private async createTicket(input: z.infer<typeof createTicketInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
 
-    const blockKind = this.llmContextKind(input.body);
+    const blockContext = this.llmContextMetadata(input.body);
+    const blockKind = blockContext.kind;
+    this.assertRepositoryAgrees(input, blockContext.repository);
+    if (input.metadata?.repository !== undefined) RepositorySlugSchema.parse(input.metadata.repository);
     if (
       input.kind !== undefined &&
       input.metadata?.kind !== undefined &&
@@ -428,6 +449,38 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   }
 
   private async editTicket(id: string, input: z.infer<typeof updateTicketInput>) {
+    if (input.body === undefined && input.repository === undefined) {
+      throw new TicketEditEmptyError("one of body or repository is required");
+    }
+    if (input.body === undefined) {
+      if (input.title !== undefined || input.labels !== undefined || input.attach.length > 0) {
+        throw new TicketEditEmptyError("title, labels and attach require a body");
+      }
+      await this.props.getTracker().updateTicketMetadata(id, { repository: input.repository });
+      return this.props.getTracker().getTicket(id);
+    }
+
+    const written = await this.editTicketBody(id, { ...input, body: input.body });
+    if ("partial" in written) return written.partial;
+    if (input.repository === undefined) return written.ticket;
+
+    const tracker = this.props.getTracker();
+    try {
+      await tracker.updateTicketMetadata(id, { repository: input.repository });
+      return await tracker.getTicket(id);
+    } catch (error) {
+      return {
+        status: "partial" as const,
+        data: { id, attachments: written.attachments, body: input.body, completedSteps: ["body-updated"] },
+        error: {
+          name: error instanceof Error ? error.name : "Error",
+          message: error instanceof Error ? error.message : String(error),
+        },
+      };
+    }
+  }
+
+  private async editTicketBody(id: string, input: z.infer<typeof updateTicketInput> & { body: string }) {
     if (!input.skipBodyValidation) {
       const stored = await this.props.getTracker().getTicketFormatSignals(id);
       const isBug = stored.issueType.toLowerCase() === "bug";
@@ -468,11 +521,13 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
           throw error;
         }
         return {
-          status: "partial" as const,
-          data: { id, attachments: error.attachments, body: input.body },
-          error: {
-            name: error.cause instanceof Error ? error.cause.name : "Error",
-            message: error.cause instanceof Error ? error.cause.message : String(error.cause),
+          partial: {
+            status: "partial" as const,
+            data: { id, attachments: error.attachments, body: input.body },
+            error: {
+              name: error.cause instanceof Error ? error.cause.name : "Error",
+              message: error.cause instanceof Error ? error.cause.message : String(error.cause),
+            },
           },
         };
       }
@@ -481,16 +536,19 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
     try {
       const fields = UpdateTicketInputSchema.parse(input);
-      return await tracker.updateTicketDescription(id, { ...fields, body });
+      const ticket = await tracker.updateTicketDescription(id, { ...fields, body });
+      return { ticket, attachments };
     } catch (error) {
       if (attachments.length === 0 && !TaskTrackerPartialWriteError.isPartialWrite(error))
         throw error;
       return {
-        status: "partial" as const,
-        data: { id, attachments, body },
-        error: {
-          name: error instanceof Error ? error.name : "Error",
-          message: error instanceof Error ? error.message : String(error),
+        partial: {
+          status: "partial" as const,
+          data: { id, attachments, body },
+          error: {
+            name: error instanceof Error ? error.name : "Error",
+            message: error instanceof Error ? error.message : String(error),
+          },
         },
       };
     }

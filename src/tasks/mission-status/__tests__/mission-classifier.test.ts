@@ -11,6 +11,7 @@ const ticket = (id: string, status = 'open', blockedBy: string[] = [], epicId = 
   title: `Ticket ${id}`,
   status,
   epicId,
+  repository: null,
   blockedBy,
 })
 
@@ -40,7 +41,7 @@ const blocked = (...reasons: MergeBlocker[]): MergeDecision => ({ status: 'block
 const ready = (): MergeDecision => ({ status: 'ready', headSha: 'a'.repeat(40), method: 'squash', deleteBranch: true })
 
 const waves = (tickets: MissionTicket[], layout: string[][]): MissionClassifierInput['plan'] => ({
-  waves: layout.map((ids) => ids.map((id) => ({ id, status: 'open', blockedBy: tickets.find((t) => t.id === id)?.blockedBy ?? [] }))),
+  waves: layout.map((ids) => ids.map((id) => ({ id, status: 'open', blockedBy: tickets.find((t) => t.id === id)?.blockedBy ?? [], repository: null }))),
   crossEpicEdges: [],
   warnings: [],
 })

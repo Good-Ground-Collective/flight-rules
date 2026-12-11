@@ -47,6 +47,7 @@ const ticket = {
   issueType: "Story",
   blockedBy: [],
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: "2026-01-01T00:00:00Z",
 };
@@ -1026,6 +1027,157 @@ describe("tracker entity body validation", () => {
       }),
     ).resolves.toMatchObject({ status: "success" });
     expect(tracker.createTicket).toHaveBeenCalled();
+  });
+
+  it("passes a repository on create to the tracker", async () => {
+    const { tracker, registry } = writer();
+
+    await registry.invoke("ticket-create", {
+      title: "T",
+      body: layeredBody("x"),
+      repository: "acme/widget",
+    });
+
+    expect(tracker.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ repository: "acme/widget" }),
+    );
+  });
+
+  it.each(["widget", "a/b/c", "acme/"])("rejects the malformed repository %s on create before writing", async (repository) => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", { title: "T", body: layeredBody("x"), repository }),
+    ).rejects.toThrow(/expected .*owner\/repo/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("rejects a repository that conflicts with metadata repository", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: layeredBody("x"),
+        repository: "acme/widget",
+        metadata: { repository: "acme/other" },
+      }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { name: "TicketRepositoryConflictError", message: expect.stringContaining("conflicts") },
+    });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("rejects a repository that conflicts with the body's LLM Context repository", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(layeredBody("x"), { repository: "acme/other" }),
+        repository: "acme/widget",
+      }),
+    ).resolves.toMatchObject({ status: "error", error: { name: "TicketRepositoryConflictError" } });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("rejects a metadata repository that conflicts with the body's LLM Context repository", async () => {
+    const { registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(layeredBody("x"), { repository: "acme/other" }),
+        metadata: { repository: "acme/widget" },
+      }),
+    ).resolves.toMatchObject({ status: "error", error: { name: "TicketRepositoryConflictError" } });
+  });
+
+  it("accepts a repository that matches the body's LLM Context repository", async () => {
+    const { registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(layeredBody("x"), { repository: "acme/widget" }),
+        repository: "acme/widget",
+      }),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
+  it("sets a repository on edit without a body", async () => {
+    const { tracker, registry } = writer();
+    const updated = { ...ticket, repository: "acme/widget" };
+    vi.mocked(tracker.getTicket).mockResolvedValue(updated);
+
+    await expect(
+      registry.invoke("ticket-edit", { id: "TICKET-1", repository: "acme/widget" }),
+    ).resolves.toEqual({ status: "success", data: updated });
+    expect(tracker.updateTicketMetadata).toHaveBeenCalledWith("TICKET-1", { repository: "acme/widget" });
+    expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
+  });
+
+  it("rejects an edit with neither a body nor a repository", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke("ticket-edit", { id: "TICKET-1" })).resolves.toMatchObject({
+      status: "error",
+      error: { name: "TicketEditEmptyError", message: "one of body or repository is required" },
+    });
+    expect(tracker.updateTicketMetadata).not.toHaveBeenCalled();
+  });
+
+  it("rejects a malformed repository on edit before writing", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-edit", {
+        id: "TICKET-1",
+        body: layeredBody("x"),
+        repository: "not-a-slug",
+      }),
+    ).rejects.toThrow(/expected .*owner\/repo/);
+    expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
+    expect(tracker.updateTicketMetadata).not.toHaveBeenCalled();
+  });
+
+  it("writes the body then the repository when an edit gives both", async () => {
+    const { tracker, registry } = writer();
+    const order: string[] = [];
+    vi.mocked(tracker.updateTicketDescription).mockImplementation(async () => {
+      order.push("body");
+      return ticket;
+    });
+    vi.mocked(tracker.updateTicketMetadata).mockImplementation(async () => {
+      order.push("metadata");
+    });
+
+    await expect(
+      registry.invoke("ticket-edit", {
+        id: "TICKET-1",
+        body: layeredBody("x"),
+        repository: "acme/widget",
+      }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(order).toEqual(["body", "metadata"]);
+  });
+
+  it("reports a partial write when the repository write fails after the body was written", async () => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.updateTicketMetadata).mockRejectedValue(new Error("metadata write failed"));
+
+    await expect(
+      registry.invoke("ticket-edit", {
+        id: "TICKET-1",
+        body: layeredBody("x"),
+        repository: "acme/widget",
+      }),
+    ).resolves.toMatchObject({
+      status: "partial",
+      data: { id: "TICKET-1", completedSteps: ["body-updated"] },
+      error: { message: "metadata write failed" },
+    });
   });
 
   it("validates a ticket body that opens with a Symptom heading as a bug report on edit", async () => {

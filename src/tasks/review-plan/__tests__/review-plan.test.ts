@@ -4,7 +4,7 @@ import type { DependencyPlan, PlannerTicket } from '../../dependency-planner/dep
 import type { Ticket } from '../../task-tracker/task-tracker.js'
 import type { OpenPullRequest } from '../../../pr/pull-request-host/pull-request-host.js'
 
-const planned = (id: string, status = 'in-review', blockedBy: string[] = []): PlannerTicket => ({ id, status, blockedBy })
+const planned = (id: string, status = 'in-review', blockedBy: string[] = []): PlannerTicket => ({ id, status, blockedBy, repository: null })
 
 const ticket = (id: string): Ticket => ({
   id,
@@ -20,6 +20,7 @@ const ticket = (id: string): Ticket => ({
   issueType: 'Story',
   blockedBy: [],
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: '2026-01-01T00:00:00Z',
 })

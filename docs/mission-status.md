@@ -64,7 +64,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 
 ```json
 {
-  "ticket": { "id": "353", "title": "Add the classifier", "status": "in-review", "epicId": "352" },
+  "ticket": { "id": "353", "title": "Add the classifier", "status": "in-review", "epicId": "352", "repository": "acme/widget" },
   "wave": 0,
   "action": "merge",
   "pr": {
@@ -83,6 +83,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | Field | Meaning |
 | --- | --- |
 | `ticket.status` | `todo`, `in-progress`, `in-review` or `done`, normalized across trackers. |
+| `ticket.repository` | The `owner/repo` the ticket's work belongs in, or `null` when unset or malformed. |
 | `wave` | Dependency wave, from `0`. Never negative: a done ticket is wave `0`; a ticket in or behind a cycle is one past the last planned wave. |
 | `action` | One of the actions below. |
 | `pr` | `null` when no pull request matches the ticket. With several matches an open one beats a merged one, then the highest number wins; closed pull requests never match. `state` is `open`, `merged` or `closed`. |

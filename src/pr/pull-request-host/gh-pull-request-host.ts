@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { RepositorySlugSchema } from '../../git/clone-locator/repository-slug.schema.js'
 import type { ExecFileFn } from './exec-file.js'
 import { JsonReviewCodec, type ReviewCodec } from '../../code-review/review-codec.js'
 import {
@@ -37,7 +38,7 @@ import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
 import { MergeNotConfirmedError } from './pull-request-host-errors.js'
 
 const GhPullRequestHostPropsSchema = z.object({
-  repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   cwd: z.string().min(1).optional(),
   env: z.custom<NodeJS.ProcessEnv>(
     (value): value is NodeJS.ProcessEnv =>

@@ -11,6 +11,7 @@ const planTicket = z.object({
   id: z.string(),
   status: z.string(),
   blockedBy: z.array(z.string()),
+  repository: z.string().nullable(),
   epicId: z.string().optional(),
 });
 const dependencyPlan = z.object({

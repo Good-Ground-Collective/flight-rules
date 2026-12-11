@@ -76,6 +76,7 @@ export const MissionItemSchema = z.object({
     title: z.string().min(1).max(500),
     status: z.enum(['todo', 'in-progress', 'in-review', 'done']).describe('Normalized across trackers.'),
     epicId: TicketIdSchema,
+    repository: z.string().nullable().describe('Repository (owner/repo) the ticket belongs in; null when unset or malformed.'),
   }),
   wave: z
     .number()

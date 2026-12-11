@@ -8,6 +8,7 @@ const t = (id: string, blockedBy: string[] = [], status = 'open'): PlannerTicket
   id,
   status,
   blockedBy,
+  repository: null,
 })
 
 const ids = (wave: PlannerTicket[]): string[] => wave.map((x) => x.id)

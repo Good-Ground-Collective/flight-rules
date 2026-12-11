@@ -1,11 +1,12 @@
 import { z } from 'zod'
+import { RepositorySlugSchema } from '../../git/clone-locator/repository-slug.schema.js'
 import type { ExecFileFn } from './exec-file.js'
 import type { RerunReview, RerunReviewOptions } from './pull-request-host.js'
 import { ReviewerRunAmbiguousError, ReviewerRunNotFoundError } from './pull-request-host-errors.js'
 import { ReviewerCheckMatcher } from './reviewer-check-matcher.js'
 
 const GhReviewerRunRerunnerPropsSchema = z.object({
-  repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   execFile: z.custom<ExecFileFn>((value): value is ExecFileFn => typeof value === 'function'),
 })
 
