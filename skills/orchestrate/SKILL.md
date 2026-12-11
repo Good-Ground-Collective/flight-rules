@@ -128,7 +128,10 @@ flight-rules check --workflow orchestrate
 ```
 
 Confirm the main checkout is clean (`git status --porcelain` is empty; read-only `git` is
-fine). Confirm `repo` is in config.
+fine). Confirm `repo` is in config. The CLI moves tickets itself: `worktree add` moves a
+ticket to `inProgressStatus`, `pr create` to `inReviewStatus`, and a merge to
+`verificationStatus` when that optional key is set, otherwise to a done status. Never
+set `verificationStatus` on your own; it is the board owner's choice.
 
 Then forget and sweep worktrees a crashed session left behind, before any dispatch:
 
@@ -251,23 +254,26 @@ counts as a `human` item.
 
 Work the items in this order on each pass, because merging first unblocks the most work:
 
-1. **`close`**: the PR merged but the ticket is open. Pick the done status from the
-   ticket's workflow, such as `Done`, `Closed` or `Resolved`:
+1. **`close`**: the PR merged but the ticket has not moved past in review, usually because
+   a person, the merge queue or auto-merge merged it. Run:
 
    ```bash
-   flight-rules ticket transitions <id>
-   flight-rules ticket status <id> --to <done status>
+   flight-rules ticket advance <id> --event merged
    ```
 
-   On GitHub the closed status label counts as done, even where the issue stays open. If
-   no transition reaches a done status, or the call fails, settle the item.
+   The CLI picks the status: `verificationStatus` when it is configured, otherwise the
+   first done status the workflow offers. It never moves a ticket out of verification or
+   back from done. On GitHub the closed status label counts as done, even where the issue
+   stays open. When it prints `"outcome":"failed"`, settle the item with its `reason`.
 2. **`merge`**: the policy says the PR is ready. Run:
 
    ```bash
-   flight-rules pr merge <number>
+   flight-rules pr merge <number> --ticket-id <ticket>
    ```
 
-   Do not retry a `MergeBlocked` exit blindly. Re-read `mission status`, and
+   When the PR merges at once, the same call moves the ticket as `close` would and reports
+   it in the `ticket` field; a `"failed"` outcome there turns into a `close` item on the
+   next pass. Do not retry a `MergeBlocked` exit blindly. Re-read `mission status`, and
    treat the PR as the item it now reports. A `queued` or `auto-merge-enabled` result
    settles the PR head: GitHub finishes the merge, so never call `pr merge` on it again.
 3. **`remediate`**: read the item's `reasons` first. They name what blocks the PR, and

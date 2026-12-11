@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import type { TicketAdvanceResult, TicketLifecycleAdvancer } from "../../../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 import { NodeGitExecutor } from "../../../git-executor/git-executor.js";
 import { PackageInstallError } from "../../../package-installer/package-installer-errors.js";
 import type { PackageInstaller } from "../../../package-installer/package-installer.js";
@@ -91,6 +92,45 @@ describe("flight-rules worktree against real repos", () => {
     const path = join(main, ".claude", "worktrees", "T-1");
     const start = await new NodeGitExecutor({ cwd: path }).startBranch({ type: "feat", scope: "T-1", description: "thing" });
     expect(start).toEqual({ branch: "feat/T-1-thing", renamedFrom: null });
+  });
+
+  describe("moving the ticket to in progress", () => {
+    const moved: TicketAdvanceResult = { id: "T-1", event: "started", outcome: "moved", from: "To Do", moved: ["In Progress"], reason: null };
+    const runWith = async (advance: Mock<TicketLifecycleAdvancer["advance"]>, ...args: string[]): Promise<void> => {
+      const command = createWorktreeCommand(() => ({}), { cwd: () => main, installer: { install }, getAdvancer: () => ({ advance }) });
+      command.exitOverride();
+      await command.parseAsync(args, { from: "user" });
+    };
+    const addArgs = ["add", "T-1", "--type", "feat", "--scope", "T-1", "--description", "thing", "--base", "main"];
+
+    it("moves the ticket once the worktree exists and reports it", async () => {
+      const advance = vi.fn<TicketLifecycleAdvancer["advance"]>().mockResolvedValue(moved);
+      await runWith(advance, ...addArgs);
+      expect(advance).toHaveBeenCalledWith("T-1", "started");
+      expect(lastLine()).toMatchObject({ worktree: "added", ticketStatus: moved });
+    });
+
+    it("also moves it when the worktree already exists", async () => {
+      const advance = vi.fn<TicketLifecycleAdvancer["advance"]>().mockResolvedValue(moved);
+      await add();
+      await runWith(advance, ...addArgs);
+      expect(lastLine()).toMatchObject({ worktree: "existing", ticketStatus: moved });
+    });
+
+    it("keeps the worktree and warns when the ticket cannot move", async () => {
+      const advance = vi.fn<TicketLifecycleAdvancer["advance"]>().mockRejectedValue(new Error("tracker down"));
+      await runWith(advance, ...addArgs);
+      expect(existsSync(join(main, ".claude", "worktrees", "T-1"))).toBe(true);
+      expect(lastLine()).toMatchObject({ worktree: "added", ticketStatus: { outcome: "failed", reason: "tracker down" } });
+      expect(stderr.join("")).toContain("warning: ticket T-1 did not move to in progress: tracker down");
+    });
+
+    it("leaves the ticket alone with --no-advance", async () => {
+      const advance = vi.fn<TicketLifecycleAdvancer["advance"]>();
+      await runWith(advance, ...addArgs, "--no-advance");
+      expect(advance).not.toHaveBeenCalled();
+      expect(lastLine()).not.toHaveProperty("ticketStatus");
+    });
   });
 
   it("warns on stderr when the worktree root is not gitignored", async () => {

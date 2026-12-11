@@ -32,6 +32,15 @@ describe('TicketStatusClassifier', () => {
     expect(classifier.classify(status)).toBe(expected)
   })
 
+  it('counts verification as done for the build lane while keeping its own stage', () => {
+    const classifier = new TicketStatusClassifier({ verificationStatus: 'Ready for QA' })
+    expect(classifier.classify('Ready for QA')).toBe('done')
+    expect(classifier.stage('Ready for QA')).toBe('verification')
+    expect(classifier.stage('Verification')).toBe('verification')
+    expect(new TicketStatusClassifier().isOpen('Verification')).toBe(false)
+    expect(classifier.stage('In Review')).toBe('in-review')
+  })
+
   it('reports open exactly when the status is not done', () => {
     const classifier = new TicketStatusClassifier()
     expect(classifier.isOpen('Done')).toBe(false)

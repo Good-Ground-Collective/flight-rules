@@ -180,6 +180,20 @@ export function createTicketCommand(
     });
 
   ticket
+    .command("advance")
+    .exitOverride()
+    .argument("<id>", "ticket id to move forward")
+    .addOption(
+      new Option("--event <event>", "lifecycle event that happened")
+        .choices(["started", "pr-opened", "merged"])
+        .makeOptionMandatory(),
+    )
+    .action(async (id: string, opts: { event: string }) => {
+      const result = await operations.invoke("ticket-advance", { id, event: opts.event }, z.unknown());
+      process.stdout.write(JSON.stringify(result) + "\n");
+    });
+
+  ticket
     .command("transitions")
     .exitOverride()
     .argument("<id>", "ticket id")

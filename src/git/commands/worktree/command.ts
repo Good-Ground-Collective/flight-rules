@@ -17,6 +17,8 @@ import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repositor
 import type { Config } from "../../../shared/config.js";
 import { UnknownWorktreeError, WorktreeMissionError, WorktreeHasWorkError, WorktreeRepositoryError, WorktreeBranchOptionsError } from "./worktree-errors.js";
 
+import type { TicketAdvanceResult, TicketLifecycleAdvancer } from "../../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+
 const defaultWorktreeRoot = ".claude/worktrees";
 
 const WorktreeCommandLocalPropsSchema = z.object({
@@ -25,6 +27,10 @@ const WorktreeCommandLocalPropsSchema = z.object({
   now: z.custom<() => Date>((value) => typeof value === "function").default(() => () => new Date()),
   env: z.record(z.string(), z.string().optional()).default(() => process.env),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  getAdvancer: z
+    .custom<() => Pick<TicketLifecycleAdvancer, "advance">>((value) => typeof value === "function")
+    .optional()
+    .describe("Moves the ticket to in progress once its worktree exists; without it the ticket stays where it is."),
 });
 export type WorktreeCommandLocalProps = z.input<typeof WorktreeCommandLocalPropsSchema>;
 
@@ -35,6 +41,7 @@ interface AddOptions {
   branch?: string;
   base: string;
   mission?: string[];
+  advance: boolean;
 }
 
 interface SweepOptions {
@@ -62,6 +69,18 @@ export function createWorktreeCommand(
   const gitIn = (cwd: string): GitExecutor => new NodeGitExecutor({ cwd });
   const registryIn = (cwd: string): WorktreeRegistry => new GitDirWorktreeRegistry({ cwd });
   const worktree = new Command("worktree").description("give each ticket its own git worktree, created from the mission base, with dependencies installed");
+
+  const startTicket = async (ticket: string, advance: boolean): Promise<{ ticketStatus?: TicketAdvanceResult }> => {
+    if (!advance || local.getAdvancer === undefined) return {};
+    let result: TicketAdvanceResult;
+    try {
+      result = await local.getAdvancer().advance(ticket, "started");
+    } catch (error) {
+      result = { id: ticket, event: "started", outcome: "failed", from: null, moved: [], reason: error instanceof Error ? error.message : String(error) };
+    }
+    if (result.outcome === "failed") process.stderr.write(`warning: ticket ${ticket} did not move to in progress: ${result.reason ?? "unknown error"}\n`);
+    return { ticketStatus: result };
+  };
 
   const mainCheckout = (): string => {
     const root = repositoryRoots.findMain(local.cwd());
@@ -95,6 +114,7 @@ export function createWorktreeCommand(
     .option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them")
     .requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out")
     .option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it")
+    .option("--no-advance", "leave the ticket's tracker status alone instead of moving it to in progress")
     .action(async (ticketArgument: string, opts: AddOptions) => {
       const ticket = WorktreeTicketSchema.parse(ticketArgument);
       const naming = [opts.type, opts.scope, opts.description];
@@ -109,7 +129,8 @@ export function createWorktreeCommand(
 
       const existing = registry.find(ticket);
       if (existing !== undefined && existsSync(existing.path)) {
-        process.stdout.write(JSON.stringify({ worktree: "existing", ...describe(existing) }) + "\n");
+        const advanced = await startTicket(ticket, opts.advance);
+        process.stdout.write(JSON.stringify({ worktree: "existing", ...describe(existing), ...advanced }) + "\n");
         return;
       }
 
@@ -144,7 +165,8 @@ export function createWorktreeCommand(
       }
 
       const install = await local.installer.install(path);
-      process.stdout.write(JSON.stringify({ worktree: "added", ticket, path, branch, base: opts.base, install }) + "\n");
+      const advanced = await startTicket(ticket, opts.advance);
+      process.stdout.write(JSON.stringify({ worktree: "added", ticket, path, branch, base: opts.base, install, ...advanced }) + "\n");
     });
 
   worktree

@@ -12,6 +12,12 @@ import {
   type EvidenceAttachment,
 } from "../tasks/evidence/evidence.js";
 import {
+  TicketAdvanceResultSchema,
+  TicketLifecycleAdvancer,
+  TicketLifecycleEventSchema,
+} from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+import type { Config } from "../shared/config.js";
+import {
   AttachmentSchema,
   CommentSchema,
   type Comment,
@@ -21,6 +27,11 @@ import type { OperationDescriptor, OperationHandlerResult } from "./operation-re
 
 const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
+  getConfig: z
+    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus">>(
+      (value) => typeof value === "function",
+    )
+    .optional(),
   cwd: z.string().min(1),
   trustedRoots: z.array(z.string().min(1)).default([]),
 });
@@ -30,6 +41,7 @@ const blockInput = z
   .strict();
 const ticketPairInput = z.object({ ticketId: idSchema, blockerId: idSchema }).strict();
 const statusInput = z.object({ id: idSchema, status: z.string().min(1) }).strict();
+const advanceInput = z.object({ id: idSchema, event: TicketLifecycleEventSchema }).strict();
 const commentInput = z
   .object({
     id: idSchema,
@@ -132,6 +144,15 @@ export class DefaultTicketLifecycleOperations implements TicketLifecycleOperatio
         (input) => this.transition(input),
       ),
       this.descriptor(
+        "ticket-advance",
+        "Move a ticket forward to the configured status for a lifecycle event, never backward.",
+        ["write", "network"],
+        ["ticket", "advance"],
+        advanceInput,
+        TicketAdvanceResultSchema,
+        (input) => this.advance(input),
+      ),
+      this.descriptor(
         "ticket-comment",
         "Add a ticket comment with trusted evidence attachments.",
         ["write", "network"],
@@ -227,6 +248,19 @@ export class DefaultTicketLifecycleOperations implements TicketLifecycleOperatio
   private async transition(input: z.infer<typeof statusInput>) {
     await this.props.getTracker().transitionTicket(input.id, input.status);
     return input;
+  }
+
+  private async advance(input: z.infer<typeof advanceInput>) {
+    const result = await TicketLifecycleAdvancer.fromConfig(
+      this.props.getTracker(),
+      this.props.getConfig?.() ?? {},
+    ).advance(input.id, input.event);
+    if (result.outcome !== "failed") return result;
+    return {
+      status: "partial" as const,
+      data: result,
+      error: { name: "TicketAdvanceFailed", message: result.reason ?? "ticket advance failed" },
+    };
   }
 
   private async comment(
