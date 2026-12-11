@@ -87,6 +87,8 @@ describe("ForceGate", () => {
     "node /x/bin/flight-rules.mjs git push --force",
     "node ./flight-rules.js git push --force",
     "flight-rules --tracker linear git push --force",
+    "flight-rules --repository x/y git push --force",
+    "flight-rules --repository x/y git commit --amend --force",
     "flight-rules --verbose git push --force",
     "env FOO=1 npx -y flight-rules --x git commit --amend --force",
   ])("asks for a forced call through a wrapper: %s", (command) => {

@@ -66,6 +66,7 @@ describe("MainCheckoutGuard", () => {
     "git branch -D a",
     "git branch --delete a",
     "flight-rules git commit --all",
+    "flight-rules --repository x/y git commit --all",
     "flight-rules git checkout x",
     "flight-rules git merge x",
     "flight-rules git push",

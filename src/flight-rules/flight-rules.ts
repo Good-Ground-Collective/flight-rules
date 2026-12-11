@@ -60,7 +60,7 @@ export interface FlightRules {
   evidence(): EvidenceLocation;
   config(overrideTracker?: string): Config;
   tracker(overrideTracker?: string): TaskTracker;
-  prHost(overrideTracker?: string): PullRequestHost;
+  prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
   git(): GitExecutor;
   probe(): ToolProbe;
   readiness(): RepositoryReadiness;
@@ -201,15 +201,19 @@ export class DefaultFlightRules implements FlightRules {
     });
   }
 
-  prHost(overrideTracker?: string): PullRequestHost {
+  prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost {
     const config = this.config(overrideTracker);
+    if (overrideRepository !== undefined && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
+      throw new Error(`Invalid --repository "${overrideRepository}" — expected "owner/repo"`);
+    }
+    const repo = overrideRepository ?? config.repo;
 
-    if (config.repo === undefined) {
+    if (repo === undefined) {
       throw new Error("repo (owner/repo) is required in config to create pull requests");
     }
 
     // gh authenticates itself from its own keyring or GH_TOKEN/GITHUB_TOKEN.
-    return new GhPullRequestHost({ repo: config.repo, cwd: this.cwd, env: this.launchEnv });
+    return new GhPullRequestHost({ repo, cwd: this.cwd, env: this.launchEnv });
   }
 
   git(): GitExecutor {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Octokit } from "@octokit/rest";
@@ -98,6 +98,39 @@ describe("createFlightRules", () => {
     env.FR_FIXTURE = "mutated-after-launch";
 
     await expect(core.prHost().defaultBranch()).resolves.toBe("launch");
+  });
+
+  it("targets the overridden repository on every gh call and leaves the tracker on config repo", async () => {
+    writeConfig();
+    const fixtureBin = join(cwd, "fixture-bin");
+    mkdirSync(fixtureBin);
+    const log = join(cwd, "gh-args.log");
+    const fakeGh = join(fixtureBin, "gh");
+    writeFileSync(fakeGh, `#!/bin/sh\nprintf "%s\\n" "$*" >> "${log}"\nprintf main\n`);
+    chmodSync(fakeGh, 0o755);
+    const core = createFlightRules({
+      cwd,
+      env: {
+        PATH: `${fixtureBin}:${process.env.PATH ?? ""}`,
+        CLAUDE_CONFIG_DIR: join(cwd, "no-user-settings"),
+        GITHUB_TOKEN: "t",
+      },
+    });
+
+    await core.prHost(undefined, "other/repo").defaultBranch();
+
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call).toContain("other/repo");
+    expect(calls.join("\n")).not.toContain("acme/proj");
+    expect(core.config().repo).toBe("acme/proj");
+    expect(core.tracker()).toBeInstanceOf(GitHubTaskTracker);
+  });
+
+  it("rejects a malformed overridden repository before any gh call", () => {
+    writeConfig();
+    const core = createFlightRules({ cwd, env: {} });
+    expect(() => core.prHost(undefined, "not-a-repo")).toThrow('expected "owner/repo"');
   });
 
   it.each(["github", "jira"])("honors overrides on a %s config", (tracker) => {

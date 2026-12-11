@@ -178,6 +178,37 @@ describe("run", () => {
   });
 });
 
+describe("--repository", () => {
+  it("passes the repository to the PR host while tickets keep using the configured tracker", async () => {
+    const dir = join(tmpdir(), `fr-cli-repository-${Date.now()}`);
+    const configPath = writeConfig(dir, `---\ntracker: github\nrepo: acme/proj\n---\n`);
+    vi.stubEnv("GITHUB_TOKEN", "gh-token");
+    vi.stubEnv("FLIGHT_RULES_CONFIG", configPath);
+    const { createFlightRules } = await import("../../flight-rules/flight-rules.js");
+    const core = createFlightRules();
+    const prHost = vi.spyOn(core, "prHost");
+    const tracker = vi.spyOn(core, "tracker");
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const { run } = await import("../cli.js");
+
+    await run(["--repository", "other/repo", "pr", "threads", "1"], core).catch(() => undefined);
+
+    expect(prHost).toHaveBeenCalledWith(undefined, "other/repo");
+    expect(core.config().repo).toBe("acme/proj");
+    expect(tracker).not.toHaveBeenCalledWith(undefined, "other/repo");
+    output.mockRestore();
+  });
+
+  it("rejects an invalid value before any gh call", async () => {
+    const dir = join(tmpdir(), `fr-cli-repository-bad-${Date.now()}`);
+    const configPath = writeConfig(dir, `---\ntracker: github\nrepo: acme/proj\n---\n`);
+    vi.stubEnv("FLIGHT_RULES_CONFIG", configPath);
+    const { run } = await import("../cli.js");
+
+    await expect(run(["--repository", "nonsense", "pr", "threads", "1"])).rejects.toThrow('expected "owner/repo"');
+  });
+});
+
 describe("injected core", () => {
   it("does not call any accessor when showing help", async () => {
     const core: FlightRules = {

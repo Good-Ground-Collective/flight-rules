@@ -264,6 +264,20 @@ describe("pr merge-status and pr merge", () => {
     expect(host.mergePullRequest).not.toHaveBeenCalled();
   });
 
+  it("merge passes the origin pin from a clone of the overridden host repository and fails safe from another", async () => {
+    const hostSignals = { ...readySignals, url: "https://github.com/other/repo/pull/12" };
+    const fromHostClone = await mergeRegistry(whenReady, hostSignals, null, "github.com/other/repo");
+    expect(await fromHostClone.registry.invoke("pr-merge", { number: 12 })).toMatchObject({ status: "success", data: { result: "merged" } });
+
+    const fromOtherClone = await mergeRegistry(whenReady, hostSignals, null, "github.com/o/r");
+    expect(await fromOtherClone.registry.invoke("pr-merge", { number: 12 })).toMatchObject({
+      status: "partial",
+      data: { policy: { mode: "never" } },
+      error: { name: "MergeBlocked" },
+    });
+    expect(fromOtherClone.host.mergePullRequest).not.toHaveBeenCalled();
+  });
+
   it("merge reports queued and auto-merge-enabled outcomes as returned by the host", async () => {
     const { host, registry } = await mergeRegistry(whenReady);
     vi.mocked(host.mergePullRequest).mockResolvedValue("queued");
