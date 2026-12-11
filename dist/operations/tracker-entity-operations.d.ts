@@ -28,10 +28,13 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     private editEpic;
     private createInitiative;
     private editInitiative;
-    /** A malformed block yields undefined because body validation reports it separately. */
-    private llmContextKind;
+    /** A malformed block yields no metadata because body validation reports it separately. */
+    private llmContextMetadata;
+    private assertRepositoryAgrees;
     private createTicket;
     private editTicket;
+    private partialTicketEditResult;
+    private editTicketBody;
     private createTdd;
     private partialTddCreate;
     private trustedSpecs;

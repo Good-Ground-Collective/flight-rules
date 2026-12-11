@@ -3,11 +3,15 @@ export interface PlannerTicket {
     id: string;
     status: string;
     blockedBy: string[];
+    repository?: string | null;
     /** Set by initiative plans, so a caller can work one epic at a time. */
     epicId?: string;
 }
+export type PlannedTicket = PlannerTicket & {
+    repository: string | null;
+};
 export interface DependencyPlan {
-    waves: PlannerTicket[][];
+    waves: PlannedTicket[][];
     cycles: string[];
 }
 export declare class DependencyPlannerService {

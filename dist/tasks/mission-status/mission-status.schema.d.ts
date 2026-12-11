@@ -97,6 +97,7 @@ export declare const MissionItemSchema: z.ZodObject<{
             "in-review": "in-review";
         }>;
         epicId: z.ZodString;
+        repository: z.ZodNullable<z.ZodString>;
     }, z.core.$strip>;
     wave: z.ZodNumber;
     action: z.ZodEnum<{
@@ -226,6 +227,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "in-review": "in-review";
             }>;
             epicId: z.ZodString;
+            repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
         action: z.ZodEnum<{
@@ -297,6 +299,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "in-review": "in-review";
             }>;
             epicId: z.ZodString;
+            repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
         action: z.ZodEnum<{
@@ -368,6 +371,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "in-review": "in-review";
             }>;
             epicId: z.ZodString;
+            repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
         action: z.ZodEnum<{
@@ -439,6 +443,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "in-review": "in-review";
             }>;
             epicId: z.ZodString;
+            repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
         action: z.ZodEnum<{
@@ -510,6 +515,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "in-review": "in-review";
             }>;
             epicId: z.ZodString;
+            repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
         action: z.ZodEnum<{
@@ -581,6 +587,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
                 "in-review": "in-review";
             }>;
             epicId: z.ZodString;
+            repository: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
         wave: z.ZodNumber;
         action: z.ZodEnum<{
