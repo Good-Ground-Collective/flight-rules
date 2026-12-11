@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "mode": "when-ready",
+  "reviewer": "ggc-flight-rules-review[bot]",
+  "holdLabels": ["hold", "do-not-merge"],
+  "method": "squash",
+  "deleteBranch": true
+}
