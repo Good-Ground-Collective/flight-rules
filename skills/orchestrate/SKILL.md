@@ -226,9 +226,9 @@ After every action, re-read `flight-rules mission status <scope> <id>`. If its `
 tried, so without a record an item can return to `next` forever. Settle an item when:
 
 - its ticket parked (below);
-- `remediate-review` or a check-fix pass already ran on that PR head and the same reasons
-  came back, or a `Check-Fix:` line in the branch's commit messages names a check that
-  is failing again;
+- `remediate-review` already ran on that PR head and the same reasons came back, or a
+  `Check-Fix:` line in the branch's commit messages names a check that is failing again
+  (a check-fix pass runs at most once per PR head, and a named check gets no second pass);
 - `pr merge` returned `queued` or `auto-merge-enabled` for that PR head;
 - its close failed.
 
@@ -316,7 +316,8 @@ Work the items in this order on each pass, because merging first unblocks the mo
      order, and stop at the first one that waits or parks the item:
 
      1. Note the head the item reported when the route started. The once-per-head bound
-        for both passes is keyed to that head.
+        for the check-fix pass and the `remediate-review` pass, including a pass that made
+        no change, is keyed to that head.
      2. Confirm the worktree's HEAD equals the PR's current head SHA, using the same
         procedure as the `behind` route (fetch and merge `origin/<headRefName>`, then
         check again). If HEAD still differs, settle the item without running either pass.
@@ -325,14 +326,15 @@ Work the items in this order on each pass, because merging first unblocks the mo
         not. A check-fix pass covers only failing checks whose link names a GitHub Actions
         run. Note every other failing check for step 7: the review bot's check, a failed
         commit status, a third-party check, or the reason detail `merge state is
-        UNSTABLE`. If no failing check qualifies, start no pass. If `checks-pending` is
-        also reported and no review threads are open, the item waits instead.
+        UNSTABLE`. If no failing check qualifies, start no pass. `checks-pending` makes
+        the item wait only when no failing check qualifies and no review threads are open;
+        a qualifying failure still gets its pass even if `checks-pending` is reported.
      4. Read the record of earlier passes, read-only: the messages of every commit the PR
         branch adds over `origin/<base>` (`git log origin/<base>..HEAD --format=%B`).
         A `remediate-review` push can land on top of a check-fix commit, so read them
         all, not only the head commit. If any message has a `Check-Fix: <check name>` line
-        naming a check that is failing again, start no pass for that check and note it
-        for step 7.
+        naming a check that is failing again, on any head, start no pass for that check
+        and note it for step 7.
      5. Run the check-fix pass for the checks that remain. Read each log read-only with
         `gh run view <run-id> --log-failed`. Run `execute-work`'s remediation loop on the
         PR branch with one criterion per failing check, formatted
@@ -359,8 +361,10 @@ Work the items in this order on each pass, because merging first unblocks the mo
         from step 1 and queue a question naming the PR, each noted check and the reason
         detail. If nothing is noted, do not settle.
 
-     Run each pass at most once per PR head. If the same check fails again on the next
-     head, step 4 finds the `Check-Fix:` line and the item settles at step 7.
+     A check-fix pass runs at most once per PR head, even when it made no change. Once a
+     `Check-Fix:` line names a check, any later failure of that check, on any head, settles
+     at step 7 with a question. The `remediate-review` pass also runs at most once per PR
+     head.
    - `conflicting` or `draft` with no review threads: `remediate-review` only works
      review threads, so it cannot clear these. Settle the item, and queue a question
      naming the PR and the reason.
