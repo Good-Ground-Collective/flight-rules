@@ -236,7 +236,8 @@ reads: a missing or empty required section, or a malformed LLM Context block,
 is a problem that names its section.
 
 - **On write**, `ticket`, `epic` and `initiative` `create` and `edit` reject a
-  body that fails, before any tracker call. The error names each failing
+  body that fails, before any tracker write. `ticket edit` makes one tracker
+  read first, to learn the ticket's type. The error names each failing
   section. Technical designs are free-form and are never validated.
 - **On read**, `ticket`, `epic` and `initiative` `get` add
   `bodyValidation: { format, ok, problems: [{ section, message }] }` to the

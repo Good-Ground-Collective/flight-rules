@@ -9,6 +9,7 @@ import { createTddCommand } from "../../tasks/commands/tdd/command.js";
 import { createTicketCommand } from "../../tasks/commands/ticket/command.js";
 import type { TaskTracker } from "../../tasks/task-tracker/task-tracker.js";
 import { TaskTrackerPartialWriteError } from "../../tasks/task-tracker/task-tracker.js";
+import { BodyMetadataService } from "../../tasks/body-metadata/body-metadata.js";
 import { bugReportBody, layeredBody } from "../../tasks/body-validation/__tests__/valid-bodies.js";
 import { LaunchOperationAccessPolicy } from "../operation-registry.js";
 import { DefaultTrackerEntityOperations } from "../tracker-entity-operations.js";
@@ -893,9 +894,38 @@ describe("tracker entity body validation", () => {
       }),
     ).resolves.toMatchObject({
       status: "error",
-      error: { message: expect.stringContaining("conflicts") },
+      error: { name: "TicketKindConflictError", message: expect.stringContaining("conflicts") },
     });
     expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("rejects a kind that conflicts with the body's LLM Context kind", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(bugReportBody("It crashes"), { kind: "bug" }),
+        kind: "story",
+      }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { name: "TicketKindConflictError", message: expect.stringContaining("conflicts") },
+    });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("accepts a kind that matches the body's LLM Context kind", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(bugReportBody("It crashes"), { kind: "bug" }),
+        kind: "bug",
+      }),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(tracker.createTicket).toHaveBeenCalled();
   });
 
   it("validates a ticket body that opens with a Symptom heading as a bug report on edit", async () => {

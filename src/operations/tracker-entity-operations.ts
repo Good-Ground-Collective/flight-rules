@@ -11,6 +11,7 @@ import {
 import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
 import { bodyValidationGuard } from "../tasks/body-validation/body-validation.js";
 import type { BodyFormat } from "../tasks/body-sections/body-sections.js";
+import { BodyMetadataService } from "../tasks/body-metadata/body-metadata.js";
 import { portableContextGuard } from "../tasks/portable-context/portable-context.js";
 import {
   CreateEpicInputSchema,
@@ -134,6 +135,10 @@ export interface TrackerEntityOperations {
 }
 
 /** Shares guarded tracker entity writes across CLI, MCP, and SDK callers. */
+export class TicketKindConflictError extends Error {
+  override name = "TicketKindConflictError";
+}
+
 export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   private readonly props: z.infer<typeof propsSchema>;
   private readonly roots: string[];
@@ -356,10 +361,22 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
+  private bodyBlockKind(body: string) {
+    try {
+      return new BodyMetadataService().parse(body).kind;
+    } catch {
+      return undefined;
+    }
+  }
+
   private async createTicket(input: z.infer<typeof createTicketInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
     if (input.kind !== undefined && input.metadata?.kind !== undefined && input.metadata.kind !== input.kind) {
-      throw new Error(`--kind ${input.kind} conflicts with metadata.kind ${input.metadata.kind}`);
+      throw new TicketKindConflictError(`--kind ${input.kind} conflicts with metadata.kind ${input.metadata.kind}`);
+    }
+    const bodyKind = input.kind === undefined ? undefined : this.bodyBlockKind(input.body);
+    if (input.kind !== undefined && bodyKind !== undefined && bodyKind !== input.kind) {
+      throw new TicketKindConflictError(`--kind ${input.kind} conflicts with the body's LLM Context kind ${bodyKind}`);
     }
     const metadata = input.kind === undefined ? input.metadata : { ...input.metadata, kind: input.kind };
     this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat({ body: input.body, metadata: metadata ?? {} }));

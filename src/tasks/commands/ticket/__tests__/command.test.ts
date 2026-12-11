@@ -126,7 +126,7 @@ describe("ticket command", () => {
     const tracker = makeTracker();
     await expect(
       run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--kind", "epic"]),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/Allowed choices are bug, story/);
   });
 
   it('rejects "create" when the body references a machine-local path, before calling the tracker', async () => {
