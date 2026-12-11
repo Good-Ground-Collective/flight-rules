@@ -11,6 +11,7 @@ const makeTracker = (): TaskTracker => ({
   getEpic: vi.fn(),
   getEpicProgress: vi.fn(),
   getTicketStatus: vi.fn(),
+  getTicketFormatSignals: vi.fn(),
   createTicket: vi.fn(),
   getTicket: vi.fn(),
   linkTicketToEpic: vi.fn(),

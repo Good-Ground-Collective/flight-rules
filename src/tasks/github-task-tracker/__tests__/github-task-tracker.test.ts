@@ -439,6 +439,108 @@ describe("GitHubTracker.createTicket", () => {
     },
   };
 
+  it("sends the Bug issue type for kind bug and none otherwise", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockResolvedValue(createdIssue as never);
+
+    await tracker.createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" });
+    await tracker.createTicket({ title: "Feature", body: "b", labels: [], kind: "story" });
+
+    expect(mockCreate.mock.calls[0]?.[0]).toMatchObject({ type: "Bug" });
+    expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
+  });
+
+  it("retries once without the type when GitHub answers 422 to a typed create", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate
+      .mockRejectedValueOnce(Object.assign(new Error("Validation Failed"), { status: 422 }))
+      .mockResolvedValueOnce(createdIssue as never);
+
+    const ticket = await tracker.createTicket({
+      title: "Crash",
+      body: "b",
+      labels: [],
+      kind: "bug",
+      metadata: { kind: "bug" },
+    });
+
+    expect(ticket.id).toBe("7");
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockCreate.mock.calls[0]?.[0]).toMatchObject({ type: "Bug" });
+    expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
+    expect(mockCreate.mock.calls[1]?.[0]).toMatchObject({
+      body: expect.stringMatching(/^kind: bug$/m),
+    });
+  });
+
+  it("does not retry a typed create that fails with a non-422 error", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error("Server Error"), { status: 500 }));
+
+    await expect(
+      tracker.createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" }),
+    ).rejects.toThrow("Server Error");
+    expect(mockCreate).toHaveBeenCalledOnce();
+  });
+
+  it("raises the retry's error when the untyped retry also fails", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate
+      .mockRejectedValueOnce(Object.assign(new Error("first"), { status: 422 }))
+      .mockRejectedValueOnce(new Error("second"));
+
+    await expect(
+      tracker.createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" }),
+    ).rejects.toThrow("second");
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a 422 on a create that sent no type", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error("Validation Failed"), { status: 422 }));
+
+    await expect(
+      tracker.createTicket({ title: "Feature", body: "b", labels: [], kind: "story" }),
+    ).rejects.toThrow("Validation Failed");
+    expect(mockCreate).toHaveBeenCalledOnce();
+  });
+
+  it("reads issue type and stored metadata with one issue read", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    mockGet.mockResolvedValueOnce({ data: { number: 7, body: "Details", type: { name: "Bug" } } } as never);
+
+    await expect(tracker.getTicketFormatSignals("7")).resolves.toEqual({
+      issueType: "Bug",
+      metadata: {},
+    });
+    expect(mockGet).toHaveBeenCalledOnce();
+  });
+
+  it("reads the stored kind from the body's LLM Context block when the issue has no type", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    const body = new BodyMetadataService().splice("Details", { kind: "bug" });
+    mockGet.mockResolvedValueOnce({ data: { number: 7, body, type: null } } as never);
+
+    await expect(tracker.getTicketFormatSignals("7")).resolves.toEqual({
+      issueType: "Issue",
+      metadata: { kind: "bug" },
+    });
+  });
+
   it("links the new ticket to its epic as a sub-issue", async () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup

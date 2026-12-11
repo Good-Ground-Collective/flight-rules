@@ -91,6 +91,7 @@ function inputs() {
     getEpic: vi.fn<TaskTracker["getEpic"]>(),
     getEpicProgress: vi.fn<TaskTracker["getEpicProgress"]>(),
     getTicketStatus: vi.fn(),
+    getTicketFormatSignals: vi.fn(),
     createTicket: vi.fn<TaskTracker["createTicket"]>(),
     getTicket: vi.fn<TaskTracker["getTicket"]>(),
     linkTicketToEpic: vi.fn<TaskTracker["linkTicketToEpic"]>(),

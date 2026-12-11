@@ -11,6 +11,8 @@ import {
 import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
 import { bodyValidationGuard } from "../tasks/body-validation/body-validation.js";
 import type { BodyFormat } from "../tasks/body-sections/body-sections.js";
+import { TicketKindConflictError } from "./tracker-entity-errors.js";
+import { BodyMetadataService } from "../tasks/body-metadata/body-metadata.js";
 import { portableContextGuard } from "../tasks/portable-context/portable-context.js";
 import {
   CreateEpicInputSchema,
@@ -75,6 +77,7 @@ const createTicketInput = z
   .object({
     ...CreateTicketInputSchema.shape,
     labels: labelsSchema,
+    kindInferred: z.never().optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
   })
@@ -356,10 +359,61 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
+  /** A malformed block yields undefined because body validation reports it separately. */
+  private llmContextKind(body: string) {
+    try {
+      return new BodyMetadataService().parse(body).kind;
+    } catch {
+      return undefined;
+    }
+  }
+
   private async createTicket(input: z.infer<typeof createTicketInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body, input.metadata));
-    const fields = CreateTicketInputSchema.parse(input);
+
+    const blockKind = this.llmContextKind(input.body);
+    if (
+      input.kind !== undefined &&
+      input.metadata?.kind !== undefined &&
+      input.metadata.kind !== input.kind
+    ) {
+      throw new TicketKindConflictError(
+        `kind "${input.kind}" conflicts with metadata.kind "${input.metadata.kind}"`,
+      );
+    }
+    if (input.kind !== undefined && blockKind !== undefined && blockKind !== input.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input.kind}" conflicts with the body's LLM Context kind "${blockKind}"`,
+      );
+    }
+    if (
+      input.metadata?.kind !== undefined &&
+      blockKind !== undefined &&
+      input.metadata.kind !== blockKind
+    ) {
+      throw new TicketKindConflictError(
+        `metadata.kind "${input.metadata.kind}" conflicts with the body's LLM Context kind "${blockKind}"`,
+      );
+    }
+    const headingKind =
+      bodyFormatDetector.detect({ body: input.body, metadata: {} }) === "bug-report"
+        ? "bug"
+        : undefined;
+    const kind = input.kind ?? input.metadata?.kind ?? blockKind ?? headingKind;
+    const metadata = kind === undefined ? input.metadata : { ...input.metadata, kind };
+
+    this.assertBodyFormat(
+      input.body,
+      input.skipBodyValidation,
+      this.ticketBodyFormat({ body: input.body, metadata: metadata ?? {} }),
+    );
+    const fields = CreateTicketInputSchema.parse({
+      ...input,
+      ...(kind === undefined ? {} : { kind }),
+      ...(kind !== undefined && input.kind === undefined ? { kindInferred: true } : {}),
+      ...(metadata === undefined ? {} : { metadata }),
+    });
+
     try {
       return await this.props.getTracker().createTicket(fields);
     } catch (error) {
@@ -373,7 +427,20 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   }
 
   private async editTicket(id: string, input: z.infer<typeof updateTicketInput>) {
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body));
+    if (!input.skipBodyValidation) {
+      const stored = await this.props.getTracker().getTicketFormatSignals(id);
+      const isBug = stored.issueType.toLowerCase() === "bug";
+      this.assertBodyFormat(
+        input.body,
+        false,
+        this.ticketBodyFormat({
+          body: input.body,
+          metadata: stored.metadata,
+          ...(isBug ? { issueType: stored.issueType } : {}),
+        }),
+      );
+    }
+
     const specs = input.attach;
     const safeSpecs = specs.map((spec) => {
       const parsed = AttachmentSpecSchema.parse(spec);
@@ -565,9 +632,16 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     };
   }
 
-  /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
-  private ticketBodyFormat(body: string, metadata: EntityMetadata = {}): BodyFormat {
-    return bodyFormatDetector.detect({ body, metadata });
+  /**
+   * Epics and initiatives are layered bodies; a ticket's format follows its metadata kind,
+   * then a Bug issue type, then a leading `## Symptom`.
+   */
+  private ticketBodyFormat(signals: {
+    body: string;
+    metadata: EntityMetadata;
+    issueType?: string;
+  }): BodyFormat {
+    return bodyFormatDetector.detect(signals);
   }
 
   private assertBodyFormat(

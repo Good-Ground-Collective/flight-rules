@@ -61,6 +61,7 @@ const makeTracker = (epics: Epic[] = [epic("E-1")]): TaskTracker => ({
   getEpic: vi.fn(async (id: string) => epics.find((item) => item.id === id) ?? epic(id)),
   getEpicProgress: vi.fn(async (id: string) => epics.find((item) => item.id === id) ?? epic(id)),
   getTicketStatus: vi.fn(),
+  getTicketFormatSignals: vi.fn(),
   createTicket: vi.fn(),
   getTicket: vi.fn(async (id: string) => ticket(id)),
   linkTicketToEpic: vi.fn(),

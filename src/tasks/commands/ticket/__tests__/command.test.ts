@@ -36,6 +36,7 @@ const makeTracker = (): TaskTracker => ({
   getEpic: vi.fn(),
   getEpicProgress: vi.fn(),
   getTicketStatus: vi.fn(),
+  getTicketFormatSignals: vi.fn().mockResolvedValue({ issueType: "Story", metadata: {} }),
   createTicket: vi.fn().mockResolvedValue(mockTicket),
   getTicket: vi.fn().mockResolvedValue(mockTicket),
   linkTicketToEpic: vi.fn(),
@@ -111,6 +112,22 @@ describe("ticket command", () => {
       assignee: "alice",
     });
     output.mockRestore();
+  });
+
+  it('passes --kind bug through "create" and validates the body as a bug report', async () => {
+    const tracker = makeTracker();
+    await expect(
+      run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--kind", "bug"]),
+    ).rejects.toThrow(/bug-report format/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("rejects a --kind outside bug and story", async () => {
+    const tracker = makeTracker();
+    await expect(
+      run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--kind", "epic"]),
+    ).rejects.toThrow(/Allowed choices are bug, story/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
   });
 
   it('rejects "create" when the body references a machine-local path, before calling the tracker', async () => {
