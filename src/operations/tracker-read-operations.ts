@@ -21,6 +21,7 @@ import {
 import { edgeResult, TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
 import { TrackerMissionStatusReader } from "../tasks/mission-status/mission-status-reader.js";
 import { MissionStatusSchema } from "../tasks/mission-status/mission-status.schema.js";
+import { LaunchTrackerIdentity } from "../hooks/mission-marker/launch-tracker-identity.js";
 import { MissionRunStore } from "../tasks/mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../hooks/mission-marker/repository-root-finder.js";
 import type { OperationDescriptor } from "./operation-registry.js";
@@ -44,7 +45,7 @@ const propsSchema = z.object({
     .optional()
     .describe("The tracker identity a mission run is keyed by; without it `mission-status` reports no stored run."),
   cwd: z.string().min(1).default(() => process.cwd()),
-  missionRuns: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  missionRuns: z.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
 });
 

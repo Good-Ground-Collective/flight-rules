@@ -153,7 +153,7 @@ Two sessions must not drive one mission, or change the main checkout at once. A 
 
 | Lease | File | Taken by | Time limit |
 | --- | --- | --- | --- |
-| Mission scope | `<flight-rules home>/leases/scope-<hash of tracker identity, scope and id>.json` | `mission start <scope> <id>`, with or without `--resume`, or `mission lease acquire <scope> <id>` | 10 minutes, renewed by the heartbeat, every lease the session holds in the repository |
+| Mission scope | `<flight-rules home>/leases/scope-<hash of tracker identity, scope and id>.json` | `mission start <scope> <id>`, with or without `--resume`, or `mission lease acquire <scope> <id>` | 10 minutes, renewed by the heartbeat, with every other scope lease the session holds |
 | Main checkout | `<git common dir>/flight-rules/leases/checkout.json` | `flight-rules git checkout`, `merge`, `commit` and `push` run in the main checkout, for the length of the command | 2 minutes, renewed every 30 seconds while the command runs |
 
 ```json

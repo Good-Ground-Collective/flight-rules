@@ -42,7 +42,7 @@ const exitCodeInText = /exit(?:ed with)? code:?\s*(-?\d+)/i;
 const MissionMarkerHookPropsSchema = z.object({
   store: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
-  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   trackerIdentity: z

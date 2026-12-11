@@ -4,7 +4,6 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { FlightRulesHome } from '../../shared/flight-rules-home/flight-rules-home.js'
-import { LaunchTrackerIdentity } from '../../hooks/mission-marker/launch-tracker-identity.js'
 import { MissionRunError } from './mission-run-error.js'
 import { LegacyMissionRunSchema, MissionRunSchema, type LegacyMissionRun, type MissionRun, type MissionRunKey } from './mission-run.schema.js'
 
@@ -14,7 +13,7 @@ const MissionRunStorePropsSchema = z.object({
   flightRulesHome: z.instanceof(FlightRulesHome).optional(),
   trackerIdentity: z
     .custom<(repositoryRoot: string) => string | undefined>((value) => typeof value === 'function')
-    .default(() => (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot)),
+    .default(() => () => undefined),
 })
 export type MissionRunStoreProps = z.input<typeof MissionRunStorePropsSchema>
 

@@ -111,6 +111,7 @@ const setup = () => {
         markers,
         leases,
         trackerIdentity: () => world.tracker,
+        directoryTrackerIdentity: () => tracker,
         env: world.env,
         cwd: () => world.cwd,
         now: () => new Date("2026-12-07T10:00:00.123Z"),
@@ -136,7 +137,7 @@ const setup = () => {
       lastFingerprint: null,
     });
   };
-  return { run, runs, leases, state, repository, world, markSession };
+  return { run, runs, leases, markers, state, repository, world, markSession };
 };
 
 describe("createMissionCommand", () => {
@@ -175,6 +176,26 @@ describe("createMissionCommand", () => {
     expect(await run(["stop"])).toEqual({ mission: "stopped", cleared: [{ scope: "epic", id: "352" }], sweep: emptySweep });
     expect((await run(["status", "epic", "352"]))["run"]).toBeNull();
     expect((await run(["status", "initiative", "11"]))["run"]).not.toBeNull();
+  });
+
+  it("keys a bare stop on the tracker of a pre-upgrade marker's directory, not the current directory's", async () => {
+    const { run, runs, world, repository, markers } = setup();
+    world.tracker = "github:acme/other";
+    await run(["start", "epic", "352"]);
+    markers.write({
+      v: 1,
+      harness: "claude-code",
+      sessionId: "session-1",
+      scope: "epic",
+      id: "352",
+      repositoryRoot: new GitRepositoryRootFinder().findMain(repository) ?? "",
+      startedAt: "2026-12-07T10:00:00Z",
+      consecutiveBlocks: 0,
+      lastFingerprint: null,
+    });
+
+    await run(["stop"]);
+    expect(runs.read({ trackerIdentity: "github:acme/other", scope: "epic", id: "352" })).toBeDefined();
   });
 
   it("clears nothing on a bare stop without a session id and says why", async () => {
@@ -335,9 +356,9 @@ describe("createMissionCommand", () => {
   it("records --base owner/repo=branch per repository next to a bare base, and keeps a bare --base working", async () => {
     const { run } = setup();
 
-    const perRepository = await run(["start", "epic", "352", "--base", "release", "--base", "Acme/Widgets=develop", "--base", "acme/gadgets=main"]);
-    expect(perRepository["goAhead"]).toMatchObject({ baseBranch: "release", bases: { "acme/widgets": "develop", "acme/gadgets": "main" } });
-    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ goAhead: { bases: { "acme/widgets": "develop" } } });
+    const perRepository = await run(["start", "epic", "352", "--base", "release", "--base", "Acme/Widgets=develop", "--base", "acme/gadgets=main", "--base", "acme/widgets=feature=x"]);
+    expect(perRepository["goAhead"]).toMatchObject({ baseBranch: "release", bases: { "acme/widgets": "feature=x", "acme/gadgets": "main" } });
+    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ goAhead: { bases: { "acme/widgets": "feature=x" } } });
 
     const bare = await run(["start", "epic", "353", "--base", "main"]);
     expect(bare["goAhead"]).toMatchObject({ baseBranch: "main", bases: {} });

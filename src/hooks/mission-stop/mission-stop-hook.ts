@@ -23,7 +23,7 @@ export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: strin
 
 const MissionStopHookPropsSchema = z.object({
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
-  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   status: z.custom<MissionStatusFunction>((value) => typeof value === "function"),

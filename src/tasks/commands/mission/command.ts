@@ -23,6 +23,7 @@ import type { SubagentHarness } from "../../../hooks/subagent-status/subagent-st
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 import { MissionRunError } from "../../mission-run/mission-run-error.js";
+import { LaunchTrackerIdentity } from "../../../hooks/mission-marker/launch-tracker-identity.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
 import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
@@ -42,12 +43,16 @@ export class MissionCycleError extends Error {
 export { MissionRunError };
 
 const MissionCommandLocalPropsSchema = z.object({
-  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
   trackerIdentity: z
     .custom<() => string>((value) => typeof value === "function")
     .default(() => () => createFlightRules().trackerIdentity())
     .describe("The tracker a mission is keyed by, `github:owner/repo` or `jira:<host>`"),
+  directoryTrackerIdentity: z
+    .custom<(directory: string) => string | undefined>((value) => typeof value === "function")
+    .default(() => (directory: string) => new LaunchTrackerIdentity().resolve(directory))
+    .describe("The tracker a directory reads, used to key the mission of a marker written before markers recorded their tracker"),
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   session: z.custom<HostSession>((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
@@ -123,8 +128,8 @@ export function createMissionCommand(
         bare.push(value);
         continue;
       }
-      const [repository = "", branch = ""] = value.split("=");
-      bases[repository.toLowerCase()] = branch;
+      const separator = value.indexOf("=");
+      bases[value.slice(0, separator).toLowerCase()] = value.slice(separator + 1);
     }
     if (bare.length > 1) throw new MissionRunError(`give at most one --base without a repository, and \`owner/repo=branch\` for each repository with its own: got ${bare.join(", ")}`);
     const [baseBranch] = bare;
@@ -315,7 +320,9 @@ export function createMissionCommand(
       const marker = local.markers.read(harness, session.sessionId);
       let sweep: Record<string, unknown> = {};
       if (marker !== undefined) {
-        const key = { trackerIdentity: marker.trackerIdentity ?? local.trackerIdentity(), scope: marker.scope, id: marker.id };
+        const markerDirectory = marker.launchDir ?? marker.repositoryRoot;
+        const markerTracker = markerDirectory === undefined ? undefined : local.directoryTrackerIdentity(markerDirectory);
+        const key = { trackerIdentity: marker.trackerIdentity ?? markerTracker ?? local.trackerIdentity(), scope: marker.scope, id: marker.id };
         const repositoryRoot = marker.repositoryRoot ?? launchRepository();
         local.runs.remove(key, repositoryRoot);
         releaseScopeLease(key, holder);
