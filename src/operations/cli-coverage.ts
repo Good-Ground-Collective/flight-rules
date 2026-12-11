@@ -304,6 +304,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["tdd comment", "tdd-comment"],
       ["epic create", "epic-create"],
       ["epic edit", "epic-edit"],
+      ["epic close", "epic-close"],
       ["epic link-initiative", "epic-link-initiative"],
       ["initiative create", "initiative-create"],
       ["initiative edit", "initiative-edit"],

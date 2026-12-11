@@ -51,7 +51,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `v` | Always `1`. |
 | `scope` | `kind` is `epic` or `initiative`; `id` and `title` are as the tracker reports them. |
 | `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. With a subset, a started ticket counts wherever it is, but only an open subset ticket opens a new epic. |
-| `complete` | True only when every ticket is done. |
+| `complete` | True only when every ticket is done and no `close` item is pending: neither an open epic whose tickets are all done nor a closed ticket with a leftover status label. A `close` item whose `excludedBy` is `subset` or `settled` is not pending, whatever its ticket's status. |
 | `next` | The sorted set of agent actions (`close`, `merge`, `remediate`, `start`) present in any item whose `excludedBy` is `null`. It names actions only; pick the tickets from the buckets. |
 | `counts` | The number of items listed in each bucket. |
 | `startable`, `inFlight`, `mergeable`, `awaitingHuman`, `blocked`, `done` | Buckets of items; every ticket is in exactly one. |
@@ -96,7 +96,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `start` | `startable` | Wave 0, no open blocker, and the ticket's epic is the epic in flight. An agent may begin the ticket, unless the mission already has `maxTicketsInFlight` tickets in flight (see Work-in-progress cap). |
 | `merge` | `mergeable` | The merge policy says the pull request is ready. |
 | `remediate` | `inFlight` | An agent can fix what blocks the pull request: threads, a changes-needed verdict, conflicts, a stale branch, failing checks or a draft. |
-| `close` | `inFlight` | The pull request merged but the ticket is still open. |
+| `close` | `inFlight` | The pull request merged but the ticket is still open; or every ticket of an open epic is done (the item's subject is the epic); or a ticket is closed but still carries a non-done status label. |
 | `wait` | `inFlight` | Nothing for an agent to do; time clears it, such as pending checks or a ticket in progress with no pull request yet. |
 | `human` | `awaitingHuman` | Only a person can clear it: a hold label, a `never` policy, branch protection that no other reason explains, outdated unresolved review threads, an escalated verdict, truncated checks, or a ticket in review with no pull request. |
 | `none` | `blocked` or `done` | A done ticket is in `done`; a ticket that cannot start yet, or that the work-in-progress cap holds back, is in `blocked`. |
@@ -116,6 +116,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `no-open-pr` | `wait` | In progress with no open pull request. |
 | `in-review-without-pr` | `human` | In review but no pull request matches. |
 | `merged-pending-close` | `close` | Pull request merged, ticket open. |
+| `closed-with-stale-status` | `close` | The ticket is closed but still carries a status label that is not a done status, such as `status:in-review`. |
+| `epic-complete` | `close` | Every ticket of the epic is done and the epic is still open. The item's `ticket` is the epic. |
 | `policy-ready` | `merge` | The merge policy allows the merge at the head sha. |
 | `policy-never`, `not-open`, `draft`, `hold-label`, `no-reviewer-verdict`, `verdict-not-approved`, `verdict-stale`, `checks-pending`, `checks-failed`, `checks-truncated`, `unresolved-threads`, `outdated-threads`, `conflicting`, `merge-state-unknown`, `merge-state-blocked`, `behind` | `remediate`, `wait`, `human` | The merge-policy blockers described in `merge-policy`. |
 

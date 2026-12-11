@@ -49,6 +49,7 @@ const makeTracker = (): TaskTracker => {
     blockTicket: vi.fn(),
     unblockTicket: vi.fn(),
     transitionTicket: vi.fn(),
+    closeEpic: vi.fn(),
     listTransitions: vi.fn().mockResolvedValue([]),
     addLabel: vi.fn(),
     removeLabel: vi.fn(),
@@ -105,6 +106,15 @@ describe('epic command', () => {
       labels: [],
     })
     expect(output).toHaveBeenCalledWith(JSON.stringify(mockEpic) + '\n')
+    output.mockRestore()
+  })
+
+  it('closes the epic through the tracker and prints its id for "close"', async () => {
+    const tracker = makeTracker()
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(tracker, ['close', '42'])
+    expect(tracker.closeEpic).toHaveBeenCalledWith('42')
+    expect(output).toHaveBeenCalledWith(JSON.stringify({ id: '42' }) + '\n')
     output.mockRestore()
   })
 

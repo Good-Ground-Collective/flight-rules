@@ -98,6 +98,7 @@ function inputs() {
     blockTicket: vi.fn<TaskTracker["blockTicket"]>(),
     unblockTicket: vi.fn<TaskTracker["unblockTicket"]>(),
     transitionTicket: vi.fn<TaskTracker["transitionTicket"]>(),
+    closeEpic: vi.fn<TaskTracker["closeEpic"]>(),
     listTransitions: vi.fn<TaskTracker["listTransitions"]>(),
     addLabel: vi.fn<TaskTracker["addLabel"]>(),
     removeLabel: vi.fn<TaskTracker["removeLabel"]>(),

@@ -130,10 +130,11 @@ describe("GitHubTracker.getEpicProgress", () => {
     },
   });
 
-  const epicPage = (nodes: unknown[], next: string | null = null) => ({
+  const epicPage = (nodes: unknown[], next: string | null = null, state = "OPEN") => ({
     repository: {
       issue: {
         title: "Mission",
+        state,
         subIssues: { pageInfo: { hasNextPage: next !== null, endCursor: next }, nodes },
       },
     },
@@ -166,6 +167,14 @@ describe("GitHubTracker.getEpicProgress", () => {
     expect(get).not.toHaveBeenCalled();
     expect(listComments).not.toHaveBeenCalled();
     expect(epic.childIssues).toHaveLength(count);
+  });
+
+  it("reports the epic's own issue state as its status", async () => {
+    const tracker = makeTracker();
+    const { gql } = clients(tracker);
+    gql.mockResolvedValue(epicPage([node(1, "CLOSED", ["ticket"])], null, "CLOSED") as never);
+
+    expect((await tracker.getEpicProgress("887")).status).toBe("closed");
   });
 
   it("maps title, status labels, closed state and blockers like a ticket read", async () => {
@@ -421,6 +430,36 @@ describe("GitHubTracker.getTicket", () => {
     expect(ticket.reporter).toBe("alice");
     expect(ticket.issueType).toBe("Bug");
     expect(ticket.attachments).toEqual([]);
+  });
+
+  it("supplies the status: labels as statusLabels, even on a closed issue", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    // @ts-expect-error — accessing private field for test setup
+    const mockListComments = vi.mocked(tracker.octokit.rest.issues.listComments);
+    // @ts-expect-error — accessing private field for test setup
+    const mockRequest = vi.mocked(tracker.octokit.request);
+    mockGet.mockResolvedValueOnce({
+      data: {
+        number: 8,
+        state: "closed",
+        labels: [{ name: "ticket" }, { name: "status:in-review" }],
+        title: "T",
+        body: "Details",
+        updated_at: "2026-01-01T00:00:00Z",
+        assignee: null,
+        user: { login: "alice" },
+        type: { name: "Issue" },
+      },
+    } as never);
+    mockListComments.mockResolvedValueOnce({ data: [] } as never);
+    mockRequest.mockResolvedValue({ data: [] } as never);
+
+    const ticket = await tracker.getTicket("8");
+
+    expect(ticket.status).toBe("closed");
+    expect(ticket.statusLabels).toEqual(["in-review"]);
   });
 });
 
@@ -1483,6 +1522,34 @@ describe("GitHubTracker.ping", () => {
     const mockGet = vi.mocked(tracker.octokit.rest.repos.get);
     mockGet.mockRejectedValueOnce(new Error("Not Found"));
     await expect(tracker.ping()).rejects.toThrow("Not Found");
+  });
+});
+
+describe("GitHubTracker.closeEpic", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("closes the issue as completed and swaps its status label to closed", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const issues = tracker.octokit.rest.issues;
+    vi.mocked(issues.update).mockResolvedValue({} as never);
+    vi.mocked(issues.get).mockResolvedValueOnce({
+      data: { number: 42, labels: [{ name: "epic" }, { name: "status:in-progress" }] },
+    } as never);
+    vi.mocked(issues.removeLabel).mockResolvedValue({} as never);
+    vi.mocked(issues.addLabels).mockResolvedValue({} as never);
+
+    await tracker.closeEpic("42");
+
+    expect(vi.mocked(issues.update)).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 42, state: "closed", state_reason: "completed" }),
+    );
+    expect(vi.mocked(issues.removeLabel)).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 42, name: "status:in-progress" }),
+    );
+    expect(vi.mocked(issues.addLabels)).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 42, labels: ["status:closed"] }),
+    );
   });
 });
 

@@ -97,6 +97,7 @@ const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => {
     blockTicket: vi.fn(),
     unblockTicket: vi.fn(),
     transitionTicket: vi.fn(),
+    closeEpic: vi.fn(),
     listTransitions: vi.fn().mockResolvedValue(["In Progress", "Done"]),
     addLabel: vi.fn(),
     removeLabel: vi.fn(),
