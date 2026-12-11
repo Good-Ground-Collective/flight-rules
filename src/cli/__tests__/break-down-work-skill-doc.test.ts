@@ -19,3 +19,21 @@ describe("break-down-work walkthrough command checks", () => {
     expect(text).toContain("in addition to the one or two other cross-cutting briefs");
   });
 });
+
+describe("break-down-work repository handling", () => {
+  it("decides one repository per ticket and shows it in the preview", () => {
+    expect(text).toContain("Every ticket names exactly one repository");
+    expect(text).toContain("show each ticket's **repository**");
+  });
+
+  it("scopes briefs and checks to the ticket's repository", () => {
+    expect(text).toContain("`hints.repos: [owner/repo]`");
+    expect(text).toContain("Send this brief once per repository in scope");
+    expect(text).toContain("`flight-rules repository locate <owner/repo>`");
+  });
+
+  it("passes --repository when creating and editing tickets", () => {
+    expect(text).toContain("--epic-id <epicId> --repository <owner/repo>");
+    expect(text).toContain("ticket edit <ticketId> --body-file ticket.md --repository <owner/repo>");
+  });
+});

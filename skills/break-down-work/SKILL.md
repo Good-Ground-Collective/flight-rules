@@ -110,7 +110,7 @@ Track your progress with your own to-do mechanism — one to-do per step, comple
 
 Read the RFC file or `flight-rules <type> get <id>`. Extract:
 - **`size`** (RFC frontmatter, or the tracker node's top-level `size`) — the input altitude.
-- **Problem / Solution / Acceptance Criteria**, and the size-specific **sketch**: an `Epic Sketch` (on an initiative) or `Ticket Sketch` (on an epic). The sketch is the human's outline of the seams — you will ground each seam in real code.
+- **Problem / Solution / Acceptance Criteria**, and the size-specific **sketch**: an `Epic Sketch` (on an initiative) or `Ticket Sketch` (on an epic). The sketch is the human's outline of the seams — you will ground each seam in real code. A sketch line may end with `(repo: owner/repo)`; when it does, that is the repository the item belongs in, and you carry it into step 3 and step 5.
 
 ### 2. Settle the target altitude and analysis depth
 
@@ -126,11 +126,12 @@ Turn each sketched item into a **research brief** for the #22 `research-agent`:
 - **focus** — the seam's question ("how would we build / where does X live").
 - **mode** — `internal` by default; `external` when the item leans on an outside library/API/pattern; `mixed` when both.
 - **depth** — `deep` for epic→ticket, `survey` for initiative→epic.
+- **repository** — set `hints.repos: [owner/repo]` on the brief, naming the repository the seam lives in (the sketch line's `repo:` when it gave one). A seam that spans repositories gets one brief per repository.
 
 On a hop that produces tickets, always add a cross-cutting brief, itself sent with
 `depth: deep` and `mode: internal`, for the repository's build, test and lint commands,
 package names and module layout: the exact commands as the repository defines them, with
-where each is defined. Static reads only. It comes in addition to the one or two other
+where each is defined. Static reads only. Send this brief once per repository in scope, each with its own `hints.repos: [owner/repo]`. It comes in addition to the one or two other
 cross-cutting briefs below.
 
 Add one or two more **cross-cutting briefs** for shared concerns the sketch implies
@@ -151,7 +152,7 @@ Collect and validate every mode-specific findings report against its original di
 You hold the RFC context and every findings report. Now decide the children:
 
 - **initiative → epics:** group the work into coherent, independently-shippable epics, each finishable on its own. Draw the epic lines so that no ticket you can foresee would need a blocker in another epic; where one would, move the work or sequence the epics instead. Each epic's `High-level technical writeup` reflects the *survey* findings (cross-repo shape, integration points). No Guided Walkthrough (epics don't get one). **Propose an epic order** that keeps as few epics in flight as possible, ideally one: the next epic starts only when the one before it is done. Write the order and its reason into the initiative body's `### Decisions`.
-- **epic → tickets:** break the work into executable tickets, each roughly one PR. Use the *deep* findings to write each ticket's **Guided Walkthrough** so a standard-tier agent can build it — name the exact files, patterns to follow, integration points, and the test approach, drawn straight from the findings (`files`, `patterns`, `integrationPoints`, `risks`). Decide the dependency ordering between tickets. Every blocker must be a ticket in this epic. If a ticket needs work owned by another epic, restructure (see "The second hard rule") rather than wire the edge; keep it only when it is absolutely necessary, with a one-line justification.
+- **epic → tickets:** break the work into executable tickets, each roughly one PR. Use the *deep* findings to write each ticket's **Guided Walkthrough** so a standard-tier agent can build it — name the exact files, patterns to follow, integration points, and the test approach, drawn straight from the findings (`files`, `patterns`, `integrationPoints`, `risks`). **Every ticket names exactly one repository** (`owner/repo`), decided here from the research brief that grounded it, even when the whole epic sits in one repository. A change that needs two repositories is two tickets. Decide the dependency ordering between tickets. Every blocker must be a ticket in this epic. If a ticket needs work owned by another epic, restructure (see "The second hard rule") rather than wire the edge; keep it only when it is absolutely necessary, with a one-line justification.
 - **ticket:** the single deep node.
 
 **Collect the decisions.** List every choice you or the human made that shapes the work: a slicing call, a rejected approach, a naming rule, an answer to a human question. Each one belongs in the parent body or the technical artifact before any ticket references it (step 8). Decide now whether the context fits in the bodies or needs a technical artifact. Reach for the artifact when the shared context runs past a screen, or when several tickets need the same long explanation.
@@ -162,7 +163,7 @@ Every child ties back to the parent's Problem Statement. If the findings **contr
 
 **Before authoring or creating anything**, present the proposed breakdown to the human and wait for an explicit go-ahead. Creating tracker nodes is irreversible — never skip this. Show the **shape**, not full bodies (those come next), so a wrong call is caught before the authoring effort:
 
-- The parent (initiative/epic) and each child's **title + one-line summary**.
+- The parent (initiative/epic) and each child's **title + one-line summary**. On a hop that produces tickets, show each ticket's **repository**.
 - The **dependency ordering** between children (what blocks what). On an initiative hop, the **proposed epic order**. Call out any **cross-epic edge** with its one-line justification, or say there are none.
 - Any **assumptions or open judgment calls** you made during synthesis.
 - **Where the context will live** — the decisions list, and whether a technical artifact will be published, with its title.
@@ -176,7 +177,7 @@ Run `flight-rules doc layered-body-format`, read the full output, and follow it 
 - `## Problem Statement`, `## Solution`, `## Acceptance Criteria` (as a `- [ ]` checklist), `## High-level technical writeup`.
 - **Open the writeup with a `**Context:**` line** linking the parent initiative, the parent epic, and the technical artifact by key or URL. Leave out any that don't exist. `execute-work` follows this line to the initiative, which an epic payload does not name.
 - **Parents carry the decisions.** An epic or initiative body records the breakdown's decisions under `### Decisions` in its writeup, one bullet per choice with its reason. An initiative's decisions include the epic order. A ticket repeats any decision that shapes its own code. It doesn't send the implementer elsewhere for it.
-- **Repo-relative paths only for code on the default branch**, or for files the ticket itself creates. Research ran against your checkout, so confirm a cited path exists on the default branch with `git ls-tree -r --name-only origin/HEAD -- <path>` before you write it in.
+- **Repo-relative paths only for code on the default branch**, or for files the ticket itself creates. Research ran against your checkout, so confirm a cited path exists on the default branch with `git ls-tree -r --name-only origin/HEAD -- <path>` before you write it in. Run these checks, and the command checks below, in the clone of the ticket's repository (`flight-rules repository locate <owner/repo>` gives its path), against that repository's default branch.
 - **Check every walkthrough command against the default branch** before the ticket is
   written. Static reads only. A command the ticket itself adds need not exist yet.
   - Package names and scripts used in `--filter` or `-w`: read `name` and `scripts` with
@@ -216,7 +217,7 @@ On an initiative hop, run it after each `epic create` that needs one. On an epic
 **epic → tickets:**
 ```bash
 # for each ticket (auto-links to the epic as a sub-issue)
-flight-rules ticket create --title "<title>" --body-file ticket-N.md --epic-id <epicId>   # → { "id": <ticketId> }
+flight-rules ticket create --title "<title>" --body-file ticket-N.md --epic-id <epicId> --repository <owner/repo>   # → { "id": <ticketId> }
 # then wire dependencies discovered during synthesis (blocker in the same epic)
 flight-rules ticket block <ticketId> --by <blockerTicketId>
 # only an edge that is absolutely necessary may leave the epic; the CLI refuses it without a reason
@@ -228,9 +229,9 @@ flight-rules ticket block <ticketId> --by <blockerInAnotherEpic> --cross-epic-re
 **ticket:**
 ```bash
 # a ticket-sized RFC has no parent epic — omit --epic-id and the ticket is created standalone
-flight-rules ticket create --title "<title>" --body-file ticket.md   # → { "id": <ticketId> }
+flight-rules ticket create --title "<title>" --body-file ticket.md --repository <owner/repo>   # → { "id": <ticketId> }
 # a ticket node from /new already exists — enrich it in place
-flight-rules ticket edit <ticketId> --body-file ticket.md
+flight-rules ticket edit <ticketId> --body-file ticket.md --repository <owner/repo>
 ```
 
 Only pass `--epic-id` when this hop really does sit under an existing epic. Do **not** invent a wrapper epic to satisfy the flag — a ticket-sized RFC maps to one parentless ticket, and a single-child epic is hierarchy noise.
@@ -257,7 +258,8 @@ flight-rules ticket get <ticketId>
 
 For each one, check:
 
-- Every reference resolves from a fresh clone or a URL: tracker keys, artifact URLs, and repo-relative paths that exist on the default branch or that the ticket creates.
+- Every ticket has a `repository` (it shows in `ticket get`).
+- Every reference resolves from a fresh clone or a URL: tracker keys, artifact URLs, and repo-relative paths that exist on the default branch of the ticket's repository or that the ticket creates.
 - No sentence leans on something unwritten: "as discussed", "per the plan", "see my notes", or a decision ID such as `D14` that no body or artifact defines.
 - Every command in a Guided Walkthrough was checked against the default branch (package
   names, scripts, module path and directory, CI invocations), and its wording passes the
