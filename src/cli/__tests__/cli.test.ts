@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -210,6 +210,11 @@ describe("--repository", () => {
 });
 
 describe("root options and ticket --repository", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
   const setup = async () => {
     const dir = join(tmpdir(), `fr-cli-positional-${Date.now()}-${Math.random()}`);
     const configPath = writeConfig(dir, `---\ntracker: github\nrepo: acme/proj\n---\n`);
