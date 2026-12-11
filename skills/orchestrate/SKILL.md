@@ -227,7 +227,8 @@ tried, so without a record an item can return to `next` forever. Settle an item 
 
 - its ticket parked (below);
 - `remediate-review` or a check-fix pass already ran on that PR head and the same reasons
-  came back;
+  came back, or a `Check-Fix:` line in the branch's commit messages names a check that
+  is failing again;
 - `pr merge` returned `queued` or `auto-merge-enabled` for that PR head;
 - its close failed.
 
@@ -310,21 +311,56 @@ Work the items in this order on each pass, because merging first unblocks the mo
      If the merge conflicts, abort it with
      `flight-rules git raw --reason "abort a conflicted base merge" -- merge --abort`
      in the worktree, remove the worktree, and settle the item.
-   - `checks-failed`, with or without review threads: run a check-fix pass in that
-     worktree. First confirm the worktree's HEAD equals the PR's current head SHA, using
-     the same procedure as the `behind` route (fetch and merge `origin/<headRefName>`,
-     then check again). If HEAD still differs, settle the item without running the pass.
-     Read each failing check's run id from its link in `gh pr checks <number>`; this also
-     names the checks when the reason detail does not. A failing review-bot check is not a
-     CI failure: do not start a check-fix pass for it; settle the item and queue a question,
-     as for other unhandled reasons. For each failing CI check, read its log read-only
-     with `gh run view <run-id> --log-failed`, then run `execute-work`'s remediation loop
-     on the PR branch with one criterion per failing check, formatted
-     `[check:<name>] <check> passes`, added the way `flight-rules doc review-remediation`
-     adds `[review:<id>]` criteria. Push only verified fixes. Run the pass at most once per
-     PR head; if the same check fails again on the next head, settle the item and queue a
-     question naming the PR and the check. When review threads are open as well, run
-     `remediate-review` for them in the same pass, under the same once-per-head bound.
+   - `checks-failed`, with or without review threads: decide the check-fix pass and the
+     thread pass separately, run them in that order, and settle last. Take these steps in
+     order, and stop at the first one that waits or parks the item:
+
+     1. Note the head the item reported when the route started. The once-per-head bound
+        for both passes is keyed to that head.
+     2. Confirm the worktree's HEAD equals the PR's current head SHA, using the same
+        procedure as the `behind` route (fetch and merge `origin/<headRefName>`, then
+        check again). If HEAD still differs, settle the item without running either pass.
+     3. Decide the check-fix pass. Read the failing checks and their links from
+        `gh pr checks <number>`; this also names the checks when the reason detail does
+        not. A check-fix pass covers only failing checks whose link names a GitHub Actions
+        run. Note every other failing check for step 7: the review bot's check, a failed
+        commit status, a third-party check, or the reason detail `merge state is
+        UNSTABLE`. If no failing check qualifies, start no pass. If `checks-pending` is
+        also reported and no review threads are open, the item waits instead.
+     4. Read the record of earlier passes, read-only: the messages of every commit the PR
+        branch adds over `origin/<base>` (`git log origin/<base>..HEAD --format=%B`).
+        A `remediate-review` push can land on top of a check-fix commit, so read them
+        all, not only the head commit. If any message has a `Check-Fix: <check name>` line
+        naming a check that is failing again, start no pass for that check and note it
+        for step 7.
+     5. Run the check-fix pass for the checks that remain. Read each log read-only with
+        `gh run view <run-id> --log-failed`. Run `execute-work`'s remediation loop on the
+        PR branch with one criterion per failing check, formatted
+        `[check:<name>] <check> passes`, added the way
+        `flight-rules doc review-remediation` adds `[review:<id>]` criteria. The verifier
+        rechecks the ticket's original criteria, read with
+        `flight-rules ticket get <key>`, together with the `[check:<name>]` criteria. Push
+        only verified fixes. Take the commit type by the rule in `remediate-review` step 3
+        (PR title prefix, then branch prefix, then `fix`) and commit with
+        `flight-rules git commit --type <type> --scope <key>`. Its body file ends with one
+        `Check-Fix: <check name>` line per fixed check; `flight-rules git commit` keeps
+        that line. Reconcile the head with the PR's current head before
+        `flight-rules git push`, as `flight-rules doc review-remediation` says. A pass
+        that makes no change leaves its check noted for step 7.
+     6. Decide the thread pass, whatever steps 3 to 5 decided. When the reasons include
+        `unresolved-threads` or `verdict-not-approved`, run `remediate-review` as in the
+        route above, but only after the check-fix pass pushed or made no change and the
+        worktree is clean at the PR's current head; otherwise park the item under
+        "Park on failure". Without those reasons there is no thread pass, and an
+        `outdated-threads` reason alone is covered by the question in step 6 of this
+        skill.
+     7. Settle last. If a pass pushed, do not settle: the new head reruns CI and review.
+        Otherwise, if any check is noted from steps 3 to 5, settle the item with the head
+        from step 1 and queue a question naming the PR, each noted check and the reason
+        detail. If nothing is noted, do not settle.
+
+     Run each pass at most once per PR head. If the same check fails again on the next
+     head, step 4 finds the `Check-Fix:` line and the item settles at step 7.
    - `conflicting` or `draft` with no review threads: `remediate-review` only works
      review threads, so it cannot clear these. Settle the item, and queue a question
      naming the PR and the reason.
@@ -360,12 +396,13 @@ It refuses a worktree with uncommitted changes or unpushed commits and never for
 refuses, run `flight-rules worktree sweep --ticket <ticket>` and report what it parked.
 The `remediate`, `behind` and `checks-failed` routes recreate the worktree as above.
 
-**Park on failure.** When a ticket subagent, `remediate-review` or a check-fix pass stops without finishing,
-run `flight-rules worktree sweep --ticket <ticket>`. It parks uncommitted work on a local
-`chore/<ticket>-park-<timestamp>` branch, keeps any branch with unpushed commits, removes
-the worktree and never forces. Never push the park branch, leave the ticket's status as it
-is, and keep going. Queue any `openQuestions` and `QUESTIONS_DISABLED` result from the
-subagent instead of acting on it. Never re-drive a parked ticket in the same run.
+**Park on failure.** When a ticket subagent, `remediate-review` or a check-fix pass stops
+without finishing, run `flight-rules worktree sweep --ticket <ticket>`. It parks
+uncommitted work on a local `chore/<ticket>-park-<timestamp>` branch, keeps any branch
+with unpushed commits, removes the worktree and never forces. Never push the park branch,
+leave the ticket's status as it is, and keep going. Queue any `openQuestions` and
+`QUESTIONS_DISABLED` result from the subagent instead of acting on it. Never re-drive a
+parked ticket in the same run.
 
 A parked ticket stays in progress and keeps occupying one `maxTicketsInFlight` slot until a
 human resumes it. When parked tickets fill the cap and nothing else can move, `wip-limit`
@@ -492,7 +529,10 @@ Give the user, in this order:
 - **`mission status` warns that PR signals were unavailable**: items wait on `merge-state-unknown`. Wait and re-read, then report the warning.
 - **`pr merge` exits with `MergeBlocked`**: re-read `mission status`; do not retry in a loop.
 - **`worktree add --branch` fails** (the branch is gone from `origin` and local): settle the item and queue a question naming the PR.
-- **A `remediate` item has no route that can clear it** (`conflicting` or `draft`, or a check that failed again after its check-fix pass): settle it and queue a question naming the PR and its reasons.
+- **A `remediate` item has no route that can clear it** (`conflicting` or `draft`, or
+  `checks-failed` with a check no pass can fix, such as one that failed again after its
+  check-fix pass, the review bot's check, or a check with no Actions run): work any open
+  review threads first, then settle it and queue a question naming the PR and its reasons.
 - **A sibling returns `QUESTIONS_DISABLED`**: queue its question and continue with other work.
 - **Parked tickets fill the cap**: not an error. Report the `wip-limit` items and the parked tickets, then exit.
 - **A ticket parks**: record it, sweep its worktree with `flight-rules worktree sweep --ticket <ticket>`, continue.
