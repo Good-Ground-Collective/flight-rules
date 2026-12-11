@@ -249,7 +249,8 @@ export class MissionClassifier {
     const { ticket, status, wave, pr, input } = context
     if (status === 'done') return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
 
-    if (this.isForeign(ticket.id) && !(status === 'todo' && pr === null)) {
+    const reportedWithTodoReasons = status === 'todo' && pr === null && input.prSignals !== 'failed'
+    if (this.isForeign(ticket.id) && !reportedWithTodoReasons) {
       return { action: 'none', reasons: [{ code: 'other-repository', detail: `ticket ${ticket.id} lives in another repository, so this checkout cannot act on it` }] }
     }
 

@@ -6,19 +6,18 @@ import {
   type GitHubIssueRefCodecProps,
 } from "./github-issue-ref.schema.js";
 import { InvalidIssueRefError } from "./invalid-issue-ref-error.js";
+import { UnrecognisedRepositoryUrlError } from "./unrecognised-repository-url-error.js";
 
 /**
  * Reads and writes issue ids for one configured repository. An issue in the
  * configured repository is the bare number it has always been; an issue that
  * lives elsewhere is written `owner/repo#n` so it can be told apart from a
- * local issue that happens to share its number. A response without a
- * recognisable `repository_url` is read as an issue of the configured
- * repository.
+ * local issue that happens to share its number.
  */
 export interface IssueRefCodec {
   parse(id: string): GitHubIssueRef;
   format(ref: GitHubIssueRef): string;
-  formatFromRepositoryUrl(repositoryUrl: string | undefined, number: number): string;
+  formatFromRepositoryUrl(repositoryUrl: string, number: number): string;
 }
 
 export class GitHubIssueRefCodec implements IssueRefCodec {
@@ -47,9 +46,9 @@ export class GitHubIssueRefCodec implements IssueRefCodec {
     return `${ref.owner}/${ref.repo}#${ref.number}`;
   }
 
-  formatFromRepositoryUrl(repositoryUrl: string | undefined, number: number): string {
+  formatFromRepositoryUrl(repositoryUrl: string, number: number): string {
     const parsed = RepositoryUrlSchema.safeParse(repositoryUrl);
-    if (!parsed.success) return String(number);
+    if (!parsed.success) throw new UnrecognisedRepositoryUrlError(repositoryUrl);
 
     return this.format({ ...parsed.data, number });
   }

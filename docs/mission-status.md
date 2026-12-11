@@ -186,4 +186,4 @@ A reader may rely on these bounds; the command enforces them and adds a warning 
 
 ## Versioning
 
-`v` is the version of this shape. Adding a field is a minor change and does not change `v`, so a reader must ignore fields it does not know. Renaming or removing a field, narrowing a documented enum, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.
+`v` is the version of this shape. Adding a field is a minor change and does not change `v`, so a reader must ignore fields it does not know. Widening a documented bound, such as the ticket id length, or adding a reason code (an enum value) also keeps `v`, so a reader must tolerate reason codes it does not know. Renaming or removing a field, narrowing a documented enum or bound, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.

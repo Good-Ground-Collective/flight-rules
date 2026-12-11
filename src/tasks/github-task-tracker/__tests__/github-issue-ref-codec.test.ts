@@ -12,7 +12,7 @@ describe("GitHubIssueRefCodec.parse", () => {
     expect(codec.parse(id)).toEqual(ref);
   });
 
-  it.each(["", "PROJ-12", "other/repo", "other/repo#", "#", "1.5"])("rejects %j", (id) => {
+  it.each(["", "PROJ-12", "other/repo", "other/repo#", "#", "1.5", "../..#5", "./x#1", "-a/b#1", "a-/b#1", `${"a".repeat(40)}/b#1`])("rejects %j", (id) => {
     expect(() => codec.parse(id)).toThrow("is not a GitHub issue id");
   });
 });
@@ -33,7 +33,7 @@ describe("GitHubIssueRefCodec.format", () => {
     );
   });
 
-  it("treats a response without a repository_url as the configured repository", () => {
-    expect(codec.formatFromRepositoryUrl(undefined, 3)).toBe("3");
+  it("rejects a repository_url it cannot read instead of assuming the configured repository", () => {
+    expect(() => codec.formatFromRepositoryUrl("not-a-url", 3)).toThrow("is not a GitHub repository URL");
   });
 });

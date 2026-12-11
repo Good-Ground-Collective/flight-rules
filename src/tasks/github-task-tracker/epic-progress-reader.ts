@@ -121,9 +121,10 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
       for (const node of issue.subIssues.nodes) {
         if (node === null) continue;
         const done = this.isDone({ state: node.issue.state, labels: node.issue.labels.map((label) => label.name) });
-        const blockedBy = done ? [] : await this.allBlockers({ ...epic, owner: node.issue.owner, repo: node.issue.repo, number: node.issue.number }, node.blockers);
+        const ref = { owner: node.issue.owner, repo: node.issue.repo, number: node.issue.number };
+        const blockedBy = done ? [] : await this.allBlockers(ref, node.blockers);
         tickets.push({
-          id: this.refs.format({ owner: node.issue.owner, repo: node.issue.repo, number: node.issue.number }),
+          id: this.refs.format(ref),
           issue: { ...node.issue, body: node.issue.body ?? "" },
           blockedBy,
         });

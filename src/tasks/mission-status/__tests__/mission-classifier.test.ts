@@ -115,6 +115,13 @@ describe('MissionClassifier foreign repository tickets', () => {
     expect(item?.reasons.map((reason) => reason.code)).toEqual(['other-repository'])
   })
 
+  it('reports a foreign todo ticket as other-repository even when pull request signals failed', () => {
+    const foreign = ticket('other-org/x#7')
+    const item = only(run([foreign], [[foreign.id]], { prSignals: 'failed' }))
+    expect(item?.action).toBe('none')
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['other-repository'])
+  })
+
   it('still starts a todo ticket in the configured repository beside a foreign one', () => {
     const local = ticket('1')
     const foreign = ticket('other-org/other-repo#1')

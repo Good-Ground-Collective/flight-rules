@@ -58,7 +58,7 @@ describe("tracker read operations with backend read fixtures", () => {
     });
     githubApi.comments.mockResolvedValue({ data: [] });
     githubApi.request.mockImplementation((route: string) =>
-      Promise.resolve({ data: route.includes("blocked_by") ? [{ number: 3 }] : [] }),
+      Promise.resolve({ data: route.includes("blocked_by") ? [{ number: 3, repository_url: "https://api.github.com/repos/acme/flight-rules" }] : [] }),
     );
     jiraApi.request.mockImplementation((_method: string, path: string) => {
       if (path === "/issueLinkType") {
