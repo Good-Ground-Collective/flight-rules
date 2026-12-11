@@ -112,6 +112,117 @@ describe("GitHubTracker.getEpic", () => {
   });
 });
 
+describe("GitHubTracker.getEpicProgress", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const subIssue = (number: number, state: string, labels: string[]) => ({
+    number,
+    state,
+    labels: labels.map((name) => ({ name })),
+    title: `Ticket ${number}`,
+    body: "Details",
+    updated_at: "2026-01-01T00:00:00Z",
+    assignee: null,
+    user: { login: "alice" },
+    type: { name: "Issue" },
+  });
+
+  const routes = (tracker: GitHubTaskTracker) => {
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    // @ts-expect-error — accessing private field for test setup
+    const mockListComments = vi.mocked(tracker.octokit.rest.issues.listComments);
+    // @ts-expect-error — accessing private field for test setup
+    const mockRequest = vi.mocked(tracker.octokit.request);
+    return { mockGet, mockListComments, mockRequest };
+  };
+
+  it("spends two requests plus one per open ticket and never asks for comments or blocking", async () => {
+    const tracker = makeTracker();
+    const { mockGet, mockListComments, mockRequest } = routes(tracker);
+    const closed = Array.from({ length: 7 }, (_, i) => subIssue(100 + i, "closed", ["ticket"]));
+    const closedByLabel = subIssue(107, "open", ["ticket", "status:closed"]);
+    const open = Array.from({ length: 8 }, (_, i) => subIssue(200 + i, "open", ["ticket"]));
+    mockGet.mockResolvedValue({ data: { ...subIssue(887, "open", ["epic"]), title: "Mission" } } as never);
+    mockRequest.mockImplementation((route: string, params?: { issue_number?: number } & Record<string, unknown>) => {
+      if (route.endsWith("/sub_issues"))
+        return Promise.resolve({ data: [...closed, closedByLabel, ...open] } as never);
+      if (route.endsWith("/dependencies/blocked_by"))
+        return Promise.resolve({ data: [{ number: (params?.issue_number ?? 0) - 100 }] } as never);
+      return Promise.reject(new Error(`unexpected request ${route}`));
+    });
+
+    const epic = await tracker.getEpicProgress("887");
+
+    expect(mockGet.mock.calls.length + mockRequest.mock.calls.length).toBe(10);
+    expect(mockListComments).not.toHaveBeenCalled();
+    const routesCalled = mockRequest.mock.calls.map(([route]) => route as string);
+    expect(routesCalled.filter((route) => route.endsWith("/blocking"))).toEqual([]);
+    expect(epic.title).toBe("Mission");
+    expect(epic.childIssues).toHaveLength(16);
+    expect(epic.childIssues.filter((t) => t.blockedBy.length === 0)).toHaveLength(8);
+    expect(epic.childIssues.find((t) => t.id === "107")).toMatchObject({
+      status: "closed",
+      blockedBy: [],
+    });
+    expect(epic.childIssues.find((t) => t.id === "203")).toMatchObject({
+      status: "open",
+      blockedBy: ["103"],
+      blocking: [],
+      comments: [],
+    });
+  });
+
+  it("follows the sub-issue pages of a large epic", async () => {
+    const tracker = makeTracker();
+    const { mockGet, mockRequest } = routes(tracker);
+    const page = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => subIssue(from + i, "closed", ["ticket"]));
+    mockGet.mockResolvedValue({ data: subIssue(1, "open", ["epic"]) } as never);
+    mockRequest.mockImplementation((_route: string, params?: { page?: number } & Record<string, unknown>) =>
+      Promise.resolve({ data: params?.page === 1 ? page(10, 100) : page(200, 5) } as never),
+    );
+
+    const epic = await tracker.getEpicProgress("1");
+
+    expect(epic.childIssues).toHaveLength(105);
+  });
+});
+
+describe("GitHubTracker.getTicketStatus", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("reads only the issue: no comments, no dependency lookups", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    // @ts-expect-error — accessing private field for test setup
+    const mockListComments = vi.mocked(tracker.octokit.rest.issues.listComments);
+    // @ts-expect-error — accessing private field for test setup
+    const mockRequest = vi.mocked(tracker.octokit.request);
+    mockGet.mockResolvedValue({
+      data: {
+        number: 9,
+        state: "open",
+        labels: [{ name: "ticket" }, { name: "status:closed" }],
+        title: "T",
+        body: "Details",
+        updated_at: "2026-01-01T00:00:00Z",
+        assignee: null,
+        user: { login: "alice" },
+        type: { name: "Issue" },
+      },
+    } as never);
+
+    const status = await tracker.getTicketStatus("9");
+
+    expect(status).toBe("closed");
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(mockListComments).not.toHaveBeenCalled();
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe("GitHubTracker.getTicket", () => {
   beforeEach(() => vi.clearAllMocks());
 

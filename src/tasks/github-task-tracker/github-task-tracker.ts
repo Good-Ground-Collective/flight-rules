@@ -4,6 +4,7 @@ import { BodyMetadataService } from "../body-metadata/body-metadata.js";
 import { z } from "zod";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
+import { TicketStatusClassifier } from "../ticket-status/ticket-status-classifier.js";
 import type {
   Attachment,
   Comment,
@@ -13,6 +14,7 @@ import type {
   CreateTechnicalDesignInput,
   EntityMetadata,
   Epic,
+  EpicProgress,
   Initiative,
   TaskTracker,
   TechnicalDesign,
@@ -34,7 +36,17 @@ type OctokitIssueData = Awaited<ReturnType<Octokit["rest"]["issues"]["get"]>>["d
 type OctokitCommentData = Awaited<
   ReturnType<Octokit["rest"]["issues"]["listComments"]>
 >["data"][number];
-type OctokitLabelData = OctokitIssueData["labels"][number];
+type OctokitTicketIssueData = {
+  number: number;
+  state: string;
+  labels: Array<string | { name?: string | undefined }>;
+  title: string;
+  body?: string | null | undefined;
+  assignee?: { login: string } | null | undefined;
+  user?: { login: string } | null | undefined;
+  type?: { name: string } | null | undefined;
+  updated_at: string;
+};
 
 const IssueRefSchema = z.object({ number: z.number() });
 const IssueRefListSchema = z.array(IssueRefSchema);
@@ -85,6 +97,8 @@ export class GitHubTaskTracker implements TaskTracker {
   private readonly bodyMetadata = new BodyMetadataService();
   private readonly linkVisibilityTimeoutMs = 10_000;
   private readonly linkPollIntervalMs = 1_000;
+  private readonly statuses = new TicketStatusClassifier();
+  private readonly subIssuePageSize = 100;
 
   constructor(config: GitHubTrackerConfig) {
     this.octokit = new Octokit({ auth: config.token });
@@ -275,6 +289,35 @@ export class GitHubTaskTracker implements TaskTracker {
     };
   }
 
+  /**
+   * Reads an epic for progress reporting from its issue and its sub-issues
+   * listing, which already carries each ticket's title, state, labels and body.
+   * Only open tickets are asked what blocks them; comments and the blocking
+   * direction are never fetched.
+   */
+  async getEpicProgress(id: string): Promise<EpicProgress> {
+    const issueNumber = parseInt(id, 10);
+    const [issueResponse, subIssues] = await Promise.all([
+      this.octokit.rest.issues.get({
+        owner: this.owner,
+        repo: this.repo,
+        issue_number: issueNumber,
+      }),
+      this.listSubIssues(issueNumber),
+    ]);
+
+    const childIssues = await Promise.all(
+      subIssues.map(async (subIssue) => {
+        const metadata = this.bodyMetadata.parse(subIssue.body ?? "");
+        const done = this.statuses.isDone(this.mapTicket(subIssue, [], [], [], metadata).status);
+        const blockedBy = done ? [] : await this.listBlockedBy(subIssue.number);
+        return this.mapTicket(subIssue, [], blockedBy, [], metadata);
+      }),
+    );
+
+    return { id, title: issueResponse.data.title, childIssues };
+  }
+
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
     const body = this.bodyMetadata.splice(input.body, input.metadata ?? {});
     const { data } = await this.octokit.rest.issues.create({
@@ -335,6 +378,15 @@ export class GitHubTaskTracker implements TaskTracker {
       String(ref.number),
     );
     return this.mapTicket(issueResponse.data, commentsResponse.data, blockedBy, blocking, metadata);
+  }
+
+  async getTicketStatus(id: string): Promise<string> {
+    const { data } = await this.octokit.rest.issues.get({
+      owner: this.owner,
+      repo: this.repo,
+      issue_number: parseInt(id, 10),
+    });
+    return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
   }
 
   async linkTicketToEpic(ticketId: string, epicId: string): Promise<void> {
@@ -811,6 +863,37 @@ export class GitHubTaskTracker implements TaskTracker {
    * straight after a link can miss the epic. Poll until it is listed, up to
    * the timeout; the link has already succeeded, so a timeout is not an error.
    */
+  private async listSubIssues(issueNumber: number): Promise<OctokitTicketIssueData[]> {
+    const subIssues: OctokitTicketIssueData[] = [];
+    for (let page = 1; ; page += 1) {
+      const response = await this.octokit.request(
+        "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
+        {
+          owner: this.owner,
+          repo: this.repo,
+          issue_number: issueNumber,
+          per_page: this.subIssuePageSize,
+          page,
+        },
+      );
+      const pageIssues: OctokitTicketIssueData[] = response.data;
+      subIssues.push(...pageIssues);
+      if (pageIssues.length < this.subIssuePageSize) return subIssues;
+    }
+  }
+
+  private async listBlockedBy(issueNumber: number): Promise<string[]> {
+    const response = await this.octokit.request(
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
+      {
+        owner: this.owner,
+        repo: this.repo,
+        issue_number: issueNumber,
+      },
+    );
+    return IssueRefListSchema.parse(response.data).map((ref) => String(ref.number));
+  }
+
   private async waitForProjectItem(projectId: string, contentId: string): Promise<void> {
     const deadline = Date.now() + this.linkVisibilityTimeoutMs;
     while (!(await this.projectListsItem(projectId, contentId))) {
@@ -981,7 +1064,7 @@ export class GitHubTaskTracker implements TaskTracker {
       .filter((name) => name.startsWith("status:"));
   }
 
-  private labelName(label: OctokitLabelData): string {
+  private labelName(label: string | { name?: string | undefined }): string {
     if (typeof label === "string") return label;
     return label.name ?? "";
   }
@@ -997,7 +1080,7 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   private mapTicket(
-    issue: OctokitIssueData,
+    issue: OctokitTicketIssueData,
     comments: OctokitCommentData[],
     blockedBy: string[] = [],
     blocking: string[] = [],

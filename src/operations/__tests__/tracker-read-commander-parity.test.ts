@@ -84,9 +84,12 @@ const epics = [
   epic("PROJ-20", [ticket("PROJ-21", "open")]),
 ];
 
-const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => ({
+const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => {
+  const tracker: TaskTracker = {
   createEpic: vi.fn(),
   getEpic: vi.fn(async (id: string) => epics.find((item) => item.id === id) ?? epic(id, [])),
+  getEpicProgress: vi.fn((id: string) => tracker.getEpic(id)),
+  getTicketStatus: vi.fn(async (id: string) => (await tracker.getTicket(id)).status),
   createTicket: vi.fn(),
   getTicket: vi.fn(async (id: string) => ticket(id)),
   linkTicketToEpic: vi.fn(),
@@ -117,7 +120,9 @@ const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => ({
   getUsers: vi.fn().mockResolvedValue(users),
   ping: vi.fn(),
   ...overrides,
-});
+  }
+  return tracker
+}
 
 const makeHost = (): PullRequestHost => ({
   createPullRequest: vi.fn(),
@@ -460,13 +465,14 @@ describe("mission status", () => {
     const inside = epic("PROJ-10", [ticket("PROJ-12", "open", ["OTHER-1"])]);
     const tracker = makeTracker({
       getEpic: vi.fn().mockResolvedValue(inside),
-      getTicket: vi.fn().mockResolvedValue(outsider),
+      getTicketStatus: vi.fn().mockResolvedValue(outsider.status),
       getTicketEpicId: vi.fn().mockResolvedValue("PROJ-90"),
     });
 
     const status = await readStatus(tracker, makeHost());
 
-    expect(tracker.getTicket).toHaveBeenCalledWith("OTHER-1");
+    expect(tracker.getTicketStatus).toHaveBeenCalledWith("OTHER-1");
+    expect(tracker.getTicket).not.toHaveBeenCalled();
     expect(status.blocked.map((item) => item.ticket.id)).toEqual(["PROJ-12"]);
     expect(status.blocked[0]?.reasons.map((reason) => reason.code)).toContain("external-blocker");
     expect(status.crossEpicEdges).toHaveLength(1);
@@ -476,7 +482,7 @@ describe("mission status", () => {
     const inside = epic("PROJ-10", [ticket("PROJ-12", "open", ["OTHER-1"])]);
     const tracker = makeTracker({
       getEpic: vi.fn().mockResolvedValue(inside),
-      getTicket: vi.fn().mockResolvedValue(ticket("OTHER-1", "Done")),
+      getTicketStatus: vi.fn().mockResolvedValue("Done"),
       getTicketEpicId: vi.fn().mockResolvedValue("PROJ-90"),
     });
 

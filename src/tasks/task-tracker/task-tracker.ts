@@ -153,6 +153,11 @@ export type Attachment = z.infer<typeof AttachmentSchema>;
 export type TechnicalDesign = z.infer<typeof TechnicalDesignSchema>;
 export type Ticket = z.infer<typeof TicketSchema>;
 export type Epic = z.infer<typeof EpicSchema>;
+/**
+ * An epic as progress reporting needs it: its tickets with status and blockers,
+ * but no comments or blocking lists, and no blockers for finished tickets.
+ */
+export type EpicProgress = Pick<Epic, "id" | "title" | "childIssues">;
 export type CreateEpicInput = z.infer<typeof CreateEpicInputSchema>;
 export type CreateTicketInput = z.infer<typeof CreateTicketInputSchema>;
 export type CreateTechnicalDesignInput = z.infer<typeof CreateTechnicalDesignInputSchema>;
@@ -195,8 +200,12 @@ export class TaskTrackerPartialWriteError extends Error {
 export interface TaskTracker {
   createEpic(input: CreateEpicInput): Promise<Epic>;
   getEpic(id: string): Promise<Epic>;
+  /** The narrower read behind mission status: cheaper than `getEpic` because it skips what progress never uses. */
+  getEpicProgress(id: string): Promise<EpicProgress>;
   createTicket(input: CreateTicketInput): Promise<Ticket>;
   getTicket(id: string): Promise<Ticket>;
+  /** A ticket's status alone: the one fact mission status needs about a blocker outside its scope. */
+  getTicketStatus(id: string): Promise<string>;
   linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
   /** The ticket's parent epic id, or null when the ticket has no parent. */
   getTicketEpicId(ticketId: string): Promise<string | null>;

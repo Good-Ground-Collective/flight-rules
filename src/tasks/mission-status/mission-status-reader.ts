@@ -92,8 +92,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
     await Promise.all(
       blockers.map(async (id) => {
         try {
-          const blocker = await tracker.getTicket(id)
-          result[id] = statuses.classify(blocker.status) === 'done' ? 'done' : 'open'
+          result[id] = statuses.classify(await tracker.getTicketStatus(id)) === 'done' ? 'done' : 'open'
         } catch (error) {
           result[id] = 'open'
           warnings.push(`could not read blocker ${id}; treating it as open: ${this.describe(error)}`)

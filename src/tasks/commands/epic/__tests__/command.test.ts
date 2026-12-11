@@ -36,9 +36,12 @@ const child = (id: string, blockedBy: string[] = [], status = 'open'): Ticket =>
   updatedAt: '2026-01-01T00:00:00Z',
 })
 
-const makeTracker = (): TaskTracker => ({
+const makeTracker = (): TaskTracker => {
+  const tracker: TaskTracker = {
   createEpic: vi.fn().mockResolvedValue(mockEpic),
   getEpic: vi.fn().mockResolvedValue(mockEpic),
+  getEpicProgress: vi.fn((id: string) => tracker.getEpic(id)),
+  getTicketStatus: vi.fn(),
   createTicket: vi.fn(),
   getTicket: vi.fn(),
   linkTicketToEpic: vi.fn(),
@@ -68,7 +71,9 @@ const makeTracker = (): TaskTracker => ({
   addAttachment: vi.fn(),
   getUsers: vi.fn(),
   ping: vi.fn(),
-})
+}
+  return tracker
+}
 
 const makeHost = (open: OpenPullRequest[] = []): PullRequestHost => ({
   createPullRequest: vi.fn(),
