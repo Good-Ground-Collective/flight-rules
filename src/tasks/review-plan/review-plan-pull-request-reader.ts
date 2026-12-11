@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { OpenPullRequest, PullRequestHost } from '../../pr/pull-request-host/pull-request-host.js'
 import { PullRequestHostSelector } from '../../pr/pull-request-host/pull-request-host-selector.js'
+import { PullRequestHostUnavailableError } from './review-plan-errors.js'
 import { MissionRepositoryPlacement } from '../mission-status/mission-repository-placement.js'
 
 const PropsSchema = z.object({
@@ -10,10 +11,6 @@ const PropsSchema = z.object({
 })
 
 export type ReviewPlanPullRequestReaderProps = z.input<typeof PropsSchema>
-
-export class PullRequestHostUnavailableError extends Error {
-  override name = 'PullRequestHostUnavailableError'
-}
 
 export interface ReviewPlanTicket {
   id: string
@@ -91,7 +88,11 @@ export class ReviewPlanPullRequestReader {
       group.ids.push(id)
       groups.set(key, group)
     }
-    if (groups.size === 0) groups.set('', { key: '', repository: placement.place(null), ids: [] })
+    if (groups.size === 0) {
+      const configured = this.props.repository
+      const key = configured?.toLowerCase() ?? ''
+      groups.set(key, { key, repository: configured === undefined ? placement.place(null) : placement.place(configured), ids: [] })
+    }
     return { groups: [...groups.values()], warnings }
   }
 

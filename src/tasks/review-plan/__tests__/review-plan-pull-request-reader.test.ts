@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { OpenPullRequest, PullRequestHost } from '../../../pr/pull-request-host/pull-request-host.js'
-import { PullRequestHostUnavailableError, ReviewPlanPullRequestReader } from '../review-plan-pull-request-reader.js'
+import { PullRequestHostUnavailableError } from '../review-plan-errors.js'
+import { ReviewPlanPullRequestReader } from '../review-plan-pull-request-reader.js'
 
 const pr = (ticket: string): OpenPullRequest => ({
   ticket,
@@ -26,6 +27,21 @@ const failingHost = (message: string, delayMs: number): PullRequestHost =>
 const ticket = (id: string, repository: string | null = null) => ({ id, repository })
 
 describe('ReviewPlanPullRequestReader', () => {
+  it('reads the configured repository through getPrHostFor when no ticket is readable in a mixed mission', async () => {
+    const host = hostWith('trunk', [])
+    const getPrHost = vi.fn<() => PullRequestHost>(() => {
+      throw new Error('getPrHost must not be called')
+    })
+    const getPrHostFor = vi.fn<(repository: string) => PullRequestHost>(() => host)
+    const reader = new ReviewPlanPullRequestReader({ getPrHost, getPrHostFor, repository: 'acme/a' })
+
+    const reads = await reader.read([ticket('U-1'), ticket('B-1', 'acme/b')], ['U-1'])
+
+    expect(getPrHost).not.toHaveBeenCalled()
+    expect(getPrHostFor).toHaveBeenCalledWith('acme/a')
+    expect(reads.defaultBranch).toBe('trunk')
+  })
+
   it('reads two repositories independently, each from its own host and default branch', async () => {
     const a = hostWith('main', ['A-1'])
     const b = hostWith('trunk', ['B-1'])
