@@ -1052,6 +1052,21 @@ describe("tracker entity body validation", () => {
     expect(tracker.createTicket).not.toHaveBeenCalled();
   });
 
+  it("rejects a malformed repository that arrives only in the body's LLM Context block", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(
+      registry.invoke("ticket-create", {
+        title: "T",
+        body: new BodyMetadataService().splice(layeredBody("x"), { repository: "widget" }),
+      }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { name: "ZodError", message: expect.stringContaining('expected \\"owner/repo\\"') },
+    });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
   it("rejects a repository that conflicts with metadata repository", async () => {
     const { tracker, registry } = writer();
 

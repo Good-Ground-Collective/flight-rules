@@ -20,8 +20,12 @@ export const EntityMetadataSchema = z
     kind: z.enum(["bug", "story"]).optional(),
     /** Why a blocked-by edge leaves this ticket's epic, keyed by blocker id (docs/epic-boundaries.md). */
     crossEpicReasons: z.record(z.string(), z.string()).optional(),
-    /** Repository (`owner/repo`) the ticket's work belongs in; accepted as any value so a malformed stored value never fails a read; validated on write and narrowed on read by StoredRepositorySchema. */
-    repository: z.unknown().optional(),
+    repository: z
+      .unknown()
+      .describe(
+        "Repository (`owner/repo`) the ticket's work belongs in; accepted as any value so a malformed stored value never fails a read; validated on write and narrowed on read by StoredRepositorySchema.",
+      )
+      .optional(),
   })
   .passthrough();
 

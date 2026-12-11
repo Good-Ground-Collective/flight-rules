@@ -394,6 +394,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     const blockKind = blockContext.kind;
     this.assertRepositoryAgrees(input, blockContext.repository);
     if (input.metadata?.repository !== undefined) RepositorySlugSchema.parse(input.metadata.repository);
+    if (blockContext.repository !== undefined) RepositorySlugSchema.parse(blockContext.repository);
     if (
       input.kind !== undefined &&
       input.metadata?.kind !== undefined &&
