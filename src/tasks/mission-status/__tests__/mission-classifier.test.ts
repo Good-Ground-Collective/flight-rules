@@ -453,8 +453,8 @@ describe('MissionClassifier with a stored run', () => {
   })
 
   it('does not let a started ticket in another repository pin the epic in flight', () => {
-    const tickets = [ticket('other-org/dash#1', 'in-progress', [], 'E1'), ticket('1', 'open', [], 'E1'), ticket('2', 'open', [], 'E2')]
-    const status = run(tickets, [['other-org/dash#1', '1', '2']], { scope: { kind: 'initiative', id: 'I', title: 'Init' }, epicOrder: ['E1', 'E2'] })
+    const tickets = [ticket('1', 'open', [], 'E1'), ticket('other-org/dash#2', 'in-progress', [], 'E2')]
+    const status = run(tickets, [['1', 'other-org/dash#2']], { scope: { kind: 'initiative', id: 'I', title: 'Init' }, epicOrder: ['E1', 'E2'] })
     expect(status.epicInFlight).toBe('E1')
     expect(status.startable.map((item) => item.ticket.id)).toEqual(['1'])
   })
@@ -464,6 +464,12 @@ describe('MissionClassifier with a stored run', () => {
     const status = run(tickets, [['other-org/dash#1', '2']], { scope: { kind: 'initiative', id: 'I', title: 'Init' }, epicOrder: ['E1', 'E2'] })
     expect(status.epicInFlight).toBe('E2')
     expect(status.startable.map((item) => item.ticket.id)).toEqual(['2'])
+  })
+
+  it('does not let an epic with only open tickets in another repository win when no subset ticket is open', () => {
+    const tickets = [ticket('other-org/dash#1', 'open', [], 'E1'), ticket('2', 'open', [], 'E2')]
+    const status = run(tickets, [['other-org/dash#1', '2']], { scope: { kind: 'initiative', id: 'I', title: 'Init' }, epicOrder: ['E1', 'E2'], run: stored([], ['3']) })
+    expect(status.epicInFlight).toBe('E2')
   })
 
   it('does not count tickets in another repository toward maxTicketsInFlight', () => {
