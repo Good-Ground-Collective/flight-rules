@@ -22,7 +22,7 @@ const flightRulesProgram = /(^|\/)flight-rules$/;
 const flightRulesScript = /(^|\/)flight-rules(\.mjs|\.js)?$/;
 const shellProgram = /(^|\/)(bash|sh|zsh|dash|ksh)$/;
 const maxUnwrapDepth = 3;
-const globalOptionsWithValue = new Set(["--tracker"]);
+const globalOptionsWithValue = new Set(["--tracker", "--repository"]);
 const prefixValueOptions: Record<string, ReadonlySet<string>> = {
   env: new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]),
   sudo: new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group", "--host", "--prompt"]),
