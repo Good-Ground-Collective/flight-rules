@@ -12,6 +12,8 @@ export declare const ConfigSchema: z.ZodObject<{
     confluenceSpaceKey: z.ZodOptional<z.ZodString>;
     inProgressStatus: z.ZodOptional<z.ZodString>;
     inReviewStatus: z.ZodOptional<z.ZodString>;
+    verificationStatus: z.ZodOptional<z.ZodString>;
+    doneStatus: z.ZodOptional<z.ZodString>;
     maxTicketsInFlight: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
     worktreeRoot: z.ZodOptional<z.ZodString>;
     defaultLabels: z.ZodDefault<z.ZodArray<z.ZodString>>;

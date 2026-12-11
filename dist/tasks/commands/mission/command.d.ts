@@ -46,5 +46,5 @@ export declare const missingSessionIdMessage = "no session id; run this from a C
  * without a run or a session marker, for a skill that drains a scope within one
  * turn and must not keep the session going past it.
  */
-export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
+export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
 export {};

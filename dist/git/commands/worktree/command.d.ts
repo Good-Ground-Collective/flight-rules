@@ -3,12 +3,14 @@ import { z } from "zod";
 import type { PackageInstaller } from "../../package-installer/package-installer.js";
 import { SessionLeaseHolders } from "../../repository-lease/session-lease-holders.js";
 import type { Config } from "../../../shared/config.js";
+import { type TicketLifecycleAdvancer } from "../../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 declare const WorktreeCommandLocalPropsSchema: z.ZodObject<{
     installer: z.ZodDefault<z.ZodCustom<PackageInstaller, PackageInstaller>>;
     cwd: z.ZodDefault<z.ZodCustom<() => string, () => string>>;
     now: z.ZodDefault<z.ZodCustom<() => Date, () => Date>>;
     env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
     holders: z.ZodDefault<z.ZodInstanceOf<SessionLeaseHolders>>;
+    getAdvancer: z.ZodOptional<z.ZodCustom<() => TicketLifecycleAdvancer, () => TicketLifecycleAdvancer>>;
 }, z.core.$strip>;
 export type WorktreeCommandLocalProps = z.input<typeof WorktreeCommandLocalPropsSchema>;
 /**

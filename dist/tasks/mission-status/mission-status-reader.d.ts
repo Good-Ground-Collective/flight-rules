@@ -10,10 +10,14 @@ declare const PropsSchema: z.ZodObject<{
     getConfig: z.ZodOptional<z.ZodCustom<() => {
         inProgressStatus?: string | undefined;
         inReviewStatus?: string | undefined;
+        verificationStatus?: string | undefined;
+        doneStatus?: string | undefined;
         maxTicketsInFlight?: number | undefined;
     }, () => {
         inProgressStatus?: string | undefined;
         inReviewStatus?: string | undefined;
+        verificationStatus?: string | undefined;
+        doneStatus?: string | undefined;
         maxTicketsInFlight?: number | undefined;
     }>>;
     cwd: z.ZodString;

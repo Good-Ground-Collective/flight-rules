@@ -34156,6 +34156,12 @@ var ConfigSchema = external_exports.object({
   inReviewStatus: external_exports.string().optional().describe(
     "Tracker status meaning a PR is open; discovered and stored on first run"
   ),
+  verificationStatus: external_exports.string().optional().describe(
+    "Optional tracker status for merged work awaiting verification; when set, a merge moves the ticket here instead of to done"
+  ),
+  doneStatus: external_exports.string().optional().describe(
+    "Optional tracker status for finished work; when unset, a merge picks the first offered status named done, closed, resolved or complete"
+  ),
   maxTicketsInFlight: external_exports.coerce.number().int().positive().optional().describe(
     "Most tickets in flight per mission, counting tickets being built and tickets with an open PR; defaults to 3"
   ),
@@ -34639,8 +34645,8 @@ var ConfigStore = class {
    * A write to `scope` would then not take effect.
    */
   shadowingScope(key, scope) {
-    const rank = configScopes.indexOf(scope);
-    return [...this.layers()].reverse().find((layer) => configScopes.indexOf(layer.scope) > rank && key in layer.values)?.scope;
+    const rank2 = configScopes.indexOf(scope);
+    return [...this.layers()].reverse().find((layer) => configScopes.indexOf(layer.scope) > rank2 && key in layer.values)?.scope;
   }
   merge() {
     const layers = this.layers();
@@ -39061,26 +39067,42 @@ var UnsupportedTrackerOperationError = class extends Error {
 // src/tasks/ticket-status/ticket-status-classifier.ts
 var propsSchema = external_exports.object({
   inProgressStatus: external_exports.string().optional(),
-  inReviewStatus: external_exports.string().optional()
+  inReviewStatus: external_exports.string().optional(),
+  verificationStatus: external_exports.string().optional(),
+  doneStatus: external_exports.string().optional()
 }).default({});
 var doneStatuses = /* @__PURE__ */ new Set(["closed", "done", "resolved", "complete", "completed"]);
+var todoStatuses = /* @__PURE__ */ new Set(["open", "to-do", "todo", "backlog", "new", "ready", "ready-for-development", "selected-for-development", "planned", "triage"]);
 var TicketStatusClassifier = class {
   inProgress;
   inReview;
+  verification;
+  done;
   constructor(props = {}) {
     const parsed = propsSchema.parse(props);
     this.inProgress = parsed.inProgressStatus === void 0 ? void 0 : this.normalize(parsed.inProgressStatus);
     this.inReview = parsed.inReviewStatus === void 0 ? void 0 : this.normalize(parsed.inReviewStatus);
+    this.verification = parsed.verificationStatus === void 0 ? void 0 : this.normalize(parsed.verificationStatus);
+    this.done = parsed.doneStatus === void 0 ? void 0 : this.normalize(parsed.doneStatus);
   }
   normalize(status) {
     return status.trim().toLowerCase().replace(/[\s-]+/g, "-");
   }
-  classify(status) {
+  stage(status) {
     const normalized = this.normalize(status);
-    if (doneStatuses.has(normalized)) return "done";
+    if (doneStatuses.has(normalized) || normalized === this.done) return "done";
+    if (normalized === "verification" || normalized === this.verification) return "verification";
     if (normalized === "in-review" || normalized === this.inReview) return "in-review";
     if (normalized === "in-progress" || normalized === this.inProgress) return "in-progress";
     return "todo";
+  }
+  /** Whether the status is one this classifier knows, rather than an unfamiliar one it files under todo. */
+  isRecognized(status) {
+    return this.stage(status) !== "todo" || todoStatuses.has(this.normalize(status));
+  }
+  classify(status) {
+    const stage = this.stage(status);
+    return stage === "verification" ? "done" : stage;
   }
   isDone(status) {
     return this.classify(status) === "done";
@@ -52140,7 +52162,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.37.1";
+var appVersion = false ? devAppVersion : "3.38.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -54323,7 +54345,11 @@ var CrossEpicEdgeFinder = class {
 
 // src/tasks/dependency-planner/dependency-planner.ts
 var DependencyPlannerService = class {
-  statuses = new TicketStatusClassifier();
+  statuses;
+  /** Takes the configured status names, so a custom verification status unblocks dependents. */
+  constructor(props = {}) {
+    this.statuses = new TicketStatusClassifier(props);
+  }
   plan(tickets) {
     const byId = new Map(tickets.map((t) => [t.id, t]));
     const isOpen = (t) => this.statuses.isOpen(t.status);
@@ -54873,8 +54899,8 @@ var MissionClassifier = class {
    */
   truncate(bucket3) {
     const counted = new Set(new MissionNextItemSelector().select({ mergeable: bucket3, inFlight: [], startable: [] }));
-    const rank = (item) => counted.has(item) ? 0 : item.excludedBy === null ? 1 : 2;
-    const preferred = [0, 1, 2].flatMap((level) => bucket3.filter((item) => rank(item) === level));
+    const rank2 = (item) => counted.has(item) ? 0 : item.excludedBy === null ? 1 : 2;
+    const preferred = [0, 1, 2].flatMap((level) => bucket3.filter((item) => rank2(item) === level));
     const kept = new Set(preferred.slice(0, missionBucketLimit));
     return bucket3.filter((item) => kept.has(item));
   }
@@ -54891,11 +54917,11 @@ var MissionClassifier = class {
     }).length;
     const slots = Math.max(0, cap - inFlight);
     const settledStarts = new Set((storedRun?.settled ?? []).filter((entry) => entry.action === "start" && entry.headSha === null).map((entry) => entry.ticket));
-    const rank = (item) => {
+    const rank2 = (item) => {
       if (settledStarts.has(item.ticket.id)) return 2;
       return subset === null || subset.has(item.ticket.id) ? 0 : 1;
     };
-    const starts = items.filter((item) => item.action === "start").sort((a, b) => rank(a) - rank(b) || a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id));
+    const starts = items.filter((item) => item.action === "start").sort((a, b) => rank2(a) - rank2(b) || a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id));
     for (const item of starts.slice(slots)) {
       item.action = "none";
       item.reasons = [{ code: "wip-limit", detail: `${inFlight} tickets in flight; maxTicketsInFlight is ${cap}` }];
@@ -55973,7 +55999,7 @@ var DefaultTrackerReadOperations = class {
   async loadScope(input2) {
     const tracker = this.props.getTracker();
     const scoped = input2.scope === "epic" ? await this.loadEpicScope(tracker, input2.id) : await this.loadInitiativeScope(tracker, input2.id);
-    const plan = new DependencyPlannerService().plan(
+    const plan = new DependencyPlannerService(this.statusNames()).plan(
       scoped.tickets.map((ticket) => ({
         id: ticket.id,
         status: ticket.status,
@@ -56027,7 +56053,7 @@ var DefaultTrackerReadOperations = class {
   async reviewPlan(input2) {
     const tracker = this.props.getTracker();
     const tickets = input2.epics.flatMap((epic) => epic.childIssues);
-    const plan = new DependencyPlannerService().plan(this.plannerTickets(tickets));
+    const plan = new DependencyPlannerService(this.statusNames()).plan(this.plannerTickets(tickets));
     const { inReviewStatus } = this.props.getConfig?.() ?? {};
     const service = new ReviewPlanService();
     const ids = service.inReviewTicketIds(plan, inReviewStatus);
@@ -56058,6 +56084,10 @@ var DefaultTrackerReadOperations = class {
       blockedBy: ticket.blockedBy
     }));
   }
+  statusNames() {
+    const { inProgressStatus, inReviewStatus, verificationStatus, doneStatus } = this.props.getConfig?.() ?? {};
+    return { inProgressStatus, inReviewStatus, verificationStatus, doneStatus };
+  }
 };
 var PullRequestHostUnavailableError = class extends Error {
   name = "PullRequestHostUnavailableError";
@@ -56066,8 +56096,134 @@ var PullRequestHostUnavailableError = class extends Error {
 // src/operations/ticket-lifecycle-operations.ts
 import { existsSync as existsSync9, realpathSync as realpathSync6, statSync as statSync5 } from "node:fs";
 import { isAbsolute as isAbsolute6, relative as relative4, resolve as resolve10 } from "node:path";
+
+// src/tasks/ticket-lifecycle/ticket-lifecycle-advancer.ts
 var propsSchema3 = external_exports.object({
+  tracker: external_exports.custom(
+    (value) => typeof value === "object" && value !== null
+  ),
+  inProgressStatus: external_exports.string().min(1).optional(),
+  inReviewStatus: external_exports.string().min(1).optional(),
+  verificationStatus: external_exports.string().min(1).optional(),
+  doneStatus: external_exports.string().min(1).optional()
+});
+var rank = { todo: 0, "in-progress": 1, "in-review": 2, verification: 3, done: 4 };
+var maxMoves = 3;
+var TrackerTicketLifecycleAdvancer = class _TrackerTicketLifecycleAdvancer {
+  props;
+  statuses;
+  constructor(props) {
+    this.props = propsSchema3.parse(props);
+    this.statuses = new TicketStatusClassifier({
+      inProgressStatus: this.props.inProgressStatus,
+      inReviewStatus: this.props.inReviewStatus,
+      verificationStatus: this.props.verificationStatus,
+      doneStatus: this.props.doneStatus
+    });
+  }
+  async advance(id, event) {
+    const moved = [];
+    let from = null;
+    const result = (outcome, reason) => ({
+      id,
+      event,
+      outcome: outcome === "unchanged" && moved.length > 0 ? "moved" : outcome,
+      from,
+      moved,
+      reason
+    });
+    const target = this.targetStep(event);
+    const floor = Math.min(rank[target.stage], rank.verification);
+    if (target.stage !== "done" && target.status === void 0) return result("failed", `${this.configKey(target.stage)} is not configured`);
+    for (let attempt = 0; attempt <= maxMoves; attempt += 1) {
+      let status;
+      try {
+        status = await this.props.tracker.getTicketStatus(id);
+      } catch (error62) {
+        return result("failed", `could not read the ticket's status: ${_TrackerTicketLifecycleAdvancer.describe(error62)}`);
+      }
+      from ??= status;
+      if (!this.statuses.isRecognized(status)) return result("failed", `status "${status}" is not one flight-rules knows, so it will not guess where the ticket belongs; move it by hand`);
+      const current = rank[this.statuses.stage(status)];
+      if (current >= floor) return result("unchanged", moved.length > 0 ? null : `already at or past ${current >= rank.verification ? "verification" : target.stage}`);
+      if (attempt === maxMoves) break;
+      let available;
+      try {
+        available = await this.props.tracker.listTransitions(id);
+      } catch (error62) {
+        return result("failed", `could not list transitions: ${_TrackerTicketLifecycleAdvancer.describe(error62)}`);
+      }
+      const next = this.nextStatus(target, current, available);
+      if (next === void 0) return result("failed", `no transition from "${status}" reaches ${target.stage} (available: ${available.join(", ") || "none"})`);
+      try {
+        const latest = await this.props.tracker.getTicketStatus(id);
+        if (latest !== status) continue;
+        await this.props.tracker.transitionTicket(id, next);
+      } catch (error62) {
+        return result("failed", `could not move to "${next}": ${_TrackerTicketLifecycleAdvancer.describe(error62)}`);
+      }
+      moved.push(next);
+    }
+    return result("failed", `still short of ${target.stage} after ${maxMoves} moves`);
+  }
+  /** The target when the workflow offers it, else the furthest configured status in between that it offers, else the configured target to try directly. */
+  nextStatus(target, current, available) {
+    const offered = (status) => status === void 0 ? void 0 : available.find((candidate) => this.statuses.normalize(candidate) === this.statuses.normalize(status));
+    const targetStatus = target.status ?? this.props.doneStatus ?? available.find((status) => this.statuses.stage(status) === "done");
+    const direct = offered(targetStatus);
+    if (direct !== void 0) return direct;
+    const between = [
+      { stage: "in-progress", status: this.props.inProgressStatus },
+      { stage: "in-review", status: this.props.inReviewStatus }
+    ];
+    const intermediate = between.filter((step) => rank[step.stage] > current && rank[step.stage] < rank[target.stage]).map((step) => offered(step.status)).filter((status) => status !== void 0).pop();
+    return intermediate ?? targetStatus;
+  }
+  targetStep(event) {
+    if (event === "started") return { stage: "in-progress", status: this.props.inProgressStatus };
+    if (event === "pr-opened") return { stage: "in-review", status: this.props.inReviewStatus };
+    return this.props.verificationStatus === void 0 ? { stage: "done", status: this.props.doneStatus } : { stage: "verification", status: this.props.verificationStatus };
+  }
+  configKey(stage) {
+    if (stage === "in-progress") return "inProgressStatus";
+    if (stage === "in-review") return "inReviewStatus";
+    return "verificationStatus";
+  }
+  static fromConfig(tracker, config2) {
+    return new _TrackerTicketLifecycleAdvancer({
+      tracker,
+      inProgressStatus: config2.inProgressStatus,
+      inReviewStatus: config2.inReviewStatus,
+      verificationStatus: config2.verificationStatus,
+      doneStatus: config2.doneStatus
+    });
+  }
+  /** The failed result for an advancer that threw, so callers that guard a call build it the same way. */
+  static failed(id, event, error62) {
+    return { id, event, outcome: "failed", from: null, moved: [], reason: _TrackerTicketLifecycleAdvancer.describe(error62) };
+  }
+  static describe(error62) {
+    return error62 instanceof Error ? error62.message : String(error62);
+  }
+};
+
+// src/tasks/ticket-lifecycle/ticket-lifecycle.schema.ts
+var TicketLifecycleEventSchema = external_exports.enum(["started", "pr-opened", "merged"]);
+var TicketAdvanceResultSchema = external_exports.object({
+  id: external_exports.string(),
+  event: TicketLifecycleEventSchema,
+  outcome: external_exports.enum(["moved", "unchanged", "failed"]),
+  from: external_exports.string().nullable().describe("The status read before any move; null when it could not be read."),
+  moved: external_exports.array(external_exports.string()).describe("Statuses the ticket was moved through, in order."),
+  reason: external_exports.string().nullable().describe("Why nothing moved, or why a move failed.")
+});
+
+// src/operations/ticket-lifecycle-operations.ts
+var propsSchema4 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
+  getConfig: external_exports.custom(
+    (value) => typeof value === "function"
+  ).optional(),
   cwd: external_exports.string().min(1),
   trustedRoots: external_exports.array(external_exports.string().min(1)).default([])
 });
@@ -56075,6 +56231,7 @@ var idSchema = external_exports.string().min(1);
 var blockInput = external_exports.object({ ticketId: idSchema, blockerId: idSchema, reason: external_exports.string().optional() }).strict();
 var ticketPairInput = external_exports.object({ ticketId: idSchema, blockerId: idSchema }).strict();
 var statusInput = external_exports.object({ id: idSchema, status: external_exports.string().min(1) }).strict();
+var advanceInput = external_exports.object({ id: idSchema, event: TicketLifecycleEventSchema }).strict();
 var commentInput = external_exports.object({
   id: idSchema,
   body: external_exports.string(),
@@ -56129,7 +56286,7 @@ var DefaultTicketLifecycleOperations = class {
   props;
   roots;
   constructor(props) {
-    this.props = propsSchema3.parse(props);
+    this.props = propsSchema4.parse(props);
     const roots = this.props.trustedRoots.length === 0 ? [this.props.cwd] : this.props.trustedRoots;
     this.roots = [...new Set(roots.map((root) => realpathSync6(root)))];
   }
@@ -56161,6 +56318,15 @@ var DefaultTicketLifecycleOperations = class {
         statusInput,
         statusResult,
         (input2) => this.transition(input2)
+      ),
+      this.descriptor(
+        "ticket-advance",
+        "Move a ticket forward to the configured status for a lifecycle event, never backward.",
+        ["write", "network"],
+        ["ticket", "advance"],
+        advanceInput,
+        TicketAdvanceResultSchema,
+        (input2) => this.advance(input2)
       ),
       this.descriptor(
         "ticket-comment",
@@ -56243,6 +56409,18 @@ var DefaultTicketLifecycleOperations = class {
   async transition(input2) {
     await this.props.getTracker().transitionTicket(input2.id, input2.status);
     return input2;
+  }
+  async advance(input2) {
+    const result = await TrackerTicketLifecycleAdvancer.fromConfig(
+      this.props.getTracker(),
+      this.props.getConfig?.() ?? {}
+    ).advance(input2.id, input2.event);
+    if (result.outcome !== "failed") return result;
+    return {
+      status: "partial",
+      data: result,
+      error: { name: "TicketAdvanceFailed", message: result.reason ?? "ticket advance failed" }
+    };
   }
   async comment(input2) {
     const tracker = this.props.getTracker();
@@ -56417,7 +56595,7 @@ var partialEntityWrite = external_exports.object({
   body: external_exports.string().optional()
 });
 var partialTddCreate = external_exports.object({ id: entityId, epicId: entityId, body: external_exports.string() });
-var propsSchema4 = external_exports.object({
+var propsSchema5 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
   getConfig: external_exports.custom(
@@ -56430,7 +56608,7 @@ var DefaultTrackerEntityOperations = class {
   props;
   roots;
   constructor(props) {
-    this.props = propsSchema4.parse(props);
+    this.props = propsSchema5.parse(props);
     const roots = this.props.trustedRoots.length === 0 ? [this.props.cwd] : this.props.trustedRoots;
     this.roots = [...new Set(roots.map((root) => realpathSync7(root)))];
   }
@@ -56444,6 +56622,7 @@ var DefaultTrackerEntityOperations = class {
       }).operations(),
       ...new DefaultTicketLifecycleOperations({
         getTracker: this.props.getTracker,
+        ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
         cwd: this.props.cwd,
         trustedRoots: this.props.trustedRoots
       }).operations(),
@@ -60233,6 +60412,19 @@ function createTicketCommand(getTracker, registry2) {
     const result = await operations.invoke("ticket-status", { id, status: opts.to }, external_exports.unknown());
     process.stdout.write(JSON.stringify(result) + "\n");
   });
+  ticket.command("advance").exitOverride().argument("<id>", "ticket id to move forward").addOption(
+    new Option("--event <event>", "lifecycle event that happened").choices(["started", "pr-opened", "merged"]).makeOptionMandatory()
+  ).action(async (id, opts) => {
+    try {
+      const result = await operations.invoke("ticket-advance", { id, event: opts.event }, external_exports.unknown());
+      process.stdout.write(JSON.stringify(result) + "\n");
+    } catch (error62) {
+      if (error62 instanceof OperationCliError && error62.partialData !== void 0) {
+        process.stdout.write(JSON.stringify(error62.partialData) + "\n");
+      }
+      throw error62;
+    }
+  });
   ticket.command("transitions").exitOverride().argument("<id>", "ticket id").action(async (id) => {
     const result = await operations.invoke("ticket-transitions", { id }, external_exports.unknown());
     process.stdout.write(JSON.stringify(result) + "\n");
@@ -61872,7 +62064,8 @@ var WorktreeCommandLocalPropsSchema = external_exports.object({
   cwd: external_exports.custom((value) => typeof value === "function").default(() => () => process.cwd()),
   now: external_exports.custom((value) => typeof value === "function").default(() => () => /* @__PURE__ */ new Date()),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders())
+  holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  getAdvancer: external_exports.custom((value) => typeof value === "function").optional().describe("Moves the ticket to in progress once its worktree exists; without it the ticket stays where it is.")
 });
 function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
   const local = WorktreeCommandLocalPropsSchema.parse(localProps);
@@ -61880,6 +62073,18 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
   const gitIn = (cwd) => new NodeGitExecutor({ cwd });
   const registryIn = (cwd) => new GitDirWorktreeRegistry({ cwd });
   const worktree = new Command("worktree").description("give each ticket its own git worktree, created from the mission base, with dependencies installed");
+  const startTicket = async (ticket, advance) => {
+    if (!advance || local.getAdvancer === void 0) return {};
+    let result;
+    try {
+      result = await local.getAdvancer().advance(ticket, "started");
+    } catch (error62) {
+      result = TrackerTicketLifecycleAdvancer.failed(ticket, "started", error62);
+    }
+    if (result.outcome === "failed") process.stderr.write(`warning: ticket ${ticket} did not move to in progress: ${result.reason ?? "unknown error"}
+`);
+    return { ticketStatus: result };
+  };
   const mainCheckout = () => {
     const root = repositoryRoots.findMain(local.cwd());
     if (root === void 0) throw new WorktreeRepositoryError("worktrees belong to a git checkout; run this from the repository");
@@ -61899,7 +62104,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     return parsed.data;
   };
   const sweeperIn = (main) => new RegistryWorktreeSweeper({ repositoryRoot: main, registry: registryIn(main), occupiedDirectories: [local.cwd()] });
-  worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").option("--type <type>", "semantic type of the branch; required unless --branch is given").option("--scope <scope>", "scope of the branch, usually the ticket id; required unless --branch is given").option("--description <slug>", "branch description slug").option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it").action(async (ticketArgument, opts) => {
+  worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").option("--type <type>", "semantic type of the branch; required unless --branch is given").option("--scope <scope>", "scope of the branch, usually the ticket id; required unless --branch is given").option("--description <slug>", "branch description slug").option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it").option("--no-advance", "leave the ticket's tracker status alone instead of moving it to in progress").action(async (ticketArgument, opts) => {
     const ticket = WorktreeTicketSchema.parse(ticketArgument);
     const naming = [opts.type, opts.scope, opts.description];
     if (opts.branch !== void 0 && naming.some((value) => value !== void 0)) {
@@ -61912,7 +62117,8 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     const registry2 = registryIn(main);
     const existing = registry2.find(ticket);
     if (existing !== void 0 && existsSync15(existing.path)) {
-      process.stdout.write(JSON.stringify({ worktree: "existing", ...describe3(existing) }) + "\n");
+      const advanced2 = await startTicket(ticket, opts.advance);
+      process.stdout.write(JSON.stringify({ worktree: "existing", ...describe3(existing), ...advanced2 }) + "\n");
       return;
     }
     const root = resolve20(main, getConfig().worktreeRoot ?? defaultWorktreeRoot2);
@@ -61943,7 +62149,8 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
 `);
     }
     const install = await local.installer.install(path5);
-    process.stdout.write(JSON.stringify({ worktree: "added", ticket, path: path5, branch, base: opts.base, install }) + "\n");
+    const advanced = await startTicket(ticket, opts.advance);
+    process.stdout.write(JSON.stringify({ worktree: "added", ticket, path: path5, branch, base: opts.base, install, ...advanced }) + "\n");
   });
   worktree.command("list").description("print the worktrees recorded for this repository, and whether each directory still exists, as one JSON line").action(() => {
     const worktrees = registryIn(mainCheckout()).list().map((record2) => ({ ...record2, exists: existsSync15(record2.path) }));
@@ -62466,20 +62673,21 @@ var DecimalIntegerParser = class {
 var decimalIntegers = new DecimalIntegerParser();
 
 // src/pr/commands/pr/command.ts
-var propsSchema5 = external_exports.strictObject({
+var propsSchema6 = external_exports.strictObject({
   registry: external_exports.custom(
     (value) => typeof value === "object" && value !== null && "invoke" in value
   )
 });
 var warningSchema = external_exports.object({ warning: external_exports.string() });
+var ticketWarningSchema = external_exports.object({ ticketWarning: external_exports.string() });
 var CommanderPrCommand = class {
   registry;
   constructor(props) {
-    this.registry = propsSchema5.parse(props).registry;
+    this.registry = propsSchema6.parse(props).registry;
   }
   create() {
     const pr = new Command("pr");
-    pr.command("create").exitOverride().requiredOption("--type <type>", "conventional commit type").requiredOption("--scope <scope>", "conventional commit scope").requiredOption("--description <description>", "PR title description").requiredOption("--why <why>", 'the "Why Was It Changed" prose section').requiredOption("--what <what>", 'a "What Was Changed" bullet (repeatable, 1-5)', collect, []).requiredOption("--base <base>", "base branch to merge into").requiredOption("--head <head>", "head branch to merge from").option("--ots <markdown>", 'the "OTS Materials" block (raw markdown/JSON)').option("--ticket-id <id>", "tracker ticket id").option("--ticket-url <url>", "tracker ticket url").option("--closes <issue>", "issue the PR closes on merge, as <number>, #<number> or <owner>/<repo>#<number> (repeatable)", collect, []).option("--reviewer <reviewer>", "reviewer to request (repeatable)", collect, []).option("--label <label>", "label to apply (repeatable)", collect, []).option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).action(async (opts, command) => {
+    pr.command("create").exitOverride().requiredOption("--type <type>", "conventional commit type").requiredOption("--scope <scope>", "conventional commit scope").requiredOption("--description <description>", "PR title description").requiredOption("--why <why>", 'the "Why Was It Changed" prose section').requiredOption("--what <what>", 'a "What Was Changed" bullet (repeatable, 1-5)', collect, []).requiredOption("--base <base>", "base branch to merge into").requiredOption("--head <head>", "head branch to merge from").option("--ots <markdown>", 'the "OTS Materials" block (raw markdown/JSON)').option("--ticket-id <id>", "tracker ticket id; the ticket moves to in review once the PR opens").option("--ticket-url <url>", "tracker ticket url").option("--closes <issue>", "issue the PR closes on merge, as <number>, #<number> or <owner>/<repo>#<number> (repeatable)", collect, []).option("--reviewer <reviewer>", "reviewer to request (repeatable)", collect, []).option("--label <label>", "label to apply (repeatable)", collect, []).option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).action(async (opts, command) => {
       await this.invokeAndPrint("pr-create", {
         type: opts.type,
         scope: opts.scope,
@@ -62521,8 +62729,8 @@ var CommanderPrCommand = class {
     pr.command("merge-status").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
       await this.invokeAndPrint("pr-merge-status", { number: number4 }, command);
     });
-    pr.command("merge").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
-      await this.invokeAndPrint("pr-merge", { number: number4 }, command);
+    pr.command("merge").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--ticket-id <id>", "tracker ticket to move to verification or done once the PR merges").action(async (number4, opts, command) => {
+      await this.invokeAndPrint("pr-merge", { number: number4, ...opts.ticketId === void 0 ? {} : { ticketId: opts.ticketId } }, command);
     });
     return pr;
   }
@@ -62546,6 +62754,9 @@ var CommanderPrCommand = class {
 `);
     const warning = warningSchema.safeParse(envelope.data);
     if (warning.success) process.stderr.write(`warning: ${warning.data.warning}
+`);
+    const ticketWarning = ticketWarningSchema.safeParse(envelope.data);
+    if (ticketWarning.success) process.stderr.write(`warning: ${ticketWarning.data.ticketWarning}
 `);
     if (envelope.status === "partial") {
       throw new OperationCliError({
@@ -62835,6 +63046,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["ticket block", "ticket-block"],
       ["ticket unblock", "ticket-unblock"],
       ["ticket status", "ticket-status"],
+      ["ticket advance", "ticket-advance"],
       ["ticket comment", "ticket-comment"],
       ["ticket label", "ticket-label"],
       ["users get", "users-get"],
@@ -73274,8 +73486,8 @@ var require_additionalProperties = /* @__PURE__ */ __commonJSMin(((exports) => {
       function isAdditional(key) {
         let definedProp;
         if (props.length > 8) {
-          const propsSchema7 = (0, util_1.schemaRefOrVal)(it, parentSchema.properties, "properties");
-          definedProp = (0, code_1.isOwnProperty)(gen, propsSchema7, key);
+          const propsSchema8 = (0, util_1.schemaRefOrVal)(it, parentSchema.properties, "properties");
+          definedProp = (0, code_1.isOwnProperty)(gen, propsSchema8, key);
         } else if (props.length) definedProp = (0, codegen_1.or)(...props.map((p) => (0, codegen_1._)`${key} === ${p}`));
         else definedProp = codegen_1.nil;
         if (patProps.length) definedProp = (0, codegen_1.or)(definedProp, ...patProps.map((p) => (0, codegen_1._)`${(0, code_1.usePattern)(cxt, p)}.test(${key})`));
@@ -77671,10 +77883,11 @@ var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync10, statSync as statSync12 } from "node:fs";
 import { isAbsolute as isAbsolute14, relative as relative8, resolve as resolve21 } from "node:path";
-var propsSchema6 = external_exports.strictObject({
+var propsSchema7 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
   getHost: external_exports.custom((value) => typeof value === "function"),
-  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional()
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional(),
+  getAdvancer: external_exports.custom((value) => typeof value === "function").optional().describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is.")
 });
 var createInput = external_exports.strictObject({
   type: SemanticTypeSchema,
@@ -77750,7 +77963,8 @@ var pullRequestThreadsSchema = external_exports.strictObject({
   }),
   threads: external_exports.array(reviewThreadSchema)
 });
-var mergeInput = external_exports.strictObject({ number: external_exports.number().int().positive() });
+var mergeStatusInput = external_exports.strictObject({ number: external_exports.number().int().positive() });
+var mergeInput = mergeStatusInput.extend({ ticketId: external_exports.string().min(1).optional() });
 var mergePolicySummarySchema = external_exports.strictObject({
   mode: external_exports.enum(["never", "when-ready"]),
   method: external_exports.enum(["squash", "merge", "rebase"]),
@@ -77763,9 +77977,16 @@ var mergeStatusSchema = external_exports.strictObject({
   warning: external_exports.string().nullable().describe("Set when the policy file could not be trusted and merging fell back to disabled.")
 });
 var mergeResultSchema = mergeStatusSchema.extend({
-  result: external_exports.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged.")
+  result: external_exports.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged."),
+  ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move, present when a ticket id was given and the PR merged."),
+  ticketWarning: external_exports.string().optional().describe("Set when the PR merged but the linked ticket did not move.")
 });
-var createdSchema = external_exports.object({ number: external_exports.number().int().positive(), url: external_exports.string().url() });
+var createdSchema = external_exports.object({
+  number: external_exports.number().int().positive(),
+  url: external_exports.string().url(),
+  ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move to in review, present when a ticket id was given."),
+  warning: external_exports.string().optional()
+});
 var commentResultSchema = external_exports.object({ url: external_exports.string() });
 var openPullRequestSchema = external_exports.object({
   ticket: external_exports.string(),
@@ -77791,14 +78012,16 @@ var DefaultPrOperations = class {
   getHost;
   getMergePolicySource;
   evaluator = new MergePolicyEvaluator();
+  getAdvancer;
   constructor(props) {
-    const parsed = propsSchema6.parse(props);
+    const parsed = propsSchema7.parse(props);
     this.cwd = resolve21(parsed.cwd);
     this.launchRoot = realpathSync10(this.cwd);
     const launchStat = statSync12(this.launchRoot);
     this.launchDevice = launchStat.dev;
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
+    this.getAdvancer = parsed.getAdvancer;
     this.getMergePolicySource = parsed.getMergePolicySource ?? ((defaultBranch) => new RepositoryMergePolicySource({ cwd: this.cwd, defaultBranch }));
   }
   operations() {
@@ -77821,7 +78044,15 @@ var DefaultPrOperations = class {
           labels: input2.label
         });
         this.validateAttachments(input2.attach);
-        return this.getHost().createPullRequest(template, { attach: input2.attach });
+        const created = await this.getHost().createPullRequest(template, { attach: input2.attach });
+        if (input2.ticketId === void 0) return created;
+        const ticket = await this.advanceTicket(input2.ticketId, "pr-opened");
+        if (ticket === void 0) return created;
+        return {
+          ...created,
+          ticket,
+          ...ticket.outcome === "failed" ? { warning: `PR opened but ticket ${input2.ticketId} did not move to in review: ${ticket.reason ?? "unknown error"}` } : {}
+        };
       }),
       this.descriptor("pr-comment", "Post a comment on a pull request.", effects, ["pr", "comment"], commentInput2, commentResultSchema, (input2) => {
         this.validateAttachments(input2.attach);
@@ -77856,7 +78087,7 @@ var DefaultPrOperations = class {
         }
         return result;
       }),
-      this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeInput, mergeStatusSchema, async (input2) => {
+      this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeStatusInput, mergeStatusSchema, async (input2) => {
         const { decision, ...status } = await this.evaluate(input2.number, false);
         return { number: input2.number, decision, ...status };
       }),
@@ -77879,9 +78110,25 @@ var DefaultPrOperations = class {
           expectedHeadOid: decision.headSha,
           deleteBranch: decision.deleteBranch
         });
-        return { ...base, result };
+        if (result !== "merged" || input2.ticketId === void 0) return { ...base, result };
+        const ticket = await this.advanceTicket(input2.ticketId, "merged");
+        if (ticket === void 0) return { ...base, result };
+        return {
+          ...base,
+          result,
+          ticket,
+          ...ticket.outcome === "failed" ? { ticketWarning: `PR merged but ticket ${input2.ticketId} did not move: ${ticket.reason ?? "unknown error"}` } : {}
+        };
       })
     ];
+  }
+  async advanceTicket(id, event) {
+    if (this.getAdvancer === void 0) return void 0;
+    try {
+      return await this.getAdvancer().advance(id, event);
+    } catch (error62) {
+      return TrackerTicketLifecycleAdvancer.failed(id, event, error62);
+    }
   }
   async evaluate(number4, refresh) {
     const host = this.getHost();
@@ -78343,7 +78590,11 @@ var FlightRulesMcpServer = class {
         getConfig: () => core.config(),
         cwd
       }).operations(),
-      ...new DefaultPrOperations({ cwd, getHost: () => core.prHost() }).operations(),
+      ...new DefaultPrOperations({
+        cwd,
+        getHost: () => core.prHost(),
+        getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(core.tracker(), core.config())
+      }).operations(),
       ...core.gitConfigOperations({ scopes: this.props.allowedConfigScopes, roots: [cwd] }).operations(),
       ...core.reviewOperations({
         cwd,
@@ -78486,7 +78737,11 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
         getConfig: config2,
         cwd: launchCwd
       }).operations(),
-      ...new DefaultPrOperations({ cwd: launchCwd, getHost: prHost }).operations()
+      ...new DefaultPrOperations({
+        cwd: launchCwd,
+        getHost: prHost,
+        getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2())
+      }).operations()
     ],
     policy: new LaunchOperationAccessPolicy({
       allowedEffects: ["read", "write", "process", "network"]
@@ -78507,7 +78762,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   program2.addCommand(createTddCommand(tracker, operationRegistry));
   program2.addCommand(createUsersCommand(tracker, operationRegistry));
   program2.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
-  program2.addCommand(createWorktreeCommand(config2));
+  program2.addCommand(createWorktreeCommand(config2, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2()) }));
   program2.addCommand(createCommitMessageCommand(operationRegistry));
   program2.addCommand(createBranchNameCommand(operationRegistry));
   new CommanderLocalDiscoveryCli({

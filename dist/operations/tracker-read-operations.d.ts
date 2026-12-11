@@ -10,7 +10,7 @@ import { type OperationRegistry } from "./operation-registry.js";
 declare const propsSchema: z.ZodObject<{
     getTracker: z.ZodCustom<() => TaskTracker, () => TaskTracker>;
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
-    getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">, () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">>>;
+    getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">, () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>>;
     cwd: z.ZodDefault<z.ZodString>;
     missionRuns: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
     repositoryRoots: z.ZodDefault<z.ZodInstanceOf<GitRepositoryRootFinder>>;
@@ -82,6 +82,7 @@ export declare class DefaultTrackerReadOperations implements TrackerReadOperatio
     private reviewInitiative;
     private reviewPlan;
     private plannerTickets;
+    private statusNames;
 }
 export declare class PullRequestHostUnavailableError extends Error {
     name: string;

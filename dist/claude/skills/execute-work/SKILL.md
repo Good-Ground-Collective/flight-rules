@@ -154,15 +154,15 @@ Confirm with `flight-rules config show` that the merged values are the ones you 
 
 Later runs in this repo are then fully non-interactive.
 
-Pass these stored names straight to `--to` and nothing else. **Do not compare a stored status name against the `status` field of `flight-rules ticket get`.** On the GitHub tracker those two are different formats — `transitions` returns human form (`in progress`), `ticket get` returns the slug (`in-progress`) — so such a comparison can never match. They round-trip correctly through `--to`, which re-slugifies. Compare nothing; just transition.
+The CLI reads these stored names itself whenever it moves the ticket; you never pass them by hand. **Do not compare a stored status name against the `status` field of `flight-rules ticket get`.** On the GitHub tracker those two are different formats — `transitions` returns human form (`in progress`), `ticket get` returns the slug (`in-progress`) — so such a comparison can never match. The CLI normalizes both. Compare nothing.
 
 ### 3. Move the ticket to in-progress
 
 ```bash
-flight-rules ticket status <id> --to "<inProgressStatus>"
+flight-rules ticket advance <id> --event started
 ```
 
-Do this before writing code, so the board reflects reality while the loop runs.
+Do this before writing code, so the board reflects reality while the loop runs. Inside a mission, `flight-rules worktree add` already moved the ticket when it created this worktree, so this prints `"outcome":"unchanged"`; that is expected. The command never moves a ticket backward. When a move fails it still prints the JSON, with `"outcome":"failed"`, and exits non-zero; see Failure handling.
 
 ### 4. Create the branch
 
@@ -417,16 +417,12 @@ flight-rules pr create --type <type> --scope <id> --description "<description>" 
 - `--what` — one per `whatWasChanged` bullet, repeated. The schema caps these at five bullets of 256 characters; if the agent somehow overran, it re-runs, you do not truncate by hand.
 - `--ots` — the agent's `otsMaterials`, verbatim. It carries the evidence references or the no-evidence line, so it is present on every run this pipeline produces.
 - `--ticket-url` — the link the reviewer follows back to the ticket.
-- `--closes` — on a GitHub-tracked repo, the ticket's issue number, so the issue closes when the PR merges. The CLI writes the `Closes #<id>` line; never append one to `--why`. Omit it for a Jira ticket.
+- `--closes` — on a GitHub-tracked repo, the ticket's issue number, so the issue closes when the PR merges. The CLI writes the `Closes #<id>` line; never append one to `--why`. Omit it for a Jira ticket, and omit it when `verificationStatus` is configured: a closed issue skips verification, and the merge moves the ticket to verification instead.
 - `--attach` — one per evidence manifest item, as `<path>#<caption>`, using the manifest's `path` exactly. The command uploads each file and rewrites the matching `![caption](<path>)` reference in the OTS Materials block to the hosted asset; a file the block does not reference is appended at the end. So the paths in `--ots` and the paths in `--attach` must be the same strings, or the body ships a dead link and an orphaned image below it. When the capture step produced `No visual evidence: <reason>`, pass no `--attach` at all; the agent has put that line in `otsMaterials`.
 
 To fix the title or body of a PR that already exists, write the whole new body to a file and run `flight-rules pr edit <number> --body-file <path>` (add `--title "<title>"` to change the title). Never use `gh pr edit`.
 
-**Move the ticket:**
-
-```bash
-flight-rules ticket status <id> --to "<inReviewStatus>"
-```
+**Check the ticket moved.** `pr create` moves the ticket given by `--ticket-id` to `inReviewStatus` once the PR exists, and reports the move in the `ticket` field of its JSON. `"outcome":"moved"` or `"unchanged"` is fine. When it is `"failed"`, the PR stands and the CLI printed a warning; see Failure handling.
 
 **Post the evidence to the ticket.** The board now says in-review; give whoever reads the ticket the same picture the reviewer gets. Write a short body to a temp file: the PR URL on the first line, one or two sentences taken from the tech-writer's `whatWasChanged`, and then each evidence item as `![<caption>](<path>)` using the manifest's `path` exactly — or the `No visual evidence: <reason>` line when that is what the capture step produced. Then post it:
 
@@ -484,13 +480,13 @@ When a red gate below stops the run, report it, with the step you were on and th
 - **Missing or empty contract section** (Acceptance Criteria, or Fixed When on a bug report) → stop and ask. Never invent the contract.
 - **Ticket references something a fresh clone can't resolve** (step 1 or step 5) → stop before mutating anything and report a ticket defect, listing each reference. Don't search this machine for the file. The fix belongs in the ticket, so the next engineer gets it too.
 - **`flight-rules check` fails** → stop and show the report. Fix config or credentials before running.
-- **`ticket status` reports the transition is unreachable** → the CLI's error carries an `available:` list. Show it to the user, ask which status they meant, then **store the corrected value** with `flight-rules config set inReviewStatus "<status>"` (or `inProgressStatus`) so the next run doesn't repeat the mistake. Don't retry blind.
+- **A ticket move reports `"outcome":"failed"`** — from `ticket advance`, or the `ticket` field of `pr create` → read its `reason`. When the transition is unreachable, run `flight-rules ticket transitions <id>`, show the list to the user, ask which status they meant, then **store the corrected value** with `flight-rules config set inReviewStatus "<status>"` (or `inProgressStatus`) so the next run doesn't repeat the mistake, and re-run `flight-rules ticket advance <id> --event <started|pr-opened>`. Don't retry blind. A `reason` of `inProgressStatus is not configured` (or `inReviewStatus`) means step 2 was skipped: do it now.
 - **Verifier returns `UNVERIFIABLE`** → do not treat it as PASS and do not treat it as FAIL, and **do not iterate**. Stop before spending another iteration, surface the criterion and the verifier's question to the user, and ask how to proceed. An untestable criterion is usually a ticket bug, not a code bug — another implementation pass cannot fix it. This takes precedence over any FAIL in the same result.
 - **Either agent returns `openQuestions`** → surface them unanswered, alongside whatever else that iteration produced.
 - **Third consecutive FAIL in either pass** → stop. Present the itemized evidence from the final verification, state that three iterations were used, and **leave the branch intact** with the work in place so a human can pick it up. Do not commit, do not push, do not open a PR, and do not move the ticket to in-review. For initial implementation, leave it in-progress. If remediation failed after the PR opened, keep that PR and the in-review status, and report the unpushed work to the caller.
 - **`git push` rejected** → stop and report. Force needs the human's approval (the permission prompt, or a human-run `! flight-rules git force-grant`); never run `force-grant` yourself, and do not work around the rejection with raw git.
-- **`pr create` fails on `repo`** — either `repo (owner/repo) is required in config to create pull requests` or `Invalid repo format …`. This is a config error, not a work error, and by the time you see it **the commit has landed and the branch is pushed**. So: fix `repo` with `flight-rules config set repo "<owner/repo>"` (confirm the value with the user first) and re-run **only** the `pr create` command, then carry on to the in-review transition. Do **not** redo the implement/verify loop, do not re-commit, and do **not** fall back to raw `gh pr create` — that bypasses the PR template, so the body would lose the authored What/Why sections, the OTS Materials block and the ticket link, which is the whole point of routing through the CLI. Re-run `pr create` with the same authored fields the tech-writer produced and the same `--attach` set — don't re-summon the agent and don't hand-write a body. If the user can't supply a valid `owner/repo`, stop and report the branch name and commit sha so the PR can be opened by hand.
-- **`pr create` exits non-zero but printed a PR URL** → a partial attachment upload. The PR exists, with the files that did upload. Do **not** run `pr create` again — that opens a duplicate. Record the URL, note which attachments failed for the step 9 report, and carry on to the in-review transition. The missing images can be attached to the PR later by hand.
+- **`pr create` fails on `repo`** — either `repo (owner/repo) is required in config to create pull requests` or `Invalid repo format …`. This is a config error, not a work error, and by the time you see it **the commit has landed and the branch is pushed**. So: fix `repo` with `flight-rules config set repo "<owner/repo>"` (confirm the value with the user first) and re-run **only** the `pr create` command, which also moves the ticket to in-review. Do **not** redo the implement/verify loop, do not re-commit, and do **not** fall back to raw `gh pr create` — that bypasses the PR template, so the body would lose the authored What/Why sections, the OTS Materials block and the ticket link, which is the whole point of routing through the CLI. Re-run `pr create` with the same authored fields the tech-writer produced and the same `--attach` set — don't re-summon the agent and don't hand-write a body. If the user can't supply a valid `owner/repo`, stop and report the branch name and commit sha so the PR can be opened by hand.
+- **`pr create` exits non-zero but printed a PR URL** → a partial attachment upload. The PR exists, with the files that did upload. Do **not** run `pr create` again — that opens a duplicate. Record the URL, note which attachments failed for the step 9 report, and move the ticket yourself with `flight-rules ticket advance <id> --event pr-opened`, since `pr create` stopped before it did. The missing images can be attached to the PR later by hand.
 - **`ticket comment` fails** → report it in step 9 and finish the run. The PR is open, the work is verified, and the ticket has moved; the comment is the only thing missing, and it can be posted by hand from the manifest. Do not roll the ticket status back and do not retry the loop.
 - **Private review or triage fails** → report the incomplete stage in step 9. Keep the existing PR and ticket status; do not substitute an empty review, skip a finding, publish a self-review, or reset either attempt budget.
 
