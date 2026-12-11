@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RepositorySlugSchema } from "../../git/clone-locator/repository-slug.schema.js";
+import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
 
 export const entitySizes = ["ticket", "epic", "initiative"] as const;
 export type EntitySize = (typeof entitySizes)[number];

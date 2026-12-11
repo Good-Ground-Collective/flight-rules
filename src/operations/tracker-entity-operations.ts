@@ -12,7 +12,7 @@ import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.
 import { bodyValidationGuard } from "../tasks/body-validation/body-validation.js";
 import type { BodyFormat } from "../tasks/body-sections/body-sections.js";
 import { TicketEditEmptyError, TicketKindConflictError, TicketRepositoryConflictError } from "./tracker-entity-errors.js";
-import { RepositorySlugSchema } from "../git/clone-locator/repository-slug.schema.js";
+import { RepositorySlugSchema } from "../git/repository/repository-slug.schema.js";
 import { BodyMetadataService } from "../tasks/body-metadata/body-metadata.js";
 import { portableContextGuard } from "../tasks/portable-context/portable-context.js";
 import {
@@ -373,7 +373,10 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
-  private assertRepositoryAgrees(input: z.infer<typeof createTicketInput>, blockRepository: unknown) {
+  private assertRepositoryAgrees(
+    input: { repository?: string | undefined; metadata?: EntityMetadata | undefined },
+    blockRepository: unknown,
+  ) {
     const sources = [
       { name: "repository", value: input.repository },
       { name: "metadata.repository", value: input.metadata?.repository },
@@ -457,28 +460,50 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       if (input.title !== undefined || input.labels !== undefined || input.attach.length > 0) {
         throw new TicketEditEmptyError("title, labels and attach require a body");
       }
-      await this.props.getTracker().updateTicketMetadata(id, { repository: input.repository });
-      return this.props.getTracker().getTicket(id);
+      const tracker = this.props.getTracker();
+      await tracker.updateTicketMetadata(id, { repository: input.repository });
+      try {
+        return await tracker.getTicket(id);
+      } catch (error) {
+        return this.partialRepositoryWrite({ id, attachments: [], completedSteps: ["repository-updated"] }, error);
+      }
     }
+
+    const blockRepository = this.llmContextMetadata(input.body).repository;
+    this.assertRepositoryAgrees({ repository: input.repository }, blockRepository);
+    if (blockRepository !== undefined) RepositorySlugSchema.parse(blockRepository);
 
     const written = await this.editTicketBody(id, { ...input, body: input.body });
     if ("partial" in written) return written.partial;
     if (input.repository === undefined) return written.ticket;
 
     const tracker = this.props.getTracker();
+    const bodyWritten = { id, attachments: written.attachments, body: input.body };
     try {
       await tracker.updateTicketMetadata(id, { repository: input.repository });
+    } catch (error) {
+      return this.partialRepositoryWrite({ ...bodyWritten, completedSteps: ["body-updated"] }, error);
+    }
+
+    try {
       return await tracker.getTicket(id);
     } catch (error) {
-      return {
-        status: "partial" as const,
-        data: { id, attachments: written.attachments, body: input.body, completedSteps: ["body-updated"] },
-        error: {
-          name: error instanceof Error ? error.name : "Error",
-          message: error instanceof Error ? error.message : String(error),
-        },
-      };
+      return this.partialRepositoryWrite(
+        { ...bodyWritten, completedSteps: ["body-updated", "repository-updated"] },
+        error,
+      );
     }
+  }
+
+  private partialRepositoryWrite(data: Record<string, unknown>, error: unknown) {
+    return {
+      status: "partial" as const,
+      data,
+      error: {
+        name: error instanceof Error ? error.name : "Error",
+        message: error instanceof Error ? error.message : String(error),
+      },
+    };
   }
 
   private async editTicketBody(id: string, input: z.infer<typeof updateTicketInput> & { body: string }) {

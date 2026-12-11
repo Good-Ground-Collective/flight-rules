@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { RepositorySlugSchema } from '../../git/clone-locator/repository-slug.schema.js'
+import { RepositorySlugSchema } from '../../git/repository/repository-slug.schema.js'
 import type { ExecFileFn } from './exec-file.js'
 import { JsonReviewCodec, type ReviewCodec } from '../../code-review/review-codec.js'
 import { PullRequestNotFoundError } from './pull-request-host-errors.js'
