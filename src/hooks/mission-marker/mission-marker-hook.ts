@@ -140,15 +140,14 @@ export class MissionMarkerHook {
 
     const target = command.target;
     const here = launchDir === undefined ? undefined : this.trackerIdentity(launchDir);
-    const otherTracker =
-      marker.trackerIdentity !== undefined && here !== undefined && here !== marker.trackerIdentity;
+    const trackerIdentity = marker.trackerIdentity ?? this.markerDirectoryIdentity(marker);
+    const otherTracker = trackerIdentity !== undefined && here !== undefined && here !== trackerIdentity;
     if (
       target !== undefined &&
       (target.scope !== marker.scope || target.id !== marker.id || otherTracker)
     )
       return;
 
-    const trackerIdentity = marker.trackerIdentity ?? this.markerDirectoryIdentity(marker);
     if (trackerIdentity !== undefined) {
       this.runs.remove(
         { trackerIdentity, scope: marker.scope, id: marker.id },

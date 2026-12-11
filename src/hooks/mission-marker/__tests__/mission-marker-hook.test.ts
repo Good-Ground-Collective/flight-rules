@@ -149,6 +149,30 @@ describe("MissionMarkerHook", () => {
     expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toBeUndefined();
   });
 
+  it("keeps a pre-upgrade marker and its run when a targeted stop runs against another tracker", () => {
+    const { store, runs, hook, repository, trackerIdentity } = setup();
+    const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "352", goAhead, settled: [] });
+    store.write({
+      v: 1,
+      harness: "claude-code",
+      sessionId: "session-1",
+      scope: "epic",
+      id: "352",
+      repositoryRoot: repository,
+      startedAt: "2026-12-07T10:00:00Z",
+      consecutiveBlocks: 0,
+      lastFingerprint: null,
+    });
+
+    const elsewhere = temporary();
+    trackerIdentity.mockImplementation((launchDir) => (launchDir === elsewhere ? "github:acme/other" : tracker));
+    hook.handle("claude-code", payload(elsewhere, "flight-rules mission stop epic 352"));
+
+    expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toBeDefined();
+  });
+
   it("applies every transition in order so the marker reflects the final state", () => {
     const { store, hook, repository } = setup();
 
