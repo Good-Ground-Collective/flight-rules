@@ -20,7 +20,8 @@ const temporary = (): string => {
 
 const state = (): { xdg: string; home: string } => ({ xdg: temporary(), home: temporary() })
 
-const storeIn = ({ xdg, home }: { xdg: string; home: string }): MissionRunStore => new MissionRunStore({ env: { XDG_STATE_HOME: xdg, FLIGHT_RULES_HOME: home } })
+const storeIn = ({ xdg, home }: { xdg: string; home: string }, trackerIdentity: (repositoryRoot: string) => string | undefined = () => undefined): MissionRunStore =>
+  new MissionRunStore({ env: { XDG_STATE_HOME: xdg, FLIGHT_RULES_HOME: home }, trackerIdentity })
 
 const store = (): MissionRunStore => storeIn(state())
 
@@ -149,6 +150,44 @@ describe('MissionRunStore', () => {
 
       expect(runs.read(key)?.goAhead.baseBranch).toBe('release')
       expect(existsSync(file)).toBe(false)
+    })
+
+    it('is left alone when its checkout reads another tracker, and adopted when it reads the key tracker', () => {
+      const places = state()
+      const identities: Record<string, string | undefined> = { '/work/other': 'github:acme/gadgets', '/work/same': tracker }
+      const runs = storeIn(places, (root) => identities[root])
+      const foreign = writeLegacy(runs, '/work/other')
+
+      expect(runs.read(key)).toBeUndefined()
+      expect(runs.read(key, '/work/other')).toBeUndefined()
+      expect(existsSync(foreign)).toBe(true)
+      expect(readdirSync(runs.folder())).toEqual([foreign.split('/').pop()])
+
+      const own = writeLegacy(runs, '/work/same')
+      const adopted = runs.read(key)
+
+      expect(adopted).toMatchObject({ v: 2, trackerIdentity: tracker, scope: 'epic', id: '352' })
+      expect(existsSync(own)).toBe(false)
+      expect(existsSync(foreign)).toBe(true)
+    })
+
+    it('adopts the run of a checkout whose tracker cannot be resolved', () => {
+      const runs = storeIn(state(), () => undefined)
+      const file = writeLegacy(runs, '/work/deleted')
+
+      expect(runs.read(key)).toMatchObject({ v: 2, trackerIdentity: tracker })
+      expect(existsSync(file)).toBe(false)
+    })
+
+    it('fails for several checkouts of one tracker, not for one of another', () => {
+      const identities: Record<string, string> = { '/work/a': tracker, '/work/b': tracker, '/work/c': 'github:acme/gadgets' }
+      const runs = storeIn(state(), (root) => identities[root])
+      writeLegacy(runs, '/work/a')
+      writeLegacy(runs, '/work/b')
+      writeLegacy(runs, '/work/c')
+
+      expect(() => runs.read(key)).toThrow(MissionRunError)
+      expect(() => runs.read(key)).not.toThrow(/\/work\/c/)
     })
 
     it('fails naming every checkout when several hold the scope and no hint picks one', () => {

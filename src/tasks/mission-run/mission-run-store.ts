@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { FlightRulesHome } from '../../shared/flight-rules-home/flight-rules-home.js'
+import { LaunchTrackerIdentity } from '../../hooks/mission-marker/launch-tracker-identity.js'
 import { MissionRunError } from './mission-run-error.js'
 import { LegacyMissionRunSchema, MissionRunSchema, type LegacyMissionRun, type MissionRun, type MissionRunKey } from './mission-run.schema.js'
 
@@ -11,6 +12,9 @@ const MissionRunStorePropsSchema = z.object({
   env: z.record(z.string(), z.string().optional()).default(() => process.env),
   home: z.string().default(() => homedir()),
   flightRulesHome: z.instanceof(FlightRulesHome).optional(),
+  trackerIdentity: z
+    .custom<(repositoryRoot: string) => string | undefined>((value) => typeof value === 'function')
+    .default(() => (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot)),
 })
 export type MissionRunStoreProps = z.input<typeof MissionRunStorePropsSchema>
 
@@ -27,18 +31,25 @@ export type MissionRunStoreProps = z.input<typeof MissionRunStorePropsSchema>
  * `$XDG_STATE_HOME/flight-rules/missions/runs/`) for the scope and id. A single
  * match is rewritten under the new key and its old file removed; matches from
  * several checkouts fail with a `MissionRunError` naming them, since merging
- * them could lose a go-ahead.
+ * them could lose a go-ahead. Only a run whose checkout reads the same tracker
+ * as the key is a match, the checkout's tracker being resolved from its own
+ * config like a mission's launch directory; one whose checkout reads another
+ * tracker is left where it is. A checkout whose tracker cannot be resolved (it
+ * was deleted, or has no usable config) still matches, so the run of a deleted
+ * checkout stays recoverable.
  */
 export class MissionRunStore {
   private readonly env: Record<string, string | undefined>
   private readonly home: string
   private readonly flightRulesHome: FlightRulesHome
+  private readonly trackerIdentity: (repositoryRoot: string) => string | undefined
 
   constructor(props: MissionRunStoreProps = {}) {
     const parsed = MissionRunStorePropsSchema.parse(props)
     this.env = parsed.env
     this.home = parsed.home
     this.flightRulesHome = parsed.flightRulesHome ?? new FlightRulesHome({ env: props.env, home: props.home })
+    this.trackerIdentity = parsed.trackerIdentity
   }
 
   folder(): string {
@@ -112,8 +123,13 @@ export class MissionRunStore {
   private matching(files: string[], key: MissionRunKey): { file: string; run: LegacyMissionRun }[] {
     return files.flatMap((file) => {
       const run = this.readLegacyFile(file)
-      return run !== undefined && run.scope === key.scope && run.id === key.id ? [{ file, run }] : []
+      return run !== undefined && run.scope === key.scope && run.id === key.id && this.sameTracker(run.repositoryRoot, key) ? [{ file, run }] : []
     })
+  }
+
+  private sameTracker(repositoryRoot: string, key: MissionRunKey): boolean {
+    const identity = this.trackerIdentity(repositoryRoot)
+    return identity === undefined || identity === key.trackerIdentity
   }
 
   private filesIn(folder: string): string[] {

@@ -14,11 +14,7 @@ const shellToolNames = new Set(["bash", "shell", "local_shell", "exec_command"])
 
 const commandText = z.union([
   z.string(),
-  z
-    .array(z.string())
-    .transform((parts) =>
-      parts.length >= 3 && /^-\w*c$/.test(parts[1] ?? "") ? (parts[2] ?? "") : parts.join(" "),
-    ),
+  z.array(z.string()).transform((parts) => (parts.length >= 3 && /^-\w*c$/.test(parts[1] ?? "") ? (parts[2] ?? "") : parts.join(" "))),
 ]);
 
 const PostToolUsePayloadSchema = z.looseObject({
@@ -45,9 +41,7 @@ const exitCodeInText = /exit(?:ed with)? code:?\s*(-?\d+)/i;
 
 const MissionMarkerHookPropsSchema = z.object({
   store: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
-  repositoryRoots: z
-    .instanceof(GitRepositoryRootFinder)
-    .default(() => new GitRepositoryRootFinder()),
+  repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
@@ -106,16 +100,10 @@ export class MissionMarkerHook {
 
     const line = input.tool_input.command ?? input.tool_input.cmd;
     const commands = line === undefined ? [] : this.detector.detect(line);
-    for (const command of commands)
-      this.applyCommand(harness, input.session_id, input.cwd, command);
+    for (const command of commands) this.applyCommand(harness, input.session_id, input.cwd, command);
   }
 
-  private applyCommand(
-    harness: SubagentHarness,
-    sessionId: string,
-    cwd: string | undefined,
-    command: MissionCommand,
-  ): void {
+  private applyCommand(harness: SubagentHarness, sessionId: string, cwd: string | undefined, command: MissionCommand): void {
     const launchDir = cwd === undefined || !isAbsolute(cwd) ? undefined : cwd;
 
     if (command.kind === "stop") {
@@ -190,9 +178,7 @@ export class MissionMarkerHook {
     const code = body.exit_code ?? body.exitCode ?? body.returncode;
     if (code !== undefined && code !== 0) return true;
     if (body.is_error === true || body.isError === true || body.success === false) return true;
-    return (
-      body.error !== undefined && body.error !== null && body.error !== false && body.error !== ""
-    );
+    return body.error !== undefined && body.error !== null && body.error !== false && body.error !== "";
   }
 
   private failedText(text: string): boolean {

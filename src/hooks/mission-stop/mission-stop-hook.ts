@@ -1,9 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type {
-  MissionItem,
-  MissionStatus,
-} from "../../tasks/mission-status/mission-status.schema.js";
+import type { MissionItem, MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import { MissionNextItemSelector } from "../../tasks/mission-status/mission-next-items.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
@@ -22,11 +19,7 @@ const StopPayloadSchema = z.looseObject({
 
 export type StartSweepFunction = (scope: MissionScope, id: string, repositoryRoot: string) => void;
 
-export type MissionStatusFunction = (
-  scope: MissionScope,
-  id: string,
-  cwd: string,
-) => Promise<MissionStatus>;
+export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionStatus>;
 
 const MissionStopHookPropsSchema = z.object({
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
@@ -36,11 +29,7 @@ const MissionStopHookPropsSchema = z.object({
   status: z.custom<MissionStatusFunction>((value) => typeof value === "function"),
   startSweep: z
     .custom<StartSweepFunction>((value) => typeof value === "function")
-    .default(
-      () =>
-        (scope: MissionScope, id: string, repositoryRoot: string): void =>
-          new DetachedWorktreeSweepStarter().start(scope, id, repositoryRoot),
-    ),
+    .default(() => (scope: MissionScope, id: string, repositoryRoot: string): void => new DetachedWorktreeSweepStarter().start(scope, id, repositoryRoot)),
   trackerIdentity: z
     .custom<(launchDir: string) => string | undefined>((value) => typeof value === "function")
     .default(() => (launchDir: string) => new LaunchTrackerIdentity().resolve(launchDir)),
@@ -108,10 +97,7 @@ export class MissionStopHook {
     }
   }
 
-  private async decide(
-    harness: SubagentHarness,
-    payload: unknown,
-  ): Promise<MissionStopBlock | undefined> {
+  private async decide(harness: SubagentHarness, payload: unknown): Promise<MissionStopBlock | undefined> {
     const parsed = StopPayloadSchema.safeParse(payload);
     if (!parsed.success || parsed.data.agent_id !== undefined) return undefined;
 
@@ -151,17 +137,11 @@ export class MissionStopHook {
     const fingerprint = this.fingerprint(items);
     const blocks = fingerprint === marker.lastFingerprint ? marker.consecutiveBlocks : 0;
     if (blocks >= this.maxConsecutiveBlocks) {
-      this.markers.update(harness, sessionId, {
-        consecutiveBlocks: 0,
-        lastFingerprint: fingerprint,
-      });
+      this.markers.update(harness, sessionId, { consecutiveBlocks: 0, lastFingerprint: fingerprint });
       return undefined;
     }
 
-    this.markers.update(harness, sessionId, {
-      consecutiveBlocks: blocks + 1,
-      lastFingerprint: fingerprint,
-    });
+    this.markers.update(harness, sessionId, { consecutiveBlocks: blocks + 1, lastFingerprint: fingerprint });
     return { decision: "block", reason: this.reason(marker, items) };
   }
 
@@ -170,17 +150,10 @@ export class MissionStopHook {
     this.markers.update(harness, marker.sessionId, { consecutiveBlocks: 0, lastFingerprint: null });
   }
 
-  private async statusWithinDeadline(
-    marker: MissionMarker,
-    launchDir: string,
-  ): Promise<MissionStatus> {
+  private async statusWithinDeadline(marker: MissionMarker, launchDir: string): Promise<MissionStatus> {
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(
-        () =>
-          reject(new MissionStatusDeadlineError(`mission status exceeded ${this.deadlineMs} ms`)),
-        this.deadlineMs,
-      );
+      timer = setTimeout(() => reject(new MissionStatusDeadlineError(`mission status exceeded ${this.deadlineMs} ms`)), this.deadlineMs);
     });
     try {
       return await Promise.race([this.status(marker.scope, marker.id, launchDir), deadline]);
@@ -199,16 +172,11 @@ export class MissionStopHook {
   }
 
   private reason(marker: MissionMarker, items: MissionItem[]): string {
-    const listed = items
-      .slice(0, this.listedItemLimit)
-      .map((item) => `#${item.ticket.id} ${item.action}`);
+    const listed = items.slice(0, this.listedItemLimit).map((item) => `#${item.ticket.id} ${item.action}`);
     const more = items.length - listed.length;
     const header = `Mission ${marker.scope} ${marker.id} still has work an agent can move.`;
     const lines = listed.join("\n");
-    const tail =
-      more > 0
-        ? `\nand ${more} more; run \`flight-rules mission status ${marker.scope} ${marker.id}\` for the rest.`
-        : "";
+    const tail = more > 0 ? `\nand ${more} more; run \`flight-rules mission status ${marker.scope} ${marker.id}\` for the rest.` : "";
     return `${header} Run these before stopping:\n${lines}${tail}`;
   }
 }

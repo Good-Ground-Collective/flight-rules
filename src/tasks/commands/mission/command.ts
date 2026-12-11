@@ -119,6 +119,7 @@ export function createMissionCommand(
     const bare: string[] = [];
     for (const value of values.map((entry) => entry.trim())) {
       if (!BaseSpecSchema.safeParse(value).success) {
+        if (value.includes("=")) throw new MissionRunError(`invalid --base "${value}": use \`owner/repo=branch\` for a repository's own base, or a bare branch name`);
         bare.push(value);
         continue;
       }

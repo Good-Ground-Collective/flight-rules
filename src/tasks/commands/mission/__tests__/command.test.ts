@@ -66,7 +66,7 @@ const setup = () => {
   const state = temporary("flight-rules-mission-state-");
   const repository = temporary("flight-rules-mission-repo-");
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
-  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
+  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state }, trackerIdentity: () => tracker });
   const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
   const leases = new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
   const world = { cwd: repository, head: "a".repeat(40), tracker, env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
@@ -344,6 +344,16 @@ describe("createMissionCommand", () => {
 
     const onlyRepositories = await run(["start", "epic", "354", "--base", "acme/widgets=develop"]);
     expect(onlyRepositories["goAhead"]).toMatchObject({ baseBranch: null, bases: { "acme/widgets": "develop" } });
+  });
+
+  it("rejects a malformed owner/repo=branch --base instead of treating it as a bare branch", async () => {
+    const { run, runs, world } = setup();
+    for (const base of ["acme/widgets=", "acme=develop", "=develop"]) {
+      const attempt = run(["start", "epic", "352", "--base", base]);
+      await expect(attempt).rejects.toThrow(MissionRunError);
+      await expect(attempt).rejects.toThrow(/owner\/repo=branch/);
+    }
+    expect(runs.read({ trackerIdentity: world.tracker, scope: "epic", id: "352" })).toBeUndefined();
   });
 
   it("rejects two bare --base values and a --base on --resume", async () => {
