@@ -48,10 +48,19 @@ type OctokitTicketIssueData = {
   type?: { name: string } | null | undefined;
   updated_at: string;
 };
+type CreateIssueRequest = {
+  owner: string;
+  repo: string;
+  title: string;
+  body: string;
+  labels: string[];
+  assignee?: string;
+};
 
 const IssueRefSchema = z.object({ number: z.number() });
 const IssueRefListSchema = z.array(IssueRefSchema);
 const ParentNotFoundSchema = z.object({ status: z.literal(404) });
+const UnprocessableSchema = z.object({ status: z.literal(422) });
 const ProjectNotFoundSchema = z.object({
   errors: z.array(
     z.object({
@@ -318,15 +327,15 @@ export class GitHubTaskTracker implements TaskTracker {
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
     const body = this.bodyMetadata.splice(input.body, input.metadata ?? {});
-    const { data } = await this.octokit.rest.issues.create({
+    const request = {
       owner: this.owner,
       repo: this.repo,
       title: input.title,
       body,
       labels: ["ticket", ...input.labels],
-      ...(input.kind === "bug" ? { type: "Bug" } : {}),
       ...(input.assignee !== undefined ? { assignee: input.assignee } : {}),
-    });
+    };
+    const { data } = await this.createIssue(request, input.kind === "bug" ? "Bug" : undefined);
     if (input.epicId !== undefined) {
       try {
         await this.linkTicketToEpic(String(data.number), input.epicId);
@@ -867,6 +876,24 @@ export class GitHubTaskTracker implements TaskTracker {
       repo: this.repo,
       ...(options?.signal === undefined ? {} : { request: { signal: options.signal } }),
     });
+  }
+
+  /**
+   * Some repositories may reject an issue type they do not define, so a 422 on
+   * a typed create is retried once without the type; the body's metadata.kind
+   * still records the bug.
+   */
+  private async createIssue(
+    request: CreateIssueRequest,
+    type: string | undefined,
+  ) {
+    if (type === undefined) return this.octokit.rest.issues.create(request);
+    try {
+      return await this.octokit.rest.issues.create({ ...request, type });
+    } catch (error) {
+      if (!UnprocessableSchema.safeParse(error).success) throw error;
+      return this.octokit.rest.issues.create(request);
+    }
   }
 
   /**
