@@ -111,7 +111,10 @@ const partialTicketEdit = z.object({
   id: entityId,
   attachments: z.array(AttachmentSchema),
   body: z.string().optional(),
-  completedSteps: z.array(z.string()).optional(),
+  completedSteps: z
+    .array(z.enum(["body-updated", "repository-updated"]))
+    .optional()
+    .describe("Writes that landed before the failure."),
 });
 const ticketEditResult = z.union([TicketSchema, partialTicketEdit]);
 const partialTicketCreate = z.object({ id: entityId, title: z.string() });
@@ -497,7 +500,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
-  private partialTicketEditResult(data: Record<string, unknown>, error: unknown) {
+  private partialTicketEditResult(data: z.infer<typeof partialTicketEdit>, error: unknown) {
     return {
       status: "partial" as const,
       data,
