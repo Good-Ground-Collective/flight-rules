@@ -1,5 +1,7 @@
 import { z } from "zod";
-import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import type { MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
+import type { OpenPullRequest, PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
 import { CrossEpicEdgeFinder } from "../tasks/epic-boundary/epic-boundary.js";
 import { DependencyPlannerService } from "../tasks/dependency-planner/dependency-planner.js";
@@ -35,8 +37,14 @@ import type { OperationEffect } from "./operation.schema.js";
 const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === "function").optional(),
+  getPrHostFor: z
+    .custom<(repository: string) => PullRequestHost>((value) => typeof value === "function")
+    .optional()
+    .describe("A pull request host for one owner/repo, so each ticket's pull requests are read from the repository it belongs to."),
+  getCloneLocator: z.custom<() => CloneLocator>((value) => typeof value === "function").optional(),
+  getMergePolicySource: z.custom<(cwd: string, defaultBranch: string) => MergePolicySource>((value) => typeof value === "function").optional(),
   getConfig: z
-    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>(
+    .custom<() => Pick<Config, "repo" | "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>(
       (value) => typeof value === "function",
     )
     .optional(),
@@ -330,6 +338,9 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
       ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+      ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
+      ...(this.props.getCloneLocator === undefined ? {} : { getCloneLocator: this.props.getCloneLocator }),
+      ...(this.props.getMergePolicySource === undefined ? {} : { getMergePolicySource: this.props.getMergePolicySource }),
       ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
       cwd: this.props.cwd,
     }).read({ ...loaded, kind: input.scope, plan: { waves: plan.waves, crossEpicEdges, warnings }, run: run ?? null });
@@ -411,25 +422,71 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
     const { inReviewStatus } = this.props.getConfig?.() ?? {};
     const service = new ReviewPlanService();
     const ids = service.inReviewTicketIds(plan, inReviewStatus);
-    const host = this.props.getPrHost?.();
-    if (host === undefined)
-      throw new PullRequestHostUnavailableError(
-        "pull request host is unavailable for review planning",
-      );
-    const pullRequests = ids.length > 0 ? await host.listOpenPullRequestsForTickets(ids) : [];
-    const defaultBranch = await host.defaultBranch();
-    const result = service.build({ plan, tickets, pullRequests, defaultBranch, inReviewStatus });
+    const config = this.props.getConfig?.() ?? {};
+    const reads = await this.readOpenPullRequests(tickets, ids, config.repo);
+    const result = service.build({
+      plan,
+      tickets,
+      pullRequests: reads.pullRequests,
+      defaultBranch: reads.defaultBranch,
+      defaultBranchByTicket: reads.defaultBranchByTicket,
+      inReviewStatus,
+    });
     const edges = new CrossEpicEdgeFinder(tracker);
     const crossEpicEdges = await edges.find(input.epics);
     return {
       ...(input.epic === undefined ? {} : { epic: { id: input.epic.id, title: input.epic.title } }),
       ...(input.initiative === undefined ? {} : { initiative: input.initiative }),
-      defaultBranch,
+      defaultBranch: reads.defaultBranch,
       ...result,
       crossEpicEdges,
       warnings: edges.warnings(crossEpicEdges),
       cycles: plan.cycles,
     };
+  }
+
+  /**
+   * Lists the open pull requests of the in-review tickets from the repository each ticket belongs to, one read
+   * per repository, concurrently. A ticket with no repository belongs to the configured `repo`. The reported
+   * default branch is that of the first repository read, the configured one when it has in-review tickets.
+   */
+  private async readOpenPullRequests(
+    tickets: readonly Ticket[],
+    ids: string[],
+    configuredRepository: string | undefined,
+  ): Promise<{ pullRequests: OpenPullRequest[]; defaultBranch: string; defaultBranchByTicket: Record<string, string> }> {
+    const repositoryOf = new Map(tickets.map((ticket) => [ticket.id, ticket.repository]));
+    const groups = new Map<string | null, string[]>([[null, []]]);
+    for (const id of ids) {
+      const repository = repositoryOf.get(id) ?? null;
+      groups.set(repository, [...(groups.get(repository) ?? []), id]);
+    }
+    if (groups.get(null)?.length === 0 && groups.size > 1) groups.delete(null);
+
+    const reads = await Promise.all(
+      [...groups.entries()].map(async ([repository, groupIds]) => {
+        const host = this.hostFor(repository, configuredRepository);
+        const pullRequests = groupIds.length > 0 ? await host.listOpenPullRequestsForTickets(groupIds) : [];
+        return { groupIds, pullRequests, defaultBranch: await host.defaultBranch() };
+      }),
+    );
+
+    const first = reads[0];
+    if (first === undefined) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
+    return {
+      pullRequests: reads.flatMap((read) => read.pullRequests),
+      defaultBranch: first.defaultBranch,
+      defaultBranchByTicket: Object.fromEntries(reads.flatMap((read) => read.groupIds.map((id) => [id, read.defaultBranch]))),
+    };
+  }
+
+  private hostFor(repository: string | null, configuredRepository: string | undefined): PullRequestHost {
+    const { getPrHost, getPrHostFor } = this.props;
+    if (repository !== null && getPrHostFor !== undefined) return getPrHostFor(repository);
+    const launchRepository = repository === null || repository.toLowerCase() === configuredRepository?.toLowerCase();
+    const host = launchRepository ? getPrHost?.() : undefined;
+    if (host === undefined) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
+    return host;
   }
 
   private plannerTickets(tickets: readonly Ticket[]) {

@@ -276,6 +276,8 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
       ...new DefaultTrackerEntityOperations({
         getTracker: () => core.tracker(),
         getPrHost: () => core.prHost(),
+        getPrHostFor: (repository: string) => core.prHost(undefined, repository),
+        getCloneLocator: () => core.cloneLocator(),
         getConfig: () => core.config(),
         cwd,
       }).operations(),

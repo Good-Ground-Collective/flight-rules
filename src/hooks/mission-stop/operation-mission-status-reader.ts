@@ -16,6 +16,8 @@ export class OperationMissionStatusReader {
     const operations = new DefaultTrackerReadOperations({
       getTracker: () => flightRules.tracker(),
       getPrHost: () => flightRules.prHost(),
+      getPrHostFor: (repository: string) => flightRules.prHost(undefined, repository),
+      getCloneLocator: () => flightRules.cloneLocator(),
       getConfig: () => flightRules.config(),
       cwd,
     });

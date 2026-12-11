@@ -307,6 +307,8 @@ export class DefaultFlightRules implements FlightRules {
     return new DefaultTrackerEntityOperations({
       getTracker: () => this.tracker(),
       getPrHost: () => this.prHost(),
+      getPrHostFor: (repository: string) => this.prHost(undefined, repository),
+      getCloneLocator: () => this.cloneLocator(),
       getConfig: () => this.config(),
       getTrackerIdentity: () => this.trackerIdentity(),
       cwd: this.cwd,

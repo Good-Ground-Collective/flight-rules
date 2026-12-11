@@ -1,20 +1,37 @@
 import { z } from 'zod'
-import { MergePolicyEvaluator } from '../../pr/merge-policy/merge-policy-evaluator.js'
-import type { MergeDecision, MergePolicy } from '../../pr/merge-policy/merge-policy.schema.js'
-import { RepositoryMergePolicySource } from '../../pr/merge-policy/repository-merge-policy-source.js'
+import type { CloneLocator } from '../../git/clone-locator/clone-locator.js'
+import { RepositoryMergePolicySource, type MergePolicySource } from '../../pr/merge-policy/repository-merge-policy-source.js'
 import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-host.js'
-import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request-signals.schema.js'
 import type { TaskTracker } from '../task-tracker/task-tracker.js'
 import type { MissionRun } from '../mission-run/mission-run.schema.js'
 import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
 import { MissionClassifier, type MissionClassifierInput, type MissionTicket, type PullRequestSignalsState } from './mission-classifier.js'
-import type { MissionStatus } from './mission-status.schema.js'
+import { MissionRepositoryResolver, type MissionScopeTicket, type ResolvedMission, type ResolvedRepository } from './mission-repository-resolver.js'
+import type { MissionRepository, MissionStatus } from './mission-status.schema.js'
+import { RepositoryPullRequestReader, type RepositoryReadRequest, type RepositoryReadout } from './repository-pull-request-reader.js'
 
 const PropsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === 'function'),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === 'function').optional(),
+  getPrHostFor: z
+    .custom<(repository: string) => PullRequestHost>((value) => typeof value === 'function')
+    .optional()
+    .describe('A pull request host for one `owner/repo`; without it only the configured `repo` and tickets with no repository are read, through `getPrHost`.'),
+  getCloneLocator: z.custom<() => CloneLocator>((value) => typeof value === 'function').optional(),
+  getMergePolicySource: z
+    .custom<(cwd: string, defaultBranch: string) => MergePolicySource>((value) => typeof value === 'function')
+    .default(() => (cwd: string, defaultBranch: string) => new RepositoryMergePolicySource({ cwd, defaultBranch })),
   getConfig: z
-    .custom<() => { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined; verificationStatus?: string | undefined; doneStatus?: string | undefined; maxTicketsInFlight?: number | undefined }>((value) => typeof value === 'function')
+    .custom<
+      () => {
+        repo?: string | undefined
+        inProgressStatus?: string | undefined
+        inReviewStatus?: string | undefined
+        verificationStatus?: string | undefined
+        doneStatus?: string | undefined
+        maxTicketsInFlight?: number | undefined
+      }
+    >((value) => typeof value === 'function')
     .optional(),
   cwd: z.string().min(1),
 })
@@ -27,17 +44,10 @@ export interface MissionScope {
   id: string
   title: string
   epicOrder: string[]
-  tickets: MissionTicket[]
+  tickets: MissionScopeTicket[]
   plan: MissionClassifierInput['plan']
   /** The stored run for this scope in this checkout, if one was started. */
   run?: MissionRun | null
-}
-
-interface PullRequestReadout {
-  prs: PullRequestSignals[]
-  decisions: Record<number, MergeDecision>
-  prSignals: PullRequestSignalsState
-  warnings: string[]
 }
 
 export interface MissionStatusReader {
@@ -45,9 +55,10 @@ export interface MissionStatusReader {
 }
 
 /**
- * Gathers what the classifier cannot fetch itself: the status of blockers outside the mission, pull request
- * signals, and the merge policy read from the default branch. Missing pull request data never stops a status;
- * it degrades to a warning and the affected tickets wait.
+ * Gathers what the classifier cannot fetch itself: the status of blockers outside the mission and, for each
+ * repository the open tickets belong to, its pull request signals and the merge policy read from its own clone's
+ * default branch. Repositories are read concurrently. Missing pull request data never stops a status; it
+ * degrades to a warning naming the repository and only that repository's tickets wait.
  */
 export class TrackerMissionStatusReader implements MissionStatusReader {
   private readonly props: z.output<typeof PropsSchema>
@@ -59,21 +70,31 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
   async read(scope: MissionScope): Promise<MissionStatus> {
     const config = this.props.getConfig?.() ?? {}
     const statuses = new TicketStatusClassifier(config)
-    const openIds = scope.tickets.filter((ticket) => statuses.classify(ticket.status) !== 'done').map((ticket) => ticket.id)
+    const isOpen = (ticket: MissionScopeTicket): boolean => statuses.classify(ticket.status) !== 'done'
 
     const externalBlockerStatus = await this.externalBlockerStatus(scope, statuses)
-    const readout = await this.readPullRequests(openIds)
+    const resolved = await new MissionRepositoryResolver({
+      ...(config.repo === undefined ? {} : { repository: config.repo }),
+      cwd: this.props.cwd,
+      ...(this.props.getCloneLocator === undefined ? {} : { getCloneLocator: this.props.getCloneLocator }),
+    }).resolve(scope.tickets, isOpen)
+    const readouts = await this.readRepositories(config.repo, resolved.tickets.filter(isOpen), resolved)
 
     const classifier = new MissionClassifier(config)
     return classifier.classify({
       scope: { kind: scope.kind, id: scope.id, title: scope.title },
       epicOrder: scope.epicOrder,
-      plan: { ...scope.plan, warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...readout.warnings] },
-      tickets: scope.tickets,
+      plan: {
+        ...scope.plan,
+        warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...resolved.warnings, ...readouts.flatMap((readout) => readout.warnings)],
+      },
+      tickets: resolved.tickets,
       externalBlockerStatus: externalBlockerStatus.statuses,
-      prs: readout.prs,
-      decisions: readout.decisions,
-      prSignals: readout.prSignals,
+      prs: readouts.flatMap((readout) => readout.prs),
+      decisions: Object.assign({}, ...readouts.map((readout) => readout.decisions)),
+      prSignalsByRepository: this.signalsByRepository(readouts),
+      prSignals: readouts.find((readout) => readout.summary === null)?.state ?? 'available',
+      repositories: this.summaries(resolved.repositories, readouts),
       run: scope.run ?? null,
       maxTicketsInFlight: config.maxTicketsInFlight,
     })
@@ -103,46 +124,46 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
     return { statuses: result, warnings }
   }
 
-  private async readPullRequests(openIds: string[]): Promise<PullRequestReadout> {
-    const unavailable = (reason: string, prSignals: PullRequestSignalsState): PullRequestReadout => ({
-      prs: [],
-      decisions: {},
-      prSignals,
-      warnings: [`PR signals were unavailable: ${reason}`],
+  private async readRepositories(
+    configuredRepository: string | undefined,
+    openTickets: MissionTicket[],
+    resolved: ResolvedMission,
+  ): Promise<RepositoryReadout[]> {
+    const reader = new RepositoryPullRequestReader({
+      ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+      ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
+      getMergePolicySource: this.props.getMergePolicySource,
+      ...(configuredRepository === undefined ? {} : { repository: configuredRepository }),
     })
+    const unresolvedIds = openTickets.filter((ticket) => ticket.resolvedRepository === null && ticket.repositoryProblem === null).map((ticket) => ticket.id)
+    const requests: RepositoryReadRequest[] = resolved.repositories
+      .filter(({ location }) => location.status === 'found')
+      .map(({ repository, location }) => ({
+        repository,
+        clonePath: location.paths[0] ?? this.props.cwd,
+        ticketIds: openTickets.filter((ticket) => ticket.resolvedRepository === repository).map((ticket) => ticket.id),
+      }))
+    if (unresolvedIds.length > 0) requests.push({ repository: null, clonePath: this.props.cwd, ticketIds: unresolvedIds })
 
-    let host: PullRequestHost
-    try {
-      if (this.props.getPrHost === undefined) return unavailable('no pull request host is configured', 'unconfigured')
-      host = this.props.getPrHost()
-    } catch (error) {
-      return unavailable(this.describe(error), 'unconfigured')
-    }
-    if (openIds.length === 0) return { prs: [], decisions: {}, prSignals: 'available', warnings: [] }
-
-    try {
-      const defaultBranch = await host.defaultBranch()
-      const loaded = await new RepositoryMergePolicySource({ cwd: this.props.cwd, defaultBranch }).read()
-      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer })
-
-      return {
-        prs,
-        decisions: this.decide(loaded.policy, prs),
-        prSignals: 'available',
-        warnings: loaded.warning === null ? [] : [loaded.warning],
-      }
-    } catch (error) {
-      return unavailable(this.describe(error), 'failed')
-    }
+    return Promise.all(requests.map((request) => reader.read(request)))
   }
 
-  private decide(policy: MergePolicy, prs: PullRequestSignals[]): Record<number, MergeDecision> {
-    const evaluator = new MergePolicyEvaluator()
-    const decisions: Record<number, MergeDecision> = {}
-    for (const pr of prs) {
-      if (pr.state === 'open') decisions[pr.number] = evaluator.evaluate(policy, pr)
+  private signalsByRepository(readouts: RepositoryReadout[]): Record<string, PullRequestSignalsState> {
+    const states: Record<string, PullRequestSignalsState> = {}
+    for (const readout of readouts) {
+      if (readout.summary !== null) states[readout.summary.repository] = readout.state
     }
-    return decisions
+    return states
+  }
+
+  private summaries(repositories: ResolvedRepository[], readouts: RepositoryReadout[]): MissionRepository[] {
+    const read = new Map(readouts.flatMap((readout) => (readout.summary === null ? [] : [[readout.summary.repository, readout.summary] as const])))
+    return repositories.map(({ repository, location }) => {
+      const summary = read.get(repository)
+      if (summary !== undefined) return summary
+      const warning = location.status === 'missing' ? `no local clone of ${repository} was found` : `${repository} has no single local clone: ${location.paths.join(', ')}`
+      return { repository, clonePath: null, signals: 'unread' as const, policyMode: null, warning }
+    })
   }
 
   private describe(error: unknown): string {

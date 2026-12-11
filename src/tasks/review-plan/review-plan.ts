@@ -33,6 +33,8 @@ export interface ReviewPlanInput {
   tickets: Ticket[]
   pullRequests: OpenPullRequest[]
   defaultBranch: string
+  /** The default branch of the repository each ticket's pull request lives in; a ticket not listed uses `defaultBranch`. */
+  defaultBranchByTicket?: Record<string, string>
   inReviewStatus?: string | undefined
 }
 
@@ -52,19 +54,20 @@ export interface ReviewPlan {
  * maxSimplePrCount PRs. Every rule that fires is named in `reasons`.
  */
 export class ReviewRouteClassifier {
-  classify(blocked: readonly BlockedTicket[], defaultBranch: string): ReviewRouteDecision {
+  classify(blocked: readonly BlockedTicket[], defaultBranch: string, defaultBranchByTicket: Record<string, string> = {}): ReviewRouteDecision {
     const reasons: string[] = []
     const pullRequests = blocked.flatMap((entry) => (entry.pr === null ? [] : [entry.pr]))
+    const stackedPullRequests = blocked.flatMap((entry) => (entry.pr === null || entry.pr.baseRefName === (defaultBranchByTicket[entry.ticketId] ?? defaultBranch) ? [] : [entry.pr]))
 
     const waveCount = new Set(blocked.map((entry) => entry.wave)).size
     if (waveCount > 1) {
       reasons.push(`spans more than one wave (${waveCount} waves)`)
     }
 
-    const stacked = pullRequests.filter((pr) => pr.baseRefName !== defaultBranch)
-    if (stacked.length > 0) {
-      const bases = [...new Set(stacked.map((pr) => pr.baseRefName))].join(', ')
-      reasons.push(`stacked base: a PR targets ${bases} instead of ${defaultBranch}`)
+    if (stackedPullRequests.length > 0) {
+      const bases = [...new Set(stackedPullRequests.map((pr) => pr.baseRefName))].join(', ')
+      const defaults = [...new Set(blocked.map((entry) => defaultBranchByTicket[entry.ticketId] ?? defaultBranch))].join(', ')
+      reasons.push(`stacked base: a PR targets ${bases} instead of ${defaults}`)
     }
 
     if (pullRequests.length > maxSimplePrCount) {
@@ -128,7 +131,7 @@ export class ReviewPlanService {
       }
     }
 
-    const decision = this.classifier.classify(blocked, input.defaultBranch)
+    const decision = this.classifier.classify(blocked, input.defaultBranch, input.defaultBranchByTicket)
 
     return {
       route: decision.route,

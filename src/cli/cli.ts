@@ -103,6 +103,7 @@ export function buildProgram(
     getConfigPath,
   });
   let cloneLocator: CloneLocator | undefined;
+  const locateClones = (): CloneLocator => (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator());
   const operationRegistry = new MapOperationRegistry({
     operations: [
       docOperation,
@@ -121,13 +122,14 @@ export function buildProgram(
       ...new DefaultTrackerEntityOperations({
         getTracker: tracker,
         getPrHost: prHost,
+        getPrHostFor: (repository: string) => getPrHost(overrideTracker, repository),
+        getCloneLocator: locateClones,
         getConfig: config,
         getTrackerIdentity: trackerIdentity,
         cwd: launchCwd,
       }).operations(),
       ...new DefaultRepositoryOperations({
-        getCloneLocator: () =>
-          (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator()),
+        getCloneLocator: locateClones,
       }).operations(),
       ...new DefaultPrOperations({
         cwd: launchCwd,

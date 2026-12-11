@@ -3,6 +3,7 @@ import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request
 import { TicketStatusClassifier, type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js'
 import type { DependencyPlan } from '../dependency-planner/dependency-planner.js'
 import type { MissionRun } from '../mission-run/mission-run.schema.js'
+import { MergeDecisionKey } from './merge-decision-key.js'
 import { MissionNextItemSelector } from './mission-next-items.js'
 import {
   MissionStatusSchema,
@@ -19,7 +20,9 @@ import {
   missionWaveLimit,
   type MissionAction,
   type MissionItem,
+  type MissionRepository,
   type MissionStatus,
+  missionRepositoryLimit,
 } from './mission-status.schema.js'
 
 type MissionBucket = (typeof missionBuckets)[number]
@@ -36,7 +39,18 @@ export interface MissionTicket {
   repository: string | null
   /** Ids this ticket is blocked by, in or out of the scope. */
   blockedBy: string[]
+  /** Where the ticket's work lives once resolved: its own repository, else config `repo` when the mission is not mixed. Null when unresolved. */
+  resolvedRepository: string | null
+  /** Why the ticket's repository cannot be read, when it cannot. */
+  repositoryProblem: MissionRepositoryProblem | null
+  /** Local clones found for the resolved repository. */
+  clonePaths: string[]
 }
+
+export type MissionRepositoryProblem = 'unset' | 'no-clone' | 'ambiguous-clone'
+
+/** Signals of a pull request tagged with the repository it was read from; null for a mission with no repository. */
+export type MissionPullRequest = PullRequestSignals & { repository: string | null }
 
 /** Whether pull request signals were read for this mission. */
 export type PullRequestSignalsState = 'available' | 'unconfigured' | 'failed'
@@ -49,14 +63,18 @@ export interface MissionClassifierInput {
   tickets: MissionTicket[]
   /** Status of every blocker outside the scope; a blocker missing here counts as open. */
   externalBlockerStatus: Record<string, 'done' | 'open'>
-  prs: PullRequestSignals[]
-  /** Merge decision per pull request number. */
-  decisions: Record<number, MergeDecision>
+  prs: MissionPullRequest[]
+  /** Merge decision per repository and pull request number, keyed by `MergeDecisionKey`. */
+  decisions: Record<string, MergeDecision>
   /**
    * `failed` when the host was configured but its read failed, so no ticket is judged by a missing PR;
    * `unconfigured` when there is no host, so open tickets wait but `todo` ones may still start. Defaults to `available`.
+   * Per repository here; `prSignals` covers tickets that resolved to no repository.
    */
+  prSignalsByRepository?: Record<string, PullRequestSignalsState>
   prSignals?: PullRequestSignalsState
+  /** Where each repository's signals and policy were read from. */
+  repositories?: MissionRepository[]
   /** The stored go-ahead and settled items of this mission in this checkout, when one was started. */
   run?: MissionRun | null
   /** Most tickets in flight at once, building and in review together; defaults to 3. */
@@ -112,11 +130,13 @@ export class MissionClassifier {
     const items: MissionItem[] = input.tickets.map((ticket) => {
       const status = statusOf.get(ticket.id) ?? 'todo'
       const wave = status === 'done' ? 0 : Math.min(waveOf.get(ticket.id) ?? cycleWave, missionWaveLimit)
-      const pr = this.pickPullRequest(ticket.id, input.prs, warnings)
+      const pr = this.pickPullRequest(ticket, input.prs, warnings)
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input, inScope, isOpen, epicInFlight })
       return {
         ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
+        repository: ticket.resolvedRepository,
+        clonePath: ticket.repositoryProblem === null && ticket.clonePaths.length === 1 ? (ticket.clonePaths[0] ?? null) : null,
         action,
         pr:
           pr === null
@@ -179,6 +199,7 @@ export class MissionClassifier {
       ...grouped,
       cycles: limitedCycles,
       crossEpicEdges: edges,
+      repositories: this.limitRepositories(input.repositories ?? [], warnings),
       warnings: this.limitWarnings([...warnings, ...input.plan.warnings]),
       run,
     })
@@ -242,7 +263,7 @@ export class MissionClassifier {
     ticket: MissionTicket
     status: MissionItem['ticket']['status']
     wave: number
-    pr: PullRequestSignals | null
+    pr: MissionPullRequest | null
     input: MissionClassifierInput
     inScope: Set<string>
     isOpen: (id: string) => boolean
@@ -251,8 +272,11 @@ export class MissionClassifier {
     const { ticket, status, wave, pr, input } = context
     if (status === 'done') return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
 
-    const signalsMissing = (input.prSignals ?? 'available') !== 'available'
-    if (status === 'todo' && pr === null && input.prSignals === 'failed') {
+    if (ticket.repositoryProblem !== null) return { action: 'human', reasons: [this.repositoryReason(ticket)] }
+
+    const signals = this.signalsState(ticket, input)
+    const signalsMissing = signals !== 'available'
+    if (status === 'todo' && pr === null && signals === 'failed') {
       return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: 'pull request signals could not be read, so an existing pull request cannot be ruled out' }] }
     }
     if (status === 'todo' && pr === null) {
@@ -276,7 +300,7 @@ export class MissionClassifier {
     }
     if (pr.state === 'merged') return { action: 'close', reasons: [{ code: 'merged-pending-close', detail: `pull request #${pr.number} is merged; ticket is still open` }] }
 
-    const decision = input.decisions[pr.number]
+    const decision = input.decisions[MergeDecisionKey.of(ticket.resolvedRepository, pr.number)]
     if (decision === undefined) return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: `no merge decision supplied for #${pr.number}` }] }
     if (decision.status === 'ready') return { action: 'merge', reasons: [{ code: 'policy-ready', detail: `#${pr.number} is ready to merge at ${decision.headSha}` }] }
 
@@ -293,9 +317,24 @@ export class MissionClassifier {
     return fixable ? 'remediate' : 'wait'
   }
 
-  /** An open pull request beats a merged one, then the highest number wins; closed ones never count. */
-  private pickPullRequest(ticketId: string, prs: PullRequestSignals[], warnings: string[]): PullRequestSignals | null {
-    const matches = prs.filter((pr) => pr.ticket === ticketId && pr.state !== 'closed')
+  private signalsState(ticket: MissionTicket, input: MissionClassifierInput): PullRequestSignalsState {
+    if (ticket.resolvedRepository === null) return input.prSignals ?? 'available'
+    return input.prSignalsByRepository?.[ticket.resolvedRepository] ?? 'available'
+  }
+
+  private repositoryReason(ticket: MissionTicket): MissionReason {
+    const repository = ticket.resolvedRepository ?? ticket.repository ?? 'unknown'
+    if (ticket.repositoryProblem === 'unset') {
+      return { code: 'repository-unset', detail: 'ticket names no repository, and other tickets in the mission name different repositories' }
+    }
+    if (ticket.repositoryProblem === 'no-clone') return { code: 'repository-no-clone', detail: `no local clone of ${repository} was found` }
+    return { code: 'repository-ambiguous-clone', detail: `${repository} has no single local clone: ${ticket.clonePaths.join(', ')}` }
+  }
+
+  /** An open pull request beats a merged one, then the highest number wins; closed ones never count. Only a pull request from the ticket's own repository matches. */
+  private pickPullRequest(ticket: MissionTicket, prs: MissionPullRequest[], warnings: string[]): MissionPullRequest | null {
+    const ticketId = ticket.id
+    const matches = prs.filter((pr) => pr.ticket === ticketId && pr.repository === ticket.resolvedRepository && pr.state !== 'closed')
     const best = [...matches].sort((a, b) => Number(b.state === 'open') - Number(a.state === 'open') || b.number - a.number)[0]
     if (best === undefined) return null
     if (matches.length > 1) warnings.push(`ticket ${ticketId} matches ${matches.length} pull requests; using #${best.number}`)
@@ -377,6 +416,11 @@ export class MissionClassifier {
   private fit(text: string, max: number, fallback: string): string {
     const trimmed = text.trim() === '' ? fallback : text
     return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}…`
+  }
+
+  private limitRepositories(repositories: MissionRepository[], warnings: string[]): MissionRepository[] {
+    if (repositories.length > missionRepositoryLimit) warnings.push(`${repositories.length} repositories found; only the first ${missionRepositoryLimit} are listed`)
+    return repositories.slice(0, missionRepositoryLimit).map((entry) => ({ ...entry, warning: entry.warning === null ? null : this.fit(entry.warning, missionWarningLength, entry.repository) }))
   }
 
   private limitWarnings(warnings: string[]): string[] {

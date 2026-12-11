@@ -42,6 +42,8 @@ import {
   type OperationRegistry,
 } from "./operation-registry.js";
 import { DefaultTrackerReadOperations } from "./tracker-read-operations.js";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import type { MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
 import { DefaultTicketLifecycleOperations } from "./ticket-lifecycle-operations.js";
@@ -129,8 +131,11 @@ const partialTddCreate = z.object({ id: entityId, epicId: entityId, body: z.stri
 const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === "function").optional(),
+  getPrHostFor: z.custom<(repository: string) => PullRequestHost>((value) => typeof value === "function").optional(),
+  getCloneLocator: z.custom<() => CloneLocator>((value) => typeof value === "function").optional(),
+  getMergePolicySource: z.custom<(cwd: string, defaultBranch: string) => MergePolicySource>((value) => typeof value === "function").optional(),
   getConfig: z
-    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>(
+    .custom<() => Pick<Config, "repo" | "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>(
       (value) => typeof value === "function",
     )
     .optional(),
@@ -160,6 +165,9 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       ...new DefaultTrackerReadOperations({
         getTracker: this.props.getTracker,
         ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+        ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
+        ...(this.props.getCloneLocator === undefined ? {} : { getCloneLocator: this.props.getCloneLocator }),
+        ...(this.props.getMergePolicySource === undefined ? {} : { getMergePolicySource: this.props.getMergePolicySource }),
         ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
         ...(this.props.getTrackerIdentity === undefined ? {} : { getTrackerIdentity: this.props.getTrackerIdentity }),
         cwd: this.props.cwd,
