@@ -52486,7 +52486,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.44.0";
+var appVersion = false ? devAppVersion : "3.45.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -79651,6 +79651,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   const program2 = new Command("flight-rules");
   program2.version(appVersion);
   program2.exitOverride();
+  program2.enablePositionalOptions();
   program2.option("--tracker <tracker>", "override the configured tracker for this run");
   program2.option("--repository <owner/repo>", "select the pull request host repository for this run");
   let overrideTracker;
