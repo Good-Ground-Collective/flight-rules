@@ -66,7 +66,9 @@ answer, reusing answers that already authorize the work. A timeout is not an ans
   unset ticket is a `human` item (`repository-unset`), never a guess. A mission whose
   tickets name no repository has one repository, config `repo`, and runs as it always did.
 - **Mission and ticket commands run from the launch directory**, wherever it is: `mission start`,
-  `mission status`, `mission settle` and `mission stop` need no repository. Every
+  `mission status`, `mission settle` and `mission stop` need no repository. When the launch
+  directory's config resolves no tracker and the mission has one repository, they run from
+  that repository's clone instead. Every
   repository-specific command (the preflight `check`, the clean check, `worktree prune`,
   `worktree add`, `worktree list`, `worktree remove`, `worktree sweep`) runs from the
   **clone root of the ticket's repository**, even when the session started elsewhere. Find
@@ -93,11 +95,14 @@ answer, reusing answers that already authorize the work. A timeout is not an ans
   Every `flight-rules pr` command carries it, and the examples below show it.
 - **Tracker configuration resolves the same from every clone.** `ticket ...`, `config
   show`, `config set` and `mission ...` commands run from the launch directory, and the
-  tracker repository for a ticket URL or `--closes` comes from its config, never a clone's.
+  tracker repository for a ticket URL or `--closes` comes from that directory's config.
   `worktree add --mission`, `pr create --ticket-id` and `pr merge --ticket-id` run in a
-  clone and also read the tracker. In a multi-repository mission the tracker
-  configuration must resolve identically from every clone, normally by living at user
-  scope. Step 2 compares them.
+  clone and read the tracker there, so every clone must resolve the same tracker as the
+  directory tracker commands run from. Step 2 compares them. In a single-repository mission
+  whose launch directory resolves no tracker, that directory is the clone and no user-scope
+  config is needed. User-scope or aligned config is needed only when clones resolve
+  differently in a multi-repository mission, or when a clone differs from a launch
+  directory that resolves a tracker.
 - **Every involved repository's main checkout is clean.** Checked once per repository, in
   step 2, before any mutation. From then on this skill never checks out a branch, merges or
   fast-forwards in any main checkout; a base branch only changes through `git fetch`. All
@@ -193,8 +198,9 @@ flight-rules check --workflow orchestrate
 Confirm its main checkout is clean (`git status --porcelain` is empty; read-only `git` is
 fine).
 
-Compare its tracker configuration with the launch directory's. Run this in the clone and
-in the launch directory:
+Compare its tracker configuration with the directory tracker commands run from. Run this
+in the clone and in that directory (the launch directory, or the clone itself when the
+launch directory resolves no tracker in a single-repository mission):
 
 ```bash
 flight-rules config show
@@ -202,7 +208,8 @@ flight-rules config show
 
 Compare `tracker`, the tracker `repo` (GitHub), `jiraHost` and the status names. Any
 difference is a `human` question before the go-ahead: move the tracker config to user
-scope, or align it.
+scope, or align it. A single-repository mission whose launch directory resolves no tracker
+compares the clone with itself, so it never raises this question.
 
 The CLI moves tickets itself: `worktree add` moves a
 ticket to `inProgressStatus`, `pr create` to `inReviewStatus`, and a merge to

@@ -159,3 +159,19 @@ describe('resolve handles program-level options', () => {
     expect(resolve('flight-rules pr --repository x merge 1')).not.toBe('ok')
   })
 })
+
+describe('driver skills and orchestration docs keep tracker commands out of the clone rule', () => {
+  const files = [
+    ...['orchestrate', 'execute-wave', 'execute-work'].map((name) =>
+      join(skillsDir, name, 'SKILL.md'),
+    ),
+    join(docsDir, 'native-orchestration.md'),
+    join(docsDir, 'workflow-preflight.md'),
+  ]
+
+  it.each(files)('%s does not run tracker commands in the clone', (file) => {
+    const text = readFileSync(file, 'utf8').replace(/\s+/g, ' ')
+    expect(text).not.toContain('preflight, tracker, Git and PR commands')
+    expect(text).not.toContain('subsequent tracker, Git and PR commands')
+  })
+})
