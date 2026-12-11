@@ -209,6 +209,67 @@ describe("--repository", () => {
   });
 });
 
+describe("root options and ticket --repository", () => {
+  const setup = async () => {
+    const dir = join(tmpdir(), `fr-cli-positional-${Date.now()}-${Math.random()}`);
+    const configPath = writeConfig(dir, `---\ntracker: github\nrepo: acme/proj\n---\n`);
+    vi.stubEnv("GITHUB_TOKEN", "gh-token");
+    vi.stubEnv("FLIGHT_RULES_CONFIG", configPath);
+    const { createFlightRules } = await import("../../flight-rules/flight-rules.js");
+    const core = createFlightRules();
+    const ticket = { id: "7", title: "T", body: "B", labels: [], state: "open", attachments: [] };
+    const stub = {
+      getTicketFormatSignals: vi.fn().mockResolvedValue({ issueType: "Task", metadata: {} }),
+      createTicket: vi.fn().mockResolvedValue(ticket),
+      getTicket: vi.fn().mockResolvedValue(ticket),
+      updateTicketDescription: vi.fn().mockResolvedValue(ticket),
+      updateTicketMetadata: vi.fn().mockResolvedValue(undefined),
+    };
+    const tracker = vi.spyOn(core, "tracker").mockReturnValue(stub as never);
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const { run } = await import("../cli.js");
+    return { core, stub, tracker, run };
+  };
+
+  it("passes ticket create --repository to the tracker", async () => {
+    const { core, stub, run } = await setup();
+
+    await run(
+      ["ticket", "create", "--title", "T", "--body", layeredBody("note"), "--repository", "owner/repo"],
+      core,
+    );
+
+    expect(stub.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ repository: "owner/repo" }),
+    );
+  });
+
+  it("passes ticket edit --repository to the tracker", async () => {
+    const { core, stub, run } = await setup();
+
+    await run(["ticket", "edit", "7", "--body", layeredBody("note"), "--repository", "owner/repo"], core);
+
+    expect(stub.updateTicketMetadata).toHaveBeenCalledWith("7", { repository: "owner/repo" });
+  });
+
+  it("still reads a root --repository before the subcommand as the PR host override", async () => {
+    const { core, run } = await setup();
+    const prHost = vi.spyOn(core, "prHost");
+
+    await run(["--repository", "a/b", "pr", "threads", "1"], core).catch(() => undefined);
+
+    expect(prHost).toHaveBeenCalledWith(undefined, "a/b");
+  });
+
+  it("still reads a root --tracker before the subcommand", async () => {
+    const { core, tracker, run } = await setup();
+
+    await run(["--tracker", "jira", "ticket", "get", "7"], core).catch(() => undefined);
+
+    expect(tracker).toHaveBeenCalledWith("jira");
+  });
+});
+
 describe("injected core", () => {
   it("does not call any accessor when showing help", async () => {
     const core: FlightRules = {

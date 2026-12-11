@@ -36,4 +36,14 @@ describe("break-down-work repository handling", () => {
     expect(text).toContain("--epic-id <epicId> --repository <owner/repo>");
     expect(text).toContain("ticket edit <ticketId> --body-file ticket.md --repository <owner/repo>");
   });
+
+  it("carries epic sketch repositories into the created epic", () => {
+    expect(text).toContain("Carry each Epic Sketch line's `(repo: owner/repo)` into the created epic's `### Ticket Sketch` lines");
+  });
+
+  it("researches each brief in its own repository clone and stops when none exists", () => {
+    expect(text).toContain("pass the clone path in the brief");
+    expect(text).toContain("stop and report it rather than researching the current checkout");
+    expect(text).toContain("Research ran against each brief's repository clone");
+  });
 });
