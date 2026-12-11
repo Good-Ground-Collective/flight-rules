@@ -171,8 +171,8 @@ and the user needs to know which one they have:
 ### 5. Confirm before spending
 
 Show the user the wave: each ticket id, its title, and the count. List what you
-dropped and why. Then ask for a go-ahead. Write it per "Write a question people can scan" in
-`flight-rules doc human-interaction`.
+dropped and why. Then ask for a go-ahead, with the question written per "Write a
+question people can scan" in `flight-rules doc human-interaction`.
 
 **Past five tickets, make the cost explicit** before asking. Each ticket runs an
 implement/verify loop of up to three iterations with two agents per iteration,

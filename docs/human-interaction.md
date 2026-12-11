@@ -21,15 +21,25 @@ When opted in, wait for an actual answer before dependent work. Reuse answers an
 This applies on every route: the mailbox, the host's question mechanism and terminal text.
 
 - **Ask first.** Open with one short question. If there is no more to say, stop there.
-- **Then the detail.** Leave a blank line, then give what the person needs to decide: up to five bullets, or paragraphs of two or three sentences.
+- **Then the detail.** Leave a blank line, then give what the person needs to decide: up to five bullets, or paragraphs of two or three sentences. Show a longer list, such as every ticket in a wave, before the question instead of inside it.
 - **Keep Markdown light.** Use blank lines, bullets, bold and inline code, which still read well as plain text. Leave out headings and tables.
 - **Put each choice in its option.** An option's description says what picking it means, so the question doesn't have to.
 
-The `context` of a question file follows the same shape. In JSON, a line break is `\n`:
+In a question file, `context` and each `question` follow the same shape. A line break is `\n`:
 
 ```json
 {
-  "question": "Start the mission on epic #12?\n\nThis go-ahead covers:\n\n- building its 4 tickets, up to 3 at once\n- fixing review threads from `review-bot`\n- merging once checks pass"
+  "context": "Epic #12 is broken down and nothing blocks its first wave.",
+  "questions": [
+    {
+      "question": "Start the mission on epic #12?\n\nThis go-ahead covers:\n\n- building its 4 tickets, up to 3 at once\n- fixing review threads from `review-bot`\n- merging once checks pass",
+      "header": "Go-ahead",
+      "options": [
+        { "label": "Start", "description": "Work all 4 tickets" },
+        { "label": "Subset", "description": "Choose which tickets to work" }
+      ]
+    }
+  ]
 }
 ```
 
