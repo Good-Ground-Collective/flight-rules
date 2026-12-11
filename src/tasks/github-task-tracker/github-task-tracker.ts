@@ -883,10 +883,7 @@ export class GitHubTaskTracker implements TaskTracker {
    * a typed create is retried once without the type; the body's metadata.kind
    * still records the bug.
    */
-  private async createIssue(
-    request: CreateIssueRequest,
-    type: string | undefined,
-  ) {
+  private async createIssue(request: CreateIssueRequest, type: string | undefined) {
     if (type === undefined) return this.octokit.rest.issues.create(request);
     try {
       return await this.octokit.rest.issues.create({ ...request, type });

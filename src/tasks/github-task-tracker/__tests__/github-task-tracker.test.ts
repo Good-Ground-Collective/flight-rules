@@ -473,7 +473,7 @@ describe("GitHubTracker.createTicket", () => {
     expect(mockCreate.mock.calls[0]?.[0]).toMatchObject({ type: "Bug" });
     expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
     expect(mockCreate.mock.calls[1]?.[0]).toMatchObject({
-      body: expect.stringContaining("bug"),
+      body: expect.stringMatching(/^kind: bug$/m),
     });
   });
 

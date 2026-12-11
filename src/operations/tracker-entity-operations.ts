@@ -378,12 +378,12 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       input.metadata.kind !== input.kind
     ) {
       throw new TicketKindConflictError(
-        `--kind ${input.kind} conflicts with metadata.kind ${input.metadata.kind}`,
+        `kind "${input.kind}" conflicts with metadata.kind "${input.metadata.kind}"`,
       );
     }
     if (input.kind !== undefined && blockKind !== undefined && blockKind !== input.kind) {
       throw new TicketKindConflictError(
-        `--kind ${input.kind} conflicts with the body's LLM Context kind ${blockKind}`,
+        `kind "${input.kind}" conflicts with the body's LLM Context kind "${blockKind}"`,
       );
     }
     if (
@@ -392,7 +392,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       input.metadata.kind !== blockKind
     ) {
       throw new TicketKindConflictError(
-        `metadata.kind ${input.metadata.kind} conflicts with the body's LLM Context kind ${blockKind}`,
+        `metadata.kind "${input.metadata.kind}" conflicts with the body's LLM Context kind "${blockKind}"`,
       );
     }
     const headingKind =
