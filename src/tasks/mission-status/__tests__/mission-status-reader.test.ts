@@ -139,6 +139,19 @@ describe('TrackerMissionStatusReader across repositories', () => {
     expect(item?.clonePath).toBeNull()
   })
 
+  it('carries the locator reason into the item detail and the repository warning', async () => {
+    const reason = '/x/web is a clone of github.com/someone/web, not acme/web'
+    const { status } = read({
+      repo: 'acme/api',
+      tickets: [ticket('1', 'In Review', 'acme/web')],
+      clones: { 'acme/web': { repository: 'acme/web', status: 'ambiguous', paths: ['/x/web'], reason } },
+    })
+    const result = await status
+
+    expect(itemsOf(result)[0]?.reasons[0]?.detail).toContain(reason)
+    expect(result.repositories[0]?.warning).toContain(reason)
+  })
+
   it('keeps two repositories that both have pull request 5 independent', async () => {
     const { status } = read({
       repo: 'acme/api',

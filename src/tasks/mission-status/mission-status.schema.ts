@@ -20,7 +20,6 @@ export const missionWarningLength = 500
 export const missionCycleLimit = 50
 /** Tickets in flight at once, building and in review together, when config sets no `maxTicketsInFlight`. */
 export const missionMaxTicketsInFlightDefault = 3
-/** Most repositories a status summarizes. */
 export const missionRepositoryLimit = 100
 /** Highest wave an item reports. */
 export const missionWaveLimit = 1000

@@ -28,7 +28,7 @@ A ticket's work can live in another repository than the one the mission was laun
 - Its own `repository`, when it has one.
 - Otherwise config `repo`, but only when no ticket in the mission names a different repository. In a mixed mission an unset ticket is never guessed: it is a `human` item with reason `repository-unset`.
 
-The launch directory is the clone of config `repo`; any other repository is found through the clone locator (`repositories` and `repositoryRoots` in config). A repository with no clone gives its tickets `human` with `repository-no-clone`, and one with more than one clone gives `repository-ambiguous-clone` with the paths in the detail; no pull request read is attempted for it. The merge policy of a repository is read only from a clone whose `origin` is that repository; a mismatch gives mode `never` and a warning. A merge decision belongs to a repository and a pull request number together, so two repositories that both have pull request 5 never collide. The work-in-progress cap still counts the whole mission.
+The launch directory is used as the clone of config `repo` only when its `origin` is that repository; otherwise, and for every other repository, the clone locator finds the clone (`repositories` and `repositoryRoots` in config). A repository with no clone gives its tickets `human` with `repository-no-clone`, and one with more than one clone, or a configured path that is not a clone of the repository, gives `repository-ambiguous-clone` with the paths and, when there is one, the reason in the detail. A repository problem is reported before dependency blocking, so a todo ticket that is blocked and has one is `human`, not `none`; no pull request read is attempted for it. The merge policy of a repository is read only from a clone whose `origin` is that repository; a mismatch gives mode `never` and a warning. A merge decision belongs to a repository and a pull request number together, so two repositories that both have pull request 5 never collide. The work-in-progress cap still counts the whole mission.
 
 The status of each blocker outside the mission (from `crossEpicEdges`) is read from the tracker; while a blocker is open, its dependents stay blocked.
 
@@ -114,7 +114,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `remediate` | `inFlight` | An agent can fix what blocks the pull request: threads, a changes-needed verdict, conflicts, a stale branch, failing checks or a draft. |
 | `close` | `inFlight` | The pull request merged but the ticket is still open. |
 | `wait` | `inFlight` | Nothing to fix; time clears it, such as pending checks, a review bot at its usage limit (`reviewer-usage-limit`, with its reset time in the detail when known) or a ticket in progress with no pull request yet. |
-| `human` | `awaitingHuman` | Only a person can clear it: a ticket whose repository is unset in a mixed mission or has no single clone, a hold label, a `never` policy, branch protection that no other reason explains, outdated unresolved review threads, an escalated verdict, truncated checks, or a ticket in review with no pull request. |
+| `human` | `awaitingHuman` | Only a person can clear it: a ticket whose repository is unset in a mixed mission or has no single clone (reported before dependency blocking), a hold label, a `never` policy, branch protection that no other reason explains, outdated unresolved review threads, an escalated verdict, truncated checks, or a ticket in review with no pull request. |
 | `none` | `blocked` or `done` | A done ticket is in `done`; a ticket that cannot start yet, or that the work-in-progress cap holds back, is in `blocked`. |
 
 ## Reason codes
@@ -133,7 +133,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `in-review-without-pr` | `human` | In review but no pull request matches. |
 | `repository-unset` | `human` | The ticket names no repository and the mission is mixed. |
 | `repository-no-clone` | `human` | The ticket's repository has no local clone. |
-| `repository-ambiguous-clone` | `human` | The ticket's repository has more than one local clone; the detail lists the paths. |
+| `repository-ambiguous-clone` | `human` | The ticket's repository has more than one local clone, or its configured path is not a clone of it; the detail lists the paths and the reason. |
 | `merged-pending-close` | `close` | Pull request merged, ticket open. |
 | `policy-ready` | `merge` | The merge policy allows the merge at the head sha. |
 | `policy-never`, `not-open`, `draft`, `hold-label`, `no-reviewer-verdict`, `verdict-not-approved`, `verdict-stale`, `reviewer-usage-limit`, `checks-pending`, `checks-failed`, `checks-truncated`, `unresolved-threads`, `outdated-threads`, `conflicting`, `merge-state-unknown`, `merge-state-blocked`, `behind` | `remediate`, `wait`, `human` | The merge-policy blockers described in `merge-policy`. |

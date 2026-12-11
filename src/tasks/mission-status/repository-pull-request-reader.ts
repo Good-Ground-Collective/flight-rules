@@ -4,6 +4,7 @@ import { MergePolicySchema, type MergeDecision } from '../../pr/merge-policy/mer
 import type { LoadedMergePolicy, MergePolicySource } from '../../pr/merge-policy/repository-merge-policy-source.js'
 import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-host.js'
 import { PullRequestHostSelector } from '../../pr/pull-request-host/pull-request-host-selector.js'
+import { PullRequestHostNotConfiguredError } from './mission-status-errors.js'
 import { MergeDecisionKey } from './merge-decision-key.js'
 import type { MissionPullRequest, PullRequestSignalsState } from './mission-classifier.js'
 import type { MissionRepository } from './mission-status.schema.js'
@@ -68,7 +69,7 @@ export class RepositoryPullRequestReader {
       const loaded = await this.pinToRepository(source, repository, await source.read())
       const signals = await host.pullRequestSignalsForTickets(ticketIds, { reviewer: loaded.policy.reviewer })
       const prs = signals.map((pr) => ({ ...pr, repository }))
-      const warning = loaded.warning === null ? null : this.named(repository, loaded.warning)
+      const warning = loaded.warning === null ? null : this.prefixWithRepository(repository, loaded.warning)
 
       return {
         prs,
@@ -123,15 +124,11 @@ export class RepositoryPullRequestReader {
     return { repository, clonePath, signals, policyMode, warning }
   }
 
-  private named(repository: string | null, warning: string): string {
+  private prefixWithRepository(repository: string | null, warning: string): string {
     return repository === null ? warning : `${repository}: ${warning}`
   }
 
   private describe(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
   }
-}
-
-export class PullRequestHostNotConfiguredError extends Error {
-  override name = 'PullRequestHostNotConfiguredError'
 }

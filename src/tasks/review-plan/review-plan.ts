@@ -57,7 +57,10 @@ export class ReviewRouteClassifier {
   classify(blocked: readonly BlockedTicket[], defaultBranch: string, defaultBranchByTicket: Record<string, string> = {}): ReviewRouteDecision {
     const reasons: string[] = []
     const pullRequests = blocked.flatMap((entry) => (entry.pr === null ? [] : [entry.pr]))
-    const stackedPullRequests = blocked.flatMap((entry) => (entry.pr === null || entry.pr.baseRefName === (defaultBranchByTicket[entry.ticketId] ?? defaultBranch) ? [] : [entry.pr]))
+    const stackedPullRequests = blocked.flatMap((entry) => {
+      const expected = defaultBranchByTicket[entry.ticketId] ?? defaultBranch
+      return entry.pr === null || entry.pr.baseRefName === expected ? [] : [{ base: entry.pr.baseRefName, expected }]
+    })
 
     const waveCount = new Set(blocked.map((entry) => entry.wave)).size
     if (waveCount > 1) {
@@ -65,9 +68,8 @@ export class ReviewRouteClassifier {
     }
 
     if (stackedPullRequests.length > 0) {
-      const bases = [...new Set(stackedPullRequests.map((pr) => pr.baseRefName))].join(', ')
-      const defaults = [...new Set(blocked.map((entry) => defaultBranchByTicket[entry.ticketId] ?? defaultBranch))].join(', ')
-      reasons.push(`stacked base: a PR targets ${bases} instead of ${defaults}`)
+      const stacked = [...new Set(stackedPullRequests.map(({ base, expected }) => `${base} (expected ${expected})`))].join(', ')
+      reasons.push(`stacked base: a PR targets ${stacked}`)
     }
 
     if (pullRequests.length > maxSimplePrCount) {

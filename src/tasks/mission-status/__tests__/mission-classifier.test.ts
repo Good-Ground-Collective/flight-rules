@@ -16,6 +16,7 @@ const ticket = (id: string, status = 'open', blockedBy: string[] = [], epicId = 
   resolvedRepository: null,
   repositoryProblem: null,
   clonePaths: [],
+  cloneReason: null,
 })
 
 const inRepository = (subject: MissionTicket, repository: string, clonePath = `/clones/${repository}`): MissionTicket => ({
@@ -111,6 +112,7 @@ describe('MissionClassifier rules', () => {
     ['done external blocker', ticket('1', 'open', ['X-9']), { externalBlockerStatus: { 'X-9': 'done' } }, 'startable', 'start', 'ready-to-start'],
     ['repository unset in a mixed mission', { ...ticket('1'), repositoryProblem: 'unset' }, {}, 'awaitingHuman', 'human', 'repository-unset'],
     ['repository without a clone', { ...inRepository(ticket('1'), 'acme/api'), clonePaths: [], repositoryProblem: 'no-clone' }, {}, 'awaitingHuman', 'human', 'repository-no-clone'],
+    ['blocked todo ticket whose repository has no clone', { ...inRepository(ticket('1', 'open', ['2']), 'acme/api'), clonePaths: [], repositoryProblem: 'no-clone' }, {}, 'awaitingHuman', 'human', 'repository-no-clone'],
     [
       'repository with several clones',
       { ...inRepository(ticket('1'), 'acme/api'), clonePaths: ['/a/api', '/b/api'], repositoryProblem: 'ambiguous-clone' },

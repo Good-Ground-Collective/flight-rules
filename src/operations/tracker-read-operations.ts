@@ -441,31 +441,49 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       defaultBranch: reads.defaultBranch,
       ...result,
       crossEpicEdges,
-      warnings: edges.warnings(crossEpicEdges),
+      warnings: [...reads.warnings, ...edges.warnings(crossEpicEdges)],
       cycles: plan.cycles,
     };
   }
 
   /**
    * Lists the open pull requests of the in-review tickets from the repository each ticket belongs to, one read
-   * per repository, concurrently. A ticket with no repository belongs to the configured `repo`, unless a ticket names another repository: then it is
-   * left out, as the mission status does. The reported
-   * default branch is that of the first repository read, the configured one when it has in-review tickets.
+   * per repository (compared case-insensitively), concurrently. A ticket with no repository, or naming the
+   * configured `repo`, belongs to the configured repository, unless a ticket names another repository: then
+   * an unset ticket is left out with a warning, as the mission status does.
+   *
+   * A repository whose host is missing or whose read rejects does not stop the others: a warning names it and
+   * its tickets are planned as having no open pull request. Only when no repository could be read at all is
+   * there no default branch to judge stacking against, and the plan throws PullRequestHostUnavailableError.
+   * The reported default branch is the configured repository's when it was read, otherwise that of the first
+   * repository read in name order.
    */
   private async readOpenPullRequests(
     tickets: readonly Ticket[],
     ids: string[],
     configuredRepository: string | undefined,
-  ): Promise<{ pullRequests: OpenPullRequest[]; defaultBranch: string; defaultBranchByTicket: Record<string, string> }> {
-    const repositoryOf = new Map(tickets.map((ticket) => [ticket.id, ticket.repository]));
-    const groups = new Map<string | null, string[]>([[null, []]]);
+  ): Promise<{ pullRequests: OpenPullRequest[]; defaultBranch: string; defaultBranchByTicket: Record<string, string>; warnings: string[] }> {
+    const configured = configuredRepository?.toLowerCase();
+    const repositoryOf = new Map(tickets.map((ticket) => [ticket.id, ticket.repository ?? null]));
+    const mixed = tickets.some((ticket) => ticket.repository != null && ticket.repository.toLowerCase() !== configured);
+    const warnings: string[] = [];
+    const groups = new Map<string, { repository: string | null; ids: string[] }>();
+    const addTo = (key: string, repository: string | null, id: string) => {
+      const group = groups.get(key) ?? { repository, ids: [] };
+      group.ids.push(id);
+      groups.set(key, group);
+    };
     for (const id of ids) {
       const repository = repositoryOf.get(id) ?? null;
-      groups.set(repository, [...(groups.get(repository) ?? []), id]);
+      if (repository === null && mixed) {
+        warnings.push(`${id}: in review with no repository while other tickets name different repositories; its repository is unset, so its pull request was not read`);
+      } else if (repository === null || repository.toLowerCase() === configured) {
+        addTo("", null, id);
+      } else {
+        addTo(repository.toLowerCase(), repository, id);
+      }
     }
-    const mixed = tickets.some((ticket) => ticket.repository !== null && ticket.repository.toLowerCase() !== configuredRepository?.toLowerCase());
-    if (mixed) groups.set(null, []);
-    if (groups.get(null)?.length === 0 && groups.size > 1) groups.delete(null);
+    if (groups.size === 0) groups.set("", { repository: null, ids: [] });
 
     const hosts = new PullRequestHostSelector({
       ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
@@ -473,20 +491,28 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       ...(configuredRepository === undefined ? {} : { repository: configuredRepository }),
     });
     const reads = await Promise.all(
-      [...groups.entries()].map(async ([repository, groupIds]) => {
-        const host = hosts.select(repository);
-        if (host === undefined) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
-        const pullRequests = groupIds.length > 0 ? await host.listOpenPullRequestsForTickets(groupIds) : [];
-        return { groupIds, pullRequests, defaultBranch: await host.defaultBranch() };
+      [...groups.entries()].map(async ([key, group]) => {
+        const label = group.repository ?? configuredRepository ?? "the launch repository";
+        try {
+          const host = hosts.select(group.repository);
+          if (host === undefined) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
+          const pullRequests = group.ids.length > 0 ? await host.listOpenPullRequestsForTickets(group.ids) : [];
+          return { key, ids: group.ids, pullRequests, defaultBranch: await host.defaultBranch() };
+        } catch (error) {
+          warnings.push(`pull requests of ${label} could not be read; its tickets are planned as having no open pull request: ${error instanceof Error ? error.message : String(error)}`);
+          return { key, ids: group.ids, pullRequests: [], defaultBranch: null };
+        }
       }),
     );
 
-    const first = reads[0];
-    if (first === undefined) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
+    const succeeded = reads.filter((read): read is typeof read & { defaultBranch: string } => read.defaultBranch !== null);
+    const primary = succeeded.find((read) => read.key === "") ?? [...succeeded].sort((a, b) => (a.key < b.key ? -1 : 1))[0];
+    if (primary === undefined) throw new PullRequestHostUnavailableError(`no pull request host could be read for review planning: ${warnings.join("; ")}`);
     return {
       pullRequests: reads.flatMap((read) => read.pullRequests),
-      defaultBranch: first.defaultBranch,
-      defaultBranchByTicket: Object.fromEntries(reads.flatMap((read) => read.groupIds.map((id) => [id, read.defaultBranch]))),
+      defaultBranch: primary.defaultBranch,
+      defaultBranchByTicket: Object.fromEntries(succeeded.flatMap((read) => read.ids.map((id) => [id, read.defaultBranch]))),
+      warnings,
     };
   }
 

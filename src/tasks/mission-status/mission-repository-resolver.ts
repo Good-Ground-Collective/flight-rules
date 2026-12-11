@@ -32,7 +32,7 @@ export interface ResolvedMission {
  * Decides which repository each open ticket belongs to and where its clone is. A ticket with no
  * `repository` belongs to the configured `repo`, unless some ticket names a different repository: then
  * the mission is mixed and an unset ticket is never guessed. The launch directory is the clone of the
- * configured `repo` only when its `origin` is that repository; every other repository is found through the clone locator.
+ * configured `repo` only when its `origin` is that repository; otherwise the clone locator finds it, as it does every other repository.
  */
 export class MissionRepositoryResolver {
   private readonly props: z.output<typeof PropsSchema>
@@ -47,9 +47,9 @@ export class MissionRepositoryResolver {
     const mixed = tickets.some((ticket) => ticket.repository !== null && ticket.repository.toLowerCase() !== configured)
     const warnings: string[] = []
 
-    const named = (ticket: MissionScopeTicket): string | null => (ticket.repository === null ? null : (spellings.get(ticket.repository.toLowerCase()) ?? null))
+    const spellingFor = (ticket: MissionScopeTicket): string | null => (ticket.repository === null ? null : (spellings.get(ticket.repository.toLowerCase()) ?? null))
     const fallback = mixed || this.props.repository === undefined ? null : this.props.repository
-    const placed = tickets.map((ticket) => ({ ticket, resolved: named(ticket) ?? fallback }))
+    const placed = tickets.map((ticket) => ({ ticket, resolved: spellingFor(ticket) ?? fallback }))
 
     const readable = new Set(placed.flatMap(({ ticket, resolved }) => (resolved !== null && isOpen(ticket) ? [resolved] : [])))
     const locations = new Map<string, CloneLocation>()
@@ -60,7 +60,7 @@ export class MissionRepositoryResolver {
     )
 
     return {
-      tickets: placed.map(({ ticket, resolved }) => this.ticketWith(ticket, resolved, isOpen(ticket), mixed, locations)),
+      tickets: placed.map(({ ticket, resolved }) => this.resolveTicket(ticket, resolved, isOpen(ticket), mixed, locations)),
       repositories: [...locations.entries()].map(([repository, location]) => ({ repository, location })).sort((a, b) => (a.repository < b.repository ? -1 : 1)),
       warnings,
     }
@@ -92,7 +92,7 @@ export class MissionRepositoryResolver {
     return origin !== null && origin.split('/').slice(1).join('/') === repository.toLowerCase()
   }
 
-  private ticketWith(
+  private resolveTicket(
     ticket: MissionScopeTicket,
     resolved: string | null,
     open: boolean,
@@ -105,6 +105,7 @@ export class MissionRepositoryResolver {
     if (open && ticket.repository === null && mixed) repositoryProblem = 'unset'
     else if (location?.status === 'missing') repositoryProblem = 'no-clone'
     else if (location?.status === 'ambiguous') repositoryProblem = 'ambiguous-clone'
-    return { ...ticket, resolvedRepository: resolved, repositoryProblem, clonePaths }
+    const cloneReason = location?.status === 'ambiguous' ? (location.reason ?? null) : null
+    return { ...ticket, resolvedRepository: resolved, repositoryProblem, clonePaths, cloneReason }
   }
 }

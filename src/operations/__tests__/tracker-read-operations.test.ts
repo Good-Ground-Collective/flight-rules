@@ -317,8 +317,8 @@ describe("tracker read operations", () => {
           ticket("A-1", { status: "In Review", repository: "acme/a" }),
           ticket("B-1", { status: "In Review", repository: "acme/b" }),
         ],
-        { "acme/a": a, "acme/b": b },
-        { repo: "acme/a" },
+        { "acme/b": b },
+        { configured: a, repo: "acme/a" },
       );
 
       const review = await registry.invoke("epic-review-plan", { id: "E-1" });
@@ -353,17 +353,77 @@ describe("tracker read operations", () => {
       expect(review).toMatchObject({ status: "success", data: { route: "incomplete", missing: ["U-1"] } });
     });
 
+    it("plans a failing repository's tickets as having no open pull request, warns naming it, and keeps the other repository's pull requests", async () => {
+      const a = hostWith("main", "main", ["A-1"]);
+      const b = hostWith("trunk", "trunk", ["B-1"]);
+      vi.mocked(b.listOpenPullRequestsForTickets).mockRejectedValue(new Error("rate limited"));
+      const registry = registryFor(
+        [
+          ticket("A-1", { status: "In Review", repository: "acme/a" }),
+          ticket("B-1", { status: "In Review", repository: "acme/b" }),
+        ],
+        { "acme/b": b },
+        { configured: a, repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(review).toMatchObject({
+        status: "success",
+        data: {
+          defaultBranch: "main",
+          blocked: [
+            { ticketId: "A-1", pr: { baseRefName: "main" } },
+            { ticketId: "B-1", pr: null },
+          ],
+          warnings: [expect.stringContaining("acme/b")],
+        },
+      });
+    });
+
+    it("warns naming an in-review ticket with no repository that a mixed mission leaves out", async () => {
+      const b = hostWith("trunk", "trunk", ["B-1"]);
+      const registry = registryFor(
+        [ticket("U-1", { status: "In Review" }), ticket("B-1", { status: "In Review", repository: "acme/b" })],
+        { "acme/b": b },
+        { repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(review).toMatchObject({
+        status: "success",
+        data: { warnings: [expect.stringMatching(/U-1.*repository is unset/)] },
+      });
+    });
+
+    it("reads a repository named with different casing than config repo once, from the configured host", async () => {
+      const configured = hostWith("main", "main", ["A-1", "A-2"]);
+      const registry = registryFor(
+        [ticket("A-1", { status: "In Review", repository: "Acme/API" }), ticket("A-2", { status: "In Review", repository: "acme/api" })],
+        {},
+        { configured, repo: "acme/api" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(configured.listOpenPullRequestsForTickets).toHaveBeenCalledTimes(1);
+      expect(configured.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["A-1", "A-2"]);
+      expect(configured.defaultBranch).toHaveBeenCalledTimes(1);
+      expect(review).toMatchObject({ status: "success", data: { warnings: [] } });
+    });
+
     it("reads in-review tickets with no repository through the configured host when no ticket names another repository", async () => {
-      const configured = hostWith("main", "main", ["U-1"]);
+      const configured = hostWith("main", "main", ["U-1", "A-1"]);
       const registry = registryFor(
         [ticket("U-1", { status: "In Review" }), ticket("A-1", { status: "In Review", repository: "acme/a" })],
-        { "acme/a": hostWith("main", "main", ["A-1"]) },
+        {},
         { configured, repo: "acme/a" },
       );
 
       const review = await registry.invoke("epic-review-plan", { id: "E-1" });
 
-      expect(configured.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["U-1"]);
+      expect(configured.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["U-1", "A-1"]);
       expect(review).toMatchObject({ status: "success", data: { route: "simple", missing: [] } });
     });
   });

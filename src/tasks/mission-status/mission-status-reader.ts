@@ -162,7 +162,8 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
     return repositories.map(({ repository, location }) => {
       const summary = read.get(repository)
       if (summary !== undefined) return summary
-      const warning = location.status === 'missing' ? `no local clone of ${repository} was found` : `${repository} has no single local clone: ${location.paths.join(', ')}`
+      const reason = location.reason === undefined ? '' : ` (${location.reason})`
+      const warning = location.status === 'missing' ? `no local clone of ${repository} was found` : `${repository} has no single local clone: ${location.paths.join(', ')}${reason}`
       return { repository, clonePath: null, signals: 'unread' as const, policyMode: null, warning }
     })
   }

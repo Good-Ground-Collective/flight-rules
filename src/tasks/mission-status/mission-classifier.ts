@@ -41,10 +41,12 @@ export interface MissionTicket {
   blockedBy: string[]
   /** Where the ticket's work lives once resolved: its own repository, else config `repo` when the mission is not mixed. Null when unresolved. */
   resolvedRepository: string | null
-  /** Why the ticket's repository cannot be read, when it cannot. */
+  /** Only set on open tickets. */
   repositoryProblem: MissionRepositoryProblem | null
-  /** Local clones found for the resolved repository. */
+  /** Empty when the ticket is done or unresolved; more than one entry only with `ambiguous-clone`. */
   clonePaths: string[]
+  /** Why the clone locator would not trust its only candidate; null when it gave no reason. */
+  cloneReason: string | null
 }
 
 export type MissionRepositoryProblem = 'unset' | 'no-clone' | 'ambiguous-clone'
@@ -328,7 +330,8 @@ export class MissionClassifier {
       return { code: 'repository-unset', detail: 'ticket names no repository, and other tickets in the mission name different repositories' }
     }
     if (ticket.repositoryProblem === 'no-clone') return { code: 'repository-no-clone', detail: `no local clone of ${repository} was found` }
-    return { code: 'repository-ambiguous-clone', detail: `${repository} has no single local clone: ${ticket.clonePaths.join(', ')}` }
+    const reason = ticket.cloneReason === null ? '' : ` (${ticket.cloneReason})`
+    return { code: 'repository-ambiguous-clone', detail: `${repository} has no single local clone: ${ticket.clonePaths.join(', ')}${reason}` }
   }
 
   /** An open pull request beats a merged one, then the highest number wins; closed ones never count. Only a pull request from the ticket's own repository matches. */
