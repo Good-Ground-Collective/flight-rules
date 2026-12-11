@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { MissionIdSchema, MissionScopeSchema } from '../../hooks/mission-marker/mission-marker.schema.js'
+import { MissionIdSchema, MissionRepositorySchema, MissionScopeSchema } from '../../hooks/mission-marker/mission-marker.schema.js'
 import { MissionGoAheadSchema, MissionSettledItemSchema, missionSettledLimit } from '../mission-status/mission-status.schema.js'
 
 const runFields = {
@@ -13,6 +13,7 @@ const runFields = {
 export const MissionRunSchema = z.object({
   v: z.literal(2),
   trackerIdentity: z.string().min(1).describe('The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased.'),
+  repositories: z.array(MissionRepositorySchema).optional().describe('Every repository the mission has created a worktree in; `mission stop` sweeps each.'),
   ...runFields,
 })
 export type MissionRun = z.infer<typeof MissionRunSchema>

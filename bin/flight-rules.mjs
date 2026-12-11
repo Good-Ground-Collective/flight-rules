@@ -15775,7 +15775,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve25) {
+function isRecursive(inst, stack, resolve26) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -15785,7 +15785,7 @@ function isRecursive(inst, stack, resolve25) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve25);
+      const answer = isRecursive(child, stack, resolve26);
       if (answer > result)
         result = answer;
     }
@@ -15796,7 +15796,7 @@ function isRecursive(inst, stack, resolve25) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve25) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve26) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -15863,7 +15863,7 @@ function isRecursive(inst, stack, resolve25) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve25 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve26 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -40273,7 +40273,7 @@ var GitHubTaskTracker = class {
     const deadline = Date.now() + this.linkVisibilityTimeoutMs;
     while (!await this.projectListsItem(projectId, contentId)) {
       if (Date.now() >= deadline) return;
-      await new Promise((resolve25) => setTimeout(resolve25, this.linkPollIntervalMs));
+      await new Promise((resolve26) => setTimeout(resolve26, this.linkPollIntervalMs));
     }
   }
   async projectListsItem(projectId, contentId) {
@@ -40542,7 +40542,7 @@ var JiraClient = class {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds;
       const jitter = 0.7 + Math.random() * 0.6;
       const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs);
-      await new Promise((resolve25) => setTimeout(resolve25, delayMs));
+      await new Promise((resolve26) => setTimeout(resolve26, delayMs));
       return this.fetchWithRetry(url2, init, attempt + 1);
     }
     return res;
@@ -40619,7 +40619,7 @@ var ConfluenceClient = class {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds2;
       const jitter = 0.7 + Math.random() * 0.6;
       const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs2);
-      await new Promise((resolve25) => setTimeout(resolve25, delayMs));
+      await new Promise((resolve26) => setTimeout(resolve26, delayMs));
       return this.fetchWithRetry(url2, init, attempt + 1);
     }
     return res;
@@ -43227,10 +43227,10 @@ function resolveAll(constructs2, events, context) {
   const called = [];
   let index2 = -1;
   while (++index2 < constructs2.length) {
-    const resolve25 = constructs2[index2].resolveAll;
-    if (resolve25 && !called.includes(resolve25)) {
-      events = resolve25(events, context);
-      called.push(resolve25);
+    const resolve26 = constructs2[index2].resolveAll;
+    if (resolve26 && !called.includes(resolve26)) {
+      events = resolve26(events, context);
+      called.push(resolve26);
     }
   }
   return events;
@@ -51344,7 +51344,7 @@ var JiraTaskTracker = class {
   /** Caps in-flight footer-comment requests across the whole traversal; slots are held only per request. */
   async withFooterRequestSlot(task) {
     if (this.footerRequestsInFlight >= footerCommentConcurrency) {
-      await new Promise((resolve25) => this.footerRequestWaiters.push(resolve25));
+      await new Promise((resolve26) => this.footerRequestWaiters.push(resolve26));
     } else {
       this.footerRequestsInFlight += 1;
     }
@@ -52486,7 +52486,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.43.0";
+var appVersion = false ? devAppVersion : "3.45.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -56000,6 +56000,10 @@ var GitHeadReader = class {
 // src/hooks/mission-marker/mission-marker.schema.ts
 var MissionScopeSchema = external_exports.enum(["epic", "initiative"]);
 var MissionIdSchema = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+var MissionRepositorySchema = external_exports.object({
+  repository: RepositorySlugSchema,
+  mainCheckout: external_exports.string().min(1)
+});
 var MissionMarkerSchema = external_exports.looseObject({
   v: external_exports.literal(1),
   harness: SubagentHarnessSchema,
@@ -56009,6 +56013,7 @@ var MissionMarkerSchema = external_exports.looseObject({
   repositoryRoot: external_exports.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
   launchDir: external_exports.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
   trackerIdentity: external_exports.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
+  repositories: external_exports.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in, recorded by `worktree add --mission`; the guard and the sweep cover each."),
   startedAt: external_exports.string(),
   consecutiveBlocks: external_exports.number().int().nonnegative(),
   lastFingerprint: external_exports.string().nullable()
@@ -56028,6 +56033,7 @@ var runFields = {
 var MissionRunSchema = external_exports.object({
   v: external_exports.literal(2),
   trackerIdentity: external_exports.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
+  repositories: external_exports.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in; `mission stop` sweeps each."),
   ...runFields
 });
 var LegacyMissionRunSchema = external_exports.object({
@@ -56063,6 +56069,15 @@ var MissionRunStore = class {
     const run4 = this.readFile(this.pathFor(key));
     if (run4 !== void 0 && run4.trackerIdentity === key.trackerIdentity && run4.scope === key.scope && run4.id === key.id) return run4;
     return this.adoptLegacy(key, legacyRoot);
+  }
+  /** Like `read`, but a run that cannot be told apart from another, such as two legacy runs for one scope, reads as absent. */
+  readIfUnambiguous(key, legacyRoot) {
+    try {
+      return this.read(key, legacyRoot);
+    } catch (error62) {
+      if (error62 instanceof MissionRunError) return void 0;
+      throw error62;
+    }
   }
   write(run4) {
     const valid = MissionRunSchema.parse(run4);
@@ -58279,6 +58294,20 @@ var EnvHostSession = class {
 };
 var hostSession = new EnvHostSession();
 
+// src/tasks/mission-run/mission-sweep-targets.ts
+var MissionSweepTargets = class {
+  static of(launchRoot, ...recorded) {
+    const targets = [];
+    const add = (mainCheckout, repository) => {
+      if (targets.some((target) => target.mainCheckout === mainCheckout)) return;
+      targets.push({ mainCheckout, ...repository === void 0 ? {} : { repository } });
+    };
+    for (const entry of recorded.flatMap((entries) => entries ?? [])) add(entry.mainCheckout, entry.repository);
+    if (launchRoot !== void 0) add(launchRoot);
+    return targets;
+  }
+};
+
 // src/git/repository-lease/repository-lease-store.ts
 import { createHash as createHash4, randomBytes as randomBytes5 } from "node:crypto";
 import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync8, writeFileSync as writeFileSync8 } from "node:fs";
@@ -59214,8 +59243,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
   const leaseReport = (lease2) => ({ lease: { ...lease2.holder, expiresAt: lease2.expiresAt } });
   const stopHolder = (flag) => sessionHolder(flag) ?? holders.fromEnvironment(local.env).holder;
   const releaseScopeLease = (key, holder) => local.leases.release(local.cwd(), scopeLease(key), holder);
-  const sweepWorktrees = async (key, repositoryRoot, holder) => {
-    if (repositoryRoot === void 0) return {};
+  const sweepRepository = async (key, repositoryRoot, holder) => {
     try {
       const sweeper = new RegistryWorktreeSweeper({
         repositoryRoot,
@@ -59229,6 +59257,16 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     } catch (error62) {
       return { sweepError: error62 instanceof Error ? error62.message : String(error62) };
     }
+  };
+  const sweepWorktrees = async (key, targets, holder) => {
+    if (targets.length === 0) return {};
+    const [only] = targets;
+    if (targets.length === 1 && only !== void 0) return sweepRepository(key, only.mainCheckout, holder);
+    const sweeps = [];
+    for (const target of targets) {
+      sweeps.push({ mainCheckout: target.mainCheckout, ...target.repository === void 0 ? {} : { repository: target.repository }, ...await sweepRepository(key, target.mainCheckout, holder) });
+    }
+    return { sweeps };
   };
   const storedRun = (key) => {
     const run4 = local.runs.read(key, launchRepository());
@@ -59259,9 +59297,11 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       process.stdout.write(JSON.stringify({ mission: "resumed", scope, id: key.id, goAhead: run5.goAhead, settled: run5.settled, ...leaseReport(acquired2) }) + "\n");
       return;
     }
+    const previous3 = local.runs.readIfUnambiguous(key, launchRepository());
     const run4 = {
       v: 2,
       ...key,
+      ...previous3?.repositories === void 0 ? {} : { repositories: previous3.repositories },
       goAhead: {
         givenAt: timestamp2(),
         trustedLogins: parseList(opts.trust, LoginSchema, missionTrustedLoginLimit, "--trust login"),
@@ -59302,10 +59342,11 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     if (scope !== void 0 && id !== void 0) {
       const key = runKey(scope, missionId(id));
       const repositoryRoot = launchRepository();
-      const cleared2 = local.runs.read(key, repositoryRoot) === void 0 ? [] : [{ scope, id: key.id }];
+      const run4 = local.runs.read(key, repositoryRoot);
+      const cleared2 = run4 === void 0 ? [] : [{ scope, id: key.id }];
       local.runs.remove(key, repositoryRoot);
       releaseScopeLease(key, holder);
-      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2, ...await sweepWorktrees(key, repositoryRoot, holder) }) + "\n");
+      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2, ...await sweepWorktrees(key, MissionSweepTargets.of(repositoryRoot, run4?.repositories), holder) }) + "\n");
       return;
     }
     const session = local.session.resolve({ flag: opts.session, env: { ...local.env } });
@@ -59321,9 +59362,10 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       const markerTracker = markerDirectory === void 0 ? void 0 : local.directoryTrackerIdentity(markerDirectory);
       const key = { trackerIdentity: marker.trackerIdentity ?? markerTracker ?? local.trackerIdentity(), scope: marker.scope, id: marker.id };
       const repositoryRoot = marker.repositoryRoot ?? launchRepository();
+      const run4 = local.runs.readIfUnambiguous(key, repositoryRoot);
       local.runs.remove(key, repositoryRoot);
       releaseScopeLease(key, holder);
-      sweep = await sweepWorktrees(key, repositoryRoot, holder);
+      sweep = await sweepWorktrees(key, MissionSweepTargets.of(repositoryRoot, marker.repositories, run4?.repositories), holder);
     }
     const cleared = marker === void 0 ? [] : [{ scope: marker.scope, id: marker.id }];
     process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");
@@ -61533,6 +61575,24 @@ var ShellCommandParser = class _ShellCommandParser {
   }
 };
 
+// src/shared/shell-git-argv/shell-directory.ts
+import { isAbsolute as isAbsolute12, resolve as resolve19 } from "node:path";
+var ShellDirectory = class {
+  /**
+   * The directory after `segment` when it is a `cd` or `pushd`, wrapped so an
+   * unknown directory (`cd -`, a home path, an unresolved variable, or a move
+   * from an unknown directory) reads as `{ dir: undefined }`; undefined when
+   * the segment is neither.
+   */
+  static after(segment, dir) {
+    const [program2, target] = segment.tokens;
+    if (program2 !== "cd" && program2 !== "pushd") return void 0;
+    if (target === void 0 || segment.unresolved[1] === true || target === "-" || target.startsWith("~")) return { dir: void 0 };
+    if (isAbsolute12(target)) return { dir: target };
+    return { dir: dir === void 0 ? void 0 : resolve19(dir, target) };
+  }
+};
+
 // src/hooks/commit-guard/commit-guard.ts
 var PreToolUseInputSchema = external_exports.looseObject({
   tool_name: external_exports.string().optional(),
@@ -61559,9 +61619,9 @@ var CommitGuard = class {
     if (input2.tool_name !== "Bash") return void 0;
     const command = input2.tool_input?.command;
     if (command === void 0) return void 0;
-    if (!this.commitsWithMessage(command, input2.cwd)) return void 0;
-    const dir = this.env["CLAUDE_PROJECT_DIR"] ?? input2.cwd;
-    if (dir === void 0 || !this.configured(dir)) return void 0;
+    const fallback = this.env["CLAUDE_PROJECT_DIR"] ?? input2.cwd;
+    const directories = this.authoringCommitDirectories(command, input2.cwd).map((dir) => dir === void 0 || dir === input2.cwd ? fallback : dir);
+    if (!directories.some((dir) => dir !== void 0 && this.configured(dir))) return void 0;
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -61587,11 +61647,30 @@ var CommitGuard = class {
    * and is not hand-written.
    */
   commitsWithMessage(command, cwd) {
-    if (new RegExp(`(^|[\\s;&|(])(export\\s+)?${bypassVariable}=1\\b`).test(command)) return false;
+    return this.authoringCommitDirectories(command, cwd).length > 0;
+  }
+  /**
+   * The directory each hand-written-message commit in the command runs in,
+   * following `cd`, `pushd` and `git -C`; undefined for one whose directory
+   * cannot be known. A directory equal to `cwd` is the one the command started in.
+   */
+  authoringCommitDirectories(command, cwd) {
+    if (new RegExp(`(^|[\\s;&|(])(export\\s+)?${bypassVariable}=1\\b`).test(command)) return [];
     try {
-      return ShellCommandParser.parse(command, this.env).some((segment) => this.isAuthoringCommit(segment, cwd));
+      const directories = [];
+      let dir = cwd;
+      for (const segment of ShellCommandParser.parse(command, this.env)) {
+        const moved = ShellDirectory.after(segment, dir);
+        if (moved !== void 0) {
+          dir = moved.dir;
+          continue;
+        }
+        const argv = this.authoringCommit(segment, dir);
+        if (argv !== void 0) directories.push(argv.dir);
+      }
+      return directories;
     } catch {
-      return false;
+      return [];
     }
   }
   configured(dir) {
@@ -61601,12 +61680,12 @@ var CommitGuard = class {
       return false;
     }
   }
-  isAuthoringCommit(segment, cwd) {
+  authoringCommit(segment, cwd) {
     const argv = GitArgv.from(segment, cwd);
-    if (argv?.subcommand !== "commit") return false;
-    if (argv.args.includes("--no-edit")) return false;
+    if (argv?.subcommand !== "commit") return void 0;
+    if (argv.args.includes("--no-edit")) return void 0;
     const messageFile = argv.messageFile();
-    return messageFile === void 0 || !this.isCliMessage(messageFile);
+    return messageFile === void 0 || !this.isCliMessage(messageFile) ? argv : void 0;
   }
   isCliMessage(file2) {
     if (!file2.resolved) return false;
@@ -61620,7 +61699,7 @@ var CommitGuard = class {
 
 // src/hooks/main-checkout-guard/main-checkout-guard.ts
 import { realpathSync as realpathSync9 } from "node:fs";
-import { isAbsolute as isAbsolute12, resolve as resolve20 } from "node:path";
+import { resolve as resolve21 } from "node:path";
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -61851,10 +61930,10 @@ var ForceGate = class {
 
 // src/hooks/main-checkout-guard/dot-git-main-checkout-detector.ts
 import { readFileSync as readFileSync26, statSync as statSync11 } from "node:fs";
-import { dirname as dirname19, join as join26, resolve as resolve19 } from "node:path";
+import { dirname as dirname19, join as join26, resolve as resolve20 } from "node:path";
 var DotGitMainCheckoutDetector = class {
   mainCheckoutOf(dir) {
-    let current = resolve19(dir);
+    let current = resolve20(dir);
     for (; ; ) {
       const kind = this.kindOf(join26(current, ".git"));
       if (kind === "directory") return current;
@@ -61924,7 +62003,7 @@ var MainCheckoutGuard = class {
     let dir = cwd;
     for (const segment of ShellCommandParser.parse(command, this.env)) {
       const tokens = this.withoutPrefixes(segment);
-      const moved = this.moveDirectory(tokens, dir);
+      const moved = ShellDirectory.after(tokens, dir);
       if (moved !== void 0) {
         dir = moved.dir;
         continue;
@@ -61932,9 +62011,12 @@ var MainCheckoutGuard = class {
       const blocked = this.blockedCommand(segment, tokens, dir);
       if (blocked === void 0) continue;
       const root = this.detector.mainCheckoutOf(blocked.dir);
-      if (root !== void 0 && marker.repositoryRoot !== void 0 && this.sameDirectory(root, marker.repositoryRoot)) return this.deny(blocked.label, root);
+      if (root !== void 0 && this.guardedCheckouts(marker).some((checkout) => this.sameDirectory(root, checkout))) return this.deny(blocked.label, root);
     }
     return void 0;
+  }
+  guardedCheckouts(marker) {
+    return [...marker.repositoryRoot === void 0 ? [] : [marker.repositoryRoot], ...(marker.repositories ?? []).map((entry) => entry.mainCheckout)];
   }
   sameDirectory(left, right) {
     return this.realPath(left) === this.realPath(right);
@@ -61943,7 +62025,7 @@ var MainCheckoutGuard = class {
     try {
       return realpathSync9(path5);
     } catch {
-      return resolve20(path5);
+      return resolve21(path5);
     }
   }
   withoutPrefixes(segment) {
@@ -61971,13 +62053,6 @@ var MainCheckoutGuard = class {
       else break;
     }
     return index2;
-  }
-  moveDirectory(segment, dir) {
-    const [program2, target] = segment.tokens;
-    if (program2 !== "cd" && program2 !== "pushd") return void 0;
-    if (target === void 0 || segment.unresolved[1] === true || target === "-" || target.startsWith("~")) return { dir: void 0 };
-    if (isAbsolute12(target)) return { dir: target };
-    return { dir: dir === void 0 ? void 0 : resolve20(dir, target) };
   }
   blockedCommand(original, segment, dir) {
     const git = GitArgv.from(segment, dir);
@@ -62291,6 +62366,7 @@ var MissionMarkerHook = class {
     if (launchDir === void 0) return;
     const repositoryRoot = this.repositoryRoots.findMain(launchDir);
     const trackerIdentity = this.trackerIdentity(launchDir);
+    const repositories = this.recordedRepositories(harness, sessionId, command, trackerIdentity, repositoryRoot);
     this.store.write({
       v: 1,
       harness,
@@ -62300,10 +62376,22 @@ var MissionMarkerHook = class {
       launchDir,
       ...repositoryRoot === void 0 ? {} : { repositoryRoot },
       ...trackerIdentity === void 0 ? {} : { trackerIdentity },
+      ...repositories.length === 0 ? {} : { repositories },
       startedAt: (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
       consecutiveBlocks: 0,
       lastFingerprint: null
     });
+  }
+  /** The repositories already recorded for this scope and id: the stored run's, then the session's existing marker's, each once. */
+  recordedRepositories(harness, sessionId, command, trackerIdentity, repositoryRoot) {
+    const run4 = trackerIdentity === void 0 ? void 0 : this.runs.readIfUnambiguous({ trackerIdentity, scope: command.scope, id: command.id }, repositoryRoot);
+    const marker = this.store.read(harness, sessionId);
+    const sameMission = marker !== void 0 && marker.scope === command.scope && marker.id === command.id;
+    const merged = [];
+    for (const entry of [...run4?.repositories ?? [], ...sameMission ? marker.repositories ?? [] : []]) {
+      if (!merged.some((known) => known.repository === entry.repository && known.mainCheckout === entry.mainCheckout)) merged.push(entry);
+    }
+    return merged;
   }
   applyStop(harness, sessionId, launchDir, command) {
     const marker = this.store.read(harness, sessionId);
@@ -62444,6 +62532,7 @@ var MissionStopHook = class {
     const status = await this.statusWithinDeadline(marker, launchDir);
     if (status.complete) {
       const trackerIdentity = marker.trackerIdentity ?? this.trackerIdentity(launchDir);
+      const runRepositories = trackerIdentity === void 0 ? void 0 : this.runs.readIfUnambiguous({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.repositories;
       if (trackerIdentity !== void 0) {
         this.runs.remove(
           { trackerIdentity, scope: marker.scope, id: marker.id },
@@ -62456,8 +62545,7 @@ var MissionStopHook = class {
         );
       }
       this.markers.remove(harness, sessionId);
-      if (marker.repositoryRoot !== void 0)
-        this.startSweep(marker.scope, marker.id, marker.repositoryRoot);
+      for (const target of MissionSweepTargets.of(marker.repositoryRoot, marker.repositories, runRepositories)) this.startSweep(marker.scope, marker.id, target.mainCheckout);
       return void 0;
     }
     const items = this.nextItems(status);
@@ -62634,7 +62722,7 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
 
 // src/git/commands/worktree/command.ts
 import { existsSync as existsSync15 } from "node:fs";
-import { join as join28, resolve as resolve21 } from "node:path";
+import { join as join28, resolve as resolve22 } from "node:path";
 
 // src/git/package-installer/lockfile-package-installer.ts
 import { execFile as execFile9 } from "node:child_process";
@@ -62715,6 +62803,98 @@ var LockfilePackageInstaller = class {
   }
 };
 
+// src/git/commands/worktree/mission-repository-recorder.ts
+import { execFile as execFile10 } from "node:child_process";
+import { promisify as promisify10 } from "node:util";
+var execFileAsync = promisify10(execFile10);
+var MissionRepositoryRecorderPropsSchema = external_exports.object({
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  session: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").describe("The tracker the mission is keyed by; when it cannot be resolved the run is left alone")
+});
+var MissionRepositoryRecorder = class {
+  runs;
+  markers;
+  session;
+  env;
+  trackerIdentity;
+  constructor(props) {
+    const parsed = MissionRepositoryRecorderPropsSchema.parse(props);
+    this.runs = parsed.runs;
+    this.markers = parsed.markers;
+    this.session = parsed.session;
+    this.env = parsed.env;
+    this.trackerIdentity = parsed.trackerIdentity;
+  }
+  async record(mission, mainCheckout) {
+    try {
+      const repository = await this.repositoryOf(mainCheckout);
+      if (repository === void 0) {
+        this.warn(mainCheckout, "its origin remote is missing or not a recognised repository URL");
+        return;
+      }
+      this.recordOnRun(mission, { repository, mainCheckout });
+      this.recordOnMarker(mission, { repository, mainCheckout });
+    } catch (error62) {
+      this.warn(mainCheckout, error62 instanceof Error ? error62.message : String(error62));
+    }
+  }
+  warn(mainCheckout, reason) {
+    process.stderr.write(`warning: ${mainCheckout} was not recorded on the mission: ${reason.split("\n")[0]?.trim() ?? reason}
+`);
+  }
+  recordOnRun(mission, entry) {
+    const trackerIdentity = this.currentMarker(mission)?.trackerIdentity ?? this.trackerIdentity();
+    if (trackerIdentity === void 0) return;
+    const key = { trackerIdentity, ...mission };
+    this.persist(
+      entry,
+      () => this.runs.readIfUnambiguous(key, entry.mainCheckout),
+      (run4) => this.runs.write(run4)
+    );
+  }
+  recordOnMarker(mission, entry) {
+    this.persist(
+      entry,
+      () => this.currentMarker(mission),
+      (marker) => this.markers.write(marker)
+    );
+  }
+  /** The calling session's marker, when it belongs to this mission. */
+  currentMarker(mission) {
+    const session = this.session.resolve({ env: this.env });
+    if (session === void 0) return void 0;
+    const marker = this.markers.read(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
+    return marker !== void 0 && marker.scope === mission.scope && marker.id === mission.id ? marker : void 0;
+  }
+  /**
+   * Re-reads the record just before writing so a concurrent entry is merged
+   * rather than overwritten, then checks the entry persisted and tries once more if it did not.
+   */
+  persist(entry, read, write) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const current = read();
+      if (current === void 0) return;
+      const repositories = this.withNewRepository(current.repositories, entry);
+      if (repositories === void 0) return;
+      write({ ...current, repositories });
+      if (this.withNewRepository(read()?.repositories, entry) === void 0) return;
+    }
+  }
+  /** The list with `entry` appended, or undefined when the repository is already on it. */
+  withNewRepository(current, entry) {
+    const existing = current ?? [];
+    return existing.some((candidate) => candidate.repository === entry.repository && candidate.mainCheckout === entry.mainCheckout) ? void 0 : [...existing, entry];
+  }
+  async repositoryOf(mainCheckout) {
+    const { stdout } = await execFileAsync("git", ["config", "--get", "remote.origin.url"], { cwd: mainCheckout });
+    const remote = GitRemoteUrlSchema.safeParse(stdout);
+    return remote.success ? `${remote.data.owner}/${remote.data.name}` : void 0;
+  }
+};
+
 // src/git/commands/worktree/worktree-errors.ts
 var WorktreeRepositoryError = class extends Error {
   name = "WorktreeRepositoryError";
@@ -62754,6 +62934,9 @@ var WorktreeCommandLocalPropsSchema = external_exports.object({
   now: external_exports.custom((value) => typeof value === "function").default(() => () => /* @__PURE__ */ new Date()),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
   holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
+  markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  session: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
   trackerIdentity: external_exports.custom((value) => typeof value === "function").optional().describe("The tracker the swept mission reads; a mission's live lease is matched on it, and when it cannot be resolved a live lease for the same scope and id under any tracker keeps the worktrees."),
   getAdvancer: external_exports.custom((value) => typeof value === "function").optional().describe("Moves the ticket to in progress once its worktree exists; without it the ticket stays where it is.")
 });
@@ -62800,6 +62983,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
       return void 0;
     }
   };
+  const recorder = new MissionRepositoryRecorder({ runs: local.runs, markers: local.markers, session: local.session, env: { ...local.env }, trackerIdentity });
   const sweeperIn = (main) => {
     const identity = trackerIdentity();
     return new RegistryWorktreeSweeper({
@@ -62809,7 +62993,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
       ...identity === void 0 ? {} : { trackerIdentity: identity }
     });
   };
-  worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").option("--type <type>", "semantic type of the branch; required unless --branch is given").option("--scope <scope>", "scope of the branch, usually the ticket id; required unless --branch is given").option("--description <slug>", "branch description slug").option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it").option("--no-advance", "leave the ticket's tracker status alone instead of moving it to in progress").action(async (ticketArgument, opts) => {
+  worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").option("--type <type>", "semantic type of the branch; required unless --branch is given").option("--scope <scope>", "scope of the branch, usually the ticket id; required unless --branch is given").option("--description <slug>", "branch description slug").option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it; the repository is recorded on the mission so `mission stop` and the guards cover it").option("--no-advance", "leave the ticket's tracker status alone instead of moving it to in progress").action(async (ticketArgument, opts) => {
     const ticket = WorktreeTicketSchema.parse(ticketArgument);
     const naming = [opts.type, opts.scope, opts.description];
     if (opts.branch !== void 0 && naming.some((value) => value !== void 0)) {
@@ -62822,11 +63006,13 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     const registry2 = registryIn(main);
     const existing = registry2.find(ticket);
     if (existing !== void 0 && existsSync15(existing.path)) {
+      const existingMission = parseMission(opts.mission);
+      if (existingMission !== void 0) await recorder.record(existingMission, main);
       const advanced2 = await startTicket(ticket, opts.advance);
       process.stdout.write(JSON.stringify({ worktree: "existing", ...describe3(existing), ...advanced2 }) + "\n");
       return;
     }
-    const root = resolve21(main, getConfig().worktreeRoot ?? defaultWorktreeRoot2);
+    const root = resolve22(main, getConfig().worktreeRoot ?? defaultWorktreeRoot2);
     const path5 = join28(root, ticket);
     const git = gitIn(main);
     let branch;
@@ -62849,6 +63035,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     await createWorktree();
     const mission = parseMission(opts.mission);
     registry2.record({ ticket, path: path5, branch, base: opts.base, createdAt: local.now().toISOString(), ...mission === void 0 ? {} : { missionScope: mission.scope, missionId: mission.id } });
+    if (mission !== void 0) await recorder.record(mission, main);
     if (!await git.isIgnored(path5)) {
       process.stderr.write(`warning: ${root} is not gitignored; add it to .gitignore so worktrees do not show up as untracked files
 `);
@@ -68240,14 +68427,14 @@ function inputRequiredRoundsExceededMessage(method, maxRounds) {
   return `Multi-round-trip request '${method}' still required input after ${maxRounds} rounds (inputRequired.maxRounds)`;
 }
 function sleep2(ms, signal) {
-  return new Promise((resolve25, reject) => {
+  return new Promise((resolve26, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof SdkError ? signal.reason : new SdkError(SdkErrorCode.RequestTimeout, String(signal.reason)));
       return;
     }
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
-      resolve25();
+      resolve26();
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
@@ -69046,7 +69233,7 @@ var Protocol = class {
     const flowStartedAt = Date.now();
     let onAbort;
     let cleanupMessageId;
-    return new Promise((resolve25, reject) => {
+    return new Promise((resolve26, reject) => {
       const earlyReject = (error62) => {
         reject(error62);
       };
@@ -69115,7 +69302,7 @@ var Protocol = class {
         }
         if (decoded.kind === "invalid") return reject(decoded.error);
         if (decoded.kind === "input_required") {
-          if (options?.allowInputRequired === true) return resolve25(manualInputRequiredValue(decoded));
+          if (options?.allowInputRequired === true) return resolve26(manualInputRequiredValue(decoded));
           const flow3 = {
             codec: codec2,
             request: request2,
@@ -69127,11 +69314,11 @@ var Protocol = class {
               params
             }, resultSchema, legOptions)
           };
-          return resolve25(this._resolveNonCompleteResult(decoded, flow3));
+          return resolve26(this._resolveNonCompleteResult(decoded, flow3));
         }
         const result = decoded.result;
         validateStandardSchema(resultSchema, result).then((parseResult) => {
-          if (parseResult.success) resolve25(parseResult.data);
+          if (parseResult.success) resolve26(parseResult.data);
           else reject(new SdkError(SdkErrorCode.InvalidResult, `Invalid result for ${request2.method}: ${parseResult.error}`));
         }, reject);
       });
@@ -72047,7 +72234,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
     ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref);
     const schOrFunc = root.refs[ref];
     if (schOrFunc) return schOrFunc;
-    let _sch = resolve25.call(this, root, ref);
+    let _sch = resolve26.call(this, root, ref);
     if (_sch === void 0) {
       const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
       const { schemaId } = this.opts;
@@ -72073,7 +72260,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
   function sameSchemaEnv(s1, s2) {
     return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
   }
-  function resolve25(root, ref) {
+  function resolve26(root, ref) {
     let sch;
     while (typeof (sch = this.refs[ref]) == "string") ref = sch;
     return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
@@ -72523,7 +72710,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     else if (typeof uri === "object") uri = parse8(serialize(uri, options), options);
     return uri;
   }
-  function resolve25(baseURI, relativeURI, options) {
+  function resolve26(baseURI, relativeURI, options) {
     const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
     const resolved = resolveComponent(parse8(baseURI, schemelessOptions), parse8(relativeURI, schemelessOptions), schemelessOptions, true);
     schemelessOptions.skipEscape = true;
@@ -72697,7 +72884,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   const fastUri = {
     SCHEMES,
     normalize,
-    resolve: resolve25,
+    resolve: resolve26,
     resolveComponent,
     equal,
     serialize,
@@ -78159,7 +78346,7 @@ var StdioServerTransport = class {
   }
   send(message) {
     if (this._closed) return Promise.reject(/* @__PURE__ */ new Error("StdioServerTransport is closed"));
-    return new Promise((resolve25, reject) => {
+    return new Promise((resolve26, reject) => {
       const json2 = serializeMessage(message);
       let settled = false;
       const onError = (error62) => {
@@ -78174,14 +78361,14 @@ var StdioServerTransport = class {
         settled = true;
         this._stdout.off("error", onError);
         this._stdout.off("drain", onDrain);
-        resolve25();
+        resolve26();
       };
       this._stdout.once("error", onError);
       if (this._stdout.write(json2)) {
         if (settled) return;
         settled = true;
         this._stdout.off("error", onError);
-        resolve25();
+        resolve26();
       } else if (!settled) this._stdout.once("drain", onDrain);
     });
   }
@@ -78235,14 +78422,14 @@ var StdioConnectionChannel = class {
   */
   async whenRequestsAnswered(timeoutMs) {
     if (this._closed || this._pendingRequests.size === 0) return true;
-    return await new Promise((resolve25) => {
+    return await new Promise((resolve26) => {
       const waiter = () => {
         clearTimeout(timer);
-        resolve25(true);
+        resolve26(true);
       };
       const timer = setTimeout(() => {
         this._drainWaiters = this._drainWaiters.filter((pending) => pending !== waiter);
-        resolve25(false);
+        resolve26(false);
       }, timeoutMs);
       this._drainWaiters.push(waiter);
     });
@@ -78585,7 +78772,7 @@ function toError(value) {
 
 // src/mcp/mcp-server.ts
 import { existsSync as existsSync17, readFileSync as readFileSync33, realpathSync as realpathSync12, statSync as statSync14 } from "node:fs";
-import { dirname as dirname21, isAbsolute as isAbsolute16, relative as relative10, resolve as resolve24, sep as sep6 } from "node:path";
+import { dirname as dirname21, isAbsolute as isAbsolute16, relative as relative10, resolve as resolve25, sep as sep6 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
@@ -78624,7 +78811,7 @@ var DefaultRepositoryOperations = class {
 
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync10, statSync as statSync12 } from "node:fs";
-import { isAbsolute as isAbsolute14, relative as relative8, resolve as resolve22 } from "node:path";
+import { isAbsolute as isAbsolute14, relative as relative8, resolve as resolve23 } from "node:path";
 var propsSchema7 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
   getHost: external_exports.custom((value) => typeof value === "function"),
@@ -78764,7 +78951,7 @@ var DefaultPrOperations = class {
   getAdvancer;
   constructor(props) {
     const parsed = propsSchema7.parse(props);
-    this.cwd = resolve22(parsed.cwd);
+    this.cwd = resolve23(parsed.cwd);
     this.launchRoot = realpathSync10(this.cwd);
     const launchStat = statSync12(this.launchRoot);
     this.launchDevice = launchStat.dev;
@@ -78918,7 +79105,7 @@ var DefaultPrOperations = class {
       if (pathname.length === 0 || split >= 0 && spec.slice(split + 1).length === 0) {
         throw new PullRequestAttachmentPathError(`Invalid attachment spec: ${spec}`);
       }
-      const candidate = isAbsolute14(pathname) ? pathname : resolve22(this.cwd, pathname);
+      const candidate = isAbsolute14(pathname) ? pathname : resolve23(this.cwd, pathname);
       let canonical;
       try {
         canonical = realpathSync10(candidate);
@@ -78948,7 +79135,7 @@ var DefaultPrOperations = class {
 
 // src/sdk/instruction-catalog-core.ts
 import { existsSync as existsSync16, readFileSync as readFileSync32, readdirSync as readdirSync10, realpathSync as realpathSync11, statSync as statSync13 } from "node:fs";
-import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join32, relative as relative9, resolve as resolve23, sep as sep5 } from "node:path";
+import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join32, relative as relative9, resolve as resolve24, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
@@ -79043,12 +79230,12 @@ var ModulePackageHomeLocator = class {
     const override = parsed.env["FLIGHT_RULES_HOME"]?.trim();
     if (override) return override;
     const moduleDirectory = dirname20(fileURLToPath4(parsed.moduleUrl));
-    if (basename7(moduleDirectory) === "sdk") return resolve23(moduleDirectory, "../..");
+    if (basename7(moduleDirectory) === "sdk") return resolve24(moduleDirectory, "../..");
     const bindingParent = dirname20(moduleDirectory);
     if (basename7(bindingParent) === "sdk" && basename7(dirname20(bindingParent)) === "src") {
-      return resolve23(moduleDirectory, "../../..");
+      return resolve24(moduleDirectory, "../../..");
     }
-    return resolve23(moduleDirectory, "..");
+    return resolve24(moduleDirectory, "..");
   }
 };
 var packageHomeLocator = new ModulePackageHomeLocator();
@@ -79101,7 +79288,7 @@ var FileInstructionCatalog = class {
     }
     const installationRoot = realpathSync11(home);
     for (const candidate of candidates) {
-      const path5 = resolve23(installationRoot, candidate);
+      const path5 = resolve24(installationRoot, candidate);
       if (!existsSync16(path5) || !statSync13(path5).isDirectory()) continue;
       const realPath = realpathSync11(path5);
       const relativePath = relative9(installationRoot, realPath);
@@ -79168,7 +79355,7 @@ var LaunchBoundQaFileSystem = class {
     return readFileSync33(path5, "utf8");
   }
   isInsideLaunch(path5) {
-    const absolute = resolve24(path5);
+    const absolute = resolve25(path5);
     let existing = absolute;
     while (!existsSync17(existing)) {
       const parent = dirname21(existing);
@@ -79379,7 +79566,7 @@ var FlightRulesMcpServer = class {
     if (!parsedInput.success) return;
     const from = parsedInput.data.from;
     if (typeof from !== "string") return;
-    const candidate = isAbsolute16(from) ? from : resolve24(this.cwd, from);
+    const candidate = isAbsolute16(from) ? from : resolve25(this.cwd, from);
     if (!existsSync17(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
     const realPath = realpathSync12(candidate);
     const relativePath = relative10(this.cwd, realPath);
@@ -79464,6 +79651,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   const program2 = new Command("flight-rules");
   program2.version(appVersion);
   program2.exitOverride();
+  program2.enablePositionalOptions();
   program2.option("--tracker <tracker>", "override the configured tracker for this run");
   program2.option("--repository <owner/repo>", "select the pull request host repository for this run");
   let overrideTracker;

@@ -62,6 +62,16 @@ export class MissionRunStore {
     return this.adoptLegacy(key, legacyRoot)
   }
 
+  /** Like `read`, but a run that cannot be told apart from another, such as two legacy runs for one scope, reads as absent. */
+  readIfUnambiguous(key: MissionRunKey, legacyRoot?: string): MissionRun | undefined {
+    try {
+      return this.read(key, legacyRoot)
+    } catch (error) {
+      if (error instanceof MissionRunError) return undefined
+      throw error
+    }
+  }
+
   write(run: MissionRun): void {
     const valid = MissionRunSchema.parse(run)
     const folder = this.folder()

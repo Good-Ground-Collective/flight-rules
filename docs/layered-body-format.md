@@ -89,7 +89,7 @@ one of three places:
 - Tracker keys and URLs: `FRT-123`, `#45`, an issue or epic link.
 - Confluence, GitHub Discussion, and GitHub file URLs.
 - Repo-relative paths, such as `src/auth/session.ts`, but only for files that
-  exist on the default branch or that this ticket creates.
+  exist on the default branch of the ticket's repository or that this ticket creates.
 
 ### Forbidden references
 

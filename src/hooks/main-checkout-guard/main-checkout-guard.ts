@@ -1,8 +1,9 @@
 import { realpathSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { resolve } from "node:path";
 import { z } from "zod";
 import { ShellCommandParser } from "../../shared/shell-git-argv/shell-command-parser.js";
 import { GitArgv } from "../../shared/shell-git-argv/git-argv.js";
+import { ShellDirectory } from "../../shared/shell-git-argv/shell-directory.js";
 import type { ShellSegment } from "../../shared/shell-git-argv/shell-segment.js";
 import { PreToolUseInputSchema, type PreToolUseDecision } from "../commit-guard/commit-guard.js";
 import { ForceGate } from "../force-gate/force-gate.js";
@@ -44,9 +45,10 @@ const branchRewriteFlag = /^(--(move|delete)|-[A-Za-z]*[mMdD][A-Za-z]*)$/;
  * in the main checkout would move HEAD under every other ticket, so a
  * subagent's `git checkout`, `commit`, `merge` and the like, or the
  * matching `flight-rules git` verb, is denied there and pointed at the
- * ticket's worktree. The orchestrating session, sessions with no mission,
- * and read-only git are never restricted. Directory tracking follows `cd`,
- * `pushd` and `git -C`; anything it cannot resolve is allowed. It is a
+ * ticket's worktree. Every main checkout the mission recorded is guarded, not
+ * only the one it started in. The orchestrating session, sessions with no
+ * mission, and read-only git are never restricted. Directory tracking follows
+ * `cd`, `pushd` and `git -C`; anything it cannot resolve is allowed. It is a
  * guardrail, not a security boundary.
  */
 export class MainCheckoutGuard {
@@ -83,7 +85,7 @@ export class MainCheckoutGuard {
     let dir = cwd;
     for (const segment of ShellCommandParser.parse(command, this.env)) {
       const tokens = this.withoutPrefixes(segment);
-      const moved = this.moveDirectory(tokens, dir);
+      const moved = ShellDirectory.after(tokens, dir);
       if (moved !== undefined) {
         dir = moved.dir;
         continue;
@@ -92,9 +94,13 @@ export class MainCheckoutGuard {
       const blocked = this.blockedCommand(segment, tokens, dir);
       if (blocked === undefined) continue;
       const root = this.detector.mainCheckoutOf(blocked.dir);
-      if (root !== undefined && marker.repositoryRoot !== undefined && this.sameDirectory(root, marker.repositoryRoot)) return this.deny(blocked.label, root);
+      if (root !== undefined && this.guardedCheckouts(marker).some((checkout) => this.sameDirectory(root, checkout))) return this.deny(blocked.label, root);
     }
     return undefined;
+  }
+
+  private guardedCheckouts(marker: MissionMarker): string[] {
+    return [...(marker.repositoryRoot === undefined ? [] : [marker.repositoryRoot]), ...(marker.repositories ?? []).map((entry) => entry.mainCheckout)];
   }
 
   private sameDirectory(left: string, right: string): boolean {
@@ -135,14 +141,6 @@ export class MainCheckoutGuard {
       else break;
     }
     return index;
-  }
-
-  private moveDirectory(segment: ShellSegment, dir: string | undefined): { dir: string | undefined } | undefined {
-    const [program, target] = segment.tokens;
-    if (program !== "cd" && program !== "pushd") return undefined;
-    if (target === undefined || segment.unresolved[1] === true || target === "-" || target.startsWith("~")) return { dir: undefined };
-    if (isAbsolute(target)) return { dir: target };
-    return { dir: dir === undefined ? undefined : resolve(dir, target) };
   }
 
   private blockedCommand(original: ShellSegment, segment: ShellSegment, dir: string | undefined): { label: string; dir: string } | undefined {

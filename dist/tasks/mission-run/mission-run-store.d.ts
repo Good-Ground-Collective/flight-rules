@@ -37,6 +37,8 @@ export declare class MissionRunStore {
     folder(): string;
     /** `legacyRoot` is the main checkout the caller is in, where a run stored under the earlier key is looked for first. */
     read(key: MissionRunKey, legacyRoot?: string): MissionRun | undefined;
+    /** Like `read`, but a run that cannot be told apart from another, such as two legacy runs for one scope, reads as absent. */
+    readIfUnambiguous(key: MissionRunKey, legacyRoot?: string): MissionRun | undefined;
     write(run: MissionRun): void;
     /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
     remove(key: MissionRunKey, legacyRoot?: string): void;

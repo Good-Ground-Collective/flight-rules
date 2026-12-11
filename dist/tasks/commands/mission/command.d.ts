@@ -44,8 +44,9 @@ export declare const missingSessionIdMessage = "no session id; run this from a C
  * `mission start` and `mission stop` in the shell payload and records or clears
  * the session's marker, so a skill never handles a session id. `mission start`
  * also takes the scope's lease, which another live session holding it refuses,
- * and `mission stop` releases it, then sweeps the mission's worktrees and
- * reports what the sweep did. `mission lease acquire` and `mission lease
+ * and `mission stop` releases it, then sweeps the mission's worktrees in every
+ * repository the run recorded, and reports what each sweep did, an error in one
+ * not stopping the others. `mission lease acquire` and `mission lease
  * release` take and release the same scope lease for the calling session
  * without a run or a session marker, for a skill that drains a scope within one
  * turn and must not keep the session going past it.

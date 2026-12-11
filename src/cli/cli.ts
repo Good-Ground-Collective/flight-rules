@@ -69,6 +69,7 @@ export function buildProgram(
   const program = new Command("flight-rules");
   program.version(appVersion);
   program.exitOverride();
+  program.enablePositionalOptions();
   program.option("--tracker <tracker>", "override the configured tracker for this run");
   program.option("--repository <owner/repo>", "select the pull request host repository for this run");
 

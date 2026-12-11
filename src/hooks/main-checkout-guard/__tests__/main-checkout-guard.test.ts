@@ -120,6 +120,30 @@ describe("MainCheckoutGuard", () => {
     });
   });
 
+  it("guards every main checkout the marker records, and still allows an unrelated repository", () => {
+    const second = join(root, "second");
+    execFileSync("git", ["init", "-q", "-b", "main", second]);
+    const unrelated = join(root, "unrelated");
+    execFileSync("git", ["init", "-q", "-b", "main", unrelated]);
+    new MissionMarkerStore({ env }).write({
+      v: 1,
+      harness: "claude-code",
+      sessionId: session,
+      scope: "epic",
+      id: "449",
+      repositoryRoot: main,
+      repositories: [{ repository: "acme/second", mainCheckout: second }],
+      startedAt: "2026-12-10T00:00:00Z",
+      consecutiveBlocks: 0,
+      lastFingerprint: null,
+    });
+
+    expect(guard().decide(payload("git commit -m x", second))).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(guard().decide(payload(`cd ${second} && git checkout x`, main))).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(guard().decide(payload("git commit -m x", unrelated))).toBeUndefined();
+    expect(guard().decide(payload("git status", second))).toBeUndefined();
+  });
+
   it("matches the marker root through a symlink", () => {
     const link = join(root, "link");
     symlinkSync(main, link);

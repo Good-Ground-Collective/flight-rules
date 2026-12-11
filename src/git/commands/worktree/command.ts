@@ -13,6 +13,11 @@ import { MissionIdSchema, MissionScopeSchema } from "../../../hooks/mission-mark
 import { GitDirWorktreeRegistry } from "../../worktree-registry/git-dir-worktree-registry.js";
 import type { WorktreeRegistry } from "../../worktree-registry/worktree-registry.js";
 import { WorktreeTicketSchema, type WorktreeRecord } from "../../worktree-registry/worktree-registry.schema.js";
+import { MissionMarkerStore } from "../../../hooks/mission-marker/mission-marker-store.js";
+import { LaunchTrackerIdentity } from "../../../hooks/mission-marker/launch-tracker-identity.js";
+import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
+import { EnvHostSession, type HostSession } from "../../../session-mailbox/host-session/host-session.js";
+import { MissionRepositoryRecorder } from "./mission-repository-recorder.js";
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import type { Config } from "../../../shared/config.js";
 import { UnknownWorktreeError, WorktreeMissionError, WorktreeHasWorkError, WorktreeRepositoryError, WorktreeBranchOptionsError } from "./worktree-errors.js";
@@ -27,6 +32,9 @@ const WorktreeCommandLocalPropsSchema = z.object({
   now: z.custom<() => Date>((value) => typeof value === "function").default(() => () => new Date()),
   env: z.record(z.string(), z.string().optional()).default(() => process.env),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
+  markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  session: z.custom<HostSession>((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
   trackerIdentity: z
     .custom<() => string>((value) => typeof value === "function")
     .optional()
@@ -61,6 +69,8 @@ interface SweepOptions {
  * away only when nothing in it would be lost. `worktree sweep` takes a
  * mission's or a ticket's worktrees away after parking any unfinished work on a
  * local branch, and `worktree prune` clears out what no mission still holds.
+ * `worktree add --mission` also records the repository on the mission's run and
+ * the session's marker, once per repository.
  * Worktrees are never created
  * from, or switch to, the base branch itself.
  */
@@ -112,6 +122,7 @@ export function createWorktreeCommand(
       return undefined;
     }
   };
+  const recorder = new MissionRepositoryRecorder({ runs: local.runs, markers: local.markers, session: local.session, env: { ...local.env }, trackerIdentity });
   const sweeperIn = (main: string): RegistryWorktreeSweeper => {
     const identity = trackerIdentity();
     return new RegistryWorktreeSweeper({
@@ -131,7 +142,7 @@ export function createWorktreeCommand(
     .option("--description <slug>", "branch description slug")
     .option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them")
     .requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out")
-    .option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it")
+    .option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it; the repository is recorded on the mission so `mission stop` and the guards cover it")
     .option("--no-advance", "leave the ticket's tracker status alone instead of moving it to in progress")
     .action(async (ticketArgument: string, opts: AddOptions) => {
       const ticket = WorktreeTicketSchema.parse(ticketArgument);
@@ -147,6 +158,8 @@ export function createWorktreeCommand(
 
       const existing = registry.find(ticket);
       if (existing !== undefined && existsSync(existing.path)) {
+        const existingMission = parseMission(opts.mission);
+        if (existingMission !== undefined) await recorder.record(existingMission, main);
         const advanced = await startTicket(ticket, opts.advance);
         process.stdout.write(JSON.stringify({ worktree: "existing", ...describe(existing), ...advanced }) + "\n");
         return;
@@ -177,6 +190,8 @@ export function createWorktreeCommand(
       await createWorktree();
       const mission = parseMission(opts.mission);
       registry.record({ ticket, path, branch, base: opts.base, createdAt: local.now().toISOString(), ...(mission === undefined ? {} : { missionScope: mission.scope, missionId: mission.id }) });
+
+      if (mission !== undefined) await recorder.record(mission, main);
 
       if (!(await git.isIgnored(path))) {
         process.stderr.write(`warning: ${root} is not gitignored; add it to .gitignore so worktrees do not show up as untracked files\n`);

@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHookCommand } from "../../commands/hook/command.js";
+import { MainCheckoutGuard } from "../../main-checkout-guard/main-checkout-guard.js";
 import { MissionMarkerHook } from "../mission-marker-hook.js";
 import { MissionMarkerStore } from "../mission-marker-store.js";
 import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
+import { MissionRunError } from "../../../tasks/mission-run/mission-run-error.js";
 import { FlightRulesHome } from "../../../shared/flight-rules-home/flight-rules-home.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
@@ -47,6 +49,75 @@ const payload = (cwd: string, command: string, extra: Record<string, unknown> = 
 });
 
 describe("MissionMarkerHook", () => {
+  it("carries the run's recorded repositories onto a restarted marker and keeps guarding them", () => {
+    const { store, runs, hook, repository, state } = setup();
+    const second = temporary();
+    execFileSync("git", ["init", "--quiet", "-b", "main"], { cwd: second });
+    const repositories = [
+      { repository: "acme/first", mainCheckout: repository },
+      { repository: "acme/second", mainCheckout: second },
+    ];
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "352", goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null }, settled: [], repositories });
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+
+    expect(store.read("claude-code", "session-1")?.repositories).toEqual(repositories);
+    const guard = new MainCheckoutGuard({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
+    expect(
+      guard.decide({ tool_name: "Bash", tool_input: { command: "git commit -m x" }, cwd: second, session_id: "session-1", agent_id: "agent-1" }),
+    ).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  });
+
+  it("carries the existing marker's repositories when the run records none, and writes none when nothing is recorded", () => {
+    const { store, hook, repository } = setup();
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    expect(store.read("claude-code", "session-1")).not.toHaveProperty("repositories");
+
+    const existing = store.read("claude-code", "session-1");
+    if (existing === undefined) throw new Error("marker missing");
+    const repositories = [{ repository: "acme/second", mainCheckout: "/somewhere/second" }];
+    store.write({ ...existing, repositories });
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    expect(store.read("claude-code", "session-1")?.repositories).toEqual(repositories);
+  });
+
+  it("gives a resumed mission a marker whose repositories match the stored run's", () => {
+    const { store, runs, hook, repository } = setup();
+    const repositories = [{ repository: "acme/second", mainCheckout: "/somewhere/second" }];
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "352", goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null }, settled: [], repositories });
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352 --resume"));
+
+    expect(store.read("claude-code", "session-1")?.repositories).toEqual(repositories);
+  });
+
+  it("merges the run's repositories with the existing marker's for the same mission, run entries first", () => {
+    const { store, runs, hook, repository } = setup();
+    const b = { repository: "acme/b", mainCheckout: "/somewhere/b" };
+    const c = { repository: "acme/c", mainCheckout: "/somewhere/c" };
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "352", goAhead: { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null }, settled: [], repositories: [b] });
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    const existing = store.read("claude-code", "session-1");
+    if (existing === undefined) throw new Error("marker missing");
+    store.write({ ...existing, repositories: [c, b] });
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+
+    expect(store.read("claude-code", "session-1")?.repositories).toEqual([b, c]);
+  });
+
+  it("still writes the marker when the stored run cannot be read unambiguously", () => {
+    const { store, runs, leases, trackerIdentity, repository } = setup();
+    vi.spyOn(runs, "read").mockImplementation(() => {
+      throw new MissionRunError("ambiguous");
+    });
+    const hook = new MissionMarkerHook({ store, runs, leases, trackerIdentity });
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+
+    expect(store.read("claude-code", "session-1")).toMatchObject({ sessionId: "session-1", scope: "epic", id: "352" });
+  });
+
   it("records the main checkout as the marker's repository root when the payload cwd is a linked worktree", () => {
     const { store, hook, repository } = setup();
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "root"], { cwd: repository });

@@ -30,6 +30,10 @@ export declare const MissionRunSchema: z.ZodObject<{
     }, z.core.$strip>>;
     v: z.ZodLiteral<2>;
     trackerIdentity: z.ZodString;
+    repositories: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        repository: z.ZodString;
+        mainCheckout: z.ZodString;
+    }, z.core.$strip>>>;
 }, z.core.$strip>;
 export type MissionRun = z.infer<typeof MissionRunSchema>;
 /** A run stored before missions were keyed by tracker: it belongs to the checkout it started in. */

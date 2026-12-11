@@ -13783,6 +13783,10 @@ var SubagentFileNameSchema = z78.string().transform((value) => value.replaceAll(
 // src/hooks/mission-marker/mission-marker.schema.ts
 var MissionScopeSchema = z79.enum(["epic", "initiative"]);
 var MissionIdSchema = z79.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+var MissionRepositorySchema = z79.object({
+  repository: RepositorySlugSchema,
+  mainCheckout: z79.string().min(1)
+});
 var MissionMarkerSchema = z79.looseObject({
   v: z79.literal(1),
   harness: SubagentHarnessSchema,
@@ -13792,6 +13796,7 @@ var MissionMarkerSchema = z79.looseObject({
   repositoryRoot: z79.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
   launchDir: z79.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
   trackerIdentity: z79.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
+  repositories: z79.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in, recorded by `worktree add --mission`; the guard and the sweep cover each."),
   startedAt: z79.string(),
   consecutiveBlocks: z79.number().int().nonnegative(),
   lastFingerprint: z79.string().nullable()
@@ -13811,6 +13816,7 @@ var runFields = {
 var MissionRunSchema = z80.object({
   v: z80.literal(2),
   trackerIdentity: z80.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
+  repositories: z80.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in; `mission stop` sweeps each."),
   ...runFields
 });
 var LegacyMissionRunSchema = z80.object({
@@ -13846,6 +13852,15 @@ var MissionRunStore = class {
     const run3 = this.readFile(this.pathFor(key));
     if (run3 !== void 0 && run3.trackerIdentity === key.trackerIdentity && run3.scope === key.scope && run3.id === key.id) return run3;
     return this.adoptLegacy(key, legacyRoot);
+  }
+  /** Like `read`, but a run that cannot be told apart from another, such as two legacy runs for one scope, reads as absent. */
+  readIfUnambiguous(key, legacyRoot) {
+    try {
+      return this.read(key, legacyRoot);
+    } catch (error) {
+      if (error instanceof MissionRunError) return void 0;
+      throw error;
+    }
   }
   write(run3) {
     const valid = MissionRunSchema.parse(run3);
