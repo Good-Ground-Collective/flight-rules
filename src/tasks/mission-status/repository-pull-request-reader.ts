@@ -3,6 +3,7 @@ import { MergePolicyEvaluator } from '../../pr/merge-policy/merge-policy-evaluat
 import { MergePolicySchema, type MergeDecision } from '../../pr/merge-policy/merge-policy.schema.js'
 import type { LoadedMergePolicy, MergePolicySource } from '../../pr/merge-policy/repository-merge-policy-source.js'
 import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-host.js'
+import { PullRequestHostSelector } from '../../pr/pull-request-host/pull-request-host-selector.js'
 import { MergeDecisionKey } from './merge-decision-key.js'
 import type { MissionPullRequest, PullRequestSignalsState } from './mission-classifier.js'
 import type { MissionRepository } from './mission-status.schema.js'
@@ -39,16 +40,24 @@ export interface RepositoryReadRequest {
 export class RepositoryPullRequestReader {
   private readonly props: z.output<typeof PropsSchema>
   private readonly evaluator = new MergePolicyEvaluator()
+  private readonly hosts: PullRequestHostSelector
 
   constructor(props: RepositoryPullRequestReaderProps) {
     this.props = PropsSchema.parse(props)
+    this.hosts = new PullRequestHostSelector({
+      ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+      ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
+      ...(this.props.repository === undefined ? {} : { repository: this.props.repository }),
+    })
   }
 
   async read(request: RepositoryReadRequest): Promise<RepositoryReadout> {
     const { repository, clonePath, ticketIds } = request
     let host: PullRequestHost
     try {
-      host = this.hostFor(repository)
+      const selected = this.hosts.select(repository)
+      if (selected === undefined) throw new PullRequestHostNotConfiguredError('no pull request host is configured')
+      host = selected
     } catch (error) {
       return this.unavailable(request, this.describe(error), 'unconfigured')
     }
@@ -71,14 +80,6 @@ export class RepositoryPullRequestReader {
     } catch (error) {
       return this.unavailable(request, this.describe(error), 'failed')
     }
-  }
-
-  private hostFor(repository: string | null): PullRequestHost {
-    const { getPrHost, getPrHostFor } = this.props
-    if (repository !== null && getPrHostFor !== undefined) return getPrHostFor(repository)
-    const launchRepository = repository === null || repository.toLowerCase() === this.props.repository?.toLowerCase()
-    if (launchRepository && getPrHost !== undefined) return getPrHost()
-    throw new PullRequestHostNotConfiguredError('no pull request host is configured')
   }
 
   private async pinToRepository(source: MergePolicySource, repository: string | null, loaded: LoadedMergePolicy): Promise<LoadedMergePolicy> {

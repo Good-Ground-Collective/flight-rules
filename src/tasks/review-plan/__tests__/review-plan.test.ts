@@ -70,6 +70,21 @@ describe('ReviewRouteClassifier.classify', () => {
   })
 })
 
+describe('ReviewRouteClassifier.classify with a default branch per ticket', () => {
+  const classifier = new ReviewRouteClassifier()
+
+  it('is simple when each PR targets its own repository default branch', () => {
+    const result = classifier.classify([entry('1', 0, 'main'), entry('2', 0, 'trunk')], 'main', { '1': 'main', '2': 'trunk' })
+    expect(result).toEqual({ route: 'simple', reasons: [] })
+  })
+
+  it('reports a PR stacked on another repository default branch', () => {
+    const result = classifier.classify([entry('1', 0, 'main'), entry('2', 0, 'main')], 'main', { '1': 'main', '2': 'trunk' })
+    expect(result.route).toBe('complex')
+    expect(result.reasons).toEqual(['stacked base: a PR targets main instead of main, trunk'])
+  })
+})
+
 describe('ReviewPlanService.build', () => {
   const service = new ReviewPlanService()
   const build = (plan: DependencyPlan, pullRequests: OpenPullRequest[], inReviewStatus?: string) =>

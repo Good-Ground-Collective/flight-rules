@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import type { MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { OpenPullRequest, PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
+import { PullRequestHostSelector } from "../pr/pull-request-host/pull-request-host-selector.js";
 import type { Config } from "../shared/config.js";
 import { CrossEpicEdgeFinder } from "../tasks/epic-boundary/epic-boundary.js";
 import { DependencyPlannerService } from "../tasks/dependency-planner/dependency-planner.js";
@@ -447,7 +448,8 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
 
   /**
    * Lists the open pull requests of the in-review tickets from the repository each ticket belongs to, one read
-   * per repository, concurrently. A ticket with no repository belongs to the configured `repo`. The reported
+   * per repository, concurrently. A ticket with no repository belongs to the configured `repo`, unless a ticket names another repository: then it is
+   * left out, as the mission status does. The reported
    * default branch is that of the first repository read, the configured one when it has in-review tickets.
    */
   private async readOpenPullRequests(
@@ -461,11 +463,19 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       const repository = repositoryOf.get(id) ?? null;
       groups.set(repository, [...(groups.get(repository) ?? []), id]);
     }
+    const mixed = tickets.some((ticket) => ticket.repository !== null && ticket.repository.toLowerCase() !== configuredRepository?.toLowerCase());
+    if (mixed) groups.set(null, []);
     if (groups.get(null)?.length === 0 && groups.size > 1) groups.delete(null);
 
+    const hosts = new PullRequestHostSelector({
+      ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+      ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
+      ...(configuredRepository === undefined ? {} : { repository: configuredRepository }),
+    });
     const reads = await Promise.all(
       [...groups.entries()].map(async ([repository, groupIds]) => {
-        const host = this.hostFor(repository, configuredRepository);
+        const host = hosts.select(repository);
+        if (host === undefined) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
         const pullRequests = groupIds.length > 0 ? await host.listOpenPullRequestsForTickets(groupIds) : [];
         return { groupIds, pullRequests, defaultBranch: await host.defaultBranch() };
       }),
@@ -478,15 +488,6 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       defaultBranch: first.defaultBranch,
       defaultBranchByTicket: Object.fromEntries(reads.flatMap((read) => read.groupIds.map((id) => [id, read.defaultBranch]))),
     };
-  }
-
-  private hostFor(repository: string | null, configuredRepository: string | undefined): PullRequestHost {
-    const { getPrHost, getPrHostFor } = this.props;
-    if (repository !== null && getPrHostFor !== undefined) return getPrHostFor(repository);
-    const launchRepository = repository === null || repository.toLowerCase() === configuredRepository?.toLowerCase();
-    const host = launchRepository ? getPrHost?.() : undefined;
-    if (host === undefined) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
-    return host;
   }
 
   private plannerTickets(tickets: readonly Ticket[]) {

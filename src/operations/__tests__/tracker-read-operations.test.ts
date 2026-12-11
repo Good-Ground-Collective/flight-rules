@@ -275,4 +275,96 @@ describe("tracker read operations", () => {
       },
     });
   });
+
+  describe("review plan across repositories", () => {
+    const hostWith = (defaultBranch: string, base: string, ticketIds: string[]): PullRequestHost => {
+      const open = ticketIds.map((id) => ({
+        ticket: id,
+        number: Number(id.replace(/\D/g, "")) + 100,
+        url: `https://example.test/pull/${id}`,
+        headRefName: `feat/${id}-x`,
+        baseRefName: base,
+        title: `feat(${id}): x`,
+      }));
+      const host = makeHost();
+      vi.mocked(host.defaultBranch).mockResolvedValue(defaultBranch);
+      vi.mocked(host.listOpenPullRequestsForTickets).mockImplementation(async (requested) =>
+        open.filter((pr) => requested.includes(pr.ticket)),
+      );
+      return host;
+    };
+
+    const registryFor = (
+      tickets: Ticket[],
+      hosts: Record<string, PullRequestHost>,
+      options: { configured?: PullRequestHost; repo?: string } = {},
+    ) =>
+      new MapOperationRegistry({
+        operations: new DefaultTrackerReadOperations({
+          getTracker: () => makeTracker([epic("E-1", tickets)]),
+          ...(options.configured === undefined ? {} : { getPrHost: () => options.configured as PullRequestHost }),
+          getPrHostFor: (repository: string) => hosts[repository] as PullRequestHost,
+          getConfig: () => ({ inReviewStatus: "In Review", ...(options.repo === undefined ? {} : { repo: options.repo }) }),
+        }).operations(),
+        policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] }),
+      });
+
+    it("reads each repository's in-review tickets only from its own host and judges stacking against its own default branch", async () => {
+      const a = hostWith("main", "main", ["A-1", "B-1"]);
+      const b = hostWith("trunk", "trunk", ["A-1", "B-1"]);
+      const registry = registryFor(
+        [
+          ticket("A-1", { status: "In Review", repository: "acme/a" }),
+          ticket("B-1", { status: "In Review", repository: "acme/b" }),
+        ],
+        { "acme/a": a, "acme/b": b },
+        { repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(a.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["A-1"]);
+      expect(b.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["B-1"]);
+      expect(review).toMatchObject({
+        status: "success",
+        data: {
+          route: "simple",
+          reasons: [],
+          blocked: [
+            { ticketId: "A-1", pr: { baseRefName: "main" } },
+            { ticketId: "B-1", pr: { baseRefName: "trunk" } },
+          ],
+        },
+      });
+    });
+
+    it("leaves in-review tickets with no repository out of the read when another ticket names a different repository", async () => {
+      const configured = hostWith("main", "main", ["U-1"]);
+      const b = hostWith("trunk", "trunk", ["B-1"]);
+      const registry = registryFor(
+        [ticket("U-1", { status: "In Review" }), ticket("B-1", { status: "In Review", repository: "acme/b" })],
+        { "acme/b": b },
+        { configured, repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(configured.listOpenPullRequestsForTickets).not.toHaveBeenCalled();
+      expect(review).toMatchObject({ status: "success", data: { route: "incomplete", missing: ["U-1"] } });
+    });
+
+    it("reads in-review tickets with no repository through the configured host when no ticket names another repository", async () => {
+      const configured = hostWith("main", "main", ["U-1"]);
+      const registry = registryFor(
+        [ticket("U-1", { status: "In Review" }), ticket("A-1", { status: "In Review", repository: "acme/a" })],
+        { "acme/a": hostWith("main", "main", ["A-1"]) },
+        { configured, repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(configured.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["U-1"]);
+      expect(review).toMatchObject({ status: "success", data: { route: "simple", missing: [] } });
+    });
+  });
 });

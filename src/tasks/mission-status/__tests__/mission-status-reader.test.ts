@@ -207,10 +207,46 @@ describe('TrackerMissionStatusReader across repositories', () => {
       tickets: [ticket('1', 'In Review', 'acme/api'), ticket('2', 'In Review', 'acme/web')],
       hosts: { 'acme/api': slow('api'), 'acme/web': slow('web') },
       clones: { 'acme/web': found('acme/web', '/clones/web') },
+      origins: { [launch]: 'acme/api', '/clones/web': 'acme/web' },
     })
     await status
 
     expect(order.slice(0, 2).sort()).toEqual(['start api', 'start web'])
+  })
+
+  it('uses the located clone, not the launch directory, when the launch origin is another repository', async () => {
+    const { status } = read({
+      repo: 'acme/api',
+      tickets: [ticket('1', 'In Review')],
+      hosts: { 'acme/api': host([signals('1', 5)]) },
+      clones: { 'acme/api': found('acme/api', '/clones/api') },
+      origins: { [launch]: 'someone/else', '/clones/api': 'acme/api' },
+    })
+    const result = await status
+
+    expect(result.mergeable.map((item) => [item.ticket.id, item.clonePath])).toEqual([['1', '/clones/api']])
+    expect(result.repositories).toEqual([{ repository: 'acme/api', clonePath: '/clones/api', signals: 'available', policyMode: 'when-ready', warning: null }])
+  })
+
+  it('gives repository-no-clone when the launch origin is another repository and no clone is located', async () => {
+    const { status } = read({ repo: 'acme/api', tickets: [ticket('1', 'In Review')], origins: { [launch]: 'someone/else' } })
+    const item = itemsOf(await status)[0]
+
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['repository-no-clone'])
+    expect(item?.clonePath).toBeNull()
+  })
+
+  it('names the clones when the launch origin is another repository and several are located', async () => {
+    const { status } = read({
+      repo: 'acme/api',
+      tickets: [ticket('1', 'In Review')],
+      clones: { 'acme/api': { repository: 'acme/api', status: 'ambiguous', paths: ['/a/api', '/b/api'] } },
+      origins: { [launch]: 'someone/else' },
+    })
+    const item = itemsOf(await status)[0]
+
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['repository-ambiguous-clone'])
+    expect(item?.reasons[0]?.detail).toContain('/a/api, /b/api')
   })
 
   it('ignores a merge policy from a clone whose origin is another repository and warns', async () => {

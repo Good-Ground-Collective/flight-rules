@@ -76,6 +76,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
     const resolved = await new MissionRepositoryResolver({
       ...(config.repo === undefined ? {} : { repository: config.repo }),
       cwd: this.props.cwd,
+      getOriginRepository: (cwd) => this.props.getMergePolicySource(cwd, 'HEAD').originRepository(),
       ...(this.props.getCloneLocator === undefined ? {} : { getCloneLocator: this.props.getCloneLocator }),
     }).resolve(scope.tickets, isOpen)
     const readouts = await this.readRepositories(config.repo, resolved.tickets.filter(isOpen), resolved)
