@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 
 const root = join(import.meta.dirname, "..", "..", "..");
-const orchestrate = readFileSync(join(root, "skills", "orchestrate", "SKILL.md"), "utf8");
+const orchestrate = readFileSync(join(root, "skills", "orchestrate", "SKILL.md"), "utf8").replace(
+  /\s+/g,
+  " ",
+);
 const routeStart = "- `checks-failed`, with or without review threads";
 const routeEnd = "- `conflicting` or `draft`";
 
@@ -15,7 +18,7 @@ describe("orchestrate check-fix route", () => {
     "check-fix pass pushed or made no change",
     "a qualifying failure still gets its pass even if `checks-pending` is reported",
     "A check-fix pass runs at most once per PR head, even when it made no change",
-    "The `remediate-review` pass also runs at most once per PR\n     head",
+    "The `remediate-review` pass also runs at most once per PR head",
     "(a check-fix pass runs at most once per PR head, and a named check gets no second pass)",
     "for the check-fix pass and the `remediate-review` pass, including a pass that made",
   ])('keeps "%s" in the route', (sentence) => {
@@ -42,7 +45,7 @@ describe("orchestrate check-fix route", () => {
     expect(threadPass).toBeGreaterThanOrEqual(0);
     expect(settleLast).toBeGreaterThanOrEqual(0);
     expect(threadPass).toBeLessThan(settleLast);
-    expect(route).not.toMatch(/review-bot check is not\s+a CI failure/);
+    expect(route).not.toContain("review-bot check is not a CI failure");
     expect(route).toContain("whatever steps 3 to 5 decided");
     expect(route).toContain("`outdated-threads` reason alone");
   });
