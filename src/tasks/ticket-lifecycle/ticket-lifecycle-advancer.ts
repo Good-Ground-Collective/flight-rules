@@ -131,7 +131,6 @@ export class TrackerTicketLifecycleAdvancer implements TicketLifecycleAdvancer {
     return 'verificationStatus'
   }
 
-
   static fromConfig(
     tracker: TrackerTicketLifecycleAdvancerProps['tracker'],
     config: { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined; verificationStatus?: string | undefined; doneStatus?: string | undefined },
