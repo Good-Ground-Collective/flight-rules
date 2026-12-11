@@ -22,6 +22,8 @@ afterEach(() => {
 const item = (id: string, action: MissionAction): MissionItem => ({
   ticket: { id, title: `Ticket ${id}`, status: "todo", epicId: "100", repository: null },
   wave: 0,
+  repository: null,
+  clonePath: null,
   action,
   pr: null,
   reasons: [{ code: "ready-to-start", detail: "" }],
@@ -45,6 +47,7 @@ const status = (buckets: Buckets, complete = false): MissionStatus => {
     done: [],
     cycles: [],
     crossEpicEdges: [],
+    repositories: [],
     warnings: [],
     run: null,
   };

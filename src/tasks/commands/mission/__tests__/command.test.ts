@@ -15,9 +15,8 @@ import { SessionLeaseHolders } from "../../../../git/repository-lease/session-le
 import { RepositoryLeaseStore } from "../../../../git/repository-lease/repository-lease-store.js";
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
-import { MissionClassifier, type MissionClassifierInput, type MissionTicket } from "../../../mission-status/mission-classifier.js";
+import { MissionClassifier, type MissionClassifierInput, type MissionPullRequest, type MissionTicket } from "../../../mission-status/mission-classifier.js";
 import { MissionStatusSchema, type MissionStatus } from "../../../mission-status/mission-status.schema.js";
-import type { PullRequestSignals } from "../../../../pr/pull-request-host/pull-request-signals.schema.js";
 
 const unused = (): never => {
   throw new Error("not used by these commands");
@@ -40,8 +39,9 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-const pr = (ticket: string, headSha: string): PullRequestSignals => ({
+const pr = (ticket: string, headSha: string): MissionPullRequest => ({
   ticket,
+  repository: null,
   number: 41,
   url: "https://example.test/pull/41",
   title: `feat(${ticket}): x`,
@@ -71,8 +71,8 @@ const setup = () => {
   const leases = new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
   const world = { cwd: repository, head: "a".repeat(40), tracker, env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
   const tickets: MissionTicket[] = [
-    { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", repository: null, blockedBy: [] },
-    { id: "354", title: "Ready to start", status: "todo", epicId: "352", repository: null, blockedBy: [] },
+    { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", repository: null, blockedBy: [], resolvedRepository: null, repositoryProblem: null, clonePaths: [], cloneReason: null },
+    { id: "354", title: "Ready to start", status: "todo", epicId: "352", repository: null, blockedBy: [], resolvedRepository: null, repositoryProblem: null, clonePaths: [], cloneReason: null },
   ];
   const status = (scope: "epic" | "initiative", id: string): MissionStatus => {
     const input: MissionClassifierInput = {
@@ -82,7 +82,7 @@ const setup = () => {
       tickets,
       externalBlockerStatus: {},
       prs: [pr("353", world.head)],
-      decisions: { 41: { status: "ready", headSha: world.head, method: "squash", deleteBranch: true } },
+      decisions: { "#41": { status: "ready", headSha: world.head, method: "squash", deleteBranch: true } },
       run: runs.read({ trackerIdentity: world.tracker, scope, id }, new GitRepositoryRootFinder().findMain(world.cwd)) ?? null,
     };
     return new MissionClassifier().classify(input);

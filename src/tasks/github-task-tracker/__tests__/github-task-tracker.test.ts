@@ -291,8 +291,8 @@ describe("GitHubTracker.getEpicProgress", () => {
 
       expect(result.status).toBe("success");
       if (result.status !== "success") return;
-      const { startable } = result.data as { startable: Array<{ ticket: { id: string; repository: string | null } }> };
-      expect(startable.map((item) => [item.ticket.id, item.ticket.repository])).toEqual([
+      const { awaitingHuman } = result.data as { awaitingHuman: Array<{ ticket: { id: string; repository: string | null } }> };
+      expect(awaitingHuman.map((item) => [item.ticket.id, item.ticket.repository])).toEqual([
         ["1", "acme/widget"],
         ["2", null],
       ]);

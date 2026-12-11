@@ -7,7 +7,7 @@ import type {
   Ticket,
 } from "../../tasks/task-tracker/task-tracker.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../operation-registry.js";
-import { DefaultTrackerReadOperations } from "../tracker-read-operations.js";
+import { DefaultTrackerReadOperations, PullRequestHostUnavailableError } from "../tracker-read-operations.js";
 
 const ticket = (id: string, overrides: Partial<Ticket> = {}): Ticket => ({
   id,
@@ -273,6 +273,223 @@ describe("tracker read operations", () => {
           expect.objectContaining({ ticket: "C", justification: null }),
         ],
       },
+    });
+  });
+
+  describe("review plan across repositories", () => {
+    const hostWith = (defaultBranch: string, base: string, ticketIds: string[]): PullRequestHost => {
+      const open = ticketIds.map((id) => ({
+        ticket: id,
+        number: Number(id.replace(/\D/g, "")) + 100,
+        url: `https://example.test/pull/${id}`,
+        headRefName: `feat/${id}-x`,
+        baseRefName: base,
+        title: `feat(${id}): x`,
+      }));
+      const host = makeHost();
+      vi.mocked(host.defaultBranch).mockResolvedValue(defaultBranch);
+      vi.mocked(host.listOpenPullRequestsForTickets).mockImplementation(async (requested) =>
+        open.filter((pr) => requested.includes(pr.ticket)),
+      );
+      return host;
+    };
+
+    const registryFor = (
+      tickets: Ticket[],
+      hosts: Record<string, PullRequestHost>,
+      options: { configured?: PullRequestHost; repo?: string; withoutHosts?: boolean } = {},
+    ) =>
+      new MapOperationRegistry({
+        operations: new DefaultTrackerReadOperations({
+          getTracker: () => makeTracker([epic("E-1", tickets)]),
+          ...(options.configured === undefined || options.withoutHosts === true ? {} : { getPrHost: () => options.configured as PullRequestHost }),
+          ...(options.withoutHosts === true
+            ? {}
+            : {
+                getPrHostFor: (repository: string) =>
+                  (hosts[repository] ?? (repository === options.repo ? options.configured : undefined)) as PullRequestHost,
+              }),
+          getConfig: () => ({ inReviewStatus: "In Review", ...(options.repo === undefined ? {} : { repo: options.repo }) }),
+        }).operations(),
+        policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] }),
+      });
+
+    it("reads each repository's in-review tickets only from its own host and judges stacking against its own default branch", async () => {
+      const a = hostWith("main", "main", ["A-1", "B-1"]);
+      const b = hostWith("trunk", "trunk", ["A-1", "B-1"]);
+      const registry = registryFor(
+        [
+          ticket("A-1", { status: "In Review", repository: "acme/a" }),
+          ticket("B-1", { status: "In Review", repository: "acme/b" }),
+        ],
+        { "acme/b": b },
+        { configured: a, repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(a.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["A-1"]);
+      expect(b.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["B-1"]);
+      expect(review).toMatchObject({
+        status: "success",
+        data: {
+          route: "simple",
+          reasons: [],
+          blocked: [
+            { ticketId: "A-1", pr: { baseRefName: "main" } },
+            { ticketId: "B-1", pr: { baseRefName: "trunk" } },
+          ],
+        },
+      });
+    });
+
+    it("leaves in-review tickets with no repository out of the read when another ticket names a different repository", async () => {
+      const configured = hostWith("main", "main", ["U-1"]);
+      const b = hostWith("trunk", "trunk", ["B-1"]);
+      const registry = registryFor(
+        [ticket("U-1", { status: "In Review" }), ticket("B-1", { status: "In Review", repository: "acme/b" })],
+        { "acme/b": b },
+        { configured, repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(configured.listOpenPullRequestsForTickets).not.toHaveBeenCalled();
+      expect(review).toMatchObject({ status: "success", data: { route: "incomplete", missing: ["U-1"] } });
+    });
+
+    it("plans a failing repository's tickets as having no open pull request, warns naming it, and keeps the other repository's pull requests", async () => {
+      const a = hostWith("main", "main", ["A-1"]);
+      const b = hostWith("trunk", "trunk", ["B-1"]);
+      vi.mocked(b.listOpenPullRequestsForTickets).mockRejectedValue(new Error("rate limited"));
+      const registry = registryFor(
+        [
+          ticket("A-1", { status: "In Review", repository: "acme/a" }),
+          ticket("B-1", { status: "In Review", repository: "acme/b" }),
+        ],
+        { "acme/b": b },
+        { configured: a, repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(review).toMatchObject({
+        status: "success",
+        data: {
+          defaultBranch: "main",
+          blocked: [
+            { ticketId: "A-1", pr: { baseRefName: "main" } },
+            { ticketId: "B-1", pr: null },
+          ],
+          warnings: [expect.stringContaining("acme/b")],
+        },
+      });
+    });
+
+    it("warns naming an in-review ticket with no repository that a mixed mission leaves out", async () => {
+      const b = hostWith("trunk", "trunk", ["B-1"]);
+      const registry = registryFor(
+        [ticket("U-1", { status: "In Review" }), ticket("B-1", { status: "In Review", repository: "acme/b" })],
+        { "acme/b": b },
+        { repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(review).toMatchObject({
+        status: "success",
+        data: { warnings: [expect.stringMatching(/U-1.*repository is unset/)] },
+      });
+    });
+
+    it("reads a repository named with different casing than config repo once, through the host for the config repo", async () => {
+      const configured = hostWith("main", "main", ["A-1", "A-2"]);
+      const getPrHostFor = vi.fn<(repository: string) => PullRequestHost>(() => configured);
+      const registry = new MapOperationRegistry({
+        operations: new DefaultTrackerReadOperations({
+          getTracker: () =>
+            makeTracker([
+              epic("E-1", [
+                ticket("A-1", { status: "In Review", repository: "Acme/API" }),
+                ticket("A-2", { status: "In Review", repository: "acme/api" }),
+              ]),
+            ]),
+          getPrHostFor,
+          getConfig: () => ({ inReviewStatus: "In Review", repo: "acme/api" }),
+        }).operations(),
+        policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] }),
+      });
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(getPrHostFor.mock.calls).toEqual([["acme/api"]]);
+      expect(configured.listOpenPullRequestsForTickets).toHaveBeenCalledTimes(1);
+      expect(configured.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["A-1", "A-2"]);
+      expect(configured.defaultBranch).toHaveBeenCalledTimes(1);
+      expect(review).toMatchObject({ status: "success", data: { warnings: [] } });
+    });
+
+    it("reads the configured repository through the host for the config repo and never through getPrHost", async () => {
+      const forConfigRepo = hostWith("main", "main", ["U-1", "A-1"]);
+      const launchHost = hostWith("other", "other", ["U-1", "A-1"]);
+      const getPrHost = vi.fn(() => launchHost);
+      const getPrHostFor = vi.fn<(repository: string) => PullRequestHost>(() => forConfigRepo);
+      const registry = new MapOperationRegistry({
+        operations: new DefaultTrackerReadOperations({
+          getTracker: () =>
+            makeTracker([epic("E-1", [ticket("U-1", { status: "In Review" }), ticket("A-1", { status: "In Review", repository: "acme/a" })])]),
+          getPrHost,
+          getPrHostFor,
+          getConfig: () => ({ inReviewStatus: "In Review", repo: "acme/a" }),
+        }).operations(),
+        policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] }),
+      });
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(getPrHost).not.toHaveBeenCalled();
+      expect(getPrHostFor.mock.calls).toEqual([["acme/a"]]);
+      expect(launchHost.listOpenPullRequestsForTickets).not.toHaveBeenCalled();
+      expect(review).toMatchObject({ status: "success", data: { defaultBranch: "main" } });
+    });
+
+    it("rejects with PullRequestHostUnavailableError naming both repositories when every read fails", async () => {
+      const a = hostWith("main", "main", ["A-1"]);
+      const b = hostWith("trunk", "trunk", ["B-1"]);
+      vi.mocked(a.listOpenPullRequestsForTickets).mockRejectedValue(new Error("a down"));
+      vi.mocked(b.listOpenPullRequestsForTickets).mockRejectedValue(new Error("b down"));
+      const registry = registryFor(
+        [ticket("A-1", { status: "In Review", repository: "acme/a" }), ticket("B-1", { status: "In Review", repository: "acme/b" })],
+        { "acme/b": b },
+        { configured: a, repo: "acme/a" },
+      );
+
+      const result = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(result).toMatchObject({ status: "error", error: { name: PullRequestHostUnavailableError.name } });
+      expect(result).toMatchObject({ error: { message: expect.stringMatching(/acme\/a.*a down.*acme\/b.*b down/) } });
+    });
+
+    it("rejects with PullRequestHostUnavailableError for a single repository with no host", async () => {
+      const registry = registryFor([ticket("A-1", { status: "In Review" })], {}, { withoutHosts: true });
+
+      const result = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(result).toMatchObject({ status: "error", error: { name: PullRequestHostUnavailableError.name } });
+    });
+
+    it("reads in-review tickets with no repository through the configured host when no ticket names another repository", async () => {
+      const configured = hostWith("main", "main", ["U-1", "A-1"]);
+      const registry = registryFor(
+        [ticket("U-1", { status: "In Review" }), ticket("A-1", { status: "In Review", repository: "acme/a" })],
+        {},
+        { configured, repo: "acme/a" },
+      );
+
+      const review = await registry.invoke("epic-review-plan", { id: "E-1" });
+
+      expect(configured.listOpenPullRequestsForTickets).toHaveBeenCalledWith(["U-1", "A-1"]);
+      expect(review).toMatchObject({ status: "success", data: { route: "simple", missing: [] } });
     });
   });
 });

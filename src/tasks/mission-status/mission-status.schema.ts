@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { MergeBlockerCodeSchema } from '../../pr/merge-policy/merge-policy.schema.js'
+import { MergeBlockerCodeSchema, MergePolicySchema } from '../../pr/merge-policy/merge-policy.schema.js'
 import { TrackerDependencyPlanSchema } from '../../operations/tracker-dependency-plan.schema.js'
 
 export const missionActions = ['start', 'merge', 'remediate', 'close', 'wait', 'human', 'none'] as const
@@ -20,6 +20,7 @@ export const missionWarningLength = 500
 export const missionCycleLimit = 50
 /** Tickets in flight at once, building and in review together, when config sets no `maxTicketsInFlight`. */
 export const missionMaxTicketsInFlightDefault = 3
+export const missionRepositoryLimit = 100
 /** Highest wave an item reports. */
 export const missionWaveLimit = 1000
 
@@ -37,6 +38,9 @@ export const MissionReasonCodeSchema = z.enum([
   'waiting-on-blocker',
   'merged-pending-close',
   'wip-limit',
+  'repository-unset',
+  'repository-no-clone',
+  'repository-ambiguous-clone',
 ])
 
 const TicketIdSchema = z.string().min(1).max(64)
@@ -88,6 +92,11 @@ export const MissionItemSchema = z.object({
     .min(0)
     .max(missionWaveLimit)
     .describe('Never negative: a done ticket is wave 0; a ticket in or behind a dependency cycle is one past the last planned wave.'),
+  repository: z
+    .string()
+    .nullable()
+    .describe('The repository the ticket was resolved to: its own `repository`, else config `repo` when no ticket in the mission names a different one. Null when unresolved.'),
+  clonePath: z.string().nullable().describe('The local clone that repository is read from; null when there is none or more than one.'),
   action: MissionActionSchema,
   pr: z
     .object({
@@ -108,6 +117,16 @@ export const MissionItemSchema = z.object({
     .enum(['settled', 'subset'])
     .nullable()
     .describe('Why `next` leaves the item out: a holding settled entry, or a ticket outside the go-ahead subset. Null when it counts.'),
+})
+
+export const MissionRepositorySchema = z.object({
+  repository: z.string().min(1).max(200),
+  clonePath: z.string().nullable().describe('The clone read from; null when the repository has none or several.'),
+  signals: z
+    .enum(['available', 'unconfigured', 'failed', 'unread'])
+    .describe('`unread` when no pull request read was attempted because the repository has no single clone.'),
+  policyMode: MergePolicySchema.shape.mode.nullable().describe('Merge policy mode read from the clone; null when unread.'),
+  warning: z.string().max(missionWarningLength).nullable().describe('Why the pull request or policy read degraded; null when it did not.'),
 })
 
 const bucket = z.array(MissionItemSchema).max(missionBucketLimit)
@@ -157,6 +176,10 @@ export const MissionStatusSchema = z.object({
     .max(missionCycleLimit)
     .describe('One sorted id list per strongly connected component of the blocked-by graph among open tickets, ordered by first id.'),
   crossEpicEdges: z.array(MissionCrossEpicEdgeSchema).max(missionBucketLimit),
+  repositories: z
+    .array(MissionRepositorySchema)
+    .max(missionRepositoryLimit)
+    .describe('One entry per repository the open tickets resolved to, sorted by name, with where its pull requests and merge policy were read from.'),
   warnings: z.array(z.string().max(missionWarningLength)).max(missionWarningLimit),
   run: MissionRunViewSchema.nullable().describe('The stored go-ahead and settled items of a started mission in this checkout; null when none is stored.'),
 })
@@ -167,4 +190,5 @@ export type MissionItem = z.infer<typeof MissionItemSchema>
 export type MissionStatus = z.infer<typeof MissionStatusSchema>
 export type MissionGoAhead = z.infer<typeof MissionGoAheadSchema>
 export type MissionSettledItem = z.infer<typeof MissionSettledItemSchema>
+export type MissionRepository = z.infer<typeof MissionRepositorySchema>
 export type MissionRunView = z.infer<typeof MissionRunViewSchema>
