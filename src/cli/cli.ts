@@ -40,7 +40,7 @@ import { cliRouteCoverage } from "../operations/cli-coverage.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 import { createMcpCommand } from "../mcp/command.js";
 import { DefaultPrOperations } from "../operations/pr-operations.js";
-import { TicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+import { TrackerTicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 
 export function buildProgram(
   getTracker: (overrideTracker?: string) => TaskTracker,
@@ -116,7 +116,7 @@ export function buildProgram(
       ...new DefaultPrOperations({
         cwd: launchCwd,
         getHost: prHost,
-        getAdvancer: () => TicketLifecycleAdvancer.fromConfig(tracker(), config()),
+        getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()),
       }).operations(),
     ],
     policy: new LaunchOperationAccessPolicy({
@@ -138,7 +138,7 @@ export function buildProgram(
   program.addCommand(createTddCommand(tracker, operationRegistry));
   program.addCommand(createUsersCommand(tracker, operationRegistry));
   program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
-  program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TicketLifecycleAdvancer.fromConfig(tracker(), config()) }));
+  program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()) }));
   program.addCommand(createCommitMessageCommand(operationRegistry));
   program.addCommand(createBranchNameCommand(operationRegistry));
   new CommanderLocalDiscoveryCli({

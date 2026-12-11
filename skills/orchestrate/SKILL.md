@@ -265,7 +265,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
    The CLI picks the status: `verificationStatus` when it is configured, otherwise
    `doneStatus` or the first done status the workflow offers. It never moves a ticket out of verification or
    back from done. On GitHub the closed status label counts as done, even where the issue
-   stays open. When it prints `"outcome":"failed"`, settle the item with its `reason`.
+   stays open. When it prints `"outcome":"failed"` (it also exits non-zero), settle the item with its `reason`.
 2. **`merge`**: the policy says the PR is ready. Run:
 
    ```bash

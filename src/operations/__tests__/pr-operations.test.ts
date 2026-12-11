@@ -358,5 +358,11 @@ describe("linked ticket moves", () => {
       data: { result: "merged", ticket: advanced("merged") },
     });
     expect(advance).toHaveBeenCalledWith("FRT-9", "merged");
+
+    advance.mockResolvedValue(advanced("merged", "failed"));
+    expect(await registry.invoke("pr-merge", { number: 12, ticketId: "FRT-9" })).toMatchObject({
+      status: "success",
+      data: { result: "merged", ticket: { outcome: "failed" }, ticketWarning: "PR merged but ticket FRT-9 did not move: refused" },
+    });
   });
 });

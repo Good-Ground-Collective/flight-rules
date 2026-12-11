@@ -588,6 +588,17 @@ describe("ticket command", () => {
     output.mockRestore();
   });
 
+  it('prints the failed result for "advance" and still exits with an error', async () => {
+    const tracker = makeTracker();
+    vi.mocked(tracker.getTicketStatus).mockResolvedValue("To Do");
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await expect(run(tracker, ["advance", "7", "--event", "started"])).rejects.toThrow("inProgressStatus is not configured");
+    const printed = JSON.parse(String(output.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(printed).toMatchObject({ id: "7", event: "started", outcome: "failed", reason: "inProgressStatus is not configured" });
+    expect(tracker.transitionTicket).not.toHaveBeenCalled();
+    output.mockRestore();
+  });
+
   it('rejects "status" when --to is missing', async () => {
     const tracker = makeTracker();
     const errOutput = vi.spyOn(process.stderr, "write").mockImplementation(() => true);

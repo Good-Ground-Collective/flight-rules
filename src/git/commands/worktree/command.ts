@@ -16,8 +16,8 @@ import { WorktreeTicketSchema, type WorktreeRecord } from "../../worktree-regist
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import type { Config } from "../../../shared/config.js";
 import { UnknownWorktreeError, WorktreeMissionError, WorktreeHasWorkError, WorktreeRepositoryError, WorktreeBranchOptionsError } from "./worktree-errors.js";
-
-import type { TicketAdvanceResult, TicketLifecycleAdvancer } from "../../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+import { TrackerTicketLifecycleAdvancer, type TicketLifecycleAdvancer } from "../../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+import type { TicketAdvanceResult } from "../../../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 
 const defaultWorktreeRoot = ".claude/worktrees";
 
@@ -28,7 +28,7 @@ const WorktreeCommandLocalPropsSchema = z.object({
   env: z.record(z.string(), z.string().optional()).default(() => process.env),
   holders: z.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   getAdvancer: z
-    .custom<() => Pick<TicketLifecycleAdvancer, "advance">>((value) => typeof value === "function")
+    .custom<() => TicketLifecycleAdvancer>((value) => typeof value === "function")
     .optional()
     .describe("Moves the ticket to in progress once its worktree exists; without it the ticket stays where it is."),
 });
@@ -76,7 +76,7 @@ export function createWorktreeCommand(
     try {
       result = await local.getAdvancer().advance(ticket, "started");
     } catch (error) {
-      result = { id: ticket, event: "started", outcome: "failed", from: null, moved: [], reason: error instanceof Error ? error.message : String(error) };
+      result = TrackerTicketLifecycleAdvancer.failed(ticket, "started", error);
     }
     if (result.outcome === "failed") process.stderr.write(`warning: ticket ${ticket} did not move to in progress: ${result.reason ?? "unknown error"}\n`);
     return { ticketStatus: result };

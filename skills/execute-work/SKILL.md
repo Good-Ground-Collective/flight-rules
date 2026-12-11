@@ -162,7 +162,7 @@ The CLI reads these stored names itself whenever it moves the ticket; you never 
 flight-rules ticket advance <id> --event started
 ```
 
-Do this before writing code, so the board reflects reality while the loop runs. Inside a mission, `flight-rules worktree add` already moved the ticket when it created this worktree, so this prints `"outcome":"unchanged"`; that is expected. The command never moves a ticket backward. When it prints `"outcome":"failed"`, see Failure handling.
+Do this before writing code, so the board reflects reality while the loop runs. Inside a mission, `flight-rules worktree add` already moved the ticket when it created this worktree, so this prints `"outcome":"unchanged"`; that is expected. The command never moves a ticket backward. When a move fails it still prints the JSON, with `"outcome":"failed"`, and exits non-zero; see Failure handling.
 
 ### 4. Create the branch
 

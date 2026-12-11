@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { TicketLifecycleAdvancer, type TicketLifecycleAdvancerProps } from '../ticket-lifecycle-advancer.js'
+import { TrackerTicketLifecycleAdvancer, type TrackerTicketLifecycleAdvancerProps } from '../ticket-lifecycle-advancer.js'
 
 /** A board whose reachable statuses depend on where the ticket sits, like a gated Jira workflow; a status absent from `workflow` offers nothing and accepts any move, like GitHub labels. */
 type Board = { status: string; workflow?: Record<string, string[]>; failOn?: string }
@@ -23,14 +23,14 @@ const trackerFor = (board: Board) => ({
 
 const configured = { inProgressStatus: 'In Progress', inReviewStatus: 'In Review' }
 
-const advancerFor = (board: Board, config: Omit<TicketLifecycleAdvancerProps, 'tracker'> = configured) => {
+const advancerFor = (board: Board, config: Omit<TrackerTicketLifecycleAdvancerProps, 'tracker'> = configured) => {
   const tracker = trackerFor(board)
-  return { tracker, board, advancer: new TicketLifecycleAdvancer({ tracker, ...config }) }
+  return { tracker, board, advancer: new TrackerTicketLifecycleAdvancer({ tracker, ...config }) }
 }
 
 const movedTo = (tracker: ReturnType<typeof trackerFor>) => tracker.transitionTicket.mock.calls.map(([, status]) => status)
 
-describe('TicketLifecycleAdvancer', () => {
+describe('TrackerTicketLifecycleAdvancer', () => {
   it('moves a to-do ticket to in progress when work starts', async () => {
     const { advancer } = advancerFor({ status: 'To Do', workflow: gated })
     expect(await advancer.advance('FRT-1', 'started')).toEqual({
@@ -113,7 +113,7 @@ describe('TicketLifecycleAdvancer', () => {
 
   it('reports the unconfigured key instead of guessing a status name', async () => {
     const { tracker, advancer } = advancerFor({ status: 'To Do' }, {})
-    expect(await advancer.advance('FRT-1', 'started')).toMatchObject({ outcome: 'unchanged', reason: 'inProgressStatus is not configured' })
+    expect(await advancer.advance('FRT-1', 'started')).toMatchObject({ outcome: 'failed', reason: 'inProgressStatus is not configured' })
     expect(tracker.transitionTicket).not.toHaveBeenCalled()
   })
 
@@ -127,7 +127,7 @@ describe('TicketLifecycleAdvancer', () => {
   it('returns a failure when the status cannot be read', async () => {
     const tracker = trackerFor({ status: 'To Do' })
     tracker.getTicketStatus.mockRejectedValue(new Error('404'))
-    const result = await new TicketLifecycleAdvancer({ tracker, ...configured }).advance('FRT-1', 'started')
+    const result = await new TrackerTicketLifecycleAdvancer({ tracker, ...configured }).advance('FRT-1', 'started')
     expect(result).toMatchObject({ outcome: 'failed', from: null, reason: "could not read the ticket's status: 404" })
   })
 

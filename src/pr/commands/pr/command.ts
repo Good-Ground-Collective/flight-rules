@@ -17,6 +17,7 @@ const propsSchema = z.strictObject({
 });
 
 const warningSchema = z.object({ warning: z.string() });
+const ticketWarningSchema = z.object({ ticketWarning: z.string() });
 
 type CreateOptions = {
   type: string;
@@ -178,6 +179,8 @@ export class CommanderPrCommand implements PrCommandAdapter {
     process.stdout.write(`${JSON.stringify(envelope.data)}\n`);
     const warning = warningSchema.safeParse(envelope.data);
     if (warning.success) process.stderr.write(`warning: ${warning.data.warning}\n`);
+    const ticketWarning = ticketWarningSchema.safeParse(envelope.data);
+    if (ticketWarning.success) process.stderr.write(`warning: ${ticketWarning.data.ticketWarning}\n`);
     if (envelope.status === "partial") {
       throw new OperationCliError({
         operationId: id,

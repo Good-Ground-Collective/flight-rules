@@ -11,11 +11,11 @@ import {
   TrackerEvidenceService,
   type EvidenceAttachment,
 } from "../tasks/evidence/evidence.js";
+import { TrackerTicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 import {
   TicketAdvanceResultSchema,
-  TicketLifecycleAdvancer,
   TicketLifecycleEventSchema,
-} from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+} from "../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 import type { Config } from "../shared/config.js";
 import {
   AttachmentSchema,
@@ -251,7 +251,7 @@ export class DefaultTicketLifecycleOperations implements TicketLifecycleOperatio
   }
 
   private async advance(input: z.infer<typeof advanceInput>) {
-    const result = await TicketLifecycleAdvancer.fromConfig(
+    const result = await TrackerTicketLifecycleAdvancer.fromConfig(
       this.props.getTracker(),
       this.props.getConfig?.() ?? {},
     ).advance(input.id, input.event);

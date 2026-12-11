@@ -1,19 +1,7 @@
 import { z } from 'zod'
 import type { TaskTracker } from '../task-tracker/task-tracker.js'
 import { TicketStatusClassifier, type TicketLifecycleStage } from '../ticket-status/ticket-status-classifier.js'
-
-export const TicketLifecycleEventSchema = z.enum(['started', 'pr-opened', 'merged'])
-export type TicketLifecycleEvent = z.infer<typeof TicketLifecycleEventSchema>
-
-export const TicketAdvanceResultSchema = z.object({
-  id: z.string(),
-  event: TicketLifecycleEventSchema,
-  outcome: z.enum(['moved', 'unchanged', 'failed']),
-  from: z.string().nullable().describe('The status read before any move; null when it could not be read.'),
-  moved: z.array(z.string()).describe('Statuses the ticket was moved through, in order.'),
-  reason: z.string().nullable().describe('Why nothing moved, or why a move failed.'),
-})
-export type TicketAdvanceResult = z.infer<typeof TicketAdvanceResultSchema>
+import type { TicketAdvanceResult, TicketLifecycleEvent } from './ticket-lifecycle.schema.js'
 
 const propsSchema = z.object({
   tracker: z.custom<Pick<TaskTracker, 'getTicketStatus' | 'transitionTicket' | 'listTransitions'>>(
@@ -25,14 +13,18 @@ const propsSchema = z.object({
   doneStatus: z.string().min(1).optional(),
 })
 
-export type TicketLifecycleAdvancerProps = z.input<typeof propsSchema>
+export type TrackerTicketLifecycleAdvancerProps = z.input<typeof propsSchema>
 
 type Stage = Exclude<TicketLifecycleStage, 'todo'>
 type Step = { stage: Stage; status: string | undefined }
 
 const rank: Record<TicketLifecycleStage, number> = { todo: 0, 'in-progress': 1, 'in-review': 2, verification: 3, done: 4 }
-const targetOf: Record<TicketLifecycleEvent, Stage> = { started: 'in-progress', 'pr-opened': 'in-review', merged: 'done' }
 const maxMoves = 3
+
+/** Moves a ticket forward on a lifecycle event and reports what happened; never throws for tracker failures. */
+export interface TicketLifecycleAdvancer {
+  advance(id: string, event: TicketLifecycleEvent): Promise<TicketAdvanceResult>
+}
 
 /**
  * Moves a ticket forward to where a lifecycle event says it belongs, never backward.
@@ -43,11 +35,11 @@ const maxMoves = 3
  * verification. Tracker failures come back as a `failed` result rather than an exception,
  * so the command that raised the event still succeeds.
  */
-export class TicketLifecycleAdvancer {
+export class TrackerTicketLifecycleAdvancer implements TicketLifecycleAdvancer {
   private readonly props: z.output<typeof propsSchema>
   private readonly statuses: TicketStatusClassifier
 
-  constructor(props: TicketLifecycleAdvancerProps) {
+  constructor(props: TrackerTicketLifecycleAdvancerProps) {
     this.props = propsSchema.parse(props)
     this.statuses = new TicketStatusClassifier({
       inProgressStatus: this.props.inProgressStatus,
@@ -71,7 +63,7 @@ export class TicketLifecycleAdvancer {
 
     const target = this.targetStep(event)
     const floor = Math.min(rank[target.stage], rank.verification)
-    if (target.stage !== 'done' && target.status === undefined) return result('unchanged', `${this.configKey(target.stage)} is not configured`)
+    if (target.stage !== 'done' && target.status === undefined) return result('failed', `${this.configKey(target.stage)} is not configured`)
 
     for (let attempt = 0; attempt <= maxMoves; attempt += 1) {
       let status: string
@@ -129,7 +121,7 @@ export class TicketLifecycleAdvancer {
     if (event === 'started') return { stage: 'in-progress', status: this.props.inProgressStatus }
     if (event === 'pr-opened') return { stage: 'in-review', status: this.props.inReviewStatus }
     return this.props.verificationStatus === undefined
-      ? { stage: targetOf.merged, status: this.props.doneStatus }
+      ? { stage: 'done', status: this.props.doneStatus }
       : { stage: 'verification', status: this.props.verificationStatus }
   }
 
@@ -144,15 +136,20 @@ export class TicketLifecycleAdvancer {
   }
 
   static fromConfig(
-    tracker: TicketLifecycleAdvancerProps['tracker'],
+    tracker: TrackerTicketLifecycleAdvancerProps['tracker'],
     config: { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined; verificationStatus?: string | undefined; doneStatus?: string | undefined },
-  ): TicketLifecycleAdvancer {
-    return new TicketLifecycleAdvancer({
+  ): TrackerTicketLifecycleAdvancer {
+    return new TrackerTicketLifecycleAdvancer({
       tracker,
       inProgressStatus: config.inProgressStatus,
       inReviewStatus: config.inReviewStatus,
       verificationStatus: config.verificationStatus,
       doneStatus: config.doneStatus,
     })
+  }
+
+  /** The failed result for an advancer that threw, so callers that guard a call build it the same way. */
+  static failed(id: string, event: TicketLifecycleEvent, error: unknown): TicketAdvanceResult {
+    return { id, event, outcome: 'failed', from: null, moved: [], reason: error instanceof Error ? error.message : String(error) }
   }
 }

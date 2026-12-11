@@ -24,6 +24,8 @@ const todoStatuses = new Set(['open', 'to-do', 'todo', 'backlog', 'new', 'ready'
  * string maps to todo, in-progress, in-review or done. Tracker statuses are
  * display names on some trackers, so "In Review" and "in-review" must match.
  * A verification status counts as done: the PR merged and the build lane is finished with it.
+ * Configured names count only where a caller passes them in: missions, dependency plans and
+ * ticket moves do; epic-boundary checks and GitHub epic progress use the built-in names alone.
  */
 export class TicketStatusClassifier {
   private readonly inProgress: string | undefined

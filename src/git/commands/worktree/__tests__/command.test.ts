@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { TicketAdvanceResult, TicketLifecycleAdvancer } from "../../../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+import type { TicketLifecycleAdvancer } from "../../../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
+import type { TicketAdvanceResult } from "../../../../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 import { NodeGitExecutor } from "../../../git-executor/git-executor.js";
 import { PackageInstallError } from "../../../package-installer/package-installer-errors.js";
 import type { PackageInstaller } from "../../../package-installer/package-installer.js";
