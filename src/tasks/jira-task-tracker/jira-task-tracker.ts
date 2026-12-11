@@ -200,8 +200,8 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async getEpicProgress(id: string): Promise<EpicProgress> {
-    const { title, childIssues } = await this.getEpic(id);
-    return { id, title, childIssues };
+    const { title, status, childIssues } = await this.getEpic(id);
+    return { id, title, status, childIssues };
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
@@ -302,6 +302,19 @@ export class JiraTaskTracker implements TaskTracker {
     await this.client.request("POST", `/issue/${ticketId}/transitions`, {
       transition: { id: match.id },
     });
+  }
+
+  async closeEpic(id: string): Promise<void> {
+    const response = await this.fetchTransitions(id);
+    const done = response.transitions.filter((transition) => transition.to.statusCategory?.key === "done");
+    const [only, ...others] = done;
+    if (only === undefined || others.length > 0) {
+      const available = response.transitions.map((transition) => transition.to.name).join(", ");
+      throw new Error(
+        `${id} needs exactly one transition to a done status to be closed, found ${done.length} (available: ${available})`,
+      );
+    }
+    await this.client.request("POST", `/issue/${id}/transitions`, { transition: { id: only.id } });
   }
 
   async listTransitions(ticketId: string): Promise<string[]> {

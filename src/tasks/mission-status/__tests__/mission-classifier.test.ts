@@ -14,6 +14,8 @@ const ticket = (id: string, status = 'open', blockedBy: string[] = [], epicId = 
   blockedBy,
 })
 
+const staleLabelled = (id: string, labels: string[]): MissionTicket => ({ ...ticket(id, 'closed'), statusLabels: labels })
+
 const pr = (ticketId: string, number: number, state: PullRequestSignals['state'] = 'open'): PullRequestSignals => ({
   ticket: ticketId,
   number,
@@ -102,6 +104,57 @@ describe('MissionClassifier rules', () => {
     expect(item?.action).toBe(action)
     expect(item?.reasons.map((r) => r.code)).toContain(code)
     expect(status.counts[bucket as 'done']).toBe(1)
+  })
+})
+
+describe('MissionClassifier closes', () => {
+  const epic = (status = 'open') => [{ id: 'E1', title: 'Epic', status }]
+
+  it('reports an open epic whose tickets are all done as close/epic-complete and holds complete false', () => {
+    const tickets = [ticket('1', 'closed'), ticket('2', 'done')]
+    const status = run(tickets, [], { epics: epic() })
+    const item = status.inFlight[0]
+    expect(item?.action).toBe('close')
+    expect(item?.reasons.map((r) => r.code)).toEqual(['epic-complete'])
+    expect(item?.ticket).toMatchObject({ id: 'E1', epicId: 'E1' })
+    expect(status.next).toEqual(['close'])
+    expect(status.complete).toBe(false)
+  })
+
+  it('is complete once the epic is closed', () => {
+    const status = run([ticket('1', 'closed')], [], { epics: epic('closed') })
+    expect(status.complete).toBe(true)
+    expect(status.next).toEqual([])
+  })
+
+  it('does not close an epic that still has an open ticket', () => {
+    const tickets = [ticket('1', 'closed'), ticket('2')]
+    const status = run(tickets, [['2']], { epics: epic() })
+    expect(status.inFlight).toEqual([])
+    expect(status.complete).toBe(false)
+  })
+
+  it('keeps an epic close in a subset mission that covers one of its tickets', () => {
+    const tickets = [ticket('1', 'closed'), ticket('2', 'closed')]
+    const stored: MissionRun = { v: 1, repositoryRoot: '/repo', scope: 'epic', id: 'E1', goAhead: { givenAt: '2026-12-10T00:00:00Z', trustedLogins: [], baseBranch: null, subset: ['1'] }, settled: [] }
+    const status = run(tickets, [], { epics: epic(), run: stored })
+    expect(status.inFlight[0]?.excludedBy).toBeNull()
+    expect(status.next).toEqual(['close'])
+  })
+
+  it('reports a closed ticket with a non-done status label as close/closed-with-stale-status', () => {
+    const status = run([staleLabelled('1', ['in-review'])], [])
+    const item = status.inFlight[0]
+    expect(item?.action).toBe('close')
+    expect(item?.reasons.map((r) => r.code)).toEqual(['closed-with-stale-status'])
+    expect(status.complete).toBe(false)
+    expect(status.next).toEqual(['close'])
+  })
+
+  it('treats a closed ticket with a done status label as done', () => {
+    const status = run([staleLabelled('1', ['closed'])], [])
+    expect(status.done[0]?.action).toBe('none')
+    expect(status.complete).toBe(true)
   })
 })
 

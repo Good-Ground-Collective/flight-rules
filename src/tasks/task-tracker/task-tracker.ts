@@ -157,7 +157,7 @@ export type Epic = z.infer<typeof EpicSchema>;
  * An epic as progress reporting needs it: its tickets with status and blockers,
  * but no comments or blocking lists, and no blockers for finished tickets.
  */
-export type EpicProgress = Pick<Epic, "id" | "title" | "childIssues">;
+export type EpicProgress = Pick<Epic, "id" | "title" | "status" | "childIssues">;
 export type CreateEpicInput = z.infer<typeof CreateEpicInputSchema>;
 export type CreateTicketInput = z.infer<typeof CreateTicketInputSchema>;
 export type CreateTechnicalDesignInput = z.infer<typeof CreateTechnicalDesignInputSchema>;
@@ -212,6 +212,8 @@ export interface TaskTracker {
   blockTicket(ticketId: string, blockedById: string): Promise<void>;
   unblockTicket(ticketId: string, blockedById: string): Promise<void>;
   transitionTicket(ticketId: string, status: string): Promise<void>;
+  /** Finishes an epic: closed on GitHub with its status label set, moved to its done status on Jira. */
+  closeEpic(id: string): Promise<void>;
   listTransitions(ticketId: string): Promise<string[]>;
   addLabel(ticketId: string, label: string): Promise<void>;
   removeLabel(ticketId: string, label: string): Promise<void>;

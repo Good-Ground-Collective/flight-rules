@@ -7,7 +7,7 @@ import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request
 import type { TaskTracker } from '../task-tracker/task-tracker.js'
 import type { MissionRun } from '../mission-run/mission-run.schema.js'
 import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
-import { MissionClassifier, type MissionClassifierInput, type MissionTicket, type PullRequestSignalsState } from './mission-classifier.js'
+import { MissionClassifier, type MissionClassifierInput, type MissionEpic, type MissionTicket, type PullRequestSignalsState } from './mission-classifier.js'
 import type { MissionStatus } from './mission-status.schema.js'
 
 const PropsSchema = z.object({
@@ -28,6 +28,7 @@ export interface MissionScope {
   title: string
   epicOrder: string[]
   tickets: MissionTicket[]
+  epics?: MissionEpic[]
   plan: MissionClassifierInput['plan']
   /** The stored run for this scope in this checkout, if one was started. */
   run?: MissionRun | null
@@ -70,6 +71,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
       epicOrder: scope.epicOrder,
       plan: { ...scope.plan, warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...readout.warnings] },
       tickets: scope.tickets,
+      epics: scope.epics ?? [],
       externalBlockerStatus: externalBlockerStatus.statuses,
       prs: readout.prs,
       decisions: readout.decisions,

@@ -43,6 +43,7 @@ const makeTracker = (): TaskTracker => ({
   blockTicket: vi.fn(),
   unblockTicket: vi.fn(),
   transitionTicket: vi.fn(),
+  closeEpic: vi.fn(),
   listTransitions: vi.fn().mockResolvedValue([]),
   addLabel: vi.fn(),
   removeLabel: vi.fn(),

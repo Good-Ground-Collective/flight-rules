@@ -313,7 +313,7 @@ export class GitHubTaskTracker implements TaskTracker {
       ),
     );
 
-    return { id, title: snapshot.title, childIssues };
+    return { id, title: snapshot.title, status: snapshot.state, childIssues };
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
@@ -450,36 +450,23 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async transitionTicket(ticketId: string, status: string): Promise<void> {
-    // GitHub has no native in-progress/in-review concept, so status is encoded
-    // as a `status:<slug>` label (matching the epic/ticket label convention).
-    const issueNumber = parseInt(ticketId, 10);
-    const slug = `status:${status.trim().toLowerCase().replace(/\s+/g, "-")}`;
-    // A label the repo already defines under different capitalisation is the
-    // same status, so reuse its exact name rather than adding a second label.
-    const existing = await this.statusLabelNames();
-    const label = existing.find((name) => name.toLowerCase() === slug) ?? slug;
-    const { data: issue } = await this.octokit.rest.issues.get({
+    await this.swapStatusLabel(parseInt(ticketId, 10), status);
+  }
+
+  /**
+   * Closing the issue and setting its status label are both done, so a reader
+   * of either signal sees a finished epic.
+   */
+  async closeEpic(id: string): Promise<void> {
+    const issueNumber = parseInt(id, 10);
+    await this.octokit.rest.issues.update({
       owner: this.owner,
       repo: this.repo,
       issue_number: issueNumber,
+      state: "closed",
+      state_reason: "completed",
     });
-    const stale = issue.labels
-      .map((l) => this.labelName(l))
-      .filter((name) => name.startsWith("status:") && name.toLowerCase() !== label.toLowerCase());
-    for (const name of stale) {
-      await this.octokit.rest.issues.removeLabel({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber,
-        name,
-      });
-    }
-    await this.octokit.rest.issues.addLabels({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
-      labels: [label],
-    });
+    await this.swapStatusLabel(issueNumber, "closed");
   }
 
   async listTransitions(): Promise<string[]> {
@@ -1029,6 +1016,40 @@ export class GitHubTaskTracker implements TaskTracker {
     return labels
       .map((label) => this.labelName(label))
       .filter((name) => name.startsWith("status:"));
+  }
+
+  /**
+   * GitHub has no native in-progress/in-review concept, so status is encoded
+   * as a `status:<slug>` label (matching the epic/ticket label convention).
+   */
+  private async swapStatusLabel(issueNumber: number, status: string): Promise<void> {
+    const slug = `status:${status.trim().toLowerCase().replace(/\s+/g, "-")}`;
+    // A label the repo already defines under different capitalisation is the
+    // same status, so reuse its exact name rather than adding a second label.
+    const existing = await this.statusLabelNames();
+    const label = existing.find((name) => name.toLowerCase() === slug) ?? slug;
+    const { data: issue } = await this.octokit.rest.issues.get({
+      owner: this.owner,
+      repo: this.repo,
+      issue_number: issueNumber,
+    });
+    const stale = issue.labels
+      .map((l) => this.labelName(l))
+      .filter((name) => name.startsWith("status:") && name.toLowerCase() !== label.toLowerCase());
+    for (const name of stale) {
+      await this.octokit.rest.issues.removeLabel({
+        owner: this.owner,
+        repo: this.repo,
+        issue_number: issueNumber,
+        name,
+      });
+    }
+    await this.octokit.rest.issues.addLabels({
+      owner: this.owner,
+      repo: this.repo,
+      issue_number: issueNumber,
+      labels: [label],
+    });
   }
 
   private labelName(label: string | { name?: string | undefined }): string {

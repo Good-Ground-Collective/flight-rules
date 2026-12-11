@@ -249,7 +249,15 @@ counts as a `human` item.
 
 Work the items in this order on each pass, because merging first unblocks the most work:
 
-1. **`close`**: the PR merged but the ticket is open. Pick the done status from the
+1. **`close`**: when the item's reason is `epic-complete`, every ticket of the epic is done and
+   the item's ticket id is the epic. Close it:
+
+   ```bash
+   flight-rules epic close <id>
+   ```
+
+   For any other `close` reason (`merged-pending-close`, `closed-with-stale-status`) the PR
+   merged or the issue was closed but its ticket still reads open. Pick the done status from the
    ticket's workflow, such as `Done`, `Closed` or `Resolved`:
 
    ```bash

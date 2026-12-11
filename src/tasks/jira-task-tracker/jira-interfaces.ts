@@ -53,7 +53,7 @@ export interface JiraIssueLinkTypesResponse {
 export interface JiraTransition {
   id: string
   name: string
-  to: { name: string }
+  to: { name: string; statusCategory?: { key?: string } }
 }
 
 export interface JiraTransitionsResponse {

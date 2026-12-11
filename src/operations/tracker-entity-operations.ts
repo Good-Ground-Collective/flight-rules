@@ -176,6 +176,18 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         ({ id, ...input }) => this.editEpic(id, input),
       ),
       this.descriptor(
+        "epic-close",
+        "Close an epic whose tickets are all done.",
+        ["write", "network"],
+        ["epic", "close"],
+        z.object({ id: entityId }).strict(),
+        z.object({ id: entityId }),
+        async ({ id }) => {
+          await this.props.getTracker().closeEpic(id);
+          return { id };
+        },
+      ),
+      this.descriptor(
         "epic-link-initiative",
         "Link an epic to an initiative.",
         ["write", "network"],
