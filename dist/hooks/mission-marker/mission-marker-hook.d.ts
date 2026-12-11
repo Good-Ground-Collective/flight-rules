@@ -36,6 +36,8 @@ export declare class MissionMarkerHook {
     handle(harness: SubagentHarness, payload: unknown): void;
     private apply;
     private applyCommand;
+    /** The repositories already recorded for this scope and id: the stored run's, then the session's existing marker's, each once. */
+    private recordedRepositories;
     private applyStop;
     private markerDirectoryIdentity;
     private failed;

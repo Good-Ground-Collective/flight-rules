@@ -28,7 +28,9 @@ export declare const bypassVariable = "FLIGHT_RULES_RAW_GIT";
  * with a reason pointing at `flight-rules git commit`. It never blocks
  * outside a flight-rules repo, never blocks a commit that writes no new
  * message (`--no-edit`), and honours `FLIGHT_RULES_RAW_GIT=1` as a deliberate
- * bypass. Command parsing is best-effort: anything it cannot read is allowed.
+ * bypass. The repo is the one the commit runs in, following `cd` and `git -C`,
+ * and the session's project directory when the command does not move. Command
+ * parsing is best-effort: anything it cannot read is allowed.
  */
 export declare class CommitGuard {
     private readonly isConfigured;
@@ -42,7 +44,13 @@ export declare class CommitGuard {
      * and is not hand-written.
      */
     commitsWithMessage(command: string, cwd?: string): boolean;
+    /**
+     * The directory each hand-written-message commit in the command runs in,
+     * following `cd`, `pushd` and `git -C`; undefined for one whose directory
+     * cannot be known. A directory equal to `cwd` is the one the command started in.
+     */
+    private authoringCommitDirectories;
     private configured;
-    private isAuthoringCommit;
+    private authoringCommit;
     private isCliMessage;
 }

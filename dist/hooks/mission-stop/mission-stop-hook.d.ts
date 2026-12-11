@@ -35,7 +35,8 @@ export interface MissionStopBlock {
  * the same next-items blocked it several times in a row, so an item that
  * cannot actually move never traps the session. Any failure allows the stop. A complete mission also releases the
  * scope lease the session holds, then starts a detached sweep of the mission's
- * worktrees in the repository it was launched from, when it was launched from one.
+ * worktrees in each repository the mission recorded and in the one it was launched
+ * from, when it was launched from one.
  * Config and tracker are resolved from the marker's launch directory, falling back
  * to its repository root for a marker written before missions could start anywhere.
  */

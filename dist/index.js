@@ -9218,7 +9218,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.43.0";
+var appVersion = false ? devAppVersion : "3.44.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 import { z as z49 } from "zod";
@@ -12345,6 +12345,10 @@ var SubagentFileNameSchema = z69.string().transform((value) => value.replaceAll(
 // src/hooks/mission-marker/mission-marker.schema.ts
 var MissionScopeSchema = z70.enum(["epic", "initiative"]);
 var MissionIdSchema = z70.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+var MissionRepositorySchema = z70.object({
+  repository: RepositorySlugSchema,
+  mainCheckout: z70.string().min(1)
+});
 var MissionMarkerSchema = z70.looseObject({
   v: z70.literal(1),
   harness: SubagentHarnessSchema,
@@ -12354,6 +12358,7 @@ var MissionMarkerSchema = z70.looseObject({
   repositoryRoot: z70.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
   launchDir: z70.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
   trackerIdentity: z70.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
+  repositories: z70.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in, recorded by `worktree add --mission`; the guard and the sweep cover each."),
   startedAt: z70.string(),
   consecutiveBlocks: z70.number().int().nonnegative(),
   lastFingerprint: z70.string().nullable()
@@ -12373,6 +12378,7 @@ var runFields = {
 var MissionRunSchema = z71.object({
   v: z71.literal(2),
   trackerIdentity: z71.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
+  repositories: z71.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in; `mission stop` sweeps each."),
   ...runFields
 });
 var LegacyMissionRunSchema = z71.object({
@@ -12408,6 +12414,15 @@ var MissionRunStore = class {
     const run3 = this.readFile(this.pathFor(key));
     if (run3 !== void 0 && run3.trackerIdentity === key.trackerIdentity && run3.scope === key.scope && run3.id === key.id) return run3;
     return this.adoptLegacy(key, legacyRoot);
+  }
+  /** Like `read`, but a run that cannot be told apart from another, such as two legacy runs for one scope, reads as absent. */
+  readIfUnambiguous(key, legacyRoot) {
+    try {
+      return this.read(key, legacyRoot);
+    } catch (error) {
+      if (error instanceof MissionRunError) return void 0;
+      throw error;
+    }
   }
   write(run3) {
     const valid = MissionRunSchema.parse(run3);
