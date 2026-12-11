@@ -68,6 +68,7 @@ export declare const MissionGoAheadSchema: z.ZodObject<{
     givenAt: z.ZodString;
     trustedLogins: z.ZodArray<z.ZodString>;
     baseBranch: z.ZodNullable<z.ZodString>;
+    bases: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
     subset: z.ZodNullable<z.ZodArray<z.ZodString>>;
 }, z.core.$strip>;
 export declare const MissionSettledItemSchema: z.ZodObject<{
@@ -168,6 +169,7 @@ export declare const MissionRunViewSchema: z.ZodObject<{
         givenAt: z.ZodString;
         trustedLogins: z.ZodArray<z.ZodString>;
         baseBranch: z.ZodNullable<z.ZodString>;
+        bases: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
         subset: z.ZodNullable<z.ZodArray<z.ZodString>>;
     }, z.core.$strip>;
     settled: z.ZodArray<z.ZodObject<{
@@ -653,6 +655,7 @@ export declare const MissionStatusSchema: z.ZodObject<{
             givenAt: z.ZodString;
             trustedLogins: z.ZodArray<z.ZodString>;
             baseBranch: z.ZodNullable<z.ZodString>;
+            bases: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
             subset: z.ZodNullable<z.ZodArray<z.ZodString>>;
         }, z.core.$strip>;
         settled: z.ZodArray<z.ZodObject<{

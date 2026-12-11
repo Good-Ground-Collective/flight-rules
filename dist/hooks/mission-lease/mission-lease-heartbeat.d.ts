@@ -14,10 +14,13 @@ export type MissionLeaseHeartbeatProps = z.input<typeof MissionLeaseHeartbeatPro
  * the session started a mission or took the lease with `mission lease acquire`.
  * Each lease is renewed at most every 30 seconds, and a sub-agent's tool call
  * carries its parent's session id, so a parent waiting on a long ticket keeps
- * its leases. A session that holds none costs one directory read. It never
- * throws. A session with a mission marker renews in the repository the mission
- * was started in, never in whichever repository a tool call happened to run;
- * one without a marker renews in the repository its tool call ran in.
+ * its leases. A session that holds none costs two directory reads. It never
+ * throws. Leases live in the flight-rules home; one that still lives in a
+ * repository's git common directory from before the move is renewed there. A
+ * session with a mission marker looks in the repository the mission was started
+ * in, or the directory it was launched from, never in whichever repository a
+ * tool call happened to run; one without a marker looks in the repository its
+ * tool call ran in.
  */
 export declare class MissionLeaseHeartbeat {
     private readonly markers;

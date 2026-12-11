@@ -9201,7 +9201,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.41.0";
+var appVersion = false ? devAppVersion : "3.42.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 import { z as z49 } from "zod";
@@ -11769,7 +11769,8 @@ var missionSettleReasonLength = 500;
 var MissionGoAheadSchema = z65.object({
   givenAt: z65.string().min(1).max(64).describe("When `mission start` recorded the go-ahead, as an ISO 8601 UTC time."),
   trustedLogins: z65.array(z65.string().min(1).max(100)).max(missionTrustedLoginLimit).describe("Review logins whose threads remediation may fix."),
-  baseBranch: z65.string().min(1).max(256).nullable().describe("The branch every ticket branches from; null when none was given."),
+  baseBranch: z65.string().min(1).max(256).nullable().describe("The branch every repository branches from unless `bases` names its own; null when none was given."),
+  bases: z65.record(z65.string().min(1).max(256), z65.string().min(1).max(256)).default({}).describe("The branch to start from in each repository, keyed by `owner/repo`; a repository not listed uses `baseBranch`, or its default branch when that is null."),
   subset: z65.array(TicketIdSchema).min(1).max(missionSubsetLimit).nullable().describe("The tickets the go-ahead covers; null means the whole scope.")
 });
 var MissionSettledItemSchema = z65.object({
@@ -12210,9 +12211,20 @@ var TrackerMissionStatusReader = class {
   }
 };
 
+// src/hooks/mission-marker/launch-tracker-identity.ts
+var LaunchTrackerIdentity = class {
+  resolve(launchDir) {
+    try {
+      return createFlightRules({ cwd: launchDir }).trackerIdentity();
+    } catch {
+      return void 0;
+    }
+  }
+};
+
 // src/tasks/mission-run/mission-run-store.ts
 import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
 import { join as join16 } from "node:path";
 import { z as z72 } from "zod";
@@ -12240,6 +12252,11 @@ var FlightRulesHome = class {
   path(...parts) {
     return join14(this.root(), ...parts);
   }
+};
+
+// src/tasks/mission-run/mission-run-error.ts
+var MissionRunError = class extends Error {
+  name = "MissionRunError";
 };
 
 // src/tasks/mission-run/mission-run.schema.ts
@@ -12309,7 +12326,9 @@ var MissionMarkerSchema = z70.looseObject({
   sessionId: z70.string().min(1),
   scope: MissionScopeSchema,
   id: MissionIdSchema,
-  repositoryRoot: z70.string().min(1),
+  repositoryRoot: z70.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
+  launchDir: z70.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
+  trackerIdentity: z70.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
   startedAt: z70.string(),
   consecutiveBlocks: z70.number().int().nonnegative(),
   lastFingerprint: z70.string().nullable()
@@ -12320,37 +12339,50 @@ var MissionMarkerPatchSchema = MissionMarkerSchema.pick({
 }).partial();
 
 // src/tasks/mission-run/mission-run.schema.ts
-var MissionRunSchema = z71.object({
-  v: z71.literal(1),
-  repositoryRoot: z71.string().min(1),
+var runFields = {
   scope: MissionScopeSchema,
   id: MissionIdSchema,
   goAhead: MissionGoAheadSchema,
   settled: z71.array(MissionSettledItemSchema).max(missionSettledLimit)
+};
+var MissionRunSchema = z71.object({
+  v: z71.literal(2),
+  trackerIdentity: z71.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
+  ...runFields
+});
+var LegacyMissionRunSchema = z71.object({
+  v: z71.literal(1),
+  repositoryRoot: z71.string().min(1),
+  ...runFields
 });
 
 // src/tasks/mission-run/mission-run-store.ts
 var MissionRunStorePropsSchema = z72.object({
   env: z72.record(z72.string(), z72.string().optional()).default(() => process.env),
   home: z72.string().default(() => homedir7()),
-  flightRulesHome: z72.instanceof(FlightRulesHome).optional()
+  flightRulesHome: z72.instanceof(FlightRulesHome).optional(),
+  trackerIdentity: z72.custom((value) => typeof value === "function").default(() => () => void 0)
 });
 var MissionRunStore = class {
   env;
   home;
   flightRulesHome;
+  trackerIdentity;
   constructor(props = {}) {
     const parsed = MissionRunStorePropsSchema.parse(props);
     this.env = parsed.env;
     this.home = parsed.home;
     this.flightRulesHome = parsed.flightRulesHome ?? new FlightRulesHome({ env: props.env, home: props.home });
+    this.trackerIdentity = parsed.trackerIdentity;
   }
   folder() {
     return this.flightRulesHome.path("missions", "runs");
   }
-  read(key) {
-    const run3 = this.readFile(this.pathFor(key)) ?? this.readFile(this.legacyPathFor(key));
-    return run3 !== void 0 && run3.repositoryRoot === key.repositoryRoot && run3.scope === key.scope && run3.id === key.id ? run3 : void 0;
+  /** `legacyRoot` is the main checkout the caller is in, where a run stored under the earlier key is looked for first. */
+  read(key, legacyRoot) {
+    const run3 = this.readFile(this.pathFor(key));
+    if (run3 !== void 0 && run3.trackerIdentity === key.trackerIdentity && run3.scope === key.scope && run3.id === key.id) return run3;
+    return this.adoptLegacy(key, legacyRoot);
   }
   write(run3) {
     const valid = MissionRunSchema.parse(run3);
@@ -12360,20 +12392,63 @@ var MissionRunStore = class {
     try {
       writeFileSync6(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
       renameSync2(temp, this.pathFor(valid));
-      rmSync2(this.legacyPathFor(valid), { force: true });
     } catch (error) {
       rmSync2(temp, { force: true });
       throw error;
     }
   }
-  remove(key) {
+  /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
+  remove(key, legacyRoot) {
     rmSync2(this.pathFor(key), { force: true });
-    rmSync2(this.legacyPathFor(key), { force: true });
+    if (legacyRoot === void 0) return;
+    for (const folder of this.folders()) rmSync2(join16(folder, this.legacyFileName(legacyRoot, key)), { force: true });
+  }
+  folders() {
+    return [this.folder(), this.legacyFolder()];
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
     const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join16(this.home, ".local", "state");
     return join16(base, "flight-rules", "missions", "runs");
+  }
+  adoptLegacy(key, legacyRoot) {
+    const matches = this.legacyMatches(key, legacyRoot);
+    const roots = [...new Set(matches.map((match2) => match2.run.repositoryRoot))];
+    if (roots.length > 1) {
+      throw new MissionRunError(
+        `${key.scope} ${key.id} has a stored go-ahead in more than one checkout (${roots.join(", ")}); stop it in the ones that are not wanted with \`flight-rules mission stop ${key.scope} ${key.id}\` run from that checkout`
+      );
+    }
+    const match = matches[0];
+    if (match === void 0) return void 0;
+    const { scope, id, goAhead, settled } = match.run;
+    const adopted = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled };
+    this.write(adopted);
+    for (const file of matches.map((entry) => entry.file)) rmSync2(file, { force: true });
+    return adopted;
+  }
+  legacyMatches(key, legacyRoot) {
+    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join16(folder, this.legacyFileName(legacyRoot, key)));
+    const hintedMatches = this.matching(hinted, key);
+    if (hintedMatches.length > 0) return hintedMatches;
+    return this.matching(this.folders().flatMap((folder) => this.filesIn(folder)), key);
+  }
+  matching(files, key) {
+    return files.flatMap((file) => {
+      const run3 = this.readLegacyFile(file);
+      return run3 !== void 0 && run3.scope === key.scope && run3.id === key.id && this.sameTracker(run3.repositoryRoot, key) ? [{ file, run: run3 }] : [];
+    });
+  }
+  sameTracker(repositoryRoot, key) {
+    const identity = this.trackerIdentity(repositoryRoot);
+    return identity === void 0 || identity === key.trackerIdentity;
+  }
+  filesIn(folder) {
+    try {
+      return readdirSync4(folder).filter((name) => name.endsWith(".json")).map((name) => join16(folder, name));
+    } catch {
+      return [];
+    }
   }
   readFile(file) {
     try {
@@ -12383,14 +12458,22 @@ var MissionRunStore = class {
       return void 0;
     }
   }
+  readLegacyFile(file) {
+    try {
+      const parsed = LegacyMissionRunSchema.safeParse(JSON.parse(readFileSync12(file, "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
+  }
   pathFor(key) {
-    return join16(this.folder(), this.fileName(key));
+    return join16(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
   }
-  legacyPathFor(key) {
-    return join16(this.legacyFolder(), this.fileName(key));
+  legacyFileName(repositoryRoot, key) {
+    return this.fileName([repositoryRoot, key.scope, key.id]);
   }
-  fileName(key) {
-    const digest = createHash3("sha256").update(JSON.stringify([key.repositoryRoot, key.scope, key.id])).digest("hex");
+  fileName(parts) {
+    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
     return `${digest.slice(0, 32)}.json`;
   }
 };
@@ -12435,8 +12518,9 @@ var propsSchema2 = z74.object({
   getConfig: z74.custom(
     (value) => typeof value === "function"
   ).optional(),
+  getTrackerIdentity: z74.custom((value) => typeof value === "function").optional().describe("The tracker identity a mission run is keyed by; without it `mission-status` reports no stored run."),
   cwd: z74.string().min(1).default(() => process.cwd()),
-  missionRuns: z74.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  missionRuns: z74.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   repositoryRoots: z74.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder())
 });
 var sectionNames = [
@@ -12679,8 +12763,10 @@ var DefaultTrackerReadOperations = class {
   }
   async missionStatus(input) {
     const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input);
-    const repositoryRoot = this.props.repositoryRoots.findMain(this.props.cwd);
-    const run3 = repositoryRoot === void 0 ? void 0 : this.props.missionRuns.read({ repositoryRoot, scope: input.scope, id: input.id });
+    const run3 = this.props.getTrackerIdentity === void 0 ? void 0 : this.props.missionRuns.read(
+      { trackerIdentity: this.props.getTrackerIdentity(), scope: input.scope, id: input.id },
+      this.props.repositoryRoots.findMain(this.props.cwd)
+    );
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
       ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
@@ -13296,6 +13382,7 @@ var propsSchema5 = z78.object({
   getConfig: z78.custom(
     (value) => typeof value === "function"
   ).optional(),
+  getTrackerIdentity: z78.custom((value) => typeof value === "function").optional(),
   cwd: z78.string().min(1),
   trustedRoots: z78.array(z78.string().min(1)).default([])
 });
@@ -13313,6 +13400,7 @@ var DefaultTrackerEntityOperations = class {
         getTracker: this.props.getTracker,
         ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
         ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
+        ...this.props.getTrackerIdentity === void 0 ? {} : { getTrackerIdentity: this.props.getTrackerIdentity },
         cwd: this.props.cwd
       }).operations(),
       ...new DefaultTicketLifecycleOperations({
@@ -13886,6 +13974,16 @@ var DefaultFlightRules = class {
       ...config.confluenceSpaceKey !== void 0 ? { confluenceSpaceKey: config.confluenceSpaceKey } : {}
     });
   }
+  trackerIdentity(overrideTracker) {
+    const config = this.config(overrideTracker);
+    if (config.tracker === "github") {
+      if (config.repo === void 0) throw new Error("repo is required when tracker is github");
+      return `github:${config.repo.toLowerCase()}`;
+    }
+    const host = new EnvLoader().load(this.env).jiraHost ?? config.jiraHost;
+    if (host === void 0) throw new Error("JIRA_HOST environment variable or jiraHost config is required");
+    return `jira:${host.toLowerCase()}`;
+  }
   prHost(overrideTracker, overrideRepository) {
     const config = this.config(overrideTracker);
     if (overrideRepository !== void 0 && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
@@ -13945,6 +14043,7 @@ var DefaultFlightRules = class {
       getTracker: () => this.tracker(),
       getPrHost: () => this.prHost(),
       getConfig: () => this.config(),
+      getTrackerIdentity: () => this.trackerIdentity(),
       cwd: this.cwd
     });
   }
@@ -13977,7 +14076,7 @@ var YamlAgentFrontmatterParser = class {
 var agentFrontmatterParser = new YamlAgentFrontmatterParser();
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync13, readdirSync as readdirSync4 } from "node:fs";
+import { readFileSync as readFileSync13, readdirSync as readdirSync5 } from "node:fs";
 import { basename as basename5, join as join17 } from "node:path";
 import { z as z80 } from "zod";
 var AgentNameSchema = AgentFrontmatterSchema.shape.name;
@@ -13994,7 +14093,7 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync4(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+    const agents = readdirSync5(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
       const markdown = readFileSync13(join17(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
@@ -14133,7 +14232,7 @@ import {
   lstatSync as lstatSync3,
   mkdirSync as mkdirSync7,
   readFileSync as readFileSync14,
-  readdirSync as readdirSync5,
+  readdirSync as readdirSync6,
   realpathSync as realpathSync8,
   rmSync as rmSync3,
   writeFileSync as writeFileSync7
@@ -14283,12 +14382,12 @@ var NativePluginCompiler = class {
       );
     }
     if (stat2.isDirectory()) {
-      for (const entry of readdirSync5(path)) this.validateSource(join18(path, entry));
+      for (const entry of readdirSync6(path)) this.validateSource(join18(path, entry));
     }
   }
   copyDirectory(source, destination) {
     mkdirSync7(destination, { recursive: true });
-    for (const entry of readdirSync5(source, { withFileTypes: true })) {
+    for (const entry of readdirSync6(source, { withFileTypes: true })) {
       const from = join18(source, entry.name);
       const to = join18(destination, entry.name);
       if (entry.isDirectory()) this.copyDirectory(from, to);

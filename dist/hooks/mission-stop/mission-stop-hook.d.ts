@@ -15,6 +15,7 @@ declare const MissionStopHookPropsSchema: z.ZodObject<{
     holders: z.ZodDefault<z.ZodInstanceOf<SessionLeaseHolders>>;
     status: z.ZodCustom<MissionStatusFunction, MissionStatusFunction>;
     startSweep: z.ZodDefault<z.ZodCustom<StartSweepFunction, StartSweepFunction>>;
+    trackerIdentity: z.ZodDefault<z.ZodCustom<(launchDir: string) => string | undefined, (launchDir: string) => string | undefined>>;
     deadlineMs: z.ZodDefault<z.ZodNumber>;
     maxConsecutiveBlocks: z.ZodDefault<z.ZodNumber>;
     listedItemLimit: z.ZodDefault<z.ZodNumber>;
@@ -33,7 +34,10 @@ export interface MissionStopBlock {
  * tickets outside the go-ahead's subset, as `next` does. A guard allows the stop after
  * the same next-items blocked it several times in a row, so an item that
  * cannot actually move never traps the session. Any failure allows the stop. A complete mission also releases the
- * scope lease the session holds, then starts a detached sweep of the mission's worktrees.
+ * scope lease the session holds, then starts a detached sweep of the mission's
+ * worktrees in the repository it was launched from, when it was launched from one.
+ * Config and tracker are resolved from the marker's launch directory, falling back
+ * to its repository root for a marker written before missions could start anywhere.
  */
 export declare class MissionStopHook {
     private readonly nextItemSelector;
@@ -43,6 +47,7 @@ export declare class MissionStopHook {
     private readonly holders;
     private readonly status;
     private readonly startSweep;
+    private readonly trackerIdentity;
     private readonly deadlineMs;
     private readonly maxConsecutiveBlocks;
     private readonly listedItemLimit;

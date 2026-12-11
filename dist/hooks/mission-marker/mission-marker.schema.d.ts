@@ -17,7 +17,9 @@ export declare const MissionMarkerSchema: z.ZodObject<{
         initiative: "initiative";
     }>;
     id: z.ZodString;
-    repositoryRoot: z.ZodString;
+    repositoryRoot: z.ZodOptional<z.ZodString>;
+    launchDir: z.ZodOptional<z.ZodString>;
+    trackerIdentity: z.ZodOptional<z.ZodString>;
     startedAt: z.ZodString;
     consecutiveBlocks: z.ZodNumber;
     lastFingerprint: z.ZodNullable<z.ZodString>;

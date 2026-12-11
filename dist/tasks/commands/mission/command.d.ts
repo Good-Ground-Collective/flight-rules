@@ -8,6 +8,7 @@ import { MissionMarkerStore } from "../../../hooks/mission-marker/mission-marker
 import { type HostSession } from "../../../session-mailbox/host-session/host-session.js";
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
+import { MissionRunError } from "../../mission-run/mission-run-error.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 export declare class InvalidMissionIdError extends Error {
     name: string;
@@ -15,12 +16,12 @@ export declare class InvalidMissionIdError extends Error {
 export declare class MissionCycleError extends Error {
     name: string;
 }
-export declare class MissionRunError extends Error {
-    name: string;
-}
+export { MissionRunError };
 declare const MissionCommandLocalPropsSchema: z.ZodObject<{
     runs: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
     repositoryRoots: z.ZodDefault<z.ZodInstanceOf<GitRepositoryRootFinder>>;
+    trackerIdentity: z.ZodDefault<z.ZodCustom<() => string, () => string>>;
+    directoryTrackerIdentity: z.ZodDefault<z.ZodCustom<(directory: string) => string | undefined, (directory: string) => string | undefined>>;
     markers: z.ZodDefault<z.ZodInstanceOf<MissionMarkerStore>>;
     leases: z.ZodDefault<z.ZodInstanceOf<RepositoryLeaseStore>>;
     session: z.ZodDefault<z.ZodCustom<HostSession, HostSession>>;
@@ -31,10 +32,13 @@ declare const MissionCommandLocalPropsSchema: z.ZodObject<{
 export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSchema>;
 export declare const missingSessionIdMessage = "no session id; run this from a Claude Code or Codex session, or pass `--session <id>`";
 /**
+ * A mission is identified by the tracker it reads, its scope and its id, so
+ * every command runs from any directory, inside a git checkout or not. A run
+ * stored before that, under the checkout it started in, is found through the
+ * checkout the command runs in or by scanning, and adopted under the new key.
  * `mission status` prints a mission's classified state as JSON, with the run
- * stored for this checkout. `mission start` records the go-ahead for the
- * scope in this checkout, or with `--resume` reads back the one already
- * stored. `mission settle` records an item the run has given up on.
+ * stored for it. `mission start` records the go-ahead for the
+ * scope, or with `--resume` reads back the one already stored. `mission settle` records an item the run has given up on.
  * `mission stop` removes the stored run itself, so a stop clears it even where
  * no hook fires, such as in a sub-agent. The session's mission-marker hook sees
  * `mission start` and `mission stop` in the shell payload and records or clears
@@ -47,4 +51,3 @@ export declare const missingSessionIdMessage = "no session id; run this from a C
  * turn and must not keep the session going past it.
  */
 export declare function createMissionCommand(getTracker: () => TaskTracker, getPrHost: () => PullRequestHost, getConfig?: () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">, registry?: OperationRegistry, localProps?: MissionCommandLocalProps): Command;
-export {};

@@ -31,6 +31,8 @@ export interface FlightRules {
     evidence(): EvidenceLocation;
     config(overrideTracker?: string): Config;
     tracker(overrideTracker?: string): TaskTracker;
+    /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
+    trackerIdentity(overrideTracker?: string): string;
     prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
     git(): GitExecutor;
     probe(): ToolProbe;
@@ -64,6 +66,7 @@ export declare class DefaultFlightRules implements FlightRules {
     evidence(): EvidenceLocation;
     config(overrideTracker?: string): Config;
     tracker(overrideTracker?: string): TaskTracker;
+    trackerIdentity(overrideTracker?: string): string;
     prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
     git(): GitExecutor;
     gitConfigOperations(policy?: ConfigOperationPolicy): GitConfigOperations;

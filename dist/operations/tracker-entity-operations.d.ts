@@ -8,6 +8,7 @@ declare const propsSchema: z.ZodObject<{
     getTracker: z.ZodCustom<() => TaskTracker, () => TaskTracker>;
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
     getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">, () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>>;
+    getTrackerIdentity: z.ZodOptional<z.ZodCustom<() => string, () => string>>;
     cwd: z.ZodString;
     trustedRoots: z.ZodDefault<z.ZodArray<z.ZodString>>;
 }, z.core.$strip>;

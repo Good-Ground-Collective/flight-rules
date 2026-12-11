@@ -10,6 +10,7 @@ declare const WorktreeCommandLocalPropsSchema: z.ZodObject<{
     now: z.ZodDefault<z.ZodCustom<() => Date, () => Date>>;
     env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
     holders: z.ZodDefault<z.ZodInstanceOf<SessionLeaseHolders>>;
+    trackerIdentity: z.ZodOptional<z.ZodCustom<() => string, () => string>>;
     getAdvancer: z.ZodOptional<z.ZodCustom<() => TicketLifecycleAdvancer, () => TicketLifecycleAdvancer>>;
 }, z.core.$strip>;
 export type WorktreeCommandLocalProps = z.input<typeof WorktreeCommandLocalPropsSchema>;

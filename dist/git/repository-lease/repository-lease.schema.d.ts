@@ -12,6 +12,7 @@ export declare const LeaseHolderSchema: z.ZodObject<{
 export type LeaseHolder = z.infer<typeof LeaseHolderSchema>;
 export declare const LeaseKeySchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     kind: z.ZodLiteral<"scope">;
+    trackerIdentity: z.ZodOptional<z.ZodString>;
     scope: z.ZodEnum<{
         epic: "epic";
         initiative: "initiative";
@@ -27,6 +28,7 @@ export declare const RepositoryLeaseSchema: z.ZodObject<{
         checkout: "checkout";
         scope: "scope";
     }>;
+    trackerIdentity: z.ZodOptional<z.ZodString>;
     scope: z.ZodOptional<z.ZodEnum<{
         epic: "epic";
         initiative: "initiative";

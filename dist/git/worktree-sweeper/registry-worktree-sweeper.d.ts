@@ -10,6 +10,7 @@ declare const RegistryWorktreeSweeperPropsSchema: z.ZodObject<{
     repositoryRoot: z.ZodString;
     registry: z.ZodCustom<WorktreeRegistry, WorktreeRegistry>;
     leases: z.ZodDefault<z.ZodInstanceOf<RepositoryLeaseStore>>;
+    trackerIdentity: z.ZodOptional<z.ZodString>;
     commitMessages: z.ZodDefault<z.ZodCustom<CommitMessageBuilder, CommitMessageBuilder>>;
     occupiedDirectories: z.ZodDefault<z.ZodArray<z.ZodString>>;
     sessions: z.ZodDefault<z.ZodInstanceOf<SessionPresenceStore>>;
@@ -27,6 +28,7 @@ export declare class RegistryWorktreeSweeper implements WorktreeSweeper {
     private readonly repositoryRoot;
     private readonly registry;
     private readonly leases;
+    private readonly trackerIdentity;
     private readonly commitMessages;
     private readonly occupiedDirectories;
     private readonly sessions;
