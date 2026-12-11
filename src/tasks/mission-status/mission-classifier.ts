@@ -249,16 +249,16 @@ export class MissionClassifier {
     const { ticket, status, wave, pr, input } = context
     if (status === 'done') return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
 
-    const reportedWithTodoReasons = status === 'todo' && pr === null && input.prSignals !== 'failed'
-    if (this.isForeign(ticket.id) && !reportedWithTodoReasons) {
+    const unstartedWithoutPr = status === 'todo' && pr === null
+    if (this.isForeign(ticket.id) && !(unstartedWithoutPr && input.prSignals !== 'failed')) {
       return { action: 'none', reasons: [{ code: 'other-repository', detail: `ticket ${ticket.id} lives in another repository, so this checkout cannot act on it` }] }
     }
 
     const signalsMissing = (input.prSignals ?? 'available') !== 'available'
-    if (status === 'todo' && pr === null && input.prSignals === 'failed') {
+    if (unstartedWithoutPr && input.prSignals === 'failed') {
       return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: 'pull request signals could not be read, so an existing pull request cannot be ruled out' }] }
     }
-    if (status === 'todo' && pr === null) {
+    if (unstartedWithoutPr) {
       const reasons: MissionReason[] = []
       const external = ticket.blockedBy.filter((id) => !context.inScope.has(id) && input.externalBlockerStatus[id] !== 'done')
       if (external.length > 0) reasons.push({ code: 'external-blocker', detail: `open blocker outside the mission: ${external.join(', ')}` })
