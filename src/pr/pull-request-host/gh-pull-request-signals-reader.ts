@@ -1,10 +1,9 @@
 import { z } from 'zod'
+import type { ExecFileFn } from './exec-file.js'
 import { JsonReviewCodec, type ReviewCodec } from '../../code-review/review-codec.js'
 import { PullRequestNotFoundError } from './pull-request-host-errors.js'
 import { ReviewerUsageLimitParser } from './reviewer-usage-limit-parser.js'
 import type { PullRequestCheck, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
-
-type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
 
 const GhPullRequestSignalsReaderPropsSchema = z.object({
   repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),

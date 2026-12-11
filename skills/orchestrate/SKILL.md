@@ -396,53 +396,74 @@ Work the items in this order on each pass, because merging first unblocks the mo
    that has passed is acted on while other work continues. Otherwise see step 5.
 6. **`human`**: queue a question for the item. See step 6.
 
-**Re-run the review.** Two cases call for re-running the review bot's workflow run on the
-PR head:
+**Re-run the review.** Re-running the review bot's workflow run on the PR head is owed in
+two cases, decided below:
 
 ```bash
 flight-rules pr rerun-review <number>
 ```
 
-It prints the run it re-ran and needs no worktree. It fails with a named error when the
-head has no reviewer run or has differently named reviewer checks in different runs
-(several runs of one check re-run the newest), and then you settle the item with the
-action it reports (`wait` or `remediate`) and its head, queue a question naming the PR
-and the error, and never retry.
+It prints the run it re-ran and the attempt it started, and needs no worktree. It fails
+with a named error when the head has no reviewer run or has reviewer runs with different
+check names (runs with the same names re-run the newest), and then you settle the item
+with the action it reports (`wait` or `remediate`) and its head, queue a question naming
+the PR and the error, and never retry.
 
-After every re-run, wait one interval before reading the result, because GitHub may
-not show the run as pending yet. This holds in both cases below.
+Every bound below is read from GitHub, never counted in this conversation, so compaction
+cannot reset it. Take the run id from the review check's link (`/actions/runs/<id>/`),
+then read the run, which is the record of the re-run:
 
-- *Usage limit.* A `reviewer-usage-limit` reason means the bot hit its Claude usage limit
-  on this head, and its detail gives the reset time. Read it on `wait` and `remediate`
-  items alike. Take the reset time as:
-  - `resets <ISO time>`: that time.
-  - `resets <text>` such as `7am (UTC)`, which has no date: the first such time after the
-    review check completed (`completedAt` from
-    `gh pr checks <number> --json name,completedAt`), so it cannot slide forward on every
-    pass. Text that is not a time of day is unknown.
-  - `reset time unknown`: unknown.
+```bash
+gh pr checks <number> --json name,link,completedAt
+gh run view <run id> --json attempt,status,startedAt
+```
 
-  A known reset that has not passed needs nothing yet; step 5 waits for it, and these
-  waits do not count toward its fifteen. Once it has passed, run `pr rerun-review`, unless
-  `checks-pending` is among the reasons: a re-run is under way (the old limit comment
-  stays until the new one lands), so do not re-run again, and wait as in step 5. A
-  re-run that hits the limit again brings a new reset, and this repeats. Settle the
-  item and queue a question only when the third re-run on one PR head also hit the
-  limit. For an unknown reset, step 5 waits in steps of about thirty minutes, at most
-  six per PR head, then settle the item and queue a question.
-- *Threads answered, no push.* A thread pass owes the review a re-run when
-  `remediate-review` replied to every open thread it worked with a fix or an explanation,
-  pushed nothing, returned no open questions, and did not park. A pass that did anything
-  else owes none, and the settle list applies as usual. With no `reviewer-usage-limit`,
-  run the re-run right after the pass, once per PR head. With one, wait for the reset
-  first; the single re-run after it serves both. While the re-run runs, the item still
-  shows `remediate` and stays in `next`: treat it as a `wait` item, so step 5 waits for it
-  and its fifteen-wait cap applies; at the cap, settle it with action `remediate` and its
-  head, and queue a question. Never re-run while `checks-pending` shows. Once a read
-  after the re-run shows no `checks-pending`, no `reviewer-usage-limit` reason, and the
-  item still `remediate` on that head, the re-run has finished: settle it the same way,
-  because `remediate-review` already ran on that head. If a `reviewer-usage-limit`
-  reason remains, the re-run hit the limit: work it as the usage-limit case above.
+`startedAt` is when the run's latest attempt started, and `status` is `completed` once
+that attempt finished, whatever its conclusion. GitHub shows a new attempt late, and
+`checks-pending` can lag with it, so trust `status` and `attempt`, not `checks-pending`.
+Before any `pr rerun-review`, read the run, wait about two minutes, read it again, and
+re-run only if it still shows the same finished attempt.
+Decide in this order; the first line that applies wins:
+
+1. `status` is not `completed`, or `pr rerun-review` printed an attempt above `attempt`:
+   a re-run is running. Treat the item as a `wait` item, so step 5 waits for it and its
+   fifteen-wait cap applies; at the cap, settle it with its action and head and queue a
+   question. Right after `pr rerun-review`, wait before reading the run again.
+2. `attempt` is 4: start no re-run. Settle the item with its action and head and queue a
+   question. Both cases share this cap.
+3. A `reviewer-usage-limit` reason means the bot hit its Claude usage limit on this head,
+   and its detail gives the reset time. Read it on `wait` and `remediate` items alike.
+   Take the reset time as:
+   - `resets <ISO time>`: that time.
+   - `resets <text>` such as `7am (UTC)`, which has no date: the first such time after
+     the review check completed (`completedAt` above), so it cannot slide forward on
+     every pass. Text that is not a time of day is unknown.
+   - `reset time unknown`: unknown.
+
+   Then: an unknown reset waits in steps of about thirty minutes until three hours after
+   the review check's `completedAt`, and after that settle the item and queue a question.
+   A known reset that has not passed waits for it, and these waits do not count toward
+   step 5's fifteen. A known reset that has passed with `startedAt` before it is due:
+   run `pr rerun-review`. A known reset that has passed with `startedAt` at or after it
+   means the latest attempt finished after the reset and the limit is still reported, so
+   it failed, was cancelled or posted nothing: settle the item and queue a question. A
+   re-run that hit the limit again brings a later reset, which waits as above.
+4. No usage limit, and the thread pass owes the review a re-run: `remediate-review`
+   replied to every open thread it worked with a fix or an explanation, pushed nothing,
+   returned no open questions, and did not park. A pass that did anything else owes
+   none, and the settle list applies as usual. The re-run is owed only while the run's
+   `startedAt` is before the newest `createdAt` among the comments in the open threads of
+   `flight-rules pr threads <number>` that the reviewer did not write (`authorLogin`
+   differs from the policy's `reviewer`, with a trailing `[bot]` ignored on either), so
+   the bot's own comments never owe one. A
+   usage-limit re-run from before the replies leaves it owed, and a review that started
+   after the replies is not repeated. Threads that are `isOutdated` owe no re-run: they
+   go to the outdated-threads question in step 6. When it is owed, run `pr rerun-review`.
+   When `startedAt` is after the newest such reply, the review has run and finished:
+   settle the item as usual, because `remediate-review` already ran on that head.
+
+With a usage limit and answered threads together, line 3 runs first, and its single
+re-run serves both.
 
 **Keep looping while ticket subagents run.** Do not wait on a subagent. Re-read
 `mission status` and work the other items in the order above, so merges, closes and
@@ -494,10 +515,12 @@ Stop hook allows a stop when `next` is empty, so the mission would stall with it
 left behind. Allow at most fifteen waits in a row without any change in the status. After
 that, treat the waiting items as human items and queue a question for each. A known
 usage-limit reset is the exception: wait for it in steps of at most thirty minutes that
-count toward nothing, while other `wait` items still reach their cap. An unknown reset has
-its own bound of six thirty-minute waits per PR head. Use a background wait that notifies
-you, and never end the turn for either: with only a usage-limit item left, `next` is empty
-and the Stop hook allows a stop.
+count toward nothing, while other `wait` items and an unfinished re-run still reach their
+cap. An unknown reset waits the same way until three hours after the limited check's
+`completedAt`. A known reset that has passed with the latest attempt started at or after
+it is settled, not waited on. Use a background wait that notifies you, and never end the
+turn for either: with only a usage-limit item left, `next` is empty and the Stop hook
+allows a stop.
 
 ### 6. Ask, once, when nothing else can move
 
@@ -588,7 +611,7 @@ Give the user, in this order:
 - **Never re-drive a parked ticket** in the same run. It keeps its `maxTicketsInFlight` slot until a human resumes it; `wip-limit` items behind parked tickets are reported, not waited on.
 - **Never run `mission stop` while a ticket subagent is running.** Wait for each to return first.
 - **Re-run the review only through `flight-rules pr rerun-review`,** never while
-  `checks-pending` shows, never after it failed, and only within the bounds of
+  the run is unfinished, never after it failed, and only within the bounds of
   "Re-run the review".
 - **Never force-push**, and never retry a rejected push on the same head.
 - **All git and tracker mutations go through `flight-rules`.** Read-only inspection with plain `git` is fine.

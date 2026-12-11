@@ -59,7 +59,7 @@ describe("orchestrate review re-run routes", () => {
     expect(to).toBeGreaterThan(from);
     return orchestrate.slice(from, to);
   };
-  const rerun = section("**Re-run the review.**", "**Keep looping while ticket subagents run.**");
+  const rerun = section("**Re-run the review.**", "**Keep looping while ticket subagents run.**").replace(/\s+/g, " ");
 
   it("works a usage limit from the wait entry on every pass", () => {
     const waitEntry = section("5. **`wait`**", "6. **`human`**");
@@ -70,21 +70,28 @@ describe("orchestrate review re-run routes", () => {
 
   it("anchors a free-text reset to the review check completion and bounds every wait", () => {
     expect(rerun).toContain("the first such time after the review check completed");
-    expect(rerun).toContain("these waits do not count toward its fifteen");
-    expect(rerun).toContain("at most six per PR head");
-    expect(rerun).toContain("only when the third re-run on one PR head also hit the limit");
+    expect(rerun).toContain("these waits do not count toward step 5's fifteen");
+    expect(rerun).toContain("until three hours after the review check's `completedAt`");
+    expect(orchestrate).toContain("waits the same way until three hours after the limited check's `completedAt`");
   });
 
-  it("waits one interval after every re-run and treats every ISO reset as known", () => {
-    expect(rerun).toContain("After every re-run, wait one interval before reading the result");
-    expect(rerun).toContain("Never re-run while `checks-pending` shows");
-    expect(rerun).toContain("no `reviewer-usage-limit` reason");
+  it("reads every bound from GitHub and shares one attempt cap", () => {
+    expect(rerun).toContain("Every bound below is read from GitHub, never counted in this conversation");
+    expect(rerun).toContain("gh pr checks <number> --json name,link,completedAt");
+    expect(rerun).toContain("gh run view <run id> --json attempt,status,startedAt");
+    expect(rerun).toContain("`attempt` is 4: start no re-run");
+    expect(rerun).not.toContain("third re-run");
+    expect(rerun).not.toContain("at most six");
+  });
+
+  it("repeats no re-run that already started and treats every ISO reset as known", () => {
+    expect(rerun).toContain("trust `status` and `attempt`, not `checks-pending`");
+    expect(rerun).toContain("Before any `pr rerun-review`, read the run, wait about two minutes, read it again, and re-run only if it still shows the same finished attempt");
+    expect(rerun).not.toContain("can be asked");
+    expect(rerun).toContain("`status` is not `completed`, or `pr rerun-review` printed an attempt above `attempt`");
+    expect(rerun).toContain("A known reset that has passed with `startedAt` before it is due");
+    expect(rerun).toContain("No usage limit, and the thread pass owes the review a re-run");
     expect(rerun).not.toContain("a day away");
-  });
-
-  it("does not re-run while a re-run is under way", () => {
-    expect(rerun).toContain("unless `checks-pending` is among the reasons");
-    expect(rerun).toContain("do not re-run again");
   });
 
   it("settles after a failed re-run with the reported action and head, without a retry", () => {
@@ -94,10 +101,14 @@ describe("orchestrate review re-run routes", () => {
 
   it("re-runs for answered threads once per head and counts the wait toward the cap", () => {
     expect(rerun).toContain("did not park");
-    expect(rerun).toContain("once per PR head");
-    expect(rerun).toContain("treat it as a `wait` item");
+    expect(rerun).toContain("owed only while the run's `startedAt` is before the newest `createdAt` among the comments in the open threads");
+    expect(rerun).toContain("that the reviewer did not write (`authorLogin` differs from the policy's `reviewer`, with a trailing `[bot]` ignored on either)");
+    expect(rerun).toContain("Threads that are `isOutdated` owe no re-run");
+    expect(rerun).toContain("A usage-limit re-run from before the replies leaves it owed");
+    expect(rerun).toContain("a review that started after the replies is not repeated");
+    expect(rerun).toContain("Treat the item as a `wait` item");
     expect(rerun).toContain("its fifteen-wait cap applies");
-    expect(rerun).toContain("the single re-run after it serves both");
+    expect(rerun).toContain("its single re-run serves both");
   });
 
   it("keeps the review bot's check and the same-reasons rule from settling an owed re-run", () => {
@@ -105,6 +116,13 @@ describe("orchestrate review re-run routes", () => {
     expect(route).toContain("While `reviewer-usage-limit` is among the reasons, the review bot's check is not noted");
     expect(route).toContain("do not settle until that re-run has run and finished");
     expect(orchestrate).toContain("(after any re-run of the review it owes, see \"Re-run the review\", has run and finished)");
+  });
+
+  it("settles a finished attempt that started after the reset while the limit still shows", () => {
+    expect(rerun).toContain("A known reset that has passed with `startedAt` at or after it means the latest attempt finished after the reset and the limit is still reported");
+    expect(rerun).toContain("so it failed, was cancelled or posted nothing: settle the item and queue a question");
+    expect(rerun).toContain("A re-run that hit the limit again brings a later reset");
+    expect(orchestrate).toContain("A known reset that has passed with the latest attempt started at or after it is settled, not waited on");
   });
 
   it("waits for a usage limit inside the turn, outside the fifteen-wait cap", () => {

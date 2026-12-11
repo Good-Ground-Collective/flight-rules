@@ -212,7 +212,7 @@ const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<st
 describe("pr rerun-review", () => {
   it("re-runs the reviewer run using the reviewer login from the merge policy", async () => {
     const { host, registry } = await mergeRegistry({ v: 1, mode: "when-ready", reviewer: "example-review-bot[bot]" });
-    const rerun = { number: 12, headSha: "abc123", runId: 5, checkName: "review" };
+    const rerun = { number: 12, headSha: "abc123", runId: 5, checkName: "review", attempt: 2 };
     vi.mocked(host.rerunReview).mockResolvedValue(rerun);
     expect(await registry.invoke("pr-rerun-review", { number: 12 })).toEqual({ status: "success", data: rerun });
     expect(host.rerunReview).toHaveBeenCalledWith(12, { reviewer: "example-review-bot[bot]" });

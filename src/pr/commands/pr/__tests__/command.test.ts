@@ -536,10 +536,10 @@ describe('pr merge-status and pr merge commands', () => {
 
   it('rerun-review prints the re-run and passes the policy reviewer to the host', async () => {
     const { host, registry } = setup({ v: 1, mode: 'when-ready', reviewer: 'bot[bot]' }, null)
-    vi.mocked(host.rerunReview).mockResolvedValue({ number: 5, headSha: 'abc', runId: 9, checkName: 'review' })
+    vi.mocked(host.rerunReview).mockResolvedValue({ number: 5, headSha: 'abc', runId: 9, checkName: 'review', attempt: 2 })
     const { out } = capture()
     await createPrCommand(registry).parseAsync(['rerun-review', '5'], { from: 'user' })
-    expect(JSON.parse(out.join(''))).toEqual({ number: 5, headSha: 'abc', runId: 9, checkName: 'review' })
+    expect(JSON.parse(out.join(''))).toEqual({ number: 5, headSha: 'abc', runId: 9, checkName: 'review', attempt: 2 })
     expect(host.rerunReview).toHaveBeenCalledWith(5, { reviewer: 'bot[bot]' })
   })
 

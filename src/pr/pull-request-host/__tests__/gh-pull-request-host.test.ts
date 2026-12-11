@@ -6,8 +6,7 @@ import type { PullRequestTemplate } from '../../../git/pr-template/pr-template.j
 import { FindingRecordSchema } from '../../../code-review/review.schema.js'
 import { JsonReviewCodec } from '../../../code-review/review-codec.js'
 import { GhPullRequestHost } from '../gh-pull-request-host.js'
-
-type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
+import type { ExecFileFn } from '../exec-file.js'
 
 const template: PullRequestTemplate = {
   type: 'feat',
@@ -1033,18 +1032,19 @@ describe('GhPullRequestHost.rerunReview', () => {
     })
   const run = (id: number, job = 9) => `https://github.com/o/r/actions/runs/${id}/job/${job}`
   const checkRun = (name: string, detailsUrl: string | null) => ({ type: 'CheckRun', name, detailsUrl })
-  const hostWith = (nodes: object[], hasNextPage = false) => {
+  const hostWith = (nodes: object[], hasNextPage = false, attempt = 1) => {
     const calls: (readonly string[])[] = []
     const execFileFn = vi.fn(async (_file: string, args: readonly string[]) => {
       calls.push(args)
-      return { stdout: args[0] === 'api' ? checksResponse(nodes, hasNextPage) : '', stderr: '' }
+      if (args[0] === 'api') return { stdout: checksResponse(nodes, hasNextPage), stderr: '' }
+      return { stdout: args[1] === 'view' ? JSON.stringify({ attempt }) : '', stderr: '' }
     })
     return { host: new GhPullRequestHost({ repo: 'o/r', execFileFn }), calls }
   }
 
   it('re-runs the run behind the reviewer check and reports it', async () => {
     const { host, calls } = hostWith([checkRun('build', run(1)), checkRun('review', run(5)), { type: 'StatusContext' }])
-    expect(await host.rerunReview(7, { reviewer: 'rev' })).toEqual({ number: 7, headSha: sha, runId: 5, checkName: 'review' })
+    expect(await host.rerunReview(7, { reviewer: 'rev' })).toEqual({ number: 7, headSha: sha, runId: 5, checkName: 'review', attempt: 2 })
     expect(calls.at(-1)).toEqual(['run', 'rerun', '5', '--repo', 'o/r'])
   })
 
@@ -1052,6 +1052,26 @@ describe('GhPullRequestHost.rerunReview', () => {
     const { host, calls } = hostWith([checkRun('Gatekeeper / verdict', run(5, 1)), checkRun('gatekeeper / post', run(5, 2))])
     expect((await host.rerunReview(7, { reviewer: 'gatekeeper[bot]' })).runId).toBe(5)
     expect(calls.at(-1)).toEqual(['run', 'rerun', '5', '--repo', 'o/r'])
+  })
+
+  it('reports the attempt the re-run started as one past the attempt read before it', async () => {
+    const { host, calls } = hostWith([checkRun('review', run(5))], false, 3)
+    expect((await host.rerunReview(7, { reviewer: 'rev' })).attempt).toBe(4)
+    expect(calls.slice(-2)).toEqual([
+      ['run', 'view', '5', '--repo', 'o/r', '--json', 'attempt'],
+      ['run', 'rerun', '5', '--repo', 'o/r'],
+    ])
+  })
+
+  it('re-runs the newest run when every run carries the same reviewer check names', async () => {
+    const { host, calls } = hostWith([
+      checkRun('Gatekeeper / verdict', run(5, 1)),
+      checkRun('gatekeeper / post', run(5, 2)),
+      checkRun('Gatekeeper / verdict', run(9, 1)),
+      checkRun('gatekeeper / post', run(9, 2)),
+    ])
+    expect((await host.rerunReview(7, { reviewer: 'gatekeeper[bot]' })).runId).toBe(9)
+    expect(calls.at(-1)).toEqual(['run', 'rerun', '9', '--repo', 'o/r'])
   })
 
   it('fails with a named error when there is no reviewer check', async () => {
@@ -1090,7 +1110,8 @@ describe('GhPullRequestHost.rerunReview', () => {
 
   it('propagates a failed re-run', async () => {
     const execFileFn = vi.fn(async (_file: string, args: readonly string[]) => {
-      if (args[0] === 'run') throw new Error('run is still in progress')
+      if (args[0] === 'run' && args[1] === 'rerun') throw new Error('run is still in progress')
+      if (args[0] === 'run') return { stdout: '{"attempt":1}', stderr: '' }
       return { stdout: checksResponse([checkRun('review', run(5))]), stderr: '' }
     })
     const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })

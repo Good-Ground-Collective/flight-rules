@@ -1,9 +1,8 @@
 import { z } from 'zod'
+import type { ExecFileFn } from './exec-file.js'
 import type { RerunReview, RerunReviewOptions } from './pull-request-host.js'
 import { ReviewerRunAmbiguousError, ReviewerRunNotFoundError } from './pull-request-host-errors.js'
 import { ReviewerCheckMatcher } from './reviewer-check-matcher.js'
-
-type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
 
 const GhReviewerRunRerunnerPropsSchema = z.object({
   repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
@@ -63,11 +62,13 @@ const GhHeadChecksSchema = z.object({
   }),
 })
 
+const GhRunAttemptSchema = z.object({ attempt: z.number().int().positive() })
+
 const actionsRunUrl = /\/actions\/runs\/(\d+)(?:[/?#]|$)/
 
 /**
- * Re-runs the Actions run behind the reviewer's check on a pull request head. Several runs of one check re-run the
- * newest; differently named reviewer checks in different runs are ambiguous.
+ * Re-runs the Actions run behind the reviewer's check on a pull request head and reports the attempt it started. Several
+ * runs that carry the same reviewer check names re-run the newest; runs with different sets of names are ambiguous.
  */
 export class GhReviewerRunRerunner {
   private readonly repo: string
@@ -93,25 +94,29 @@ export class GhReviewerRunRerunner {
       throw new ReviewerRunNotFoundError({ number, headSha, reason: `no reviewer check is on the head commit${truncated}` })
     }
 
-    const runs = new Map<number, string>()
-    const names = new Set<string>()
+    const runs = new Map<number, { checkName: string; names: Set<string> }>()
     for (const check of reviewerChecks) {
       const runId = actionsRunUrl.exec(check.detailsUrl ?? '')?.[1]
       if (runId === undefined) continue
-      names.add(check.name)
-      if (!runs.has(Number(runId))) runs.set(Number(runId), check.name)
+      const entry = runs.get(Number(runId)) ?? { checkName: check.name, names: new Set<string>() }
+      entry.names.add(check.name)
+      runs.set(Number(runId), entry)
     }
-    const sameName = names.size === 1
     const ordered = [...runs].sort(([a], [b]) => b - a)
     const [first, ...others] = ordered
     if (first === undefined) {
       const listed = reviewerChecks.map((check) => check.name).join(', ')
       throw new ReviewerRunNotFoundError({ number, headSha, reason: `the reviewer check (${listed}) has no GitHub Actions run${truncated}` })
     }
-    if (others.length > 0 && !sameName) throw new ReviewerRunAmbiguousError({ number, headSha, runIds: [...runs.keys()] })
+    const key = (names: Set<string>): string => [...names].sort().join('\n')
+    if (others.some(([, other]) => key(other.names) !== key(first[1].names))) {
+      throw new ReviewerRunAmbiguousError({ number, headSha, runIds: [...runs.keys()] })
+    }
 
-    const [runId, checkName] = first
+    const [runId, { checkName }] = first
+    const viewed = await this.execFile('gh', ['run', 'view', String(runId), '--repo', this.repo, '--json', 'attempt'])
+    const previous = GhRunAttemptSchema.parse(JSON.parse(viewed.stdout)).attempt
     await this.execFile('gh', ['run', 'rerun', String(runId), '--repo', this.repo])
-    return { number, headSha, runId, checkName }
+    return { number, headSha, runId, checkName, attempt: previous + 1 }
   }
 }

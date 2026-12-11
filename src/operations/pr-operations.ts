@@ -127,6 +127,7 @@ const rerunReviewResultSchema = z.object({
   headSha: z.string(),
   runId: z.number().int().positive(),
   checkName: z.string(),
+  attempt: z.number().int().positive(),
 });
 const reviewerResultSchema = z.object({
   number: z.number().int().positive(),
