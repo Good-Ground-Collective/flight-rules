@@ -65,7 +65,7 @@ answer, reusing answers that already authorize the work. A timeout is not an ans
   resolves it and reports `repository` and `clonePath` on every item. In a mixed mission an
   unset ticket is a `human` item (`repository-unset`), never a guess. A mission whose
   tickets name no repository has one repository, config `repo`, and runs as it always did.
-- **Mission commands run from the launch directory**, wherever it is: `mission start`,
+- **Mission and ticket commands run from the launch directory**, wherever it is: `mission start`,
   `mission status`, `mission settle` and `mission stop` need no repository. Every
   repository-specific command (the preflight `check`, the clean check, `worktree prune`,
   `worktree add`, `worktree list`, `worktree remove`, `worktree sweep`) runs from the
@@ -90,7 +90,14 @@ answer, reusing answers that already authorize the work. A timeout is not an ans
   flight-rules --repository <owner/repo> pr merge-status <number>
   ```
 
-  The `pr` commands below are written without it, and always carry it.
+  Every `flight-rules pr` command carries it, and the examples below show it.
+- **Tracker configuration resolves the same from every clone.** `ticket ...`, `config
+  show`, `config set` and `mission ...` commands run from the launch directory, and the
+  tracker repository for a ticket URL or `--closes` comes from its config, never a clone's.
+  `worktree add --mission`, `pr create --ticket-id` and `pr merge --ticket-id` run in a
+  clone and also read the tracker. In a multi-repository mission the tracker
+  configuration must resolve identically from every clone, normally by living at user
+  scope. Step 2 compares them.
 - **Every involved repository's main checkout is clean.** Checked once per repository, in
   step 2, before any mutation. From then on this skill never checks out a branch, merges or
   fast-forwards in any main checkout; a base branch only changes through `git fetch`. All
@@ -157,7 +164,7 @@ State which one you resolved it as. If the id is a **ticket**, stop and point th
 
 ### 2. Preflight, once per repository
 
-Read the repositories in scope first. This command only reads, and runs from any directory:
+Read the repositories in scope first. This command only reads, and runs from the launch directory:
 
 ```bash
 flight-rules mission status <scope> <id>
@@ -184,7 +191,20 @@ flight-rules check --workflow orchestrate
 ```
 
 Confirm its main checkout is clean (`git status --porcelain` is empty; read-only `git` is
-fine). The CLI moves tickets itself: `worktree add` moves a
+fine).
+
+Compare its tracker configuration with the launch directory's. Run this in the clone and
+in the launch directory:
+
+```bash
+flight-rules config show
+```
+
+Compare `tracker`, the tracker `repo` (GitHub), `jiraHost` and the status names. Any
+difference is a `human` question before the go-ahead: move the tracker config to user
+scope, or align it.
+
+The CLI moves tickets itself: `worktree add` moves a
 ticket to `inProgressStatus`, `pr create` to `inReviewStatus`, and a merge to
 `verificationStatus` when that optional key is set, otherwise to `doneStatus` or the
 first offered status named done, closed, resolved or complete. Never set
@@ -207,7 +227,7 @@ its bare name. Every ticket of that repository branches from `origin/<base>`, wh
 in `--from` and merge arguments. They are stored with the go-ahead in step 3. If a base is
 not that repository's default branch, say so and confirm it as part of that go-ahead, not
 before. A resumed run already has approved bases in `run.goAhead.bases` (keyed by
-`owner/repo`) and `run.goAhead.baseBranch`, so it never asks about a base again.
+the lowercased `owner/repo`, matched case-insensitively) and `run.goAhead.baseBranch`, so it never asks about a base again.
 
 Read the merge policy rules from `flight-rules doc merge-policy`. The `repositories`
 summary gives each repository's `policyMode`. Check a pull request's decision with:
