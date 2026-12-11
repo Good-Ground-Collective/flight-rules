@@ -50,11 +50,14 @@ The evaluator lists every failed rule, not only the first.
 | `merge-state-blocked` alongside an agent-cleared reason | agent |
 | `verdict-not-approved` for any other outcome | agent |
 | `not-open`, `draft`, `no-reviewer-verdict`, `verdict-stale` | agent |
+| `reviewer-usage-limit` | agent (wait) |
 | `checks-pending`, `checks-failed`, `checks-truncated` | agent (or wait) |
 | `unresolved-threads`, `conflicting`, `behind` | agent |
 | `merge-state-unknown` | agent (wait and re-read) |
 
 `unresolved-threads` counts only threads that are not outdated, which remediation can work. An unresolved outdated thread sits on code the branch has since changed, so remediation skips it; `outdated-threads` asks a person to resolve it or say it still applies.
+
+`reviewer-usage-limit` is reported when the newest reviewer comment is an INCOMPLETE verdict for the current head that says the review bot reached its Claude usage limit. It replaces `verdict-not-approved` and drops the reviewer's own failing check from `checks-failed`, so `mission status` says `wait`. Its detail is `resets <time>` when the bot gave a reset time (an ISO time for the form `YYYY-MM-DD HH:MM UTC`, the bot's own text for anything else) and `reset time unknown` otherwise. Other failing checks still report `checks-failed`. Once the reset has passed, `flight-rules pr rerun-review <number>` re-runs the reviewer's workflow run on the head. It prints the run it re-ran and the attempt it started, and fails with a named error when the head has no reviewer check, none that ran in a GitHub Actions run, or runs whose reviewer check names differ (runs that carry the same names re-run the newest). It needs a token that may re-run workflows.
 
 GitHub reports `BLOCKED` for any rule branch protection enforces, including pending checks, open threads and a missing approval. So `merge-state-blocked` is human only when nothing else on the list explains it. Next to a pending check or an open thread it is agent-cleared, and the pull request waits or goes to remediation.
 

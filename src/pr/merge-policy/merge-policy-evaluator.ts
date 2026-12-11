@@ -1,4 +1,5 @@
 import type { PullRequestStatus } from '../pull-request-host/pull-request-signals.schema.js'
+import { ReviewerCheckMatcher } from '../pull-request-host/reviewer-check-matcher.js'
 import type { MergeBlocker, MergeBlockerCode, MergeDecision, MergePolicy } from './merge-policy.schema.js'
 
 const humanCodes: ReadonlySet<MergeBlockerCode> = new Set(['policy-never', 'hold-label', 'outdated-threads', 'merge-state-blocked'])
@@ -6,6 +7,8 @@ const passingConclusions = new Set(['success', 'neutral', 'skipped'])
 
 /** Turns a merge policy and a pull request's signals into `ready` or `blocked`; performs no I/O. */
 export class MergePolicyEvaluator {
+  private readonly reviewerChecks = new ReviewerCheckMatcher()
+
   evaluate(policy: MergePolicy, signals: PullRequestStatus): MergeDecision {
     const reasons: MergeBlocker[] = []
     const block = (code: MergeBlockerCode, detail: string, human = humanCodes.has(code)): void => {
@@ -21,24 +24,30 @@ export class MergePolicyEvaluator {
     if (held.length > 0) block('hold-label', `hold label present: ${held.join(', ')}`)
 
     const verdict = signals.reviewerVerdict
+    const usageLimit =
+      verdict !== null && verdict.sha === signals.headSha && verdict.outcome === 'INCOMPLETE' ? signals.reviewerUsageLimit : null
     if (verdict === null) {
       block('no-reviewer-verdict', 'no reviewer verdict marker found')
     } else {
       if (verdict.sha !== signals.headSha) block('verdict-stale', `verdict is for ${verdict.sha}, head is ${signals.headSha}`)
-      if (verdict.outcome !== 'APPROVED') {
+      if (usageLimit !== null) {
+        block('reviewer-usage-limit', `the reviewer hit its usage limit; ${this.describeReset(usageLimit)}`)
+      } else if (verdict.outcome !== 'APPROVED') {
         block('verdict-not-approved', `reviewer outcome is ${verdict.outcome}`, verdict.outcome === 'ESCALATE')
       }
     }
 
     const pending = signals.checks.filter((check) => check.status !== 'completed')
     if (pending.length > 0) block('checks-pending', `checks not finished: ${pending.map((check) => check.name).join(', ')}`)
-    const failed = signals.checks.filter(
+    const unsuccessful = signals.checks.filter(
       (check) =>
         check.status === 'completed' &&
         (check.conclusion === null ||
           !passingConclusions.has(check.conclusion) ||
-          (check.conclusion === 'skipped' && this.isReviewerCheck(check.name, policy.reviewer))),
+          (check.conclusion === 'skipped' && this.reviewerChecks.matches(check.name, policy.reviewer))),
     )
+    const limitFailures = usageLimit === null ? [] : unsuccessful.filter((check) => this.reviewerChecks.matchesReviewerRun(check.name, policy.reviewer))
+    const failed = unsuccessful.filter((check) => !limitFailures.includes(check))
     if (failed.length > 0) {
       block('checks-failed', `checks did not succeed: ${failed.map((check) => `${check.name} (${check.conclusion})`).join(', ')}`)
     }
@@ -58,7 +67,7 @@ export class MergePolicyEvaluator {
     const state = signals.mergeStateStatus
     if (state === 'BEHIND') block('behind', 'branch is behind its base')
     if (state === 'DIRTY' && signals.mergeable !== 'CONFLICTING') block('conflicting', 'merge state is DIRTY')
-    if (state === 'UNSTABLE' && failed.length === 0) block('checks-failed', 'merge state is UNSTABLE')
+    if (state === 'UNSTABLE' && failed.length === 0 && limitFailures.length === 0) block('checks-failed', 'merge state is UNSTABLE')
     if (state === 'DRAFT' && !signals.isDraft) block('draft', 'merge state is DRAFT')
     if (state === 'BLOCKED') {
       // Branch protection also reports BLOCKED while checks run or threads stay open, so it needs a person only
@@ -71,14 +80,8 @@ export class MergePolicyEvaluator {
     return { status: 'ready', headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch }
   }
 
-  /**
-   * The policy names the reviewer by login, not by check, so a skipped check is treated as the reviewer's own when
-   * its name mentions "review" or the reviewer login; a skipped review job must never pass for a review.
-   */
-  private isReviewerCheck(name: string, reviewer: string | undefined): boolean {
-    const lower = name.toLowerCase()
-    if (lower.includes('review')) return true
-    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, '')
-    return login !== undefined && login !== '' && lower.includes(login)
+  private describeReset(usageLimit: NonNullable<PullRequestStatus['reviewerUsageLimit']>): string {
+    const reset = usageLimit.resetsAt ?? usageLimit.resetText
+    return reset === null ? 'reset time unknown' : `resets ${reset}`
   }
 }

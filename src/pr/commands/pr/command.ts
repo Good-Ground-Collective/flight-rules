@@ -142,6 +142,13 @@ export class CommanderPrCommand implements PrCommandAdapter {
         await this.invokeAndPrint("pr-request-review", { number, reviewer: opts.reviewer }, command);
       });
 
+    pr.command("rerun-review")
+      .exitOverride()
+      .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))
+      .action(async (number: number, _opts: unknown, command: Command) => {
+        await this.invokeAndPrint("pr-rerun-review", { number }, command);
+      });
+
     pr.command("merge-status")
       .exitOverride()
       .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))

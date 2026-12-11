@@ -7,6 +7,11 @@ export const PullRequestCheckSchema = z.object({
   conclusion: z.string().nullable().describe('Lowercase conclusion such as `success`, `failure` or `skipped`; null until the check completes.'),
 })
 
+export const ReviewerUsageLimitSchema = z.object({
+  resetsAt: z.string().nullable().describe('ISO time the bot gave as `YYYY-MM-DD HH:MM UTC`; null for any other form.'),
+  resetText: z.string().nullable().describe('The bot\'s free-text reset time, such as `7am (UTC)`, kept as written; null when it gave a date or none.'),
+})
+
 export const PullRequestSignalsSchema = z.object({
   ticket: z.string().describe('Ticket id the pull request was matched to by head branch or title scope.'),
   number: z.number(),
@@ -32,8 +37,12 @@ export const PullRequestSignalsSchema = z.object({
     .object({ sha: z.string(), outcome: ReviewOutcomeSchema })
     .nullable()
     .describe('Newest state marker from the configured reviewer; null when there is none or it is malformed.'),
+  reviewerUsageLimit: ReviewerUsageLimitSchema.nullable().describe(
+    'Set when the newest reviewer state comment is an INCOMPLETE verdict that reports the Claude usage limit.',
+  ),
 })
 
+export type ReviewerUsageLimit = z.infer<typeof ReviewerUsageLimitSchema>
 export type PullRequestCheck = z.infer<typeof PullRequestCheckSchema>
 export type PullRequestSignals = z.infer<typeof PullRequestSignalsSchema>
 

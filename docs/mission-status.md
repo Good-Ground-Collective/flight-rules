@@ -97,7 +97,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `merge` | `mergeable` | The merge policy says the pull request is ready. |
 | `remediate` | `inFlight` | An agent can fix what blocks the pull request: threads, a changes-needed verdict, conflicts, a stale branch, failing checks or a draft. |
 | `close` | `inFlight` | The pull request merged but the ticket is still open. |
-| `wait` | `inFlight` | Nothing for an agent to do; time clears it, such as pending checks or a ticket in progress with no pull request yet. |
+| `wait` | `inFlight` | Nothing to fix; time clears it, such as pending checks, a review bot at its usage limit (`reviewer-usage-limit`, with its reset time in the detail when known) or a ticket in progress with no pull request yet. |
 | `human` | `awaitingHuman` | Only a person can clear it: a hold label, a `never` policy, branch protection that no other reason explains, outdated unresolved review threads, an escalated verdict, truncated checks, or a ticket in review with no pull request. |
 | `none` | `blocked` or `done` | A done ticket is in `done`; a ticket that cannot start yet, or that the work-in-progress cap holds back, is in `blocked`. |
 
@@ -117,7 +117,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `in-review-without-pr` | `human` | In review but no pull request matches. |
 | `merged-pending-close` | `close` | Pull request merged, ticket open. |
 | `policy-ready` | `merge` | The merge policy allows the merge at the head sha. |
-| `policy-never`, `not-open`, `draft`, `hold-label`, `no-reviewer-verdict`, `verdict-not-approved`, `verdict-stale`, `checks-pending`, `checks-failed`, `checks-truncated`, `unresolved-threads`, `outdated-threads`, `conflicting`, `merge-state-unknown`, `merge-state-blocked`, `behind` | `remediate`, `wait`, `human` | The merge-policy blockers described in `merge-policy`. |
+| `policy-never`, `not-open`, `draft`, `hold-label`, `no-reviewer-verdict`, `verdict-not-approved`, `verdict-stale`, `reviewer-usage-limit`, `checks-pending`, `checks-failed`, `checks-truncated`, `unresolved-threads`, `outdated-threads`, `conflicting`, `merge-state-unknown`, `merge-state-blocked`, `behind` | `remediate`, `wait`, `human` | The merge-policy blockers described in `merge-policy`. |
 
 ## The stored run
 

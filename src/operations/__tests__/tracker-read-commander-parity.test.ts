@@ -149,6 +149,7 @@ const makeHost = (): PullRequestHost => ({
   requestReviewers: vi.fn(),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  rerunReview: vi.fn(),
 });
 
 const makeProgram = (

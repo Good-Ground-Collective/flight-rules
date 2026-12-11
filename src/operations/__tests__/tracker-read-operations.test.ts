@@ -119,6 +119,7 @@ const makeHost = (
   requestReviewers: vi.fn(),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  rerunReview: vi.fn(),
 });
 
 const makeRegistry = (tracker: TaskTracker, host = makeHost()) =>

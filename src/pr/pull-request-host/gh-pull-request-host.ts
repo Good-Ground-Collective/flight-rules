@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import type { ExecFileFn } from './exec-file.js'
 import { JsonReviewCodec, type ReviewCodec } from '../../code-review/review-codec.js'
 import {
   DefaultPullRequestBuilder,
@@ -23,6 +24,8 @@ import type {
   PullRequestEdit,
   PullRequestHost,
   PullRequestThreads,
+  RerunReview,
+  RerunReviewOptions,
   ReviewerRequestResult,
   ReviewThread,
   ReviewThreadComment,
@@ -30,9 +33,8 @@ import type {
 } from './pull-request-host.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
+import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
 import { MergeNotConfirmedError } from './pull-request-host-errors.js'
-
-type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
 
 const GhPullRequestHostPropsSchema = z.object({
   repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
@@ -206,6 +208,7 @@ export class GhPullRequestHost implements PullRequestHost {
   private readonly codec: ReviewCodec
   private readonly execFile: ExecFileFn
   private readonly signalReader: GhPullRequestSignalsReader
+  private readonly rerunner: GhReviewerRunRerunner
 
   constructor(props: GhPullRequestHostProps) {
     const parsed = GhPullRequestHostPropsSchema.parse(props)
@@ -218,6 +221,7 @@ export class GhPullRequestHost implements PullRequestHost {
     const env = { ...(props.env ?? process.env) }
     this.execFile = props.execFileFn ?? ((file, args) => promisified(file, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }))
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
+    this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile })
   }
 
   async createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest> {
@@ -360,6 +364,10 @@ export class GhPullRequestHost implements PullRequestHost {
     }
 
     return result
+  }
+
+  async rerunReview(number: number, options: RerunReviewOptions): Promise<RerunReview> {
+    return this.rerunner.rerun(number, options)
   }
 
   async listReviewThreads(number: number, options: ListReviewThreadsOptions): Promise<PullRequestThreads> {
