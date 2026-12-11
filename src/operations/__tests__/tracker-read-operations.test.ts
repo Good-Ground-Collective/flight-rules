@@ -6,6 +6,7 @@ import type {
   Initiative,
   Ticket,
 } from "../../tasks/task-tracker/task-tracker.js";
+import type { MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../operation-registry.js";
 import { DefaultTrackerReadOperations } from "../tracker-read-operations.js";
 
@@ -219,30 +220,35 @@ describe("tracker read operations", () => {
   });
 
   describe("mission status close items", () => {
-    const status = async (tickets: Ticket[]) => {
+    const status = async (tickets: Ticket[]): Promise<MissionStatus> => {
       const result = await makeRegistry(makeTracker([epic("E-1", tickets)])).invoke(
         "mission-status",
         { scope: "epic", id: "E-1" },
       );
       if (result.status !== "success") throw new Error("mission-status failed");
-      return result.data as { complete: boolean; next: Array<Record<string, unknown>> };
+      return result.data as MissionStatus;
     };
-    const closeItems = (data: { next: Array<Record<string, unknown>> }) =>
-      JSON.stringify(data).includes('"action":"close"');
+    const closeItemsOf = (data: MissionStatus) =>
+      [...data.inFlight, ...data.done, ...data.startable, ...data.blocked].filter(
+        (item) => item.action === "close",
+      );
+    const closeItem = (ticketId: string, code: string) =>
+      expect.objectContaining({
+        ticket: expect.objectContaining({ id: ticketId }),
+        reasons: [expect.objectContaining({ code })],
+      });
 
     it("reports an open epic whose tickets are all done as close/epic-complete and incomplete", async () => {
       const data = await status([ticket("A", { status: "closed" })]);
-      const json = JSON.stringify(data);
-      expect(json).toContain('"action":"close"');
-      expect(json).toContain("epic-complete");
+      expect(closeItemsOf(data)).toEqual([closeItem("E-1", "epic-complete")]);
       expect(data.complete).toBe(false);
     });
 
     it("reports a closed ticket carrying tracker-supplied status labels as close/closed-with-stale-status", async () => {
       const data = await status([ticket("A", { status: "closed", statusLabels: ["in-review"] })]);
-      const json = JSON.stringify(data);
-      expect(json).toContain("closed-with-stale-status");
-      expect(json).toContain('"action":"close"');
+      expect(closeItemsOf(data)).toEqual(
+        expect.arrayContaining([closeItem("A", "closed-with-stale-status"), closeItem("E-1", "epic-complete")]),
+      );
       expect(data.complete).toBe(false);
     });
 
@@ -251,9 +257,7 @@ describe("tracker read operations", () => {
         ticket("A", { status: "Done", labels: ["status:blocked"] }),
         ticket("B", { status: "Done" }),
       ]);
-      expect(JSON.stringify(data)).not.toContain("closed-with-stale-status");
-      expect(closeItems(data)).toBe(true); // only the epic-complete close
-      expect(JSON.stringify(data)).toContain("epic-complete");
+      expect(closeItemsOf(data)).toEqual([closeItem("E-1", "epic-complete")]);
     });
   });
 

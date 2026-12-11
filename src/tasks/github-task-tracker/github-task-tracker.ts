@@ -1021,11 +1021,11 @@ export class GitHubTaskTracker implements TaskTracker {
   /**
    * GitHub has no native in-progress/in-review concept, so status is encoded
    * as a `status:<slug>` label (matching the epic/ticket label convention).
+   * A label the repo already defines under different capitalisation is the
+   * same status, so its exact name is reused rather than adding a second label.
    */
   private async swapStatusLabel(issueNumber: number, status: string): Promise<void> {
     const slug = `status:${status.trim().toLowerCase().replace(/\s+/g, "-")}`;
-    // A label the repo already defines under different capitalisation is the
-    // same status, so reuse its exact name rather than adding a second label.
     const existing = await this.statusLabelNames();
     const label = existing.find((name) => name.toLowerCase() === slug) ?? slug;
     const { data: issue } = await this.octokit.rest.issues.get({

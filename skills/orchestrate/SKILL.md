@@ -256,9 +256,10 @@ Work the items in this order on each pass, because merging first unblocks the mo
    flight-rules epic close <id>
    ```
 
-   For any other `close` reason (`merged-pending-close`, `closed-with-stale-status`) the PR
-   merged or the issue was closed but its ticket still reads open. Pick the done status from the
-   ticket's workflow, such as `Done`, `Closed` or `Resolved`:
+   For `merged-pending-close` the PR merged but the ticket is still open. For
+   `closed-with-stale-status` the ticket is already closed but its status label still reads in
+   progress or in review. Either way, pick the done status from the ticket's workflow, such as
+   `Done`, `Closed` or `Resolved`:
 
    ```bash
    flight-rules ticket transitions <id>
