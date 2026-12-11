@@ -16,6 +16,23 @@ When opted in, wait for an actual answer before dependent work. Reuse answers an
 
 `flight-rules ask` and `flight-rules show` print which route to take and why. `route: mailbox` means the message is sent. `route: host` means nothing was sent; use the host's question mechanism, or present the file yourself. `route: terminal` means ask in plain terminal text. With no reader present, behave as you did before the mailbox existed. When the host has no question mechanism either, set `terminalOnly: true` in the question file so the fallback is `route: terminal` instead of `route: host`. See [session-mailbox](./session-mailbox.md) for every option and exit code.
 
+## Write a question people can scan
+
+This applies on every route: the mailbox, the host's question mechanism and terminal text.
+
+- **Ask first.** Open with one short question. If there is no more to say, stop there.
+- **Then the detail.** Leave a blank line, then give what the person needs to decide: up to five bullets, or paragraphs of two or three sentences.
+- **Keep Markdown light.** Use blank lines, bullets, bold and inline code, which still read well as plain text. Leave out headings and tables.
+- **Put each choice in its option.** An option's description says what picking it means, so the question doesn't have to.
+
+The `context` of a question file follows the same shape. In JSON, a line break is `\n`:
+
+```json
+{
+  "question": "Start the mission on epic #12?\n\nThis go-ahead covers:\n\n- building its 4 tickets, up to 3 at once\n- fixing review threads from `review-bot`\n- merging once checks pass"
+}
+```
+
 ## Return now, collect later
 
 `ask` never blocks. Send the question, keep working on anything that does not depend on the answer, and wait only at the step that needs it.
