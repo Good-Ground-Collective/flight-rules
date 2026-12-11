@@ -3,7 +3,7 @@ import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request
 import { type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js';
 import type { DependencyPlan } from '../dependency-planner/dependency-planner.js';
 import type { MissionRun } from '../mission-run/mission-run.schema.js';
-import { type MissionStatus } from './mission-status.schema.js';
+import { type MissionRepository, type MissionStatus } from './mission-status.schema.js';
 type CrossEpicEdge = MissionStatus['crossEpicEdges'][number];
 export interface MissionTicket {
     id: string;
@@ -15,7 +15,20 @@ export interface MissionTicket {
     repository: string | null;
     /** Ids this ticket is blocked by, in or out of the scope. */
     blockedBy: string[];
+    /** Where the ticket's work lives once resolved: its own repository, else config `repo` when the mission is not mixed. Null when unresolved. */
+    resolvedRepository: string | null;
+    /** Only set on open tickets. */
+    repositoryProblem: MissionRepositoryProblem | null;
+    /** Empty when the ticket is done or unresolved; more than one entry only with `ambiguous-clone`. */
+    clonePaths: string[];
+    /** Why the clone locator would not trust its only candidate; null when it gave no reason. */
+    cloneReason: string | null;
 }
+export type MissionRepositoryProblem = 'unset' | 'no-clone' | 'ambiguous-clone';
+/** Signals of a pull request tagged with the repository it was read from; null for a mission with no repository. */
+export type MissionPullRequest = PullRequestSignals & {
+    repository: string | null;
+};
 /** Whether pull request signals were read for this mission. */
 export type PullRequestSignalsState = 'available' | 'unconfigured' | 'failed';
 export interface MissionClassifierInput {
@@ -33,14 +46,18 @@ export interface MissionClassifierInput {
     tickets: MissionTicket[];
     /** Status of every blocker outside the scope; a blocker missing here counts as open. */
     externalBlockerStatus: Record<string, 'done' | 'open'>;
-    prs: PullRequestSignals[];
-    /** Merge decision per pull request number. */
-    decisions: Record<number, MergeDecision>;
+    prs: MissionPullRequest[];
+    /** Merge decision per repository and pull request number, keyed by `MergeDecisionKey`. */
+    decisions: Record<string, MergeDecision>;
     /**
      * `failed` when the host was configured but its read failed, so no ticket is judged by a missing PR;
      * `unconfigured` when there is no host, so open tickets wait but `todo` ones may still start. Defaults to `available`.
+     * Per repository here; `prSignals` covers tickets that resolved to no repository.
      */
+    prSignalsByRepository?: Record<string, PullRequestSignalsState>;
     prSignals?: PullRequestSignalsState;
+    /** Where each repository's signals and policy were read from. */
+    repositories?: MissionRepository[];
     /** The stored go-ahead and settled items of this mission in this checkout, when one was started. */
     run?: MissionRun | null;
     /** Most tickets in flight at once, building and in review together; defaults to 3. */
@@ -70,7 +87,9 @@ export declare class MissionClassifier {
     private decide;
     /** Any human-cleared reason means a person decides; else any fixable reason means remediate; else waiting will clear it. */
     private actionFor;
-    /** An open pull request beats a merged one, then the highest number wins; closed ones never count. */
+    private signalsState;
+    private repositoryReason;
+    /** An open pull request beats a merged one, then the highest number wins; closed ones never count. Only a pull request from the ticket's own repository matches. */
     private pickPullRequest;
     /**
      * The earliest epic with a started-but-open ticket, else the first epic with an open ticket. A started
@@ -83,6 +102,7 @@ export declare class MissionClassifier {
     /** Numeric when both ids are all digits, else lexical, so Jira keys sort stably. */
     private compareIds;
     private fit;
+    private limitRepositories;
     private limitWarnings;
 }
 export {};

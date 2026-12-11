@@ -52486,7 +52486,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.45.0";
+var appVersion = false ? devAppVersion : "3.46.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -54719,17 +54719,20 @@ var DependencyPlannerService = class {
 // src/tasks/review-plan/review-plan.ts
 var maxSimplePrCount = 4;
 var ReviewRouteClassifier = class {
-  classify(blocked, defaultBranch) {
+  classify(blocked, defaultBranch, defaultBranchByTicket = {}) {
     const reasons = [];
     const pullRequests = blocked.flatMap((entry) => entry.pr === null ? [] : [entry.pr]);
+    const stackedPullRequests = blocked.flatMap((entry) => {
+      const expected = defaultBranchByTicket[entry.ticketId] ?? defaultBranch;
+      return entry.pr === null || entry.pr.baseRefName === expected ? [] : [{ base: entry.pr.baseRefName, expected }];
+    });
     const waveCount = new Set(blocked.map((entry) => entry.wave)).size;
     if (waveCount > 1) {
       reasons.push(`spans more than one wave (${waveCount} waves)`);
     }
-    const stacked = pullRequests.filter((pr) => pr.baseRefName !== defaultBranch);
-    if (stacked.length > 0) {
-      const bases = [...new Set(stacked.map((pr) => pr.baseRefName))].join(", ");
-      reasons.push(`stacked base: a PR targets ${bases} instead of ${defaultBranch}`);
+    if (stackedPullRequests.length > 0) {
+      const stacked = [...new Set(stackedPullRequests.map(({ base, expected }) => `${base} (expected ${expected})`))].join(", ");
+      reasons.push(`stacked base: a PR targets ${stacked}`);
     }
     if (pullRequests.length > maxSimplePrCount) {
       reasons.push(`more than ${maxSimplePrCount} PRs (${pullRequests.length} PRs)`);
@@ -54774,7 +54777,7 @@ var ReviewPlanService = class {
         unblocksOnMerge: this.unblockedOnMerge(input2.plan, blocked)
       };
     }
-    const decision = this.classifier.classify(blocked, input2.defaultBranch);
+    const decision = this.classifier.classify(blocked, input2.defaultBranch, input2.defaultBranchByTicket);
     return {
       route: decision.route,
       reasons: decision.reasons,
@@ -54790,6 +54793,140 @@ var ReviewPlanService = class {
       const openBlockers = t.blockedBy.filter((id) => openIds.has(id));
       return openBlockers.some((id) => blockedIds.has(id)) && openBlockers.every((id) => blockedIds.has(id));
     }).map((t) => t.id);
+  }
+};
+
+// src/tasks/review-plan/review-plan-errors.ts
+var PullRequestHostUnavailableError = class extends Error {
+  name = "PullRequestHostUnavailableError";
+};
+
+// src/pr/pull-request-host/pull-request-host-selector.ts
+var PropsSchema4 = external_exports.object({
+  getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional(),
+  repository: external_exports.string().optional().describe("The `repo` from config, which `getPrHost` is bound to.")
+});
+var PullRequestHostSelector = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema4.parse(props);
+  }
+  /** The host for the repository, or undefined when none is configured for it; the caller names the failure. */
+  select(repository) {
+    const { getPrHost, getPrHostFor } = this.props;
+    if (repository !== null && getPrHostFor !== void 0) return getPrHostFor(repository);
+    const launchRepository = repository === null || repository.toLowerCase() === this.props.repository?.toLowerCase();
+    return launchRepository ? getPrHost?.() : void 0;
+  }
+};
+
+// src/tasks/mission-status/mission-repository-placement.ts
+var PropsSchema5 = external_exports.object({
+  repository: external_exports.string().optional().describe("The `repo` from config: where a ticket that names no repository belongs unless the mission is mixed."),
+  tickets: external_exports.array(external_exports.object({ repository: external_exports.string().nullable().optional() })).describe("Every ticket of the mission; only the repository each names counts.")
+});
+var MissionRepositoryPlacement = class {
+  mixed;
+  spellings = /* @__PURE__ */ new Map();
+  fallback;
+  constructor(props) {
+    const { repository, tickets } = PropsSchema5.parse(props);
+    const configured = repository === void 0 ? null : repository.toLowerCase();
+    if (repository !== void 0) this.spellings.set(repository.toLowerCase(), repository);
+    for (const { repository: named } of tickets) {
+      if (named != null && !this.spellings.has(named.toLowerCase())) this.spellings.set(named.toLowerCase(), named);
+    }
+    this.mixed = tickets.some(({ repository: named }) => named != null && named.toLowerCase() !== configured);
+    this.fallback = this.mixed || repository === void 0 ? null : repository;
+  }
+  /** The repository, in its first-seen spelling, a ticket naming `repository` belongs to; null when none is known. */
+  place(repository) {
+    if (repository == null) return this.fallback;
+    return this.spellings.get(repository.toLowerCase()) ?? null;
+  }
+  /** True for a ticket that names no repository in a mixed mission, which is never placed. */
+  isUnset(repository) {
+    return repository == null && this.mixed;
+  }
+};
+
+// src/tasks/review-plan/review-plan-pull-request-reader.ts
+var PropsSchema6 = external_exports.object({
+  getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional(),
+  repository: external_exports.string().optional().describe("The `repo` from config, which a ticket naming no repository belongs to.")
+});
+var ReviewPlanPullRequestReader = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema6.parse(props);
+  }
+  async read(tickets, ids) {
+    const { groups, warnings } = this.groupByRepository(tickets, ids);
+    const hosts = this.hostSelector();
+    const reads = await Promise.all(groups.map((group) => this.readGroup(group, hosts)));
+    for (const read of reads) {
+      if (read.error !== null) warnings.push(`pull requests of ${read.group.repository ?? "the launch repository"} could not be read; its tickets are planned as having no open pull request: ${read.error}`);
+    }
+    return this.assemble(reads, warnings);
+  }
+  groupByRepository(tickets, ids) {
+    const placement = new MissionRepositoryPlacement({ ...this.configured(), tickets: tickets.map(({ repository }) => ({ repository })) });
+    const repositoryOf = new Map(tickets.map((ticket) => [ticket.id, ticket.repository ?? null]));
+    const groups = /* @__PURE__ */ new Map();
+    const warnings = [];
+    for (const id of ids) {
+      const named = repositoryOf.get(id) ?? null;
+      if (placement.isUnset(named)) {
+        warnings.push(`${id}: in review with no repository while other tickets name different repositories; its repository is unset, so its pull request was not read`);
+        continue;
+      }
+      const repository = placement.place(named);
+      const key = repository?.toLowerCase() ?? "";
+      const group = groups.get(key) ?? { key, repository, ids: [] };
+      group.ids.push(id);
+      groups.set(key, group);
+    }
+    if (groups.size === 0) {
+      const configured = this.props.repository;
+      const key = configured?.toLowerCase() ?? "";
+      groups.set(key, { key, repository: configured === void 0 ? null : placement.place(configured), ids: [] });
+    }
+    return { groups: [...groups.values()], warnings };
+  }
+  hostSelector() {
+    const { getPrHost, getPrHostFor } = this.props;
+    return new PullRequestHostSelector({
+      ...getPrHost === void 0 ? {} : { getPrHost },
+      ...getPrHostFor === void 0 ? {} : { getPrHostFor },
+      ...this.configured()
+    });
+  }
+  configured() {
+    return this.props.repository === void 0 ? {} : { repository: this.props.repository };
+  }
+  async readGroup(group, hosts) {
+    try {
+      const host = hosts.select(group.repository);
+      if (host === void 0) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
+      const pullRequests = group.ids.length > 0 ? await host.listOpenPullRequestsForTickets(group.ids) : [];
+      return { group, pullRequests, defaultBranch: await host.defaultBranch(), error: null };
+    } catch (error62) {
+      return { group, pullRequests: [], defaultBranch: null, error: error62 instanceof Error ? error62.message : String(error62) };
+    }
+  }
+  assemble(reads, warnings) {
+    const succeeded = reads.filter((read) => read.defaultBranch !== null);
+    const configuredKey = this.props.repository?.toLowerCase() ?? "";
+    const primary = succeeded.find((read) => read.group.key === configuredKey) ?? [...succeeded].sort((a, b) => a.group.key < b.group.key ? -1 : 1)[0];
+    if (primary === void 0) throw new PullRequestHostUnavailableError(`no pull request host could be read for review planning: ${warnings.join("; ")}`);
+    return {
+      pullRequests: reads.flatMap((read) => read.pullRequests),
+      defaultBranch: primary.defaultBranch,
+      defaultBranchByTicket: Object.fromEntries(succeeded.flatMap((read) => read.group.ids.map((id) => [id, read.defaultBranch]))),
+      warnings
+    };
   }
 };
 
@@ -54816,73 +54953,6 @@ var TrackerDependencyPlanSchema = dependencyPlan.extend({
   crossEpicEdges: external_exports.array(edgeResult),
   warnings: external_exports.array(external_exports.string())
 });
-
-// src/pr/merge-policy/merge-policy-evaluator.ts
-var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
-var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
-var MergePolicyEvaluator = class {
-  reviewerChecks = new ReviewerCheckMatcher();
-  evaluate(policy, signals) {
-    const reasons = [];
-    const block = (code2, detail, human = humanCodes.has(code2)) => {
-      reasons.push({ code: code2, detail, clearedBy: human ? "human" : "agent" });
-    };
-    if (policy.mode === "never") block("policy-never", 'the repository merge policy mode is "never"');
-    if (signals.state !== "open") block("not-open", `pull request is ${signals.state}`);
-    if (signals.isDraft) block("draft", "pull request is a draft");
-    const holds = new Set(policy.holdLabels.map((label) => label.toLowerCase()));
-    const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
-    if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
-    const verdict = signals.reviewerVerdict;
-    const usageLimit = verdict !== null && verdict.sha === signals.headSha && verdict.outcome === "INCOMPLETE" ? signals.reviewerUsageLimit : null;
-    if (verdict === null) {
-      block("no-reviewer-verdict", "no reviewer verdict marker found");
-    } else {
-      if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
-      if (usageLimit !== null) {
-        block("reviewer-usage-limit", `the reviewer hit its usage limit; ${this.describeReset(usageLimit)}`);
-      } else if (verdict.outcome !== "APPROVED") {
-        block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
-      }
-    }
-    const pending = signals.checks.filter((check2) => check2.status !== "completed");
-    if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check2) => check2.name).join(", ")}`);
-    const unsuccessful = signals.checks.filter(
-      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.reviewerChecks.matches(check2.name, policy.reviewer))
-    );
-    const limitFailures = usageLimit === null ? [] : unsuccessful.filter((check2) => this.reviewerChecks.matchesReviewerRun(check2.name, policy.reviewer));
-    const failed = unsuccessful.filter((check2) => !limitFailures.includes(check2));
-    if (failed.length > 0) {
-      block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
-    }
-    if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
-    const outdated = Math.min(signals.outdatedThreads, signals.unresolvedThreads);
-    const current = signals.unresolvedThreads - outdated;
-    if (current > 0) block("unresolved-threads", `${current} unresolved review thread(s)`);
-    if (outdated > 0) {
-      block("outdated-threads", `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`);
-    }
-    if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
-    if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
-      block("merge-state-unknown", "GitHub has not computed the merge state yet");
-    }
-    const state = signals.mergeStateStatus;
-    if (state === "BEHIND") block("behind", "branch is behind its base");
-    if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
-    if (state === "UNSTABLE" && failed.length === 0 && limitFailures.length === 0) block("checks-failed", "merge state is UNSTABLE");
-    if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
-    if (state === "BLOCKED") {
-      const explained = reasons.some((reason) => reason.clearedBy === "agent");
-      block("merge-state-blocked", "branch protection blocks the merge", !explained);
-    }
-    if (reasons.length > 0) return { status: "blocked", reasons };
-    return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
-  }
-  describeReset(usageLimit) {
-    const reset = usageLimit.resetsAt ?? usageLimit.resetText;
-    return reset === null ? "reset time unknown" : `resets ${reset}`;
-  }
-};
 
 // src/pr/merge-policy/repository-merge-policy-source.ts
 import { execFile as execFile8 } from "node:child_process";
@@ -54954,7 +55024,7 @@ var ExecMergePolicyGit = class {
     return (await run2("git", ["remote", "get-url", "origin"], { cwd })).stdout.trim();
   }
 };
-var PropsSchema4 = external_exports.object({
+var PropsSchema7 = external_exports.object({
   cwd: external_exports.string().min(1),
   defaultBranch: external_exports.string().min(1),
   git: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new ExecMergePolicyGit())
@@ -54962,7 +55032,7 @@ var PropsSchema4 = external_exports.object({
 var RepositoryMergePolicySource = class {
   props;
   constructor(props) {
-    this.props = PropsSchema4.parse(props);
+    this.props = PropsSchema7.parse(props);
   }
   async originRepository() {
     let url2;
@@ -55013,6 +55083,13 @@ var RepositoryMergePolicySource = class {
   }
 };
 
+// src/tasks/mission-status/merge-decision-key.ts
+var MergeDecisionKey = class {
+  static of(repository, number4) {
+    return `${repository ?? ""}#${number4}`;
+  }
+};
+
 // src/tasks/mission-status/mission-status.schema.ts
 var missionActions = ["start", "merge", "remediate", "close", "wait", "human", "none"];
 var missionAgentActions = ["start", "merge", "remediate", "close"];
@@ -55024,6 +55101,7 @@ var missionWarningLimit = 50;
 var missionWarningLength = 500;
 var missionCycleLimit = 50;
 var missionMaxTicketsInFlightDefault = 3;
+var missionRepositoryLimit = 100;
 var missionWaveLimit = 1e3;
 var MissionActionSchema = external_exports.enum(missionActions);
 var MissionReasonCodeSchema = external_exports.enum([
@@ -55037,7 +55115,10 @@ var MissionReasonCodeSchema = external_exports.enum([
   "epic-not-in-flight",
   "waiting-on-blocker",
   "merged-pending-close",
-  "wip-limit"
+  "wip-limit",
+  "repository-unset",
+  "repository-no-clone",
+  "repository-ambiguous-clone"
 ]);
 var TicketIdSchema = external_exports.string().min(1).max(64);
 var missionTrustedLoginLimit = 50;
@@ -55067,6 +55148,8 @@ var MissionItemSchema = external_exports.object({
     repository: external_exports.string().nullable().describe("Repository (owner/repo) the ticket belongs in; null when unset or malformed.")
   }),
   wave: external_exports.number().int().min(0).max(missionWaveLimit).describe("Never negative: a done ticket is wave 0; a ticket in or behind a dependency cycle is one past the last planned wave."),
+  repository: external_exports.string().nullable().describe("The repository the ticket was resolved to: its own `repository`, else config `repo` when no ticket in the mission names a different one. Null when unresolved."),
+  clonePath: external_exports.string().nullable().describe("The local clone that repository is read from; null when there is none or more than one."),
   action: MissionActionSchema,
   pr: external_exports.object({
     number: external_exports.number().int().min(1).max(2147483647),
@@ -55078,6 +55161,13 @@ var MissionItemSchema = external_exports.object({
   }).nullable().describe("Null when no pull request matches the ticket. With several matches, an open one beats a merged one, then the highest number wins."),
   reasons: external_exports.array(external_exports.object({ code: MissionReasonCodeSchema, detail: external_exports.string().max(missionDetailLimit) })).min(1).max(missionReasonLimit),
   excludedBy: external_exports.enum(["settled", "subset"]).nullable().describe("Why `next` leaves the item out: a holding settled entry, or a ticket outside the go-ahead subset. Null when it counts.")
+});
+var MissionRepositorySchema = external_exports.object({
+  repository: external_exports.string().min(1).max(200),
+  clonePath: external_exports.string().nullable().describe("The clone read from; null when the repository has none or several."),
+  signals: external_exports.enum(["available", "unconfigured", "failed", "unread"]).describe("`unread` when no pull request read was attempted because the repository has no single clone."),
+  policyMode: MergePolicySchema.shape.mode.nullable().describe("Merge policy mode read from the clone; null when unread."),
+  warning: external_exports.string().max(missionWarningLength).nullable().describe("Why the pull request or policy read degraded; null when it did not.")
 });
 var bucket = external_exports.array(MissionItemSchema).max(missionBucketLimit);
 var MissionCrossEpicEdgeSchema = TrackerDependencyPlanSchema.shape.crossEpicEdges.element.extend({
@@ -55117,6 +55207,7 @@ var MissionStatusSchema = external_exports.object({
   done: bucket,
   cycles: external_exports.array(external_exports.array(TicketIdSchema).max(missionBucketLimit)).max(missionCycleLimit).describe("One sorted id list per strongly connected component of the blocked-by graph among open tickets, ordered by first id."),
   crossEpicEdges: external_exports.array(MissionCrossEpicEdgeSchema).max(missionBucketLimit),
+  repositories: external_exports.array(MissionRepositorySchema).max(missionRepositoryLimit).describe("One entry per repository the open tickets resolved to, sorted by name, with where its pull requests and merge policy were read from."),
   warnings: external_exports.array(external_exports.string().max(missionWarningLength)).max(missionWarningLimit),
   run: MissionRunViewSchema.nullable().describe("The stored go-ahead and settled items of a started mission in this checkout; null when none is stored.")
 });
@@ -55138,7 +55229,7 @@ var remediableCodes = /* @__PURE__ */ new Set([
   "checks-failed",
   "draft"
 ]);
-var humanCodes2 = /* @__PURE__ */ new Set(["checks-truncated"]);
+var humanCodes = /* @__PURE__ */ new Set(["checks-truncated"]);
 var bucketOf = {
   start: "startable",
   merge: "mergeable",
@@ -55167,11 +55258,13 @@ var MissionClassifier = class {
     const items = input2.tickets.map((ticket) => {
       const status = statusOf.get(ticket.id) ?? "todo";
       const wave = status === "done" ? 0 : Math.min(waveOf.get(ticket.id) ?? cycleWave, missionWaveLimit);
-      const pr = this.pickPullRequest(ticket.id, input2.prs, warnings);
+      const pr = this.pickPullRequest(ticket, input2.prs, warnings);
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input: input2, inScope, isOpen, epicInFlight });
       return {
         ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
+        repository: ticket.resolvedRepository,
+        clonePath: ticket.repositoryProblem === null && ticket.clonePaths.length === 1 ? ticket.clonePaths[0] ?? null : null,
         action,
         pr: pr === null ? null : { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft, headSha: pr.headSha, baseRefName: pr.baseRefName },
         reasons: reasons.slice(0, missionReasonLimit).map((reason) => ({ code: reason.code, detail: this.fit(reason.detail, missionDetailLimit, reason.code) })),
@@ -55223,6 +55316,7 @@ var MissionClassifier = class {
       ...grouped,
       cycles: limitedCycles,
       crossEpicEdges: edges,
+      repositories: this.limitRepositories(input2.repositories ?? [], warnings),
       warnings: this.limitWarnings([...warnings, ...input2.plan.warnings]),
       run: run4
     });
@@ -55277,8 +55371,10 @@ var MissionClassifier = class {
   decide(context) {
     const { ticket, status, wave, pr, input: input2 } = context;
     if (status === "done") return { action: "none", reasons: [{ code: "ticket-done", detail: "ticket is done" }] };
-    const signalsMissing = (input2.prSignals ?? "available") !== "available";
-    if (status === "todo" && pr === null && input2.prSignals === "failed") {
+    if (ticket.repositoryProblem !== null) return { action: "human", reasons: [this.repositoryReason(ticket)] };
+    const signals = this.signalsState(ticket, input2);
+    const signalsMissing = signals !== "available";
+    if (status === "todo" && pr === null && signals === "failed") {
       return { action: "wait", reasons: [{ code: "merge-state-unknown", detail: "pull request signals could not be read, so an existing pull request cannot be ruled out" }] };
     }
     if (status === "todo" && pr === null) {
@@ -55300,7 +55396,7 @@ var MissionClassifier = class {
       return { action: "wait", reasons: [{ code: "no-open-pr", detail: "ticket is in progress and has no open pull request" }] };
     }
     if (pr.state === "merged") return { action: "close", reasons: [{ code: "merged-pending-close", detail: `pull request #${pr.number} is merged; ticket is still open` }] };
-    const decision = input2.decisions[pr.number];
+    const decision = input2.decisions[MergeDecisionKey.of(ticket.resolvedRepository, pr.number)];
     if (decision === void 0) return { action: "wait", reasons: [{ code: "merge-state-unknown", detail: `no merge decision supplied for #${pr.number}` }] };
     if (decision.status === "ready") return { action: "merge", reasons: [{ code: "policy-ready", detail: `#${pr.number} is ready to merge at ${decision.headSha}` }] };
     const reasons = decision.reasons.map((reason) => ({ code: reason.code, detail: reason.detail }));
@@ -55308,15 +55404,29 @@ var MissionClassifier = class {
   }
   /** Any human-cleared reason means a person decides; else any fixable reason means remediate; else waiting will clear it. */
   actionFor(reasons) {
-    if (reasons.some((reason) => reason.clearedBy === "human" || humanCodes2.has(reason.code))) return "human";
+    if (reasons.some((reason) => reason.clearedBy === "human" || humanCodes.has(reason.code))) return "human";
     const fixable = reasons.some(
       (reason) => remediableCodes.has(reason.code) && (reason.code !== "verdict-not-approved" || reason.detail.includes("CHANGES_NEEDED"))
     );
     return fixable ? "remediate" : "wait";
   }
-  /** An open pull request beats a merged one, then the highest number wins; closed ones never count. */
-  pickPullRequest(ticketId2, prs, warnings) {
-    const matches = prs.filter((pr) => pr.ticket === ticketId2 && pr.state !== "closed");
+  signalsState(ticket, input2) {
+    if (ticket.resolvedRepository === null) return input2.prSignals ?? "available";
+    return input2.prSignalsByRepository?.[ticket.resolvedRepository] ?? "available";
+  }
+  repositoryReason(ticket) {
+    const repository = ticket.resolvedRepository ?? ticket.repository ?? "unknown";
+    if (ticket.repositoryProblem === "unset") {
+      return { code: "repository-unset", detail: "ticket names no repository, and other tickets in the mission name different repositories" };
+    }
+    if (ticket.repositoryProblem === "no-clone") return { code: "repository-no-clone", detail: `no local clone of ${repository} was found` };
+    const reason = ticket.cloneReason === null ? "" : ` (${ticket.cloneReason})`;
+    return { code: "repository-ambiguous-clone", detail: `${repository} has no single local clone: ${ticket.clonePaths.join(", ")}${reason}` };
+  }
+  /** An open pull request beats a merged one, then the highest number wins; closed ones never count. Only a pull request from the ticket's own repository matches. */
+  pickPullRequest(ticket, prs, warnings) {
+    const ticketId2 = ticket.id;
+    const matches = prs.filter((pr) => pr.ticket === ticketId2 && pr.repository === ticket.resolvedRepository && pr.state !== "closed");
     const best = [...matches].sort((a, b) => Number(b.state === "open") - Number(a.state === "open") || b.number - a.number)[0];
     if (best === void 0) return null;
     if (matches.length > 1) warnings.push(`ticket ${ticketId2} matches ${matches.length} pull requests; using #${best.number}`);
@@ -55391,6 +55501,10 @@ var MissionClassifier = class {
     const trimmed = text6.trim() === "" ? fallback : text6;
     return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}\u2026`;
   }
+  limitRepositories(repositories, warnings) {
+    if (repositories.length > missionRepositoryLimit) warnings.push(`${repositories.length} repositories found; only the first ${missionRepositoryLimit} are listed`);
+    return repositories.slice(0, missionRepositoryLimit).map((entry) => ({ ...entry, warning: entry.warning === null ? null : this.fit(entry.warning, missionWarningLength, entry.repository) }));
+  }
   limitWarnings(warnings) {
     const fitted = warnings.map((warning) => this.fit(warning, missionWarningLength, "warning"));
     if (fitted.length <= missionWarningLimit) return fitted;
@@ -55398,34 +55512,264 @@ var MissionClassifier = class {
   }
 };
 
+// src/tasks/mission-status/mission-repository-resolver.ts
+var PropsSchema8 = external_exports.object({
+  repository: external_exports.string().optional().describe("The `repo` from config: where a ticket that names no repository belongs unless the mission is mixed."),
+  cwd: external_exports.string().min(1).describe("The launch directory, which is the clone of the configured `repo` when its `origin` says so."),
+  getCloneLocator: external_exports.custom((value) => typeof value === "function").optional(),
+  getOriginRepository: external_exports.custom((value) => typeof value === "function").describe("The lowercased `host/owner/name` the clone at `cwd` has as its `origin`, or null when it has none.")
+});
+var MissionRepositoryResolver = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema8.parse(props);
+  }
+  async resolve(tickets, isOpen) {
+    const placement = new MissionRepositoryPlacement({ ...this.props.repository === void 0 ? {} : { repository: this.props.repository }, tickets });
+    const configured = this.props.repository === void 0 ? null : this.props.repository.toLowerCase();
+    const mixed = placement.mixed;
+    const warnings = [];
+    const placed = tickets.map((ticket) => ({ ticket, resolved: placement.place(ticket.repository) }));
+    const readable = new Set(placed.flatMap(({ ticket, resolved }) => resolved !== null && isOpen(ticket) ? [resolved] : []));
+    const locations = /* @__PURE__ */ new Map();
+    await Promise.all(
+      [...readable].map(async (repository) => {
+        locations.set(repository, await this.locate(repository, configured, warnings));
+      })
+    );
+    return {
+      tickets: placed.map(({ ticket, resolved }) => this.resolveTicket(ticket, resolved, isOpen(ticket), mixed, locations)),
+      repositories: [...locations.entries()].map(([repository, location]) => ({ repository, location })).sort((a, b) => a.repository < b.repository ? -1 : 1),
+      warnings
+    };
+  }
+  async locate(repository, configured, warnings) {
+    if (repository.toLowerCase() === configured && await this.launchIsClone(repository)) return { repository, status: "found", paths: [this.props.cwd] };
+    const locator = this.props.getCloneLocator;
+    if (locator === void 0) return { repository, status: "missing", paths: [] };
+    try {
+      return await locator().locate(repository);
+    } catch (error62) {
+      warnings.push(`could not look for a clone of ${repository}: ${error62 instanceof Error ? error62.message : String(error62)}`);
+      return { repository, status: "missing", paths: [] };
+    }
+  }
+  async launchIsClone(repository) {
+    const origin = await this.props.getOriginRepository(this.props.cwd).catch(() => null);
+    return origin !== null && origin.split("/").slice(1).join("/") === repository.toLowerCase();
+  }
+  resolveTicket(ticket, resolved, open2, mixed, locations) {
+    const location = resolved === null || !open2 ? void 0 : locations.get(resolved);
+    const clonePaths = location?.status === "found" || location?.status === "ambiguous" ? location.paths : [];
+    let repositoryProblem = null;
+    if (open2 && ticket.repository === null && mixed) repositoryProblem = "unset";
+    else if (location?.status === "missing") repositoryProblem = "no-clone";
+    else if (location?.status === "ambiguous") repositoryProblem = "ambiguous-clone";
+    const cloneReason = location?.status === "ambiguous" ? location.reason ?? null : null;
+    return { ...ticket, resolvedRepository: resolved, repositoryProblem, clonePaths, cloneReason };
+  }
+};
+
+// src/pr/merge-policy/merge-policy-evaluator.ts
+var humanCodes2 = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
+var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
+var MergePolicyEvaluator = class {
+  reviewerChecks = new ReviewerCheckMatcher();
+  evaluate(policy, signals) {
+    const reasons = [];
+    const block = (code2, detail, human = humanCodes2.has(code2)) => {
+      reasons.push({ code: code2, detail, clearedBy: human ? "human" : "agent" });
+    };
+    if (policy.mode === "never") block("policy-never", 'the repository merge policy mode is "never"');
+    if (signals.state !== "open") block("not-open", `pull request is ${signals.state}`);
+    if (signals.isDraft) block("draft", "pull request is a draft");
+    const holds = new Set(policy.holdLabels.map((label) => label.toLowerCase()));
+    const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
+    if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
+    const verdict = signals.reviewerVerdict;
+    const usageLimit = verdict !== null && verdict.sha === signals.headSha && verdict.outcome === "INCOMPLETE" ? signals.reviewerUsageLimit : null;
+    if (verdict === null) {
+      block("no-reviewer-verdict", "no reviewer verdict marker found");
+    } else {
+      if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
+      if (usageLimit !== null) {
+        block("reviewer-usage-limit", `the reviewer hit its usage limit; ${this.describeReset(usageLimit)}`);
+      } else if (verdict.outcome !== "APPROVED") {
+        block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
+      }
+    }
+    const pending = signals.checks.filter((check2) => check2.status !== "completed");
+    if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check2) => check2.name).join(", ")}`);
+    const unsuccessful = signals.checks.filter(
+      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.reviewerChecks.matches(check2.name, policy.reviewer))
+    );
+    const limitFailures = usageLimit === null ? [] : unsuccessful.filter((check2) => this.reviewerChecks.matchesReviewerRun(check2.name, policy.reviewer));
+    const failed = unsuccessful.filter((check2) => !limitFailures.includes(check2));
+    if (failed.length > 0) {
+      block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
+    }
+    if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
+    const outdated = Math.min(signals.outdatedThreads, signals.unresolvedThreads);
+    const current = signals.unresolvedThreads - outdated;
+    if (current > 0) block("unresolved-threads", `${current} unresolved review thread(s)`);
+    if (outdated > 0) {
+      block("outdated-threads", `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`);
+    }
+    if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
+    if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
+      block("merge-state-unknown", "GitHub has not computed the merge state yet");
+    }
+    const state = signals.mergeStateStatus;
+    if (state === "BEHIND") block("behind", "branch is behind its base");
+    if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
+    if (state === "UNSTABLE" && failed.length === 0 && limitFailures.length === 0) block("checks-failed", "merge state is UNSTABLE");
+    if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
+    if (state === "BLOCKED") {
+      const explained = reasons.some((reason) => reason.clearedBy === "agent");
+      block("merge-state-blocked", "branch protection blocks the merge", !explained);
+    }
+    if (reasons.length > 0) return { status: "blocked", reasons };
+    return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
+  }
+  describeReset(usageLimit) {
+    const reset = usageLimit.resetsAt ?? usageLimit.resetText;
+    return reset === null ? "reset time unknown" : `resets ${reset}`;
+  }
+};
+
+// src/tasks/mission-status/mission-status-errors.ts
+var PullRequestHostNotConfiguredError = class extends Error {
+  name = "PullRequestHostNotConfiguredError";
+};
+
+// src/tasks/mission-status/repository-pull-request-reader.ts
+var PropsSchema9 = external_exports.object({
+  getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function"),
+  repository: external_exports.string().optional().describe("The `repo` from config, which `getPrHost` is bound to.")
+});
+var RepositoryPullRequestReader = class {
+  props;
+  evaluator = new MergePolicyEvaluator();
+  hosts;
+  constructor(props) {
+    this.props = PropsSchema9.parse(props);
+    this.hosts = new PullRequestHostSelector({
+      ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+      ...this.props.repository === void 0 ? {} : { repository: this.props.repository }
+    });
+  }
+  async read(request2) {
+    const { repository, clonePath, ticketIds } = request2;
+    let host;
+    try {
+      const selected = this.hosts.select(repository);
+      if (selected === void 0) throw new PullRequestHostNotConfiguredError("no pull request host is configured");
+      host = selected;
+    } catch (error62) {
+      return this.unavailable(request2, this.describe(error62), "unconfigured");
+    }
+    try {
+      const defaultBranch = await host.defaultBranch();
+      const source = this.props.getMergePolicySource(clonePath, defaultBranch);
+      const loaded = await this.pinToRepository(source, repository, await source.read());
+      const signals = await host.pullRequestSignalsForTickets(ticketIds, { reviewer: loaded.policy.reviewer });
+      const prs = signals.map((pr) => ({ ...pr, repository }));
+      const warning = loaded.warning === null ? null : this.prefixWithRepository(repository, loaded.warning);
+      return {
+        prs,
+        decisions: this.decide(repository, loaded, prs),
+        state: "available",
+        summary: this.summary(repository, clonePath, "available", loaded.policy.mode, warning),
+        warnings: warning === null ? [] : [warning]
+      };
+    } catch (error62) {
+      return this.unavailable(request2, this.describe(error62), "failed");
+    }
+  }
+  async pinToRepository(source, repository, loaded) {
+    if (repository === null) return loaded;
+    const origin = await source.originRepository();
+    const originName = origin === null ? null : origin.split("/").slice(1).join("/");
+    if (originName === repository.toLowerCase()) return loaded;
+    return {
+      policy: MergePolicySchema.parse({ v: 1 }),
+      warning: `the origin remote (${origin ?? "unknown"}) is not ${repository}; merging is disabled`
+    };
+  }
+  decide(repository, loaded, prs) {
+    const decisions = {};
+    for (const pr of prs) {
+      if (pr.state === "open") decisions[MergeDecisionKey.of(repository, pr.number)] = this.evaluator.evaluate(loaded.policy, pr);
+    }
+    return decisions;
+  }
+  unavailable(request2, reason, state) {
+    const warning = request2.repository === null ? `PR signals were unavailable: ${reason}` : `PR signals were unavailable for ${request2.repository}: ${reason}`;
+    return {
+      prs: [],
+      decisions: {},
+      state,
+      summary: this.summary(request2.repository, request2.clonePath, state, null, warning),
+      warnings: [warning]
+    };
+  }
+  summary(repository, clonePath, signals, policyMode, warning) {
+    if (repository === null) return null;
+    return { repository, clonePath, signals, policyMode, warning };
+  }
+  prefixWithRepository(repository, warning) {
+    return repository === null ? warning : `${repository}: ${warning}`;
+  }
+  describe(error62) {
+    return error62 instanceof Error ? error62.message : String(error62);
+  }
+};
+
 // src/tasks/mission-status/mission-status-reader.ts
-var PropsSchema5 = external_exports.object({
+var PropsSchema10 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional().describe("A pull request host for one `owner/repo`; without it only the configured `repo` and tickets with no repository are read, through `getPrHost`."),
+  getCloneLocator: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").default(() => (cwd, defaultBranch) => new RepositoryMergePolicySource({ cwd, defaultBranch })),
   getConfig: external_exports.custom((value) => typeof value === "function").optional(),
   cwd: external_exports.string().min(1)
 });
 var TrackerMissionStatusReader = class {
   props;
   constructor(props) {
-    this.props = PropsSchema5.parse(props);
+    this.props = PropsSchema10.parse(props);
   }
   async read(scope) {
     const config2 = this.props.getConfig?.() ?? {};
     const statuses = new TicketStatusClassifier(config2);
-    const openIds = scope.tickets.filter((ticket) => statuses.classify(ticket.status) !== "done").map((ticket) => ticket.id);
+    const isOpen = (ticket) => statuses.classify(ticket.status) !== "done";
     const externalBlockerStatus = await this.externalBlockerStatus(scope, statuses);
-    const readout = await this.readPullRequests(openIds);
+    const resolved = await new MissionRepositoryResolver({
+      ...config2.repo === void 0 ? {} : { repository: config2.repo },
+      cwd: this.props.cwd,
+      getOriginRepository: (cwd) => this.props.getMergePolicySource(cwd, "HEAD").originRepository(),
+      ...this.props.getCloneLocator === void 0 ? {} : { getCloneLocator: this.props.getCloneLocator }
+    }).resolve(scope.tickets, isOpen);
+    const readouts = await this.readRepositories(config2.repo, resolved.tickets.filter(isOpen), resolved);
     const classifier = new MissionClassifier(config2);
     return classifier.classify({
       scope: { kind: scope.kind, id: scope.id, title: scope.title },
       epicOrder: scope.epicOrder,
-      plan: { ...scope.plan, warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...readout.warnings] },
-      tickets: scope.tickets,
+      plan: {
+        ...scope.plan,
+        warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...resolved.warnings, ...readouts.flatMap((readout) => readout.warnings)]
+      },
+      tickets: resolved.tickets,
       externalBlockerStatus: externalBlockerStatus.statuses,
-      prs: readout.prs,
-      decisions: readout.decisions,
-      prSignals: readout.prSignals,
+      prs: readouts.flatMap((readout) => readout.prs),
+      decisions: Object.assign({}, ...readouts.map((readout) => readout.decisions)),
+      prSignalsByRepository: this.signalsByRepository(readouts),
+      prSignals: readouts.find((readout) => readout.summary === null)?.state ?? "available",
+      repositories: this.summaries(resolved.repositories, readouts),
       run: scope.run ?? null,
       maxTicketsInFlight: config2.maxTicketsInFlight
     });
@@ -55448,42 +55792,38 @@ var TrackerMissionStatusReader = class {
     );
     return { statuses: result, warnings };
   }
-  async readPullRequests(openIds) {
-    const unavailable = (reason, prSignals) => ({
-      prs: [],
-      decisions: {},
-      prSignals,
-      warnings: [`PR signals were unavailable: ${reason}`]
+  async readRepositories(configuredRepository, openTickets, resolved) {
+    const reader = new RepositoryPullRequestReader({
+      ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+      getMergePolicySource: this.props.getMergePolicySource,
+      ...configuredRepository === void 0 ? {} : { repository: configuredRepository }
     });
-    let host;
-    try {
-      if (this.props.getPrHost === void 0) return unavailable("no pull request host is configured", "unconfigured");
-      host = this.props.getPrHost();
-    } catch (error62) {
-      return unavailable(this.describe(error62), "unconfigured");
-    }
-    if (openIds.length === 0) return { prs: [], decisions: {}, prSignals: "available", warnings: [] };
-    try {
-      const defaultBranch = await host.defaultBranch();
-      const loaded = await new RepositoryMergePolicySource({ cwd: this.props.cwd, defaultBranch }).read();
-      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer });
-      return {
-        prs,
-        decisions: this.decide(loaded.policy, prs),
-        prSignals: "available",
-        warnings: loaded.warning === null ? [] : [loaded.warning]
-      };
-    } catch (error62) {
-      return unavailable(this.describe(error62), "failed");
-    }
+    const unresolvedIds = openTickets.filter((ticket) => ticket.resolvedRepository === null && ticket.repositoryProblem === null).map((ticket) => ticket.id);
+    const requests = resolved.repositories.filter(({ location }) => location.status === "found").map(({ repository, location }) => ({
+      repository,
+      clonePath: location.paths[0] ?? this.props.cwd,
+      ticketIds: openTickets.filter((ticket) => ticket.resolvedRepository === repository).map((ticket) => ticket.id)
+    }));
+    if (unresolvedIds.length > 0) requests.push({ repository: null, clonePath: this.props.cwd, ticketIds: unresolvedIds });
+    return Promise.all(requests.map((request2) => reader.read(request2)));
   }
-  decide(policy, prs) {
-    const evaluator = new MergePolicyEvaluator();
-    const decisions = {};
-    for (const pr of prs) {
-      if (pr.state === "open") decisions[pr.number] = evaluator.evaluate(policy, pr);
+  signalsByRepository(readouts) {
+    const states = {};
+    for (const readout of readouts) {
+      if (readout.summary !== null) states[readout.summary.repository] = readout.state;
     }
-    return decisions;
+    return states;
+  }
+  summaries(repositories, readouts) {
+    const read = new Map(readouts.flatMap((readout) => readout.summary === null ? [] : [[readout.summary.repository, readout.summary]]));
+    return repositories.map(({ repository, location }) => {
+      const summary = read.get(repository);
+      if (summary !== void 0) return summary;
+      const reason = location.reason === void 0 ? "" : ` (${location.reason})`;
+      const warning = location.status === "missing" ? `no local clone of ${repository} was found` : `${repository} has no single local clone: ${location.paths.join(", ")}${reason}`;
+      return { repository, clonePath: null, signals: "unread", policyMode: null, warning };
+    });
   }
   describe(error62) {
     return error62 instanceof Error ? error62.message : String(error62);
@@ -56000,7 +56340,7 @@ var GitHeadReader = class {
 // src/hooks/mission-marker/mission-marker.schema.ts
 var MissionScopeSchema = external_exports.enum(["epic", "initiative"]);
 var MissionIdSchema = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
-var MissionRepositorySchema = external_exports.object({
+var MissionRepositorySchema2 = external_exports.object({
   repository: RepositorySlugSchema,
   mainCheckout: external_exports.string().min(1)
 });
@@ -56013,7 +56353,7 @@ var MissionMarkerSchema = external_exports.looseObject({
   repositoryRoot: external_exports.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
   launchDir: external_exports.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
   trackerIdentity: external_exports.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
-  repositories: external_exports.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in, recorded by `worktree add --mission`; the guard and the sweep cover each."),
+  repositories: external_exports.array(MissionRepositorySchema2).optional().describe("Every repository the mission has created a worktree in, recorded by `worktree add --mission`; the guard and the sweep cover each."),
   startedAt: external_exports.string(),
   consecutiveBlocks: external_exports.number().int().nonnegative(),
   lastFingerprint: external_exports.string().nullable()
@@ -56033,7 +56373,7 @@ var runFields = {
 var MissionRunSchema = external_exports.object({
   v: external_exports.literal(2),
   trackerIdentity: external_exports.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
-  repositories: external_exports.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in; `mission stop` sweeps each."),
+  repositories: external_exports.array(MissionRepositorySchema2).optional().describe("Every repository the mission has created a worktree in; `mission stop` sweeps each."),
   ...runFields
 });
 var LegacyMissionRunSchema = external_exports.object({
@@ -56209,6 +56549,9 @@ var GitRepositoryRootFinder = class {
 var propsSchema2 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional().describe("A pull request host for one owner/repo, so each ticket's pull requests are read from the repository it belongs to."),
+  getCloneLocator: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional(),
   getConfig: external_exports.custom(
     (value) => typeof value === "function"
   ).optional(),
@@ -56464,6 +56807,9 @@ var DefaultTrackerReadOperations = class {
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
       ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+      ...this.props.getCloneLocator === void 0 ? {} : { getCloneLocator: this.props.getCloneLocator },
+      ...this.props.getMergePolicySource === void 0 ? {} : { getMergePolicySource: this.props.getMergePolicySource },
       ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
       cwd: this.props.cwd
     }).read({ ...loaded, kind: input2.scope, plan: { waves: plan.waves, crossEpicEdges, warnings }, run: run4 ?? null });
@@ -56531,25 +56877,34 @@ var DefaultTrackerReadOperations = class {
     const { inReviewStatus } = this.props.getConfig?.() ?? {};
     const service = new ReviewPlanService();
     const ids = service.inReviewTicketIds(plan, inReviewStatus);
-    const host = this.props.getPrHost?.();
-    if (host === void 0)
-      throw new PullRequestHostUnavailableError(
-        "pull request host is unavailable for review planning"
-      );
-    const pullRequests = ids.length > 0 ? await host.listOpenPullRequestsForTickets(ids) : [];
-    const defaultBranch = await host.defaultBranch();
-    const result = service.build({ plan, tickets, pullRequests, defaultBranch, inReviewStatus });
+    const config2 = this.props.getConfig?.() ?? {};
+    const reads = await this.readOpenPullRequests(tickets, ids, config2.repo);
+    const result = service.build({
+      plan,
+      tickets,
+      pullRequests: reads.pullRequests,
+      defaultBranch: reads.defaultBranch,
+      defaultBranchByTicket: reads.defaultBranchByTicket,
+      inReviewStatus
+    });
     const edges = new CrossEpicEdgeFinder(tracker);
     const crossEpicEdges = await edges.find(input2.epics);
     return {
       ...input2.epic === void 0 ? {} : { epic: { id: input2.epic.id, title: input2.epic.title } },
       ...input2.initiative === void 0 ? {} : { initiative: input2.initiative },
-      defaultBranch,
+      defaultBranch: reads.defaultBranch,
       ...result,
       crossEpicEdges,
-      warnings: edges.warnings(crossEpicEdges),
+      warnings: [...reads.warnings, ...edges.warnings(crossEpicEdges)],
       cycles: plan.cycles
     };
+  }
+  readOpenPullRequests(tickets, ids, configuredRepository) {
+    return new ReviewPlanPullRequestReader({
+      ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+      ...configuredRepository === void 0 ? {} : { repository: configuredRepository }
+    }).read(tickets, ids);
   }
   plannerTickets(tickets) {
     return tickets.map((ticket) => ({
@@ -56563,9 +56918,6 @@ var DefaultTrackerReadOperations = class {
     const { inProgressStatus, inReviewStatus, verificationStatus, doneStatus } = this.props.getConfig?.() ?? {};
     return { inProgressStatus, inReviewStatus, verificationStatus, doneStatus };
   }
-};
-var PullRequestHostUnavailableError = class extends Error {
-  name = "PullRequestHostUnavailableError";
 };
 
 // src/operations/ticket-lifecycle-operations.ts
@@ -57076,6 +57428,9 @@ var partialTddCreate = external_exports.object({ id: entityId, epicId: entityId,
 var propsSchema5 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional(),
+  getCloneLocator: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional(),
   getConfig: external_exports.custom(
     (value) => typeof value === "function"
   ).optional(),
@@ -57096,6 +57451,9 @@ var DefaultTrackerEntityOperations = class {
       ...new DefaultTrackerReadOperations({
         getTracker: this.props.getTracker,
         ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+        ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+        ...this.props.getCloneLocator === void 0 ? {} : { getCloneLocator: this.props.getCloneLocator },
+        ...this.props.getMergePolicySource === void 0 ? {} : { getMergePolicySource: this.props.getMergePolicySource },
         ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
         ...this.props.getTrackerIdentity === void 0 ? {} : { getTrackerIdentity: this.props.getTrackerIdentity },
         cwd: this.props.cwd
@@ -57791,6 +58149,8 @@ var DefaultFlightRules = class {
     return new DefaultTrackerEntityOperations({
       getTracker: () => this.tracker(),
       getPrHost: () => this.prHost(),
+      getPrHostFor: (repository) => this.prHost(void 0, repository),
+      getCloneLocator: () => this.cloneLocator(),
       getConfig: () => this.config(),
       getTrackerIdentity: () => this.trackerIdentity(),
       cwd: this.cwd
@@ -62603,6 +62963,8 @@ var OperationMissionStatusReader = class {
     const operations = new DefaultTrackerReadOperations({
       getTracker: () => flightRules.tracker(),
       getPrHost: () => flightRules.prHost(),
+      getPrHostFor: (repository) => flightRules.prHost(void 0, repository),
+      getCloneLocator: () => flightRules.cloneLocator(),
       getConfig: () => flightRules.config(),
       cwd
     });
@@ -78787,13 +79149,13 @@ var CloneLocationSchema = external_exports.object({
 
 // src/operations/repository-operations.ts
 var RepositoryLocateInputSchema = external_exports.object({ repository: RepositorySlugSchema }).strict();
-var PropsSchema6 = external_exports.object({
+var PropsSchema11 = external_exports.object({
   getCloneLocator: external_exports.custom((value) => typeof value === "function")
 });
 var DefaultRepositoryOperations = class {
   props;
   constructor(props) {
-    this.props = PropsSchema6.parse(props);
+    this.props = PropsSchema11.parse(props);
   }
   operations() {
     const locate = {
@@ -79528,6 +79890,8 @@ var FlightRulesMcpServer = class {
       ...new DefaultTrackerEntityOperations({
         getTracker: () => core.tracker(),
         getPrHost: () => core.prHost(),
+        getPrHostFor: (repository) => core.prHost(void 0, repository),
+        getCloneLocator: () => core.cloneLocator(),
         getConfig: () => core.config(),
         cwd
       }).operations(),
@@ -79682,6 +80046,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
     getConfigPath
   });
   let cloneLocator;
+  const locateClones = () => cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator();
   const operationRegistry = new MapOperationRegistry({
     operations: [
       docOperation,
@@ -79697,12 +80062,14 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
       ...new DefaultTrackerEntityOperations({
         getTracker: tracker,
         getPrHost: prHost,
+        getPrHostFor: (repository) => getPrHost(overrideTracker, repository),
+        getCloneLocator: locateClones,
         getConfig: config2,
         getTrackerIdentity: trackerIdentity,
         cwd: launchCwd
       }).operations(),
       ...new DefaultRepositoryOperations({
-        getCloneLocator: () => cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator()
+        getCloneLocator: locateClones
       }).operations(),
       ...new DefaultPrOperations({
         cwd: launchCwd,

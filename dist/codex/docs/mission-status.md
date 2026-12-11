@@ -11,7 +11,7 @@ flight-rules mission status initiative <id>
 
 The scope is explicit because GitHub epic ids (issue numbers) and initiative ids (Project numbers) are both integers and cannot be told apart.
 
-The command fetches the scope, plans its dependency waves, reads the open tickets' pull requests in one batched query, reads the merge policy from `origin/<default branch>` (see `merge-policy`) without refreshing it, and prints one JSON object on stdout. Warnings go to stderr as well as into the JSON `warnings` array. The command only reads; it never starts, merges, comments or transitions anything.
+The command fetches the scope, plans its dependency waves, resolves each open ticket's repository (see [Repositories](#repositories)), reads that repository's open tickets' pull requests in one batched query and its merge policy from `origin/<default branch>` of its local clone (see `merge-policy`) without refreshing it, one read per repository and all repositories at once, and prints one JSON object on stdout. Warnings go to stderr as well as into the JSON `warnings` array. The command only reads; it never starts, merges, comments or transitions anything.
 
 It is also the `mission-status` operation, available through the SDK and MCP with `{ "scope": "epic" | "initiative", "id": "<id>" }` and the same JSON as its result.
 
@@ -19,7 +19,16 @@ Exit status is non-zero when the status lists a dependency cycle, after the JSON
 
 The status also carries the run stored for this mission (see [The stored run](#the-stored-run)), so a session that lost its context to compaction gets everything it needs back from this one command.
 
-Without a pull request host (no `repo` in config) or when the host fails, the command still runs: every `pr` is `null`, a warning says `PR signals were unavailable` with the reason, and every in-progress or in-review ticket waits with `merge-state-unknown`. When a configured host fails, `todo` tickets wait too, because a pull request already opened for one cannot be ruled out; with no host configured they can still start.
+Without a pull request host (no `repo` in config) or when the host fails, the command still runs: every `pr` is `null`, a warning says `PR signals were unavailable` (naming the repository when the ticket has one) with the reason, and every in-progress or in-review ticket waits with `merge-state-unknown`. When a configured host fails, `todo` tickets wait too, because a pull request already opened for one cannot be ruled out; with no host configured they can still start. A failure is per repository: only that repository's tickets wait, tickets in other repositories are read normally, and nothing starts because of the failure.
+
+## Repositories
+
+A ticket's work can live in another repository than the one the mission was launched in. Each open ticket is resolved to one repository:
+
+- Its own `repository`, when it has one.
+- Otherwise config `repo`, but only when no ticket in the mission names a different repository. In a mixed mission an unset ticket is never guessed: it is a `human` item with reason `repository-unset`.
+
+The launch directory is used as the clone of config `repo` only when its `origin` is that repository; otherwise, and for every other repository, the clone locator finds the clone (`repositories` and `repositoryRoots` in config). A repository with no clone gives its tickets `human` with `repository-no-clone`, and one with more than one clone, or a configured path that is not a clone of the repository, gives `repository-ambiguous-clone` with the paths and, when there is one, the reason in the detail. A repository problem is reported before dependency blocking, so a todo ticket that is blocked and has one is `human`, not `none`; no pull request read is attempted for it. The merge policy of a repository is read only from a clone whose `origin` is that repository; a mismatch gives mode `never` and a warning. A merge decision belongs to a repository and a pull request number together, so two repositories that both have pull request 5 never collide. The work-in-progress cap still counts the whole mission.
 
 The status of each blocker outside the mission (from `crossEpicEdges`) is read from the tracker; while a blocker is open, its dependents stay blocked.
 
@@ -41,6 +50,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
   "done": [],
   "cycles": [],
   "crossEpicEdges": [],
+  "repositories": [],
   "warnings": [],
   "run": null
 }
@@ -57,6 +67,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `startable`, `inFlight`, `mergeable`, `awaitingHuman`, `blocked`, `done` | Buckets of items; every ticket is in exactly one. |
 | `cycles` | One sorted id list per dependency cycle among open tickets, ordered by first id. |
 | `crossEpicEdges` | `{ ticket, ticketEpic, blockedBy, blockerEpic, justification }` for each blocked-by link that crosses an epic boundary; `blockerEpic` and `justification` may be `null`. |
+| `repositories` | One entry per repository the open tickets resolved to, sorted by name: `{ repository, clonePath, signals, policyMode, warning }`. `signals` is `available`, `unconfigured`, `failed`, or `unread` when no pull request read was attempted; `policyMode` is `never`, `when-ready` or `null` when unread; `clonePath` is `null` without a single clone. At most 100. |
 | `warnings` | Human-readable notes, such as unavailable pull request signals or truncated lists. |
 | `run` | The stored go-ahead and settled items for this scope on this tracker, found by tracker identity, scope and id from any directory, or `null` when none is stored. |
 
@@ -66,6 +77,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 {
   "ticket": { "id": "353", "title": "Add the classifier", "status": "in-review", "epicId": "352", "repository": "acme/widget" },
   "wave": 0,
+  "repository": "acme/widget",
+  "clonePath": "/Users/dev/acme/widget",
   "action": "merge",
   "pr": {
     "number": 401,
@@ -83,7 +96,9 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | Field | Meaning |
 | --- | --- |
 | `ticket.status` | `todo`, `in-progress`, `in-review` or `done`, normalized across trackers. |
-| `ticket.repository` | The `owner/repo` the ticket's work belongs in, or `null` when unset or malformed. |
+| `ticket.repository` | The `owner/repo` the ticket itself names, or `null` when unset or malformed. |
+| `repository` | The repository the ticket was resolved to, or `null` when unresolved. |
+| `clonePath` | The local clone that repository is read from, or `null` when there is none or more than one. |
 | `wave` | Dependency wave, from `0`. Never negative: a done ticket is wave `0`; a ticket in or behind a cycle is one past the last planned wave. |
 | `action` | One of the actions below. |
 | `pr` | `null` when no pull request matches the ticket. With several matches an open one beats a merged one, then the highest number wins; closed pull requests never match. `state` is `open`, `merged` or `closed`. |
@@ -99,7 +114,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `remediate` | `inFlight` | An agent can fix what blocks the pull request: threads, a changes-needed verdict, conflicts, a stale branch, failing checks or a draft. |
 | `close` | `inFlight` | The pull request merged but the ticket is still open. |
 | `wait` | `inFlight` | Nothing to fix; time clears it, such as pending checks, a review bot at its usage limit (`reviewer-usage-limit`, with its reset time in the detail when known) or a ticket in progress with no pull request yet. |
-| `human` | `awaitingHuman` | Only a person can clear it: a hold label, a `never` policy, branch protection that no other reason explains, outdated unresolved review threads, an escalated verdict, truncated checks, or a ticket in review with no pull request. |
+| `human` | `awaitingHuman` | Only a person can clear it: a ticket whose repository is unset in a mixed mission or has no single clone (reported before dependency blocking), a hold label, a `never` policy, branch protection that no other reason explains, outdated unresolved review threads, an escalated verdict, truncated checks, or a ticket in review with no pull request. |
 | `none` | `blocked` or `done` | A done ticket is in `done`; a ticket that cannot start yet, or that the work-in-progress cap holds back, is in `blocked`. |
 
 ## Reason codes
@@ -116,6 +131,9 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `wip-limit` | `none` | The mission already has `maxTicketsInFlight` tickets in flight, so this startable ticket waits. |
 | `no-open-pr` | `wait` | In progress with no open pull request. |
 | `in-review-without-pr` | `human` | In review but no pull request matches. |
+| `repository-unset` | `human` | The ticket names no repository and the mission is mixed. |
+| `repository-no-clone` | `human` | The ticket's repository has no local clone. |
+| `repository-ambiguous-clone` | `human` | The ticket's repository has more than one local clone, or its configured path is not a clone of it; the detail lists the paths and the reason. |
 | `merged-pending-close` | `close` | Pull request merged, ticket open. |
 | `policy-ready` | `merge` | The merge policy allows the merge at the head sha. |
 | `policy-never`, `not-open`, `draft`, `hold-label`, `no-reviewer-verdict`, `verdict-not-approved`, `verdict-stale`, `reviewer-usage-limit`, `checks-pending`, `checks-failed`, `checks-truncated`, `unresolved-threads`, `outdated-threads`, `conflicting`, `merge-state-unknown`, `merge-state-blocked`, `behind` | `remediate`, `wait`, `human` | The merge-policy blockers described in `merge-policy`. |
@@ -188,4 +206,4 @@ A reader may rely on these bounds; the command enforces them and adds a warning 
 
 ## Versioning
 
-`v` is the version of this shape. Adding a field is a minor change and does not change `v`, so a reader must ignore fields it does not know. Renaming or removing a field, narrowing a documented enum, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.
+`v` is the version of this shape. Adding a field or a reason code is a minor change and does not change `v`, so a reader must ignore fields it does not know. Renaming or removing a field, narrowing a documented enum, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.
