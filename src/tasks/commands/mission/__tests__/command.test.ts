@@ -52,6 +52,7 @@ const pr = (ticket: string, headSha: string): PullRequestSignals => ({
   unresolvedThreads: 0,
   outdatedThreads: 0,
   reviewerVerdict: null,
+  reviewerUsageLimit: null,
 });
 
 /** A mission over one epic whose status runs the real classifier against the run stored for the checkout. */

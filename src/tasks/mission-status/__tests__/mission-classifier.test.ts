@@ -32,6 +32,7 @@ const pr = (ticketId: string, number: number, state: PullRequestSignals['state']
   unresolvedThreads: 0,
   outdatedThreads: 0,
   reviewerVerdict: null,
+  reviewerUsageLimit: null,
 })
 
 const blocker = (code: MergeBlockerCode, clearedBy: 'human' | 'agent' = 'agent', detail: string = code): MergeBlocker => ({ code, detail, clearedBy })
@@ -206,6 +207,22 @@ describe('MissionClassifier with real merge decisions', () => {
     const decision = new MergePolicyEvaluator().evaluate(policy, signals)
     const status = run([ticket('1', 'in-review')], [['1']], { prs: [signals], decisions: { 5: decision } })
     expect(only(status)?.action).toBe(action)
+  })
+
+  it('a usage-limit verdict from MergePolicyEvaluator maps to wait with reviewer-usage-limit', () => {
+    const sha = 'a'.repeat(40)
+    const signals = {
+      ...pr('1', 5),
+      checks: [{ name: 'review', status: 'completed', conclusion: 'failure' }],
+      mergeStateStatus: 'UNSTABLE' as const,
+      reviewerVerdict: { sha, outcome: 'INCOMPLETE' as const },
+      reviewerUsageLimit: { resetsAt: '2026-11-30T07:00:00.000Z', resetText: null },
+    }
+    const policy = MergePolicySchema.parse({ v: 1, mode: 'when-ready', reviewer: 'review-bot' })
+    const decision = new MergePolicyEvaluator().evaluate(policy, signals)
+    const status = run([ticket('1', 'in-review')], [['1']], { prs: [signals], decisions: { 5: decision } })
+    expect(only(status)?.action).toBe('wait')
+    expect(only(status)?.reasons.map((reason) => reason.code)).toEqual(['reviewer-usage-limit'])
   })
 
   it.each<[string, Partial<PullRequestSignals>, string]>([

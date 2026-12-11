@@ -237,8 +237,8 @@ describe("shared operations", () => {
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "process", "network"] }),
     });
     const routes = cliRouteCoverage.check(program, registry);
-    expect(routes).toHaveLength(81);
-    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(59);
+    expect(routes).toHaveLength(82);
+    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(60);
     expect(
       cliRouteCoverage.list().filter((item) => item.status === "pending-migration"),
     ).toHaveLength(0);
@@ -335,6 +335,7 @@ describe("shared operations", () => {
       "pr-threads",
       "pr-thread-reply",
       "pr-request-review",
+      "pr-rerun-review",
       "pr-merge-status",
       "pr-merge",
     ]);

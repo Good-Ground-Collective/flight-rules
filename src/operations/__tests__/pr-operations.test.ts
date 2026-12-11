@@ -36,6 +36,7 @@ const hostFixture = (): PullRequestHost => ({
   requestReviewers: vi.fn().mockResolvedValue({ number: 12, requested: ["alice"], failed: [{ login: "bob", error: "not found" }] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  rerunReview: vi.fn(),
 });
 
 const registryFor = (cwd: string, host: PullRequestHost, allowedEffects: Array<"read" | "write" | "network" | "process"> = ["read", "write", "network", "process"]) =>
@@ -57,6 +58,7 @@ describe("shared PR operations", () => {
       ["pr-threads", ["pr", "threads"]],
       ["pr-thread-reply", ["pr", "thread-reply"]],
       ["pr-request-review", ["pr", "request-review"]],
+      ["pr-rerun-review", ["pr", "rerun-review"]],
       ["pr-merge-status", ["pr", "merge-status"]],
       ["pr-merge", ["pr", "merge"]],
     ]);
@@ -191,7 +193,7 @@ const readySignals = {
   headSha: "abc123", headRefName: "feat/x", baseRefName: "main", labels: [],
   mergeable: "MERGEABLE" as const, mergeStateStatus: "CLEAN" as const,
   checks: [{ name: "ci", status: "completed", conclusion: "success" }], checksTruncated: false,
-  unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const },
+  unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const }, reviewerUsageLimit: null,
 };
 
 const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "github.com/o/r") => {
@@ -206,6 +208,22 @@ const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<st
   });
   return { host, read, registry };
 };
+
+describe("pr rerun-review", () => {
+  it("re-runs the reviewer run using the reviewer login from the merge policy", async () => {
+    const { host, registry } = await mergeRegistry({ v: 1, mode: "when-ready", reviewer: "example-review-bot[bot]" });
+    const rerun = { number: 12, headSha: "abc123", runId: 5, checkName: "review" };
+    vi.mocked(host.rerunReview).mockResolvedValue(rerun);
+    expect(await registry.invoke("pr-rerun-review", { number: 12 })).toEqual({ status: "success", data: rerun });
+    expect(host.rerunReview).toHaveBeenCalledWith(12, { reviewer: "example-review-bot[bot]" });
+  });
+
+  it("surfaces the host's named failure", async () => {
+    const { host, registry } = await mergeRegistry({ v: 1 });
+    vi.mocked(host.rerunReview).mockRejectedValue(Object.assign(new Error("no reviewer run"), { name: "ReviewerRunNotFoundError" }));
+    expect(await registry.invoke("pr-rerun-review", { number: 12 })).toMatchObject({ status: "error", error: { name: "ReviewerRunNotFoundError" } });
+  });
+});
 
 describe("pr merge-status and pr merge", () => {
   const whenReady = { v: 1, mode: "when-ready", reviewer: "example-review-bot[bot]" };

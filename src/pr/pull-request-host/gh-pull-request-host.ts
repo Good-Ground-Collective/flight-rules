@@ -23,6 +23,8 @@ import type {
   PullRequestEdit,
   PullRequestHost,
   PullRequestThreads,
+  RerunReview,
+  RerunReviewOptions,
   ReviewerRequestResult,
   ReviewThread,
   ReviewThreadComment,
@@ -30,7 +32,8 @@ import type {
 } from './pull-request-host.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
-import { MergeNotConfirmedError } from './pull-request-host-errors.js'
+import { MergeNotConfirmedError, ReviewerRunAmbiguousError, ReviewerRunNotFoundError } from './pull-request-host-errors.js'
+import { ReviewerCheckMatcher } from '../merge-policy/reviewer-check-matcher.js'
 
 type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
 
@@ -110,6 +113,59 @@ const mergeQueueQuery = `query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) { isMergeQueueEnabled }
   }
 }`
+
+const headChecksQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                pageInfo { hasNextPage }
+                nodes { type: __typename ... on CheckRun { name detailsUrl } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`
+
+const GhHeadChecksSchema = z.object({
+  data: z.object({
+    repository: z.object({
+      pullRequest: z.object({
+        headRefOid: z.string(),
+        commits: z.object({
+          nodes: z.array(
+            z.object({
+              commit: z.object({
+                statusCheckRollup: z
+                  .object({
+                    contexts: z.object({
+                      pageInfo: z.object({ hasNextPage: z.boolean() }),
+                      nodes: z.array(
+                        z.union([
+                          z.object({ type: z.literal('CheckRun'), name: z.string(), detailsUrl: z.string().nullable() }),
+                          z.object({ type: z.string() }),
+                        ]),
+                      ),
+                    }),
+                  })
+                  .nullable(),
+              }),
+            }),
+          ),
+        }),
+      }),
+    }),
+  }),
+})
+
+const actionsRunUrl = /\/actions\/runs\/(\d+)(?:[/?#]|$)/
 
 const GhMergeQueueSchema = z.object({
   data: z.object({ repository: z.object({ pullRequest: z.object({ isMergeQueueEnabled: z.boolean() }) }) }),
@@ -206,6 +262,7 @@ export class GhPullRequestHost implements PullRequestHost {
   private readonly codec: ReviewCodec
   private readonly execFile: ExecFileFn
   private readonly signalReader: GhPullRequestSignalsReader
+  private readonly reviewerChecks = new ReviewerCheckMatcher()
 
   constructor(props: GhPullRequestHostProps) {
     const parsed = GhPullRequestHostPropsSchema.parse(props)
@@ -360,6 +417,34 @@ export class GhPullRequestHost implements PullRequestHost {
     }
 
     return result
+  }
+
+  async rerunReview(number: number, options: RerunReviewOptions): Promise<RerunReview> {
+    const { headRefOid: headSha, commits } = GhHeadChecksSchema.parse(JSON.parse(await this.pullRequestQuery(headChecksQuery, number))).data.repository.pullRequest
+    const contexts = commits.nodes[0]?.commit.statusCheckRollup?.contexts
+    const truncated = contexts?.pageInfo.hasNextPage === true ? '; the head has more checks than were read' : ''
+    const reviewerChecks = (contexts?.nodes ?? []).flatMap((node) =>
+      'name' in node && this.reviewerChecks.matches(node.name, options.reviewer) ? [{ name: node.name, detailsUrl: node.detailsUrl }] : [],
+    )
+    if (reviewerChecks.length === 0) {
+      throw new ReviewerRunNotFoundError({ number, headSha, reason: `no reviewer check is on the head commit${truncated}` })
+    }
+
+    const runs = new Map<number, string>()
+    for (const check of reviewerChecks) {
+      const runId = actionsRunUrl.exec(check.detailsUrl ?? '')?.[1]
+      if (runId !== undefined && !runs.has(Number(runId))) runs.set(Number(runId), check.name)
+    }
+    const [first, ...others] = [...runs]
+    if (first === undefined) {
+      const names = reviewerChecks.map((check) => check.name).join(', ')
+      throw new ReviewerRunNotFoundError({ number, headSha, reason: `the reviewer check (${names}) has no GitHub Actions run${truncated}` })
+    }
+    if (others.length > 0) throw new ReviewerRunAmbiguousError({ number, headSha, runIds: [...runs.keys()] })
+
+    const [runId, checkName] = first
+    await this.execFile('gh', ['run', 'rerun', String(runId), '--repo', this.repo])
+    return { number, headSha, runId, checkName }
   }
 
   async listReviewThreads(number: number, options: ListReviewThreadsOptions): Promise<PullRequestThreads> {

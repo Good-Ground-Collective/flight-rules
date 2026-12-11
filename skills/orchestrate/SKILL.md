@@ -226,11 +226,13 @@ After every action, re-read `flight-rules mission status <scope> <id>`. If its `
 tried, so without a record an item can return to `next` forever. Settle an item when:
 
 - its ticket parked (below);
-- `remediate-review` already ran on that PR head and the same reasons came back, or a
+- `remediate-review` already ran on that PR head and the same reasons came back (after any
+  re-run of the review it owes, see "Re-run the review", has run and finished), or a
   `Check-Fix:` line in the branch's commit messages names a check that is failing again
   (a check-fix pass runs at most once per PR head, and a named check gets no second pass);
 - `pr merge` returned `queued` or `auto-merge-enabled` for that PR head;
-- its close failed.
+- its close failed;
+- a bound in "Re-run the review" ran out, or `pr rerun-review` failed.
 
 Settle it through the CLI, as soon as it happens, with a reason a person can act on:
 
@@ -238,7 +240,8 @@ Settle it through the CLI, as soon as it happens, with a reason a person can act
 flight-rules mission settle <scope> <id> <ticket> --action <action> --head <PR head sha, or none> --reason "<why>"
 ```
 
-Pass the action and PR head you attempted. If the item has moved on since, for example a
+Pass the action the item reports (`wait`, `remediate`, `merge`, `close`) and the PR head you
+attempted. If the item has moved on since, for example a
 queued PR merged and now reports `close`, the settle fails: re-read `mission status` and
 work the item as it now stands instead. The CLI records the action and PR head. An entry `holds` only while both
 still match, so a new action or a new head puts the item back in `next` with its reason
@@ -291,6 +294,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
      skill on the PR in that worktree, with human questions disabled. The branch is already
      checked out there at the PR head. Pass the trusted reviewer logins from
      `run.goAhead.trustedLogins`, or it skips bot-authored threads. Run it at most once per PR head.
+     If it replied to every thread without pushing, see "Re-run the review".
    - `behind` alone: in the worktree, bring the PR branch up to date and push it. A
      new head reruns CI and review. Do this at most once per PR head; if the merge changes
      nothing, settle the item.
@@ -326,7 +330,9 @@ Work the items in this order on each pass, because merging first unblocks the mo
         not. A check-fix pass covers only failing checks whose link names a GitHub Actions
         run. Note every other failing check for step 7: the review bot's check, a failed
         commit status, a third-party check, or the reason detail `merge state is
-        UNSTABLE`. If no failing check qualifies, start no pass. `checks-pending` makes
+        UNSTABLE`. While `reviewer-usage-limit` is among the reasons, the review bot's check
+        is not noted: the usage limit explains it, and "Re-run the review" waits it out.
+        If no failing check qualifies, start no pass. `checks-pending` makes
         the item wait only when no failing check qualifies and no review threads are open;
         a qualifying failure still gets its pass even if `checks-pending` is reported.
      4. Read the record of earlier passes, read-only: the messages of every commit the PR
@@ -357,9 +363,10 @@ Work the items in this order on each pass, because merging first unblocks the mo
         `outdated-threads` reason alone is covered by the question in step 6 of this
         skill.
      7. Settle last. If a pass pushed, do not settle: the new head reruns CI and review.
-        Otherwise, if any check is noted from steps 3 to 5, settle the item with the head
-        from step 1 and queue a question naming the PR, each noted check and the reason
-        detail. If nothing is noted, do not settle.
+        If the thread pass owes a re-run of the review ("Re-run the review"), do not settle
+        until that re-run has run and finished. Otherwise, if any check is noted from steps 3
+        to 5, settle the item with the head from step 1 and queue a question naming the PR,
+        each noted check and the reason detail. If nothing is noted, do not settle.
 
      A check-fix pass runs at most once per PR head, even when it made no change. Once a
      `Check-Fix:` line names a check, any later failure of that check, on any head, settles
@@ -370,6 +377,8 @@ Work the items in this order on each pass, because merging first unblocks the mo
      naming the PR and the reason.
    - `merge-state-blocked` next to other reasons: branch protection reports `BLOCKED` while
      checks run or threads stay open. Work the other reasons; it is not a question yet.
+   - `reviewer-usage-limit` next to other reasons: work the other reasons first, as above.
+     The usage limit itself is waited out under "Re-run the review", never settled for.
 4. **`start`**: before each dispatch, run `flight-rules worktree list` and skip any ticket that
    already has a worktree. Dispatch one ticket subagent per remaining `start` item, in the
    background, so this loop keeps running. `mission status` already limits the `start` items to the free slots
@@ -379,8 +388,51 @@ Work the items in this order on each pass, because merging first unblocks the mo
    subagent moves it to in progress, so after dispatching, wait until each one shows as in
    flight (or its subagent has returned) before you dispatch again. Give each subagent the
    brief in "The ticket subagent" above, with a distinct run ID and task ID.
-5. **`wait`**: nothing for an agent to do yet. See step 5.
+5. **`wait`**: nothing to fix yet; time clears it. Read each item's reasons on every pass:
+   a `reviewer-usage-limit` reason is worked as in "Re-run the review", so a reset that has
+   passed is acted on while other work continues. Otherwise see step 5.
 6. **`human`**: queue a question for the item. See step 6.
+
+**Re-run the review.** Two cases call for re-running the review bot's workflow run on the
+PR head:
+
+```bash
+flight-rules pr rerun-review <number>
+```
+
+It prints the run it re-ran and needs no worktree. It fails with a named error when the head has no reviewer run or several, and
+then you settle the item with the action it reports (`wait` or `remediate`) and its head,
+queue a question naming the PR and the error, and never retry.
+
+- *Usage limit.* A `reviewer-usage-limit` reason means the bot hit its Claude usage limit
+  on this head, and its detail gives the reset time. Read it on `wait` and `remediate`
+  items alike. Take the reset time as:
+  - `resets <ISO time>`: that time.
+  - `resets <text>` such as `7am (UTC)`, which has no date: the first such time after the
+    review check completed (`completedAt` from
+    `gh pr checks <number> --json name,completedAt`), so it cannot slide forward on every
+    pass. Text that is not a time of day is unknown.
+  - `reset time unknown`, or a time more than a day away: unknown.
+
+  A known reset that has not passed needs nothing yet; step 5 waits for it, and these
+  waits do not count toward its fifteen. Once it has passed, run `pr rerun-review`, unless
+  `checks-pending` is among the reasons: a re-run is under way (the old limit comment stays
+  until the new one lands), so do not re-run again, and wait as in step 5. After a re-run,
+  wait one interval before the next read. A re-run that hits the limit again brings a new
+  reset, and this repeats. After the third re-run on one PR head, settle the item and queue
+  a question. For an unknown reset, step 5 waits in steps of about thirty minutes, at most
+  six per PR head, then settle the item and queue a question.
+- *Threads answered, no push.* A thread pass owes the review a re-run when
+  `remediate-review` replied to every open thread it worked with a fix or an explanation,
+  pushed nothing, returned no open questions, and did not park. A pass that did anything
+  else owes none, and the settle list applies as usual. With no `reviewer-usage-limit`,
+  run the re-run right after the pass, once per PR head. With one, wait for the reset
+  first; the single re-run after it serves both. While the re-run runs, the item still
+  shows `remediate` and stays in `next`: treat it as a `wait` item, so step 5 waits for it
+  and its fifteen-wait cap applies. At the cap, settle it with action `remediate` and its
+  head, and queue a question. Once a read after the re-run shows no `checks-pending` and
+  the item still shows `remediate` on that head, the re-run has finished: settle it the
+  same way, because `remediate-review` already ran on that head.
 
 **Keep looping while ticket subagents run.** Do not wait on a subagent. Re-read
 `mission status` and work the other items in the order above, so merges, closes and
@@ -423,12 +475,19 @@ return. Sweep a subagent's worktree only after that subagent has returned or bee
 
 ### 5. Wait
 
-When the unsettled `next` is empty but `wait` items exist, or ticket subagents are still running with nothing else to work, wait a bounded time (for
-example two minutes), then re-read `mission status`. Wait inside the turn, with a timed
+When the unsettled `next` is empty but `wait` items exist, or ticket subagents are still
+running with nothing else to work, or the only `next` items are `remediate` items waiting
+on a re-run or a reset ("Re-run the review"), wait a bounded time (for example two
+minutes), then re-read `mission status`. Wait inside the turn, with a timed
 command or the host's background wait that notifies you. Never end the turn to wait: the
 Stop hook allows a stop when `next` is empty, so the mission would stall with its marker
 left behind. Allow at most fifteen waits in a row without any change in the status. After
-that, treat the waiting items as human items and queue a question for each.
+that, treat the waiting items as human items and queue a question for each. A known
+usage-limit reset is the exception: wait for it in steps of at most thirty minutes that
+count toward nothing, while other `wait` items still reach their cap. An unknown reset has
+its own bound of six thirty-minute waits per PR head. Use a background wait that notifies
+you, and never end the turn for either: with only a usage-limit item left, `next` is empty
+and the Stop hook allows a stop.
 
 ### 6. Ask, once, when nothing else can move
 
@@ -518,6 +577,9 @@ Give the user, in this order:
 - **Never build or fix the ticket yourself.** A parked ticket is the outcome. Hand-built work removes the verifier from the loop.
 - **Never re-drive a parked ticket** in the same run. It keeps its `maxTicketsInFlight` slot until a human resumes it; `wip-limit` items behind parked tickets are reported, not waited on.
 - **Never run `mission stop` while a ticket subagent is running.** Wait for each to return first.
+- **Re-run the review only through `flight-rules pr rerun-review`,** never while
+  `checks-pending` shows, never after it failed, and only within the bounds of
+  "Re-run the review".
 - **Never force-push**, and never retry a rejected push on the same head.
 - **All git and tracker mutations go through `flight-rules`.** Read-only inspection with plain `git` is fine.
 - **Every dropped, parked or skipped item reaches the user.** A report that mentions only successes is a false report.
@@ -535,8 +597,11 @@ Give the user, in this order:
 - **`worktree add --branch` fails** (the branch is gone from `origin` and local): settle the item and queue a question naming the PR.
 - **A `remediate` item has no route that can clear it** (`conflicting` or `draft`, or
   `checks-failed` with a check no pass can fix, such as one that failed again after its
-  check-fix pass, the review bot's check, or a check with no Actions run): work any open
-  review threads first, then settle it and queue a question naming the PR and its reasons.
+  check-fix pass, the review bot's check, or a check with no Actions run; a usage limit is
+  not one, see "Re-run the review"): work any open review threads first, then settle it and
+  queue a question naming the PR and its reasons.
+- **`pr rerun-review` fails**: settle the item with the action it reports and its head,
+  queue a question naming the PR and the error, and do not retry.
 - **A sibling returns `QUESTIONS_DISABLED`**: queue its question and continue with other work.
 - **Parked tickets fill the cap**: not an error. Report the `wip-limit` items and the parked tickets, then exit.
 - **A ticket parks**: record it, sweep its worktree with `flight-rules worktree sweep --ticket <ticket>`, continue.

@@ -708,6 +708,7 @@ describe('GhPullRequestHost.pullRequestSignalsForTickets', () => {
         unresolvedThreads: 1,
         outdatedThreads: 0,
         reviewerVerdict: null,
+        reviewerUsageLimit: null,
       },
     ])
   })
@@ -909,6 +910,52 @@ describe('GhPullRequestHost.pullRequestSignals', () => {
     expect(status.reviewerVerdict).toBeNull()
   })
 
+  describe('reviewer usage limit', () => {
+    const title = '> **Incomplete: Claude usage limit reached.** '
+    const limitComment = (resets: string, quote = '> ', outcome = 'INCOMPLETE') =>
+      `${title}\n${quote}\n${quote}**Resets:** ${resets}\n\n[Re-run all jobs](https://github.com/o/r/actions/runs/1)\n\n${stateMarker(sha, outcome)}`
+    const read = async (body: string, reviewer: string | null = 'rev') => {
+      const node = signalNode(7, { comments: { nodes: [{ body, createdAt: '2026-01-02T00:00:00Z', author: author('rev') }] } })
+      const { host } = signalsHost([], { 7: node })
+      return host.pullRequestSignals(7, { reviewer: reviewer ?? undefined })
+    }
+
+    it.each([
+      ['a UTC time', '2026-11-30 07:00 UTC', { resetsAt: '2026-11-30T07:00:00.000Z', resetText: null }],
+      ['free text', '7am (UTC)', { resetsAt: null, resetText: '7am (UTC)' }],
+      ['an unknown time', 'unknown. Claude Code did not report a reset time', { resetsAt: null, resetText: null }],
+    ])('reads %s from the bot\'s blockquote', async (_name, resets, expected) => {
+      const status = await read(limitComment(resets))
+      expect(status.reviewerVerdict).toEqual({ sha, outcome: 'INCOMPLETE' })
+      expect(status.reviewerUsageLimit).toEqual(expected)
+    })
+
+    it('reads the Resets line without the blockquote prefix', async () => {
+      const status = await read(limitComment('2026-11-30 07:00 UTC', ''))
+      expect(status.reviewerUsageLimit).toEqual({ resetsAt: '2026-11-30T07:00:00.000Z', resetText: null })
+    })
+
+    it('reads a missing Resets line as an unknown reset', async () => {
+      const status = await read(`${title}\n\n${stateMarker(sha, 'INCOMPLETE')}`)
+      expect(status.reviewerUsageLimit).toEqual({ resetsAt: null, resetText: null })
+    })
+
+    it('ignores the wording unless the outcome is INCOMPLETE', async () => {
+      expect((await read(limitComment('7am (UTC)', '> ', 'CHANGES_NEEDED'))).reviewerUsageLimit).toBeNull()
+    })
+
+    it('ignores wording that is quoted mid-line or sits in a comment with another title', async () => {
+      const quoted = `A finding says "**Incomplete: Claude usage limit reached.**" is wrong.\n\n${stateMarker(sha, 'INCOMPLETE')}`
+      expect((await read(quoted)).reviewerUsageLimit).toBeNull()
+      const other = `> **Incomplete: the review ran out of time.**\n> **Resets:** 7am\n\n${stateMarker(sha, 'INCOMPLETE')}`
+      expect((await read(other)).reviewerUsageLimit).toBeNull()
+    })
+
+    it('is null with no configured reviewer', async () => {
+      expect((await read(limitComment('7am (UTC)'), null)).reviewerUsageLimit).toBeNull()
+    })
+  })
+
   it('throws when the PR does not exist', async () => {
     const { host } = signalsHost([], { 7: null })
     await expect(host.pullRequestSignals(7, { reviewer: 'rev' })).rejects.toThrow('pull request #7 was not found')
@@ -969,5 +1016,72 @@ describe('GhPullRequestHost.mergePullRequest', () => {
     const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
     await expect(host.mergePullRequest(7, { ...options, deleteBranch: false })).rejects.toThrow('head moved')
     expect(execFileFn).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('GhPullRequestHost.rerunReview', () => {
+  const checksResponse = (nodes: object[], hasNextPage = false) =>
+    JSON.stringify({
+      data: {
+        repository: {
+          pullRequest: {
+            headRefOid: sha,
+            commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage }, nodes } } } }] },
+          },
+        },
+      },
+    })
+  const run = (id: number, job = 9) => `https://github.com/o/r/actions/runs/${id}/job/${job}`
+  const checkRun = (name: string, detailsUrl: string | null) => ({ type: 'CheckRun', name, detailsUrl })
+  const hostWith = (nodes: object[], hasNextPage = false) => {
+    const calls: (readonly string[])[] = []
+    const execFileFn = vi.fn(async (_file: string, args: readonly string[]) => {
+      calls.push(args)
+      return { stdout: args[0] === 'api' ? checksResponse(nodes, hasNextPage) : '', stderr: '' }
+    })
+    return { host: new GhPullRequestHost({ repo: 'o/r', execFileFn }), calls }
+  }
+
+  it('re-runs the run behind the reviewer check and reports it', async () => {
+    const { host, calls } = hostWith([checkRun('build', run(1)), checkRun('review', run(5)), { type: 'StatusContext' }])
+    expect(await host.rerunReview(7, { reviewer: 'rev' })).toEqual({ number: 7, headSha: sha, runId: 5, checkName: 'review' })
+    expect(calls.at(-1)).toEqual(['run', 'rerun', '5', '--repo', 'o/r'])
+  })
+
+  it('matches the reviewer by login and treats jobs of one run as one run', async () => {
+    const { host, calls } = hostWith([checkRun('Gatekeeper / verdict', run(5, 1)), checkRun('gatekeeper / post', run(5, 2))])
+    expect((await host.rerunReview(7, { reviewer: 'gatekeeper[bot]' })).runId).toBe(5)
+    expect(calls.at(-1)).toEqual(['run', 'rerun', '5', '--repo', 'o/r'])
+  })
+
+  it('fails with a named error when there is no reviewer check', async () => {
+    const { host, calls } = hostWith([checkRun('build', run(1))])
+    await expect(host.rerunReview(7, { reviewer: 'rev' })).rejects.toMatchObject({ name: 'ReviewerRunNotFoundError' })
+    expect(calls.every((args) => args[0] === 'api')).toBe(true)
+  })
+
+  it('fails with a named error when the reviewer check has no Actions run', async () => {
+    const { host } = hostWith([checkRun('review', 'https://example.test/checks/1'), checkRun('review 2', null)])
+    await expect(host.rerunReview(7, { reviewer: 'rev' })).rejects.toThrow(/no GitHub Actions run/)
+  })
+
+  it('fails with a named error when reviewer checks belong to several runs', async () => {
+    const { host, calls } = hostWith([checkRun('review a', run(5)), checkRun('review b', run(6))])
+    await expect(host.rerunReview(7, { reviewer: 'rev' })).rejects.toMatchObject({ name: 'ReviewerRunAmbiguousError' })
+    expect(calls.every((args) => args[0] === 'api')).toBe(true)
+  })
+
+  it('says when the checks were truncated', async () => {
+    const { host } = hostWith([], true)
+    await expect(host.rerunReview(7, { reviewer: 'rev' })).rejects.toThrow(/more checks than were read/)
+  })
+
+  it('propagates a failed re-run', async () => {
+    const execFileFn = vi.fn(async (_file: string, args: readonly string[]) => {
+      if (args[0] === 'run') throw new Error('run is still in progress')
+      return { stdout: checksResponse([checkRun('review', run(5))]), stderr: '' }
+    })
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    await expect(host.rerunReview(7, { reviewer: 'rev' })).rejects.toThrow('still in progress')
   })
 })

@@ -122,6 +122,12 @@ const openPullRequestSchema = z.object({
   baseRefName: z.string(),
   title: z.string(),
 });
+const rerunReviewResultSchema = z.object({
+  number: z.number().int().positive(),
+  headSha: z.string(),
+  runId: z.number().int().positive(),
+  checkName: z.string(),
+});
 const reviewerResultSchema = z.object({
   number: z.number().int().positive(),
   requested: z.array(z.string()),
@@ -209,6 +215,11 @@ export class DefaultPrOperations implements PrOperations {
           };
         }
         return result;
+      }),
+      this.descriptor("pr-rerun-review", "Re-run the reviewer's workflow run on a pull request's head commit.", effects, ["pr", "rerun-review"], mergeInput, rerunReviewResultSchema, async (input) => {
+        const defaultBranch = await this.getHost().defaultBranch();
+        const { policy } = await this.getMergePolicySource(defaultBranch).read({ refresh: false });
+        return this.getHost().rerunReview(input.number, { reviewer: policy.reviewer });
       }),
       this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeInput, mergeStatusSchema, async (input) => {
         const { decision, ...status } = await this.evaluate(input.number, false);

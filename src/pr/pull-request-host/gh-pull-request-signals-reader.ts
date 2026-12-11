@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { JsonReviewCodec, type ReviewCodec } from '../../code-review/review-codec.js'
 import { PullRequestNotFoundError } from './pull-request-host-errors.js'
+import { ReviewerUsageLimitParser } from './reviewer-usage-limit-parser.js'
 import type { PullRequestCheck, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
 
 type ExecFileFn = (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
@@ -150,6 +151,7 @@ export class GhPullRequestSignalsReader {
   private readonly name: string
   private readonly execFile: ExecFileFn
   private readonly codec: ReviewCodec
+  private readonly usageLimitParser = new ReviewerUsageLimitParser()
 
   constructor(props: GhPullRequestSignalsReaderProps) {
     const parsed = GhPullRequestSignalsReaderPropsSchema.parse(props)
@@ -226,6 +228,7 @@ ${pullRequestFragment}`
     const contexts = node.commits.nodes[0]?.commit.statusCheckRollup?.contexts
     const { unresolvedThreads, outdatedThreads } = await this.countUnresolvedThreads(node)
     const bodies = [...(await this.readAllBodies(node, 'reviews')), ...(await this.readAllBodies(node, 'comments'))]
+    const { verdict, usageLimit } = this.readVerdict(bodies, options.reviewer)
 
     return {
       number: node.number,
@@ -243,7 +246,8 @@ ${pullRequestFragment}`
       checksTruncated: contexts?.pageInfo.hasNextPage ?? false,
       unresolvedThreads,
       outdatedThreads,
-      reviewerVerdict: this.readVerdict(bodies, options.reviewer),
+      reviewerVerdict: verdict,
+      reviewerUsageLimit: usageLimit,
     }
   }
 
@@ -313,8 +317,12 @@ ${pullRequestFragment}`
     return bodies
   }
 
-  private readVerdict(entries: readonly GhAuthoredBody[], reviewer: string | undefined): PullRequestStatus['reviewerVerdict'] {
-    if (reviewer === undefined) return null
+  private readVerdict(
+    entries: readonly GhAuthoredBody[],
+    reviewer: string | undefined,
+  ): { verdict: PullRequestStatus['reviewerVerdict']; usageLimit: PullRequestStatus['reviewerUsageLimit'] } {
+    const none = { verdict: null, usageLimit: null }
+    if (reviewer === undefined) return none
     const newestFirst = entries
       .filter((entry) => this.isReviewer(entry.author, reviewer) && entry.body.includes(stateMarkerPrefix))
       .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
@@ -322,13 +330,16 @@ ${pullRequestFragment}`
     for (const entry of newestFirst) {
       try {
         const state = this.codec.parseState(entry.body)
-        if (state !== null) return { sha: state.sha, outcome: state.outcome }
+        if (state !== null) {
+          const usageLimit = state.outcome === 'INCOMPLETE' ? this.usageLimitParser.parse(entry.body) : null
+          return { verdict: { sha: state.sha, outcome: state.outcome }, usageLimit }
+        }
       } catch {
-        return null
+        return none
       }
     }
 
-    return null
+    return none
   }
 
   private isReviewer(author: GhAuthoredBody['author'], reviewer: string): boolean {

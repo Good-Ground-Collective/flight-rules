@@ -32,6 +32,7 @@ const makeMockHost = (
   requestReviewers: vi.fn().mockResolvedValue({ number: 7, requested: [], failed: [] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  rerunReview: vi.fn(),
 })
 
 const testCwd = dirname(fileURLToPath(import.meta.url))
@@ -497,7 +498,7 @@ describe('pr merge-status and pr merge commands', () => {
   const signals = {
     number: 5, url: 'https://github.com/o/r/pull/5', title: 't', state: 'open' as const, isDraft: false, headSha: 'abc', headRefName: 'h', baseRefName: 'main',
     labels: [], mergeable: 'MERGEABLE' as const, mergeStateStatus: 'CLEAN' as const, checks: [], checksTruncated: false,
-    unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: 'abc', outcome: 'APPROVED' as const },
+    unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: 'abc', outcome: 'APPROVED' as const }, reviewerUsageLimit: null,
   }
   const setup = (policy: object, warning: string | null) => {
     const host = makeMockHost()
@@ -531,6 +532,15 @@ describe('pr merge-status and pr merge commands', () => {
       decision: { status: 'ready', headSha: 'abc' },
       policy: { mode: 'when-ready', method: 'squash', reviewer: 'bot[bot]' },
     })
+  })
+
+  it('rerun-review prints the re-run and passes the policy reviewer to the host', async () => {
+    const { host, registry } = setup({ v: 1, mode: 'when-ready', reviewer: 'bot[bot]' }, null)
+    vi.mocked(host.rerunReview).mockResolvedValue({ number: 5, headSha: 'abc', runId: 9, checkName: 'review' })
+    const { out } = capture()
+    await createPrCommand(registry).parseAsync(['rerun-review', '5'], { from: 'user' })
+    expect(JSON.parse(out.join(''))).toEqual({ number: 5, headSha: 'abc', runId: 9, checkName: 'review' })
+    expect(host.rerunReview).toHaveBeenCalledWith(5, { reviewer: 'bot[bot]' })
   })
 
   it('merge prints the result and sends the policy warning to stderr', async () => {

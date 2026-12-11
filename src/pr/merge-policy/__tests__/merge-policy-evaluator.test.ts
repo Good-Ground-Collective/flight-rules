@@ -24,6 +24,7 @@ const clean: PullRequestStatus = {
   unresolvedThreads: 0,
   outdatedThreads: 0,
   reviewerVerdict: { sha, outcome: 'APPROVED' },
+  reviewerUsageLimit: null,
 }
 
 const evaluator = new MergePolicyEvaluator()
@@ -31,6 +32,12 @@ const codes = (p: typeof policy, s: PullRequestStatus) => {
   const d = evaluator.evaluate(p, s)
   return d.status === 'blocked' ? d.reasons.map((r) => r.code) : []
 }
+
+const limited = (resetsAt: string | null = '2026-11-30T07:00:00.000Z', resetText: string | null = null): Partial<PullRequestStatus> => ({
+  reviewerVerdict: { sha, outcome: 'INCOMPLETE' },
+  reviewerUsageLimit: { resetsAt, resetText },
+})
+const failedReview = { name: 'review', status: 'completed', conclusion: 'failure' }
 
 const cases: Array<[string, typeof policy, Partial<PullRequestStatus>, string, 'human' | 'agent']> = [
   ['policy-never', MergePolicySchema.parse({ v: 1 }), {}, 'policy-never', 'human'],
@@ -41,6 +48,7 @@ const cases: Array<[string, typeof policy, Partial<PullRequestStatus>, string, '
   ['verdict-not-approved changes', policy, { reviewerVerdict: { sha, outcome: 'CHANGES_NEEDED' } }, 'verdict-not-approved', 'agent'],
   ['verdict-not-approved escalate', policy, { reviewerVerdict: { sha, outcome: 'ESCALATE' } }, 'verdict-not-approved', 'human'],
   ['verdict-stale', policy, { reviewerVerdict: { sha: 'b'.repeat(40), outcome: 'APPROVED' } }, 'verdict-stale', 'agent'],
+  ['reviewer-usage-limit', policy, { ...limited(), checks: [failedReview] }, 'reviewer-usage-limit', 'agent'],
   ['checks-pending', policy, { checks: [{ name: 'build', status: 'pending', conclusion: null }] }, 'checks-pending', 'agent'],
   ['checks-failed', policy, { checks: [{ name: 'build', status: 'completed', conclusion: 'failure' }] }, 'checks-failed', 'agent'],
   ['skipped review check', policy, { checks: [{ name: 'review', status: 'completed', conclusion: 'skipped' }] }, 'checks-failed', 'agent'],
@@ -96,6 +104,42 @@ describe('MergePolicyEvaluator', () => {
       { code: 'unresolved-threads', detail: '2 unresolved review thread(s)', clearedBy: 'agent' },
       expect.objectContaining({ code: 'outdated-threads', clearedBy: 'human' }),
     ])
+  })
+
+  describe('reviewer usage limit', () => {
+    const details = (status: Partial<PullRequestStatus>) => {
+      const decision = evaluator.evaluate(policy, { ...clean, ...status })
+      return decision.status === 'blocked' ? decision.reasons : []
+    }
+
+    it('replaces verdict-not-approved and the reviewer check failure, and names the reset time', () => {
+      const reasons = details({ ...limited(), checks: [failedReview], mergeStateStatus: 'UNSTABLE' })
+      expect(reasons).toEqual([
+        { code: 'reviewer-usage-limit', detail: 'the reviewer hit its usage limit; resets 2026-11-30T07:00:00.000Z', clearedBy: 'agent' },
+      ])
+    })
+
+    it('reports free text and unknown reset times', () => {
+      expect(details({ ...limited(null, '7am (UTC)') })[0]?.detail).toContain('resets 7am (UTC)')
+      expect(details({ ...limited(null, null) })[0]?.detail).toContain('reset time unknown')
+    })
+
+    it('still reports other failing checks', () => {
+      const build = { name: 'build', status: 'completed', conclusion: 'failure' }
+      expect(codes(policy, { ...clean, ...limited(), checks: [failedReview, build] })).toEqual(['reviewer-usage-limit', 'checks-failed'])
+    })
+
+    it('does not apply when the verdict is for an older head', () => {
+      const stale = { reviewerVerdict: { sha: 'b'.repeat(40), outcome: 'INCOMPLETE' as const }, reviewerUsageLimit: limited().reviewerUsageLimit ?? null }
+      expect(codes(policy, { ...clean, ...stale, checks: [failedReview] })).toEqual(['verdict-stale', 'verdict-not-approved', 'checks-failed'])
+    })
+
+    it('leaves an INCOMPLETE verdict without a usage limit as it was', () => {
+      expect(codes(policy, { ...clean, reviewerVerdict: { sha, outcome: 'INCOMPLETE' }, checks: [failedReview] })).toEqual([
+        'verdict-not-approved',
+        'checks-failed',
+      ])
+    })
   })
 
   it('lists every failed rule', () => {
