@@ -265,8 +265,8 @@ export class MissionClassifier {
       const internal = ticket.blockedBy.filter((id) => context.inScope.has(id) && context.isOpen(id))
       if (internal.length > 0) reasons.push({ code: 'waiting-on-blocker', detail: `waiting on open ticket(s): ${internal.join(', ')}` })
       else if (wave > 0) reasons.push({ code: 'waiting-on-blocker', detail: 'waiting on a ticket that is itself blocked or in a dependency cycle' })
-      if (wave === 0 && context.epicInFlight !== ticket.epicId) {
-        reasons.push({ code: 'epic-not-in-flight', detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight ?? 'none'})` })
+      if (wave === 0 && context.epicInFlight !== null && context.epicInFlight !== ticket.epicId) {
+        reasons.push({ code: 'epic-not-in-flight', detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight})` })
       }
       if (this.isForeign(ticket.id)) {
         reasons.push({ code: 'other-repository', detail: `ticket ${ticket.id} lives in another repository, so it cannot be started from this checkout` })
@@ -310,7 +310,8 @@ export class MissionClassifier {
 
   /**
    * The earliest epic with a started-but-open ticket, else the first epic with an open ticket. A started
-   * ticket counts wherever it is; with a subset, only a subset ticket can open a new epic.
+   * ticket counts wherever it is; with a subset, only a subset ticket can open a new epic. Tickets in
+   * another repository never decide it, since this checkout cannot work on them.
    */
   private epicInFlight(input: MissionClassifierInput, statusOf: Map<string, string>, subset: Set<string> | null): string | null {
     const order = [...input.epicOrder]
@@ -320,11 +321,11 @@ export class MissionClassifier {
     const open = (epic: string, started: boolean): boolean =>
       input.tickets.some((ticket) => {
         const status = statusOf.get(ticket.id)
-        if (ticket.epicId !== epic) return false
+        if (ticket.epicId !== epic || this.isForeign(ticket.id)) return false
         if (started) return status === 'in-progress' || status === 'in-review'
         return status !== 'done' && (subset === null || subset.has(ticket.id))
       })
-    const anyOpen = (epic: string): boolean => input.tickets.some((ticket) => ticket.epicId === epic && statusOf.get(ticket.id) !== 'done')
+    const anyOpen = (epic: string): boolean => input.tickets.some((ticket) => ticket.epicId === epic && !this.isForeign(ticket.id) && statusOf.get(ticket.id) !== 'done')
     return order.find((epic) => open(epic, true)) ?? order.find((epic) => open(epic, false)) ?? order.find(anyOpen) ?? null
   }
 

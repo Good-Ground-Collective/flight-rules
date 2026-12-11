@@ -50,7 +50,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | --- | --- |
 | `v` | Always `1`. |
 | `scope` | `kind` is `epic` or `initiative`; `id` and `title` are as the tracker reports them. |
-| `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. With a subset, a started ticket counts wherever it is, but only an open subset ticket opens a new epic. |
+| `epicInFlight` | The earliest epic (in the initiative's order) with a started but open ticket, else the first epic with an open ticket; `null` when no epic has open tickets. Tickets in another repository are ignored, so they never decide it and an epic with only foreign open tickets does not block a later epic; `null` also when only foreign tickets are open. With a subset, a started ticket counts wherever it is, but only an open subset ticket opens a new epic. |
 | `complete` | True only when every ticket is done. |
 | `next` | The sorted set of agent actions (`close`, `merge`, `remediate`, `start`) present in any item whose `excludedBy` is `null`. It names actions only; pick the tickets from the buckets. |
 | `counts` | The number of items listed in each bucket. |
