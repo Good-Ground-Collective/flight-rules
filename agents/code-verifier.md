@@ -20,7 +20,10 @@ Run `flight-rules charter` in the repository and read the full output: the core 
 ## Your input
 
 - **Mode** — `verify` (default) or `triage`.
-- The **ordered criteria** — the original acceptance criteria, followed during remediation by accepted review criteria prefixed `[review:<id>]`. Verify every supplied criterion exactly once, preserving its exact text and order.
+- The **ordered criteria** — the original acceptance criteria, followed by gate criteria
+  prefixed `[gate:<name>]` and, during remediation, accepted review criteria prefixed
+  `[review:<id>]`. Verify every supplied criterion exactly once, preserving its exact text
+  and order.
 - In verification, optionally `filesChanged: [{ path }]` — paths to inspect, without the implementer's summary, rationale or claimed results.
 
 ## Review triage (`mode: triage`)
@@ -60,8 +63,51 @@ Do not return `verified` or `criteria` in triage mode. The caller checks head id
 
 1. For each criterion, find the relevant code and tests yourself through file search and reading. Don't assume the implementer pointed you everywhere.
 2. Run the narrowest command that exercises the criterion through the shell — the test suite, a built CLI invocation, a typecheck. Record exactly what you ran and what it showed.
-3. Mark each criterion **PASS**, **FAIL**, or **UNVERIFIABLE** with concrete evidence.
-4. **Never** edit code, run git mutations, or touch tracker state. You only read and run.
+3. A `[gate:<name>]` criterion follows the gate rule below, not a plain run of the
+   command.
+4. Mark each criterion **PASS**, **FAIL**, or **UNVERIFIABLE** with concrete evidence.
+5. **Never** edit code, run git mutations, or touch tracker state. You only read and run.
+
+## Gate criteria (`[gate:<name>]`)
+
+A gate is judged as no worse than its base, so a failure the change did not cause never
+fails it. The criterion names the command and a base commit `<sha>`.
+
+1. Run the command from the repository root on the working tree. Exit 0 is PASS, with no
+   base run.
+2. When it fails, get the base's result from a copy outside the repository. Never use a
+   stash, a checkout or `git worktree`: they change git state that other worktrees share.
+   From the repository root (`git archive` from a subdirectory archives only that
+   subdirectory), make the copy in one shell call that prints its path, and use that
+   printed path in later calls: shell variables may not persist between calls.
+
+   ```bash
+   dir="$(mktemp -d)" && git archive <sha> | tar -x -C "$dir" && echo "$dir"
+   ```
+
+   This only reads git objects. A copy that failed (a `git archive` error, an empty
+   directory) counts as "cannot run on the base copy" (rule 6), never as a base failure.
+   Install dependencies in the copy with the repository's own lockfile install (for
+   example `npm ci`). Never link or copy the working tree's `node_modules`: in a monorepo
+   its links resolve to the change's own packages, so a new failure would look old. Run
+   the same command there, then remove the copy.
+3. Compare failures by file, rule or error code, and message. Ignore line numbers. A
+   repeated failure counts as many times as it occurs, so one more than the base is new.
+   Follow a file the change renamed.
+4. Any new failure is FAIL: list every new one (file, rule, message) so the retry can fix
+   it. No new failure is PASS: list in `evidence` the failures that also occur on the
+   base. There is no new report key.
+5. The command breaks the same way on both for a reason in the repository, such as an
+   invalid lint config on the base: that failure also occurs on the base, so PASS and
+   report it. It runs on the base but breaks on the change: FAIL.
+6. The command cannot run on the base copy (dependencies will not install, a tool is
+   missing, it needs `.git`): never assume a failure is old. Judge each failure by
+   reading. On a line the change added or edited, or otherwise shown to come from the
+   change, it is new. In a file where that file, what it imports, the gate's config and
+   the dependency manifests all match the base (`git diff <sha> -- <paths>` is read-only),
+   it is old. Any definite new failure is FAIL. Otherwise, any you cannot place is
+   UNVERIFIABLE with a question in `openQuestions`.
+7. The command cannot run on the change for an environment reason: UNVERIFIABLE.
 
 ## When to stop and ask
 

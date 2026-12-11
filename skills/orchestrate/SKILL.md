@@ -357,11 +357,13 @@ Work the items in this order on each pass, because merging first unblocks the mo
         `gh run view <run-id> --log-failed`. Run `execute-work`'s remediation loop on the
         PR branch with one criterion per failing check, formatted
         `[check:<name>] <check> passes`, added the way
-        `flight-rules doc review-remediation` adds `[review:<id>]` criteria. The verifier
-        rechecks the ticket's original criteria, read with
-        `flight-rules ticket get <key>`, together with the `[check:<name>]` criteria. Push
-        only verified fixes. Take the commit type by the rule in `remediate-review` step 3
-        (PR title prefix, then branch prefix, then `fix`) and commit with
+        `flight-rules doc review-remediation` adds `[review:<id>]` criteria. Resolve the
+        repository gates as that doc's "Gates" paragraph describes, for the PR's changed
+        paths and the PR's base branch. The verifier rechecks the ticket's original
+        criteria, read with `flight-rules ticket get <key>`, then the `[gate:<name>]`
+        criteria, then the `[check:<name>]` criteria. Push only verified fixes. Take the
+        commit type by the rule in `remediate-review` step 3 (PR title prefix, then branch
+        prefix, then `fix`) and commit with
         `flight-rules git commit --type <type> --scope <key>`. Its body file ends with one
         `Check-Fix: <check name>` line per fixed check; `flight-rules git commit` keeps
         that line. Reconcile the head with the PR's current head before
