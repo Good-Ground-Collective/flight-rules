@@ -66,6 +66,8 @@ export interface FlightRules {
   evidence(): EvidenceLocation;
   config(overrideTracker?: string): Config;
   tracker(overrideTracker?: string): TaskTracker;
+  /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
+  trackerIdentity(overrideTracker?: string): string;
   prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
   git(): GitExecutor;
   probe(): ToolProbe;
@@ -224,6 +226,18 @@ export class DefaultFlightRules implements FlightRules {
     });
   }
 
+  trackerIdentity(overrideTracker?: string): string {
+    const config = this.config(overrideTracker);
+    if (config.tracker === "github") {
+      if (config.repo === undefined) throw new Error("repo is required when tracker is github");
+      return `github:${config.repo.toLowerCase()}`;
+    }
+
+    const host = new EnvLoader().load(this.env).jiraHost ?? config.jiraHost;
+    if (host === undefined) throw new Error("JIRA_HOST environment variable or jiraHost config is required");
+    return `jira:${host.toLowerCase()}`;
+  }
+
   prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost {
     const config = this.config(overrideTracker);
     if (overrideRepository !== undefined && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
@@ -294,6 +308,7 @@ export class DefaultFlightRules implements FlightRules {
       getTracker: () => this.tracker(),
       getPrHost: () => this.prHost(),
       getConfig: () => this.config(),
+      getTrackerIdentity: () => this.trackerIdentity(),
       cwd: this.cwd,
     });
   }

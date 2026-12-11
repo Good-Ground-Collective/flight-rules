@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FlightRulesHome } from "../../../shared/flight-rules-home/flight-rules-home.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
 import type { LeaseKey } from "../../../git/repository-lease/repository-lease.schema.js";
@@ -32,7 +33,7 @@ const setup = () => {
   const repository = temporary();
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
-  const leases = new RepositoryLeaseStore();
+  const leases = new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
   const holders = new SessionLeaseHolders({ host: "host-a" });
   const heartbeat = new MissionLeaseHeartbeat({ markers, leases, holders });
   const armSession = (sessionId: string): void => {
@@ -40,7 +41,10 @@ const setup = () => {
   };
   const holder = holders.forSession("claude-code", "s1");
   const payload = (extra: Record<string, unknown> = {}) => ({ hook_event_name: "PostToolUse", session_id: "s1", cwd: repository, tool_name: "Read", ...extra });
-  return { heartbeat, leases, holder, repository, armSession, payload, markers, holders };
+  const armOutsideRepository = (sessionId: string, launchDir: string): void => {
+    markers.write({ v: 1, harness: "claude-code", sessionId, scope: "epic", id: "449", launchDir, trackerIdentity: "github:acme/widgets", startedAt: "2026-12-10T10:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+  };
+  return { heartbeat, leases, holder, repository, armSession, armOutsideRepository, payload, markers, holders };
 };
 
 describe("MissionLeaseHeartbeat", () => {
@@ -109,6 +113,38 @@ describe("MissionLeaseHeartbeat", () => {
     expect(leases.read(repository, key)?.renewedAt).toBe("2026-12-10T10:05:00.000Z");
     expect(list.mock.calls.every(([cwd]) => cwd === repository)).toBe(true);
     expect(existsSync(join(other, ".git", "flight-rules"))).toBe(false);
+  });
+
+  it("renews a scope lease kept in the flight-rules home, for a mission launched outside any repository", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    const { heartbeat, leases, holder, armOutsideRepository, payload } = setup();
+    const launchDir = temporary();
+    const homeKey: LeaseKey = { kind: "scope", trackerIdentity: "github:acme/widgets", scope: "epic", id: "449" };
+    armOutsideRepository("s1", launchDir);
+    leases.acquire(undefined, homeKey, holder, 10 * 60 * second);
+
+    vi.setSystemTime(new Date("2026-12-10T10:05:00Z"));
+    heartbeat.handle("claude-code", payload({ cwd: launchDir }));
+
+    expect(leases.read(undefined, homeKey)?.expiresAt).toBe("2026-12-10T10:15:00.000Z");
+  });
+
+  it("renews a scope lease that still lives in the git common directory alongside one in the home", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    const { heartbeat, leases, holder, repository, armSession, payload } = setup();
+    const homeKey: LeaseKey = { kind: "scope", trackerIdentity: "github:acme/widgets", scope: "epic", id: "450" };
+    armSession("s1");
+    leases.acquire(repository, key, holder, 10 * 60 * second);
+    leases.acquire(repository, homeKey, holder, 10 * 60 * second);
+
+    vi.setSystemTime(new Date("2026-12-10T10:05:00Z"));
+    heartbeat.handle("claude-code", payload());
+
+    expect(leases.read(repository, key)?.renewedAt).toBe("2026-12-10T10:05:00.000Z");
+    expect(leases.read(repository, homeKey)?.renewedAt).toBe("2026-12-10T10:05:00.000Z");
+    expect(leases.listScopes(repository).map((lease) => lease.trackerIdentity)).toEqual(["github:acme/widgets", undefined]);
   });
 
   it("leaves a lease another session holds alone", () => {

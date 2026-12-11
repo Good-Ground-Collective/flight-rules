@@ -131,6 +131,7 @@ const propsSchema = z.object({
       (value) => typeof value === "function",
     )
     .optional(),
+  getTrackerIdentity: z.custom<() => string>((value) => typeof value === "function").optional(),
   cwd: z.string().min(1),
   trustedRoots: z.array(z.string().min(1)).default([]),
 });
@@ -157,6 +158,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         getTracker: this.props.getTracker,
         ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
         ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
+        ...(this.props.getTrackerIdentity === undefined ? {} : { getTrackerIdentity: this.props.getTrackerIdentity }),
         cwd: this.props.cwd,
       }).operations(),
       ...new DefaultTicketLifecycleOperations({

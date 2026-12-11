@@ -4,6 +4,7 @@ import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.
 import type { Config } from "../shared/config.js";
 import { ConfigStore } from "../shared/config-store.js";
 import { type NativeHost, type NativeInstallation } from "../plugins/native-installation/native-installation.js";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import { EvidenceLocation } from "../tasks/evidence/evidence-location.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { type ToolProbe } from "../tasks/tool-probe/tool-probe.js";
@@ -25,10 +26,12 @@ export interface FlightRules {
     configStore(): ConfigStore;
     /** The main checkout when the working directory is a linked git worktree. */
     mainCheckout(): string | undefined;
+    /** Finds local clones from the configured repositoryRoots and repositories; one instance, so each root is scanned once. */
+    cloneLocator(): CloneLocator;
     evidence(): EvidenceLocation;
     config(overrideTracker?: string): Config;
     tracker(overrideTracker?: string): TaskTracker;
-    prHost(overrideTracker?: string): PullRequestHost;
+    prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
     git(): GitExecutor;
     probe(): ToolProbe;
     readiness(): RepositoryReadiness;
@@ -48,6 +51,7 @@ export declare class DefaultFlightRules implements FlightRules {
     private readonly hostSettings;
     private readonly explicitHost;
     private readonly configWritePolicy;
+    private locator;
     private untrackedRoot;
     constructor(props?: FlightRulesProps);
     configPath(): string;
@@ -56,10 +60,11 @@ export declare class DefaultFlightRules implements FlightRules {
     installation(): NativeInstallation;
     /** Looked up once per instance. */
     mainCheckout(): string | undefined;
+    cloneLocator(): CloneLocator;
     evidence(): EvidenceLocation;
     config(overrideTracker?: string): Config;
     tracker(overrideTracker?: string): TaskTracker;
-    prHost(overrideTracker?: string): PullRequestHost;
+    prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
     git(): GitExecutor;
     gitConfigOperations(policy?: ConfigOperationPolicy): GitConfigOperations;
     probe(): ToolProbe;

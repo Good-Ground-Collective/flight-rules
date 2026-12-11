@@ -215,6 +215,7 @@ describe("injected core", () => {
       configPath: vi.fn(),
       config: vi.fn(),
       tracker: vi.fn(),
+      trackerIdentity: vi.fn(),
       prHost: vi.fn(),
       git: vi.fn(),
       gitConfigOperations: vi.fn(),

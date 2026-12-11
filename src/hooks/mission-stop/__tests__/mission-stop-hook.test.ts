@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MissionMarkerStore } from "../../mission-marker/mission-marker-store.js";
 import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js";
+import { FlightRulesHome } from "../../../shared/flight-rules-home/flight-rules-home.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
 import type { MissionAction, MissionItem, MissionStatus } from "../../../tasks/mission-status/mission-status.schema.js";
@@ -47,7 +48,10 @@ const status = (buckets: Buckets, complete = false): MissionStatus => {
   };
 };
 
-const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", subset: null };
+const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };
+const tracker = "github:acme/widgets";
+const trackerIdentity = (): string => tracker;
+const leasesIn = (state: string): RepositoryLeaseStore => new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
 
 const stopPayload = { session_id: "s1", hook_event_name: "Stop", stop_hook_active: false };
 
@@ -70,7 +74,8 @@ const setup = (statusFn: MissionStatusFunction, armed = true) => {
     });
   }
   const startSweep = vi.fn<StartSweepFunction>();
-  return { markers, runs, startSweep, hook: new MissionStopHook({ markers, runs, status: statusFn, startSweep, deadlineMs: 50 }) };
+  const leases = leasesIn(state);
+  return { markers, runs, leases, startSweep, hook: new MissionStopHook({ markers, runs, leases, trackerIdentity, status: statusFn, startSweep, deadlineMs: 50 }) };
 };
 
 describe("MissionStopHook", () => {
@@ -86,6 +91,22 @@ describe("MissionStopHook", () => {
     const { hook } = setup(statusFn);
     await hook.handle("claude-code", stopPayload);
     expect(statusFn).toHaveBeenCalledWith("epic", "100", "/repo");
+  });
+
+  it("computes status from the marker's launch directory, and sweeps nothing for a launch outside a repository", async () => {
+    const statusFn = vi.fn<MissionStatusFunction>().mockResolvedValue(status({}, true));
+    const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
+    directories.push(state);
+    const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
+    markers.write({ v: 1, harness: "claude-code", sessionId: "s1", scope: "epic", id: "100", launchDir: "/elsewhere", trackerIdentity: tracker, startedAt: "2026-12-06T14:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
+    const startSweep = vi.fn<StartSweepFunction>();
+    const hook = new MissionStopHook({ markers, leases: leasesIn(state), trackerIdentity, status: statusFn, startSweep, deadlineMs: 50 });
+
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+
+    expect(statusFn).toHaveBeenCalledWith("epic", "100", "/elsewhere");
+    expect(startSweep).not.toHaveBeenCalled();
+    expect(markers.read("claude-code", "s1")).toBeUndefined();
   });
 
   const blockingCases: [string, Buckets][] = [
@@ -135,11 +156,11 @@ describe("MissionStopHook", () => {
     directories.push(state);
     const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
     markers.write({ v: 1, harness: "claude-code", sessionId: "s1", scope: "epic", id: "100", repositoryRoot: repository, startedAt: "2026-12-06T14:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
-    const leases = new RepositoryLeaseStore();
-    const key = { kind: "scope", scope: "epic", id: "100" } as const;
+    const leases = leasesIn(state);
+    const key = { kind: "scope", trackerIdentity: tracker, scope: "epic", id: "100" } as const;
     leases.acquire(repository, key, new SessionLeaseHolders().forSession("claude-code", "s1"), 60_000);
-    const pending = new MissionStopHook({ markers, status: () => Promise.resolve(status({ startable: [item("1", "start")] })), deadlineMs: 50 });
-    const finished = new MissionStopHook({ markers, status: () => Promise.resolve(status({}, true)), startSweep: vi.fn(), deadlineMs: 50 });
+    const pending = new MissionStopHook({ markers, leases, trackerIdentity, status: () => Promise.resolve(status({ startable: [item("1", "start")] })), deadlineMs: 50 });
+    const finished = new MissionStopHook({ markers, leases, trackerIdentity, status: () => Promise.resolve(status({}, true)), startSweep: vi.fn(), deadlineMs: 50 });
 
     await pending.handle("claude-code", stopPayload);
     expect(leases.read(repository, key)).toBeDefined();
@@ -150,10 +171,10 @@ describe("MissionStopHook", () => {
 
   it("removes the marker and the stored run when the mission is complete", async () => {
     const { hook, markers, runs } = setup(() => Promise.resolve(status({}, true)));
-    runs.write({ v: 1, repositoryRoot: "/repo", scope: "epic", id: "100", goAhead, settled: [] });
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "100", goAhead, settled: [] });
     expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
     expect(markers.read("claude-code", "s1")).toBeUndefined();
-    expect(runs.read({ repositoryRoot: "/repo", scope: "epic", id: "100" })).toBeUndefined();
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "100" })).toBeUndefined();
     expect(readdirSync(markers.folder())).toEqual([]);
   });
 
@@ -166,7 +187,7 @@ describe("MissionStopHook", () => {
     const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
     markers.write({ v: 1, harness: "claude-code", sessionId: "s1", scope: "epic", id: "100", repositoryRoot: repository, startedAt: "2026-12-06T14:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
     const startSweep = vi.fn<StartSweepFunction>();
-    const finished = new MissionStopHook({ markers, status: () => Promise.resolve(status({}, true)), startSweep, deadlineMs: 50 });
+    const finished = new MissionStopHook({ markers, leases: leasesIn(state), trackerIdentity, status: () => Promise.resolve(status({}, true)), startSweep, deadlineMs: 50 });
 
     await finished.handle("claude-code", stopPayload);
     expect(startSweep).toHaveBeenCalledTimes(1);
