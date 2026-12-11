@@ -91,9 +91,9 @@ export declare const MissionItemSchema: z.ZodObject<{
         title: z.ZodString;
         status: z.ZodEnum<{
             todo: "todo";
+            done: "done";
             "in-progress": "in-progress";
             "in-review": "in-review";
-            done: "done";
         }>;
         epicId: z.ZodString;
     }, z.core.$strip>;
@@ -219,9 +219,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
             title: z.ZodString;
             status: z.ZodEnum<{
                 todo: "todo";
+                done: "done";
                 "in-progress": "in-progress";
                 "in-review": "in-review";
-                done: "done";
             }>;
             epicId: z.ZodString;
         }, z.core.$strip>;
@@ -290,9 +290,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
             title: z.ZodString;
             status: z.ZodEnum<{
                 todo: "todo";
+                done: "done";
                 "in-progress": "in-progress";
                 "in-review": "in-review";
-                done: "done";
             }>;
             epicId: z.ZodString;
         }, z.core.$strip>;
@@ -361,9 +361,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
             title: z.ZodString;
             status: z.ZodEnum<{
                 todo: "todo";
+                done: "done";
                 "in-progress": "in-progress";
                 "in-review": "in-review";
-                done: "done";
             }>;
             epicId: z.ZodString;
         }, z.core.$strip>;
@@ -432,9 +432,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
             title: z.ZodString;
             status: z.ZodEnum<{
                 todo: "todo";
+                done: "done";
                 "in-progress": "in-progress";
                 "in-review": "in-review";
-                done: "done";
             }>;
             epicId: z.ZodString;
         }, z.core.$strip>;
@@ -503,9 +503,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
             title: z.ZodString;
             status: z.ZodEnum<{
                 todo: "todo";
+                done: "done";
                 "in-progress": "in-progress";
                 "in-review": "in-review";
-                done: "done";
             }>;
             epicId: z.ZodString;
         }, z.core.$strip>;
@@ -574,9 +574,9 @@ export declare const MissionStatusSchema: z.ZodObject<{
             title: z.ZodString;
             status: z.ZodEnum<{
                 todo: "todo";
+                done: "done";
                 "in-progress": "in-progress";
                 "in-review": "in-review";
-                done: "done";
             }>;
             epicId: z.ZodString;
         }, z.core.$strip>;
