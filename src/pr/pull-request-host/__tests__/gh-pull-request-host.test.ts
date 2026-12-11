@@ -1071,6 +1071,18 @@ describe('GhPullRequestHost.rerunReview', () => {
     expect(calls.every((args) => args[0] === 'api')).toBe(true)
   })
 
+  it('re-runs the highest run when one check name appears in several runs', async () => {
+    const { host, calls } = hostWith([checkRun('review', run(5)), checkRun('review', run(9)), checkRun('review', run(7))])
+    expect((await host.rerunReview(7, { reviewer: 'rev' })).runId).toBe(9)
+    expect(calls.at(-1)).toEqual(['run', 'rerun', '9', '--repo', 'o/r'])
+  })
+
+  it('does not take a preview check for the reviewer', async () => {
+    const { host, calls } = hostWith([checkRun('review', run(5)), checkRun('preview', run(6))])
+    expect((await host.rerunReview(7, { reviewer: 'gatekeeper' })).runId).toBe(5)
+    expect(calls.at(-1)).toEqual(['run', 'rerun', '5', '--repo', 'o/r'])
+  })
+
   it('says when the checks were truncated', async () => {
     const { host } = hostWith([], true)
     await expect(host.rerunReview(7, { reviewer: 'rev' })).rejects.toThrow(/more checks than were read/)

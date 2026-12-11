@@ -72,7 +72,14 @@ describe("orchestrate review re-run routes", () => {
     expect(rerun).toContain("the first such time after the review check completed");
     expect(rerun).toContain("these waits do not count toward its fifteen");
     expect(rerun).toContain("at most six per PR head");
-    expect(rerun).toContain("After the third re-run on one PR head, settle the item and queue a question");
+    expect(rerun).toContain("only when the third re-run on one PR head also hit the limit");
+  });
+
+  it("waits one interval after every re-run and treats every ISO reset as known", () => {
+    expect(rerun).toContain("After every re-run, wait one interval before reading the result");
+    expect(rerun).toContain("Never re-run while `checks-pending` shows");
+    expect(rerun).toContain("no `reviewer-usage-limit` reason");
+    expect(rerun).not.toContain("a day away");
   });
 
   it("does not re-run while a re-run is under way", () => {

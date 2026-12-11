@@ -25,7 +25,7 @@ export class ReviewerRunNotFoundError extends Error {
   }
 }
 
-/** The reviewer checks on the head commit belong to several workflow runs, so none can be picked safely. */
+/** Differently named reviewer checks on the head commit belong to different workflow runs, so none can be picked safely. */
 export class ReviewerRunAmbiguousError extends Error {
   override name = 'ReviewerRunAmbiguousError'
 

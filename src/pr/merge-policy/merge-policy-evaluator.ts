@@ -1,5 +1,5 @@
 import type { PullRequestStatus } from '../pull-request-host/pull-request-signals.schema.js'
-import { ReviewerCheckMatcher } from './reviewer-check-matcher.js'
+import { ReviewerCheckMatcher } from '../pull-request-host/reviewer-check-matcher.js'
 import type { MergeBlocker, MergeBlockerCode, MergeDecision, MergePolicy } from './merge-policy.schema.js'
 
 const humanCodes: ReadonlySet<MergeBlockerCode> = new Set(['policy-never', 'hold-label', 'outdated-threads', 'merge-state-blocked'])
@@ -46,7 +46,7 @@ export class MergePolicyEvaluator {
           !passingConclusions.has(check.conclusion) ||
           (check.conclusion === 'skipped' && this.reviewerChecks.matches(check.name, policy.reviewer))),
     )
-    const limitFailures = usageLimit === null ? [] : unsuccessful.filter((check) => this.reviewerChecks.matches(check.name, policy.reviewer))
+    const limitFailures = usageLimit === null ? [] : unsuccessful.filter((check) => this.reviewerChecks.matchesReviewerRun(check.name, policy.reviewer))
     const failed = unsuccessful.filter((check) => !limitFailures.includes(check))
     if (failed.length > 0) {
       block('checks-failed', `checks did not succeed: ${failed.map((check) => `${check.name} (${check.conclusion})`).join(', ')}`)

@@ -129,6 +129,16 @@ describe('MergePolicyEvaluator', () => {
       expect(codes(policy, { ...clean, ...limited(), checks: [failedReview, build] })).toEqual(['reviewer-usage-limit', 'checks-failed'])
     })
 
+    it('excuses a failing review check but not a failing preview check', () => {
+      const preview = { name: 'preview', status: 'completed', conclusion: 'failure' }
+      expect(codes(policy, { ...clean, ...limited(), checks: [preview] })).toEqual(['reviewer-usage-limit', 'checks-failed'])
+      expect(codes(policy, { ...clean, ...limited(), checks: [failedReview] })).toEqual(['reviewer-usage-limit'])
+    })
+
+    it('still does not pass a skipped Preview check', () => {
+      expect(codes(policy, { ...clean, checks: [{ name: 'Preview', status: 'completed', conclusion: 'skipped' }] })).toEqual(['checks-failed'])
+    })
+
     it('does not apply when the verdict is for an older head', () => {
       const stale = { reviewerVerdict: { sha: 'b'.repeat(40), outcome: 'INCOMPLETE' as const }, reviewerUsageLimit: limited().reviewerUsageLimit ?? null }
       expect(codes(policy, { ...clean, ...stale, checks: [failedReview] })).toEqual(['verdict-stale', 'verdict-not-approved', 'checks-failed'])
