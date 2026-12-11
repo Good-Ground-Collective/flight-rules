@@ -34,6 +34,8 @@ const mockTicket: Ticket = {
 const makeTracker = (): TaskTracker => ({
   createEpic: vi.fn(),
   getEpic: vi.fn(),
+  getEpicProgress: vi.fn(),
+  getTicketStatus: vi.fn(),
   createTicket: vi.fn().mockResolvedValue(mockTicket),
   getTicket: vi.fn().mockResolvedValue(mockTicket),
   linkTicketToEpic: vi.fn(),

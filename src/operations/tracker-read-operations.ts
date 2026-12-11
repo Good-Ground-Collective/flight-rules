@@ -14,6 +14,7 @@ import {
   TicketSchema,
   TrackerUserSchema,
   type Epic,
+  type EpicProgress,
   type TaskTracker,
   type Ticket,
 } from "../tasks/task-tracker/task-tracker.js";
@@ -353,17 +354,17 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
   }
 
   private async loadEpicScope(tracker: TaskTracker, id: string) {
-    const epic = await tracker.getEpic(id);
+    const epic = await tracker.getEpicProgress(id);
     return { title: epic.title, epics: [epic], tickets: this.missionTickets([epic]) };
   }
 
   private async loadInitiativeScope(tracker: TaskTracker, id: string) {
     const initiative = await tracker.getInitiative(id);
-    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpic(epic.id)));
+    const epics = await Promise.all(initiative.epics.map((epic) => tracker.getEpicProgress(epic.id)));
     return { title: initiative.title, epics, tickets: this.missionTickets(epics) };
   }
 
-  private missionTickets(epics: readonly Epic[]) {
+  private missionTickets(epics: readonly EpicProgress[]) {
     return epics.flatMap((epic) =>
       epic.childIssues.map((ticket) => ({
         id: ticket.id,

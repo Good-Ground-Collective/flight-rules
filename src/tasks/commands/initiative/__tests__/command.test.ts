@@ -46,16 +46,20 @@ const child = (id: string, blockedBy: string[] = [], status = "open"): Ticket =>
 
 type InitiativeTracker = Pick<
   TaskTracker,
-  "createInitiative" | "getInitiative" | "getEpic" | "updateInitiativeDescription" | "getTicketEpicId"
+  "createInitiative" | "getInitiative" | "getEpic" | "getEpicProgress" | "updateInitiativeDescription" | "getTicketEpicId"
 >;
 
-const makeTracker = (): InitiativeTracker => ({
-  createInitiative: vi.fn().mockResolvedValue(mockInitiative),
-  getInitiative: vi.fn().mockResolvedValue(mockInitiative),
-  getEpic: vi.fn().mockResolvedValue(epicWith("19", [])),
-  updateInitiativeDescription: vi.fn().mockResolvedValue(mockInitiative),
-  getTicketEpicId: vi.fn().mockResolvedValue(null),
-});
+const makeTracker = (): InitiativeTracker => {
+  const tracker: InitiativeTracker = {
+    createInitiative: vi.fn().mockResolvedValue(mockInitiative),
+    getInitiative: vi.fn().mockResolvedValue(mockInitiative),
+    getEpic: vi.fn().mockResolvedValue(epicWith("19", [])),
+    getEpicProgress: vi.fn((id: string) => tracker.getEpic(id)),
+    updateInitiativeDescription: vi.fn().mockResolvedValue(mockInitiative),
+    getTicketEpicId: vi.fn().mockResolvedValue(null),
+  };
+  return tracker;
+};
 
 const makeHost = (open: OpenPullRequest[] = []): PullRequestHost => ({
   createPullRequest: vi.fn(),

@@ -48,6 +48,7 @@ import type {
   CreateTicketInput,
   EntityMetadata,
   Epic,
+  EpicProgress,
   Initiative,
   TaskTracker,
   TechnicalDesign,
@@ -198,6 +199,11 @@ export class JiraTaskTracker implements TaskTracker {
     };
   }
 
+  async getEpicProgress(id: string): Promise<EpicProgress> {
+    const { title, childIssues } = await this.getEpic(id);
+    return { id, title, childIssues };
+  }
+
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
     const issuetype = await this.resolveIssueType("Story");
     const description = this.metadata.splice(
@@ -230,6 +236,10 @@ export class JiraTaskTracker implements TaskTracker {
       this.resolveBlocksLinkType(),
     ]);
     return this.mapTicket(issue, blocksLinkType);
+  }
+
+  async getTicketStatus(id: string): Promise<string> {
+    return (await this.getTicket(id)).status;
   }
 
   async linkTicketToEpic(ticketId: string, epicId: string): Promise<void> {

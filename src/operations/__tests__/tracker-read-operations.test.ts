@@ -59,6 +59,8 @@ const initiative: Initiative = {
 const makeTracker = (epics: Epic[] = [epic("E-1")]): TaskTracker => ({
   createEpic: vi.fn(),
   getEpic: vi.fn(async (id: string) => epics.find((item) => item.id === id) ?? epic(id)),
+  getEpicProgress: vi.fn(async (id: string) => epics.find((item) => item.id === id) ?? epic(id)),
+  getTicketStatus: vi.fn(),
   createTicket: vi.fn(),
   getTicket: vi.fn(async (id: string) => ticket(id)),
   linkTicketToEpic: vi.fn(),
@@ -206,6 +208,13 @@ describe("tracker read operations", () => {
       status: "error",
       error: { name: "Error", message: "Unsupported tracker operation: users" },
     });
+  });
+
+  it("reads mission status through the progress read, never the full epic read", async () => {
+    const tracker = makeTracker([epic("E-1", [ticket("A", { status: "open" })])]);
+    await makeRegistry(tracker).invoke("mission-status", { scope: "epic", id: "E-1" });
+    expect(tracker.getEpicProgress).toHaveBeenCalledWith("E-1");
+    expect(tracker.getEpic).not.toHaveBeenCalled();
   });
 
   it("aggregates initiative cycles, cross-epic warnings, and missing pull requests", async () => {

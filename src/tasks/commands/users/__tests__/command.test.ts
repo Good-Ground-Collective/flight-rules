@@ -5,6 +5,8 @@ import type { TaskTracker } from '../../../task-tracker/task-tracker.js'
 const makeTracker = (): TaskTracker => ({
   createEpic: vi.fn(),
   getEpic: vi.fn(),
+  getEpicProgress: vi.fn(),
+  getTicketStatus: vi.fn(),
   createTicket: vi.fn(),
   getTicket: vi.fn(),
   linkTicketToEpic: vi.fn(),

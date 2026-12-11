@@ -30,6 +30,8 @@ const root = (): string => {
 const trackerFixture = (): TaskTracker => ({
   createEpic: vi.fn(),
   getEpic: vi.fn(),
+  getEpicProgress: vi.fn(),
+  getTicketStatus: vi.fn(),
   createTicket: vi.fn(),
   getTicket: vi.fn().mockResolvedValue({ metadata: {} }),
   linkTicketToEpic: vi.fn(),
