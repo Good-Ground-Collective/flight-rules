@@ -1015,10 +1015,10 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   /** A numeric epicId lives in the design's own repository; a stored qualified id is normalised. */
-  private designEpicId(designRef: GitHubIssueRef, stored: unknown): string {
+  private designEpicId(designRef: GitHubIssueRef, stored: EntityMetadata["epicId"]): string {
     if (stored === undefined) return "";
     if (typeof stored === "number") return this.refs.format({ ...designRef, number: stored });
-    return this.refs.format(this.refs.parse(String(stored)));
+    return this.refs.format(this.refs.parse(stored));
   }
 
   private discussionVariables(id: string): { owner: string; repo: string; number: number } {
