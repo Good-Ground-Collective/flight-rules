@@ -16,7 +16,7 @@ const PropsSchema = z.object({
 export type MissionRepositoryResolverProps = z.input<typeof PropsSchema>
 
 /** A ticket as the tracker reports it, before its repository is resolved. */
-export type MissionScopeTicket = Pick<MissionTicket, 'id' | 'title' | 'status' | 'epicId' | 'repository' | 'blockedBy'>
+export type MissionScopeTicket = Pick<MissionTicket, 'id' | 'title' | 'status' | 'epicId' | 'repository' | 'blockedBy' | 'statusLabels'>
 
 export interface ResolvedRepository {
   repository: string

@@ -36,6 +36,7 @@ export const EpicPageSchema = z.object({
   repository: z.object({
     issue: z.object({
       title: z.string(),
+      state: z.string().transform((state) => state.toLowerCase()),
       subIssues: z.object({
         pageInfo: PageInfoSchema,
         nodes: z.array(SubIssueNodeSchema.nullable()),

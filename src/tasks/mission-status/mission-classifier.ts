@@ -49,6 +49,15 @@ export interface MissionTicket {
   clonePaths: string[]
   /** Why the clone locator would not trust its only candidate; null when it gave no reason. */
   cloneReason: string | null
+  /** Status names of any `status:` labels the ticket still carries; a closed ticket with a non-done one needs its label fixed. */
+  statusLabels?: string[]
+}
+
+export interface MissionEpic {
+  id: string
+  title: string
+  /** The tracker's own status string; the classifier normalizes it. */
+  status: string
 }
 
 export type MissionRepositoryProblem = 'unset' | 'no-clone' | 'ambiguous-clone'
@@ -65,6 +74,8 @@ export interface MissionClassifierInput {
   epicOrder: string[]
   plan: Pick<DependencyPlan, 'waves'> & { crossEpicEdges: CrossEpicEdge[]; warnings: string[] }
   tickets: MissionTicket[]
+  /** The epics of the scope; an open one whose tickets are all done is reported for closing. */
+  epics?: MissionEpic[]
   /** Status of every blocker outside the scope; a blocker missing here counts as open. */
   externalBlockerStatus: Record<string, 'done' | 'open'>
   prs: MissionPullRequest[]
@@ -151,13 +162,15 @@ export class MissionClassifier {
       }
     })
 
+    items.push(...this.completedEpicItems(input))
+
     this.applyWorkInProgressCap(items, input.maxTicketsInFlight ?? missionMaxTicketsInFlightDefault, subset === null ? null : new Set(subset), input.run ?? null)
 
     const run = this.runView(input.run ?? null, items)
     const held = new Set((run?.settled ?? []).filter((entry) => entry.holds).map((entry) => entry.ticket))
     for (const item of items) {
       if (held.has(item.ticket.id)) item.excludedBy = 'settled'
-      else if (subset !== null && !subset.includes(item.ticket.id)) item.excludedBy = 'subset'
+      else if (subset !== null && !this.subsetCovers(subset, item, input.tickets)) item.excludedBy = 'subset'
     }
 
     items.sort((a, b) => a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id))
@@ -190,7 +203,7 @@ export class MissionClassifier {
       v: 1,
       scope: { kind: input.scope.kind, id: input.scope.id, title: this.fit(input.scope.title, missionTitleLimit, input.scope.id) },
       epicInFlight,
-      complete: items.every((item) => item.ticket.status === 'done'),
+      complete: items.every((item) => (item.action === 'close' ? item.excludedBy !== null : item.ticket.status === 'done')),
       next,
       counts: {
         startable: grouped.startable.length,
@@ -207,6 +220,32 @@ export class MissionClassifier {
       warnings: this.limitWarnings([...warnings, ...input.plan.warnings]),
       run,
     })
+  }
+
+  /** An open epic whose tickets are all done is ready to close; each gets a `close` item with the epic as its subject. */
+  private completedEpicItems(input: MissionClassifierInput): MissionItem[] {
+    return (input.epics ?? [])
+      .filter((epic) => {
+        const tickets = input.tickets.filter((ticket) => ticket.epicId === epic.id)
+        return this.statuses.classify(epic.status) !== 'done' && tickets.length > 0 && tickets.every((ticket) => this.statuses.classify(ticket.status) === 'done')
+      })
+      .map((epic) => ({
+        ticket: { id: epic.id, title: this.fit(epic.title, missionTitleLimit, epic.id), status: this.statuses.classify(epic.status), epicId: epic.id, repository: null },
+        wave: 0,
+        repository: null,
+        clonePath: null,
+        action: 'close',
+        pr: null,
+        reasons: [{ code: 'epic-complete', detail: `every ticket of epic ${epic.id} is done; the epic is still open` }],
+        excludedBy: null,
+      }))
+  }
+
+  /** An epic item is covered by a subset when any of its tickets is, so a subset mission can still close its epic. */
+  private subsetCovers(subset: string[], item: MissionItem, tickets: MissionTicket[]): boolean {
+    if (subset.includes(item.ticket.id)) return true
+    const isEpicItem = item.reasons.some((reason) => reason.code === 'epic-complete')
+    return isEpicItem && tickets.some((ticket) => ticket.epicId === item.ticket.id && subset.includes(ticket.id))
   }
 
   /**
@@ -228,7 +267,7 @@ export class MissionClassifier {
    */
   private applyWorkInProgressCap(items: MissionItem[], cap: number, subset: Set<string> | null, storedRun: MissionRun | null): void {
     const inFlight = items.filter((item) => {
-      if (item.ticket.status === 'done') return false
+      if (item.ticket.status === 'done' || item.action === 'close') return false
       if (item.pr !== null) return item.pr.state === 'open'
       return item.ticket.status === 'in-progress' || item.ticket.status === 'in-review'
     }).length
@@ -274,7 +313,11 @@ export class MissionClassifier {
     epicInFlight: string | null
   }): { action: MissionAction; reasons: MissionReason[] } {
     const { ticket, status, wave, pr, input } = context
-    if (status === 'done') return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
+    if (status === 'done') {
+      const leftover = (ticket.statusLabels ?? []).find((label) => this.statuses.classify(label) !== 'done')
+      if (leftover === undefined) return { action: 'none', reasons: [{ code: 'ticket-done', detail: 'ticket is done' }] }
+      return { action: 'close', reasons: [{ code: 'closed-with-stale-status', detail: `ticket is closed but still carries status "${leftover}"` }] }
+    }
 
     if (ticket.repositoryProblem !== null) return { action: 'human', reasons: [this.repositoryReason(ticket)] }
 

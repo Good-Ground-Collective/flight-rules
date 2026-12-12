@@ -5,7 +5,7 @@ import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-ho
 import type { TaskTracker } from '../task-tracker/task-tracker.js'
 import type { MissionRun } from '../mission-run/mission-run.schema.js'
 import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
-import { MissionClassifier, type MissionClassifierInput, type MissionTicket, type PullRequestSignalsState } from './mission-classifier.js'
+import { MissionClassifier, type MissionClassifierInput, type MissionEpic, type MissionTicket, type PullRequestSignalsState } from './mission-classifier.js'
 import { MissionRepositoryResolver, type MissionScopeTicket, type ResolvedMission, type ResolvedRepository } from './mission-repository-resolver.js'
 import type { MissionRepository, MissionSnapshot } from '@good-ground-collective/agentic-communication-standards'
 import { RepositoryPullRequestReader, type RepositoryReadRequest, type RepositoryReadout } from './repository-pull-request-reader.js'
@@ -45,6 +45,7 @@ export interface MissionScope {
   title: string
   epicOrder: string[]
   tickets: MissionScopeTicket[]
+  epics?: MissionEpic[]
   plan: MissionClassifierInput['plan']
   /** The stored run for this scope in this checkout, if one was started. */
   run?: MissionRun | null
@@ -90,6 +91,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
         warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...resolved.warnings, ...readouts.flatMap((readout) => readout.warnings)],
       },
       tickets: resolved.tickets,
+      epics: scope.epics ?? [],
       externalBlockerStatus: externalBlockerStatus.statuses,
       prs: readouts.flatMap((readout) => readout.prs),
       decisions: Object.assign({}, ...readouts.map((readout) => readout.decisions)),

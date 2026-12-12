@@ -369,6 +369,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       id: input.id,
       title: scoped.title,
       epicOrder: scoped.epics.map((epic) => epic.id),
+      epics: scoped.epics.map((epic) => ({ id: epic.id, title: epic.title, status: epic.status })),
       tickets: scoped.tickets,
       plan,
       crossEpicEdges,
@@ -396,6 +397,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         epicId: epic.id,
         repository: ticket.repository,
         blockedBy: ticket.blockedBy,
+        statusLabels: ticket.statusLabels ?? [],
       })),
     );
   }

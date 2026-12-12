@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { JiraClient } from "./jira-client.js";
+import { EpicCloseTransitionError } from "./epic-close-transition-error.js";
 import { ConfluenceClient } from "./confluence-client.js";
 import { ExtensionMimeTypeResolver, type MimeTypeResolver } from "../mime-types/mime-types.js";
 import type { AdfDocNode, AdfNode } from "./adf.js";
@@ -181,28 +182,12 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async getEpic(id: string): Promise<Epic> {
-    const issue = await this.client.request<JiraIssue>("GET", `/issue/${id}`, undefined, {
-      fields: issueFields,
-    });
-    const childIssues = await this.searchChildren(issue.key);
-
-    return {
-      id: issue.key,
-      size: "epic",
-      status: issue.fields.status?.name ?? "unknown",
-      labels: issue.fields.labels ?? [],
-      title: issue.fields.summary,
-      body: this.extractBody(issue.fields.description),
-      childIssues,
-      comments: [],
-      metadata: this.parseMetadata(issue),
-      updatedAt: issue.fields.updated ?? "",
-    };
+    return (await this.loadEpic(id)).epic;
   }
 
   async getEpicProgress(id: string): Promise<EpicProgress> {
-    const { title, childIssues } = await this.getEpic(id);
-    return { id, title, childIssues };
+    const { issue, epic } = await this.loadEpic(id);
+    return { id, title: epic.title, status: this.ticketStatus(issue), childIssues: epic.childIssues };
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
@@ -316,6 +301,20 @@ export class JiraTaskTracker implements TaskTracker {
     await this.client.request("POST", `/issue/${ticketId}/transitions`, {
       transition: { id: match.id },
     });
+  }
+
+  async closeEpic(id: string): Promise<void> {
+    const response = await this.fetchTransitions(id);
+    const done = response.transitions.filter((transition) => transition.to.statusCategory?.key === "done");
+    const [only, ...others] = done;
+    if (only === undefined || others.length > 0) {
+      throw new EpicCloseTransitionError({
+        epicId: id,
+        doneTransitions: done.length,
+        available: response.transitions.map((transition) => transition.to.name),
+      });
+    }
+    await this.client.request("POST", `/issue/${id}/transitions`, { transition: { id: only.id } });
   }
 
   async listTransitions(ticketId: string): Promise<string[]> {
@@ -659,6 +658,27 @@ export class JiraTaskTracker implements TaskTracker {
       this.resolveBlocksLinkType(),
     ]);
     return page.issues.map((issue) => this.mapTicket(issue, blocksLinkType));
+  }
+
+  private async loadEpic(id: string): Promise<{ issue: JiraIssue; epic: Epic }> {
+    const issue = await this.client.request<JiraIssue>("GET", `/issue/${id}`, undefined, {
+      fields: issueFields,
+    });
+    const childIssues = await this.searchChildren(issue.key);
+
+    const epic: Epic = {
+      id: issue.key,
+      size: "epic",
+      status: issue.fields.status?.name ?? "unknown",
+      labels: issue.fields.labels ?? [],
+      title: issue.fields.summary,
+      body: this.extractBody(issue.fields.description),
+      childIssues,
+      comments: [],
+      metadata: this.parseMetadata(issue),
+      updatedAt: issue.fields.updated ?? "",
+    };
+    return { issue, epic };
   }
 
   /** A done-category status reads as `closed` whatever the workflow calls it; the classifier is the only interpreter. */
