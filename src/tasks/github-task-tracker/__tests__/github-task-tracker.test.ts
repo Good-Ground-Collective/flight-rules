@@ -199,7 +199,7 @@ describe("GitHubTracker.getEpicProgress", () => {
     expect(epic.id).toBe(expected);
   });
 
-  it("places a foreign sub-issue in its own repository and leaves a local one unplaced", async () => {
+  it("reports a foreign sub-issue's tracker repository apart from its stored one", async () => {
     const tracker = makeTracker();
     const { gql } = clients(tracker);
     gql.mockResolvedValue(
@@ -208,9 +208,9 @@ describe("GitHubTracker.getEpicProgress", () => {
 
     const epic = await tracker.getEpicProgress("887");
 
-    expect(epic.childIssues.map((child) => [child.id, child.repository])).toEqual([
-      ["10", null],
-      ["Good-Ground-Collective/dash#11", "Good-Ground-Collective/dash"],
+    expect(epic.childIssues.map((child) => [child.id, child.repository, child.trackerRepository])).toEqual([
+      ["10", null, undefined],
+      ["Good-Ground-Collective/dash#11", null, "Good-Ground-Collective/dash"],
     ]);
   });
 
@@ -1031,16 +1031,20 @@ describe("GitHubTracker cross-repository issues", () => {
     });
   });
 
-  it("getTicket places a foreign issue in the repository of its qualified id and a local one nowhere", async () => {
+  it("getTicket reports a foreign issue's tracker repository and leaves a local ticket without the field", async () => {
     const tracker = makeTracker();
     const { get, listComments, request } = clients(tracker);
     listComments.mockResolvedValue({ data: [] } as never);
     request.mockResolvedValue({ data: [] } as never);
     get.mockImplementation((async (params: { issue_number: number }) => ({ data: issue(params.issue_number) })) as never);
 
-    expect((await tracker.getTicket("Other-Org/Dash#7")).repository).toBe("Other-Org/Dash");
-    expect((await tracker.getTicket("acme/proj#7")).repository).toBeNull();
-    expect((await tracker.getTicket("7")).repository).toBeNull();
+    const foreign = await tracker.getTicket("Other-Org/Dash#7");
+    expect(foreign.trackerRepository).toBe("Other-Org/Dash");
+    expect(foreign.repository).toBeNull();
+    const local = await tracker.getTicket("acme/proj#7");
+    expect(local.repository).toBeNull();
+    expect("trackerRepository" in local).toBe(false);
+    expect("trackerRepository" in (await tracker.getTicket("7"))).toBe(false);
   });
 
   describe("technical designs", () => {

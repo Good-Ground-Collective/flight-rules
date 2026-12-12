@@ -34,17 +34,13 @@ describe('RepositoryPullRequestReader with qualified ticket ids', () => {
     return { asked, readout }
   }
 
-  it('asks the repository host for the bare number and hands the pull request back under the qualified id', async () => {
-    const { asked, readout } = await read(['Acme/Web#7', '3'])
-    expect(asked).toEqual([['7', '3']])
+  it('hands the ids to the host unchanged and keeps each pull request under the id it was matched for', async () => {
+    const { asked, readout } = await read(['Acme/Web#7', '7', '3'])
+    expect(asked).toEqual([['Acme/Web#7', '7', '3']])
     expect(readout.prs.map((pr) => [pr.ticket, pr.repository])).toEqual([
       ['Acme/Web#7', 'acme/web'],
+      ['7', 'acme/web'],
       ['3', 'acme/web'],
     ])
-  })
-
-  it('leaves an id qualified with another repository as it is', async () => {
-    const { asked } = await read(['other/repo#7'])
-    expect(asked).toEqual([['other/repo#7']])
   })
 })

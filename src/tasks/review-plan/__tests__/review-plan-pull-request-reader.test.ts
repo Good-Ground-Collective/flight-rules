@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { OpenPullRequest, PullRequestHost } from '../../../pr/pull-request-host/pull-request-host.js'
+import { GhPullRequestHost } from '../../../pr/pull-request-host/gh-pull-request-host.js'
 import { PullRequestHostUnavailableError } from '../review-plan-errors.js'
 import { ReviewPlanPullRequestReader } from '../review-plan-pull-request-reader.js'
 
@@ -139,5 +140,41 @@ describe('ReviewPlanPullRequestReader', () => {
     const reader = new ReviewPlanPullRequestReader({})
 
     await expect(reader.read([ticket('A-1')], ['A-1'])).rejects.toBeInstanceOf(PullRequestHostUnavailableError)
+  })
+
+  it('places local tickets in the configured repository when only foreign tracker issues name another', async () => {
+    const a = hostWith('main', ['1'])
+    const d = hostWith('trunk', ['other/dash#7'])
+    const hosts: Record<string, PullRequestHost> = { 'acme/proj': a, 'other/dash': d }
+    const reader = new ReviewPlanPullRequestReader({ getPrHostFor: (repository) => hosts[repository] as PullRequestHost, repository: 'acme/proj' })
+
+    const reads = await reader.read([ticket('1'), { id: 'other/dash#7', repository: null, trackerRepository: 'other/dash' }], ['1', 'other/dash#7'])
+
+    expect(reads.warnings).toEqual([])
+    expect(a.listOpenPullRequestsForTickets).toHaveBeenCalledWith(['1'])
+    expect(d.listOpenPullRequestsForTickets).toHaveBeenCalledWith(['other/dash#7'])
+  })
+
+  it('still leaves a local ticket unset when a stored repository names another repository', async () => {
+    const reader = new ReviewPlanPullRequestReader({ getPrHostFor: () => hostWith('main', []), repository: 'acme/proj' })
+
+    const reads = await reader.read([ticket('1'), ticket('2', 'other/dash')], ['1'])
+
+    expect(reads.warnings[0]).toContain('1: in review with no repository')
+  })
+
+  it('returns the pull request on branch fix/7-x under the in-review ticket acme/web#7 placed in acme/web', async () => {
+    const gh = new GhPullRequestHost({
+      repo: 'acme/web',
+      execFileFn: async (_file: string, args: readonly string[]) => ({
+        stdout: args[0] === 'repo' ? 'main\n' : JSON.stringify([{ number: 5, url: 'u', headRefName: 'fix/7-x', baseRefName: 'main', title: 't' }]),
+        stderr: '',
+      }),
+    })
+    const reader = new ReviewPlanPullRequestReader({ getPrHostFor: () => gh, repository: 'acme/proj' })
+
+    const reads = await reader.read([ticket('acme/web#7', 'acme/web')], ['acme/web#7'])
+
+    expect(reads.pullRequests.map((read) => [read.ticket, read.number])).toEqual([['acme/web#7', 5]])
   })
 })

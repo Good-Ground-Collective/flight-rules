@@ -16,7 +16,10 @@ const PropsSchema = z.object({
 export type MissionRepositoryResolverProps = z.input<typeof PropsSchema>
 
 /** A ticket as the tracker reports it, before its repository is resolved. */
-export type MissionScopeTicket = Pick<MissionTicket, 'id' | 'title' | 'status' | 'epicId' | 'repository' | 'blockedBy' | 'statusLabels'>
+export type MissionScopeTicket = Pick<MissionTicket, 'id' | 'title' | 'status' | 'epicId' | 'repository' | 'blockedBy' | 'statusLabels'> & {
+  /** The `owner/repo` the tracker issue lives in when that is not the configured repository; not a stored placement. */
+  trackerRepository?: string | undefined
+}
 
 export interface ResolvedRepository {
   repository: string
@@ -45,9 +48,8 @@ export class MissionRepositoryResolver {
   async resolve(tickets: MissionScopeTicket[], isOpen: (ticket: MissionScopeTicket) => boolean): Promise<ResolvedMission> {
     const placement = new MissionRepositoryPlacement({ ...(this.props.repository === undefined ? {} : { repository: this.props.repository }), tickets })
     const configured = this.props.repository === undefined ? null : this.props.repository.toLowerCase()
-    const mixed = placement.mixed
     const warnings: string[] = []
-    const placed = tickets.map((ticket) => ({ ticket, resolved: placement.place(ticket.repository) }))
+    const placed = tickets.map((ticket) => ({ ticket, resolved: placement.place(ticket.repository, ticket.trackerRepository) }))
 
     const readable = new Set(placed.flatMap(({ ticket, resolved }) => (resolved !== null && isOpen(ticket) ? [resolved] : [])))
     const locations = new Map<string, CloneLocation>()
@@ -58,7 +60,7 @@ export class MissionRepositoryResolver {
     )
 
     return {
-      tickets: placed.map(({ ticket, resolved }) => this.resolveTicket(ticket, resolved, isOpen(ticket), mixed, locations)),
+      tickets: placed.map(({ ticket, resolved }) => this.resolveTicket(ticket, resolved, isOpen(ticket), placement, locations)),
       repositories: [...locations.entries()].map(([repository, location]) => ({ repository, location })).sort((a, b) => (a.repository < b.repository ? -1 : 1)),
       warnings,
     }
@@ -85,13 +87,13 @@ export class MissionRepositoryResolver {
     ticket: MissionScopeTicket,
     resolved: string | null,
     open: boolean,
-    mixed: boolean,
+    placement: MissionRepositoryPlacement,
     locations: Map<string, CloneLocation>,
   ): MissionTicket {
     const location = resolved === null || !open ? undefined : locations.get(resolved)
     const clonePaths = location?.status === 'found' || location?.status === 'ambiguous' ? location.paths : []
     let repositoryProblem: MissionTicket['repositoryProblem'] = null
-    if (open && ticket.repository === null && mixed) repositoryProblem = 'unset'
+    if (open && placement.isUnset(ticket.repository, ticket.trackerRepository)) repositoryProblem = 'unset'
     else if (location?.status === 'missing') repositoryProblem = 'no-clone'
     else if (location?.status === 'ambiguous') repositoryProblem = 'ambiguous-clone'
     const cloneReason = location?.status === 'ambiguous' ? (location.reason ?? null) : null

@@ -359,7 +359,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         id: ticket.id,
         status: ticket.status,
         blockedBy: ticket.blockedBy,
-        repository: ticket.repository,
+        repository: ticket.repository ?? ticket.trackerRepository ?? null,
         ...(input.scope === "initiative" ? { epicId: ticket.epicId } : {}),
       })),
     );
@@ -396,6 +396,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         status: ticket.status,
         epicId: epic.id,
         repository: ticket.repository,
+        trackerRepository: ticket.trackerRepository,
         blockedBy: ticket.blockedBy,
         statusLabels: ticket.statusLabels ?? [],
       })),
@@ -462,7 +463,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       id: ticket.id,
       status: ticket.status,
       blockedBy: ticket.blockedBy,
-      repository: ticket.repository,
+      repository: ticket.repository ?? ticket.trackerRepository ?? null,
     }));
   }
 

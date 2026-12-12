@@ -18,6 +18,8 @@ export interface IssueRefCodec {
   parse(id: string): GitHubIssueRef;
   format(ref: GitHubIssueRef): string;
   formatFromRepositoryUrl(repositoryUrl: string, number: number): string;
+  /** The `owner/repo` of an issue living outside the configured repository, else null. */
+  foreignRepository(ref: { owner: string; repo: string }): string | null;
 }
 
 export class GitHubIssueRefCodec implements IssueRefCodec {
@@ -53,7 +55,11 @@ export class GitHubIssueRefCodec implements IssueRefCodec {
     return this.format({ ...parsed.data, number });
   }
 
-  private isConfiguredRepository(ref: GitHubIssueRef): boolean {
+  foreignRepository(ref: { owner: string; repo: string }): string | null {
+    return this.isConfiguredRepository(ref) ? null : `${ref.owner}/${ref.repo}`;
+  }
+
+  private isConfiguredRepository(ref: { owner: string; repo: string }): boolean {
     return (
       ref.owner.toLowerCase() === this.owner.toLowerCase() &&
       ref.repo.toLowerCase() === this.repo.toLowerCase()

@@ -32,6 +32,7 @@ import type {
   ReviewThreadComment,
   ReviewThreadReply,
 } from './pull-request-host.js'
+import { GitHubIssueRefCodec } from '../../tasks/github-task-tracker/github-issue-ref-codec.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
 import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
@@ -508,13 +509,28 @@ export class GhPullRequestHost implements PullRequestHost {
     ticketIds: readonly string[],
   ): (T & { ticket: string })[] {
     return ticketIds.flatMap((ticket) => {
-      const id = this.escapeRegExp(ticket)
+      const id = this.escapeRegExp(this.hostNumber(ticket))
       const branch = new RegExp(`^[a-z]+/${id}(-|$)`)
       const titleScope = new RegExp(`^[a-z]+\\(${id}\\)!?:`)
       return candidates
         .filter((candidate) => branch.test(candidate.headRefName) || titleScope.test(candidate.title))
         .map((candidate) => ({ ticket, ...candidate }))
     })
+  }
+
+  /**
+   * The id this repository's branches and titles carry for a ticket: an issue of this very repository,
+   * written `n`, `#n` or `owner/repo#n`, is its bare number; any other id is left as it is. The match keeps
+   * the original id, so tickets sharing a number (`7` and `acme/web#7`) each get the pull request.
+   */
+  private hostNumber(ticket: string): string {
+    const [owner = '', name = ''] = this.repo.split('/')
+    const codec = new GitHubIssueRefCodec({ owner, repo: name })
+    try {
+      return codec.format(codec.parse(ticket))
+    } catch {
+      return ticket
+    }
   }
 
   private escapeRegExp(text: string): string {

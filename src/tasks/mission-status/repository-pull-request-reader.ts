@@ -67,9 +67,8 @@ export class RepositoryPullRequestReader {
       const defaultBranch = await host.defaultBranch()
       const source = this.props.getMergePolicySource(clonePath, defaultBranch)
       const loaded = await this.pinToRepository(source, repository, await source.read())
-      const hostIds = new Map(ticketIds.map((id) => [this.hostId(id, repository), id] as const))
-      const signals = await host.pullRequestSignalsForTickets([...hostIds.keys()], { reviewer: loaded.policy.reviewer })
-      const prs = signals.map((pr) => ({ ...pr, ticket: hostIds.get(pr.ticket) ?? pr.ticket, repository }))
+      const signals = await host.pullRequestSignalsForTickets(ticketIds, { reviewer: loaded.policy.reviewer })
+      const prs = signals.map((pr) => ({ ...pr, repository }))
       const warning = loaded.warning === null ? null : this.prefixWithRepository(repository, loaded.warning)
 
       return {
@@ -82,16 +81,6 @@ export class RepositoryPullRequestReader {
     } catch (error) {
       return this.unavailable(request, this.describe(error), 'failed')
     }
-  }
-
-  /**
-   * The id a repository's own host knows a ticket by: a qualified id (`owner/repo#n`) naming this very
-   * repository is the bare number there, since its branches and titles carry the number alone.
-   */
-  private hostId(id: string, repository: string | null): string {
-    const qualified = /^([^/#]+\/[^/#]+)#(\d+)$/.exec(id)
-    if (qualified === null || repository === null || qualified[1]?.toLowerCase() !== repository.toLowerCase()) return id
-    return qualified[2] ?? id
   }
 
   private async pinToRepository(source: MergePolicySource, repository: string | null, loaded: LoadedMergePolicy): Promise<LoadedMergePolicy> {

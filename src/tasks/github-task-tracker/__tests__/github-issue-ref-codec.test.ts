@@ -37,3 +37,13 @@ describe("GitHubIssueRefCodec.format", () => {
     expect(() => codec.formatFromRepositoryUrl("not-a-url", 3)).toThrow("is not a GitHub repository URL");
   });
 });
+
+describe("GitHubIssueRefCodec.foreignRepository", () => {
+  it("is null for the configured repository in any letter case", () => {
+    expect(codec.foreignRepository({ owner: "acme", repo: "PROJ" })).toBeNull();
+  });
+
+  it("names another repository as owner/repo", () => {
+    expect(codec.foreignRepository({ owner: "other", repo: "dash" })).toBe("other/dash");
+  });
+});
