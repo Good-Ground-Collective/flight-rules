@@ -3,8 +3,8 @@ import type { PullRequestSignals } from '../../pr/pull-request-host/pull-request
 import { type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js';
 import type { DependencyPlan } from '../dependency-planner/dependency-planner.js';
 import type { MissionRun } from '../mission-run/mission-run.schema.js';
-import { type MissionRepository, type MissionStatus } from './mission-status.schema.js';
-type CrossEpicEdge = MissionStatus['crossEpicEdges'][number];
+import { type MissionRepository, type MissionSnapshot } from '@good-ground-collective/agentic-communication-standards';
+type CrossEpicEdge = MissionSnapshot['crossEpicEdges'][number];
 export interface MissionTicket {
     id: string;
     title: string;
@@ -23,6 +23,14 @@ export interface MissionTicket {
     clonePaths: string[];
     /** Why the clone locator would not trust its only candidate; null when it gave no reason. */
     cloneReason: string | null;
+    /** Status names of any `status:` labels the ticket still carries; a closed ticket with a non-done one needs its label fixed. */
+    statusLabels?: string[];
+}
+export interface MissionEpic {
+    id: string;
+    title: string;
+    /** The tracker's own status string; the classifier normalizes it. */
+    status: string;
 }
 export type MissionRepositoryProblem = 'unset' | 'no-clone' | 'ambiguous-clone';
 /** Signals of a pull request tagged with the repository it was read from; null for a mission with no repository. */
@@ -44,6 +52,8 @@ export interface MissionClassifierInput {
         warnings: string[];
     };
     tickets: MissionTicket[];
+    /** The epics of the scope; an open one whose tickets are all done is reported for closing. */
+    epics?: MissionEpic[];
     /** Status of every blocker outside the scope; a blocker missing here counts as open. */
     externalBlockerStatus: Record<string, 'done' | 'open'>;
     prs: MissionPullRequest[];
@@ -70,7 +80,11 @@ export interface MissionClassifierInput {
 export declare class MissionClassifier {
     private readonly statuses;
     constructor(props?: TicketStatusClassifierProps);
-    classify(input: MissionClassifierInput): MissionStatus;
+    classify(input: MissionClassifierInput): MissionSnapshot;
+    /** An open epic whose tickets are all done is ready to close; each gets a `close` item with the epic as its subject. */
+    private completedEpicItems;
+    /** An epic item is covered by a subset when any of its tickets is, so a subset mission can still close its epic. */
+    private subsetCovers;
     /**
      * Keeps the bucket limit in the bucket's own order, preferring the items `next` counts, then other
      * items `next` does not exclude, then excluded ones, so a truncated bucket never hides work `next` names.

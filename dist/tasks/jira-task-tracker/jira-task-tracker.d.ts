@@ -43,6 +43,7 @@ export declare class JiraTaskTracker implements TaskTracker {
     blockTicket(ticketId: string, blockedById: string): Promise<void>;
     unblockTicket(ticketId: string, blockedById: string): Promise<void>;
     transitionTicket(ticketId: string, status: string): Promise<void>;
+    closeEpic(id: string): Promise<void>;
     listTransitions(ticketId: string): Promise<string[]>;
     /**
      * Jira's `add`/`remove` label verbs are set operations, so the write is
@@ -81,6 +82,7 @@ export declare class JiraTaskTracker implements TaskTracker {
         signal?: AbortSignal;
     }): Promise<void>;
     private searchChildren;
+    private loadEpic;
     /** A done-category status reads as `closed` whatever the workflow calls it; the classifier is the only interpreter. */
     private ticketStatus;
     private mapTicket;
