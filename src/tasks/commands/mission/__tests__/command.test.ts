@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { missionIdLimit, missionTrustedLoginLength } from "@good-ground-collective/agentic-communication-standards";
 import { NodeGitExecutor } from "../../../../git/git-executor/git-executor.js";
 import { GitDirWorktreeRegistry } from "../../../../git/worktree-registry/git-dir-worktree-registry.js";
 import { MissionRunError, createMissionCommand, missingSessionIdMessage } from "../command.js";
@@ -431,6 +432,20 @@ describe("createMissionCommand", () => {
     const { run } = setup();
     await expect(run(["start", "epic", "352", "--subset", " , "])).rejects.toThrow(/list is empty/);
     await expect(run(["start", "epic", "352", "--trust", "two words"])).rejects.toThrow(/invalid --trust login/);
+  });
+
+  it("bounds --subset ticket ids by the standards id limit", async () => {
+    const { run } = setup();
+    await expect(run(["start", "epic", "352", "--subset", "x".repeat(missionIdLimit + 1)])).rejects.toThrow(/invalid --subset ticket id/);
+    const started = await run(["start", "epic", "352", "--trust", "reviewer", "--subset", "x".repeat(missionIdLimit)]);
+    expect(started["mission"]).toBe("started");
+  });
+
+  it("bounds --trust logins by the standards login length", async () => {
+    const { run } = setup();
+    await expect(run(["start", "epic", "352", "--trust", "x".repeat(missionTrustedLoginLength + 1)])).rejects.toThrow(/invalid --trust login/);
+    const started = await run(["start", "epic", "352", "--trust", "x".repeat(missionTrustedLoginLength)]);
+    expect(started["mission"]).toBe("started");
   });
 
   it("rejects an unknown scope, a missing id and an invalid id", async () => {

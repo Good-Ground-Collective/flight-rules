@@ -5,11 +5,13 @@ import type { Config } from "../../../shared/config.js";
 import {
   missionActionSchema,
   missionBaseLimit,
+  missionIdLimit,
   missionRepositoryEntryLength,
   missionSnapshotSchema,
   missionSettledLimit,
   missionSettleReasonLength,
   missionSubsetLimit,
+  missionTrustedLoginLength,
   missionTrustedLoginLimit,
   type MissionItem,
   type MissionSnapshot,
@@ -68,8 +70,8 @@ export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSc
 export const missingSessionIdMessage = "no session id; run this from a Claude Code or Codex session, or pass `--session <id>`";
 const noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 
-const LoginSchema = z.string().regex(/^\S{1,100}$/);
-const TicketIdSchema = z.string().regex(/^\S{1,64}$/);
+const LoginSchema = z.string().regex(new RegExp(`^\\S{1,${missionTrustedLoginLength}}$`));
+const TicketIdSchema = z.string().regex(new RegExp(`^\\S{1,${missionIdLimit}}$`));
 
 const BaseSpecSchema = z.string().regex(/^[^/\s=]+\/[^/\s=]+=\S{1,256}$/);
 
