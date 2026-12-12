@@ -1,4 +1,4 @@
-import { type MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import { type MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 import type { MissionScope } from "../mission-marker/mission-marker.schema.js";
 /**
  * Computes mission status in-process through the `mission-status` operation,
@@ -7,5 +7,5 @@ import type { MissionScope } from "../mission-marker/mission-marker.schema.js";
  * `read` runs, so sessions without a mission never pay for it.
  */
 export declare class OperationMissionStatusReader {
-    read(scope: MissionScope, id: string, cwd: string): Promise<MissionStatus>;
+    read(scope: MissionScope, id: string, cwd: string): Promise<MissionSnapshot>;
 }

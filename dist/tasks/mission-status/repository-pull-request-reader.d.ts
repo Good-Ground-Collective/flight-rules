@@ -3,7 +3,7 @@ import { type MergeDecision } from '../../pr/merge-policy/merge-policy.schema.js
 import type { MergePolicySource } from '../../pr/merge-policy/repository-merge-policy-source.js';
 import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-host.js';
 import type { MissionPullRequest, PullRequestSignalsState } from './mission-classifier.js';
-import type { MissionRepository } from './mission-status.schema.js';
+import type { MissionRepository } from '@good-ground-collective/agentic-communication-standards';
 declare const PropsSchema: z.ZodObject<{
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
     getPrHostFor: z.ZodOptional<z.ZodCustom<(repository: string) => PullRequestHost, (repository: string) => PullRequestHost>>;
