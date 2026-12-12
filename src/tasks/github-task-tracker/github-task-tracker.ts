@@ -1065,8 +1065,6 @@ export class GitHubTaskTracker implements TaskTracker {
    */
   private async swapStatusLabel(target: IssueTarget, status: string): Promise<void> {
     const slug = `status:${status.trim().toLowerCase().replace(/\s+/g, "-")}`;
-    // A label the repo already defines under different capitalisation is the
-    // same status, so reuse its exact name rather than adding a second label.
     const existing = await this.statusLabelNames(target.owner, target.repo);
     const label = existing.find((name) => name.toLowerCase() === slug) ?? slug;
     const { data: issue } = await this.octokit.rest.issues.get(target);

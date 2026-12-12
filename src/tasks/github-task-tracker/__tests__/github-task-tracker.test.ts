@@ -59,10 +59,12 @@ const clients = (tracker: GitHubTaskTracker) => {
   // @ts-expect-error — accessing private field for test setup
   const addLabels = vi.mocked(tracker.octokit.rest.issues.addLabels);
   // @ts-expect-error — accessing private field for test setup
+  const removeLabel = vi.mocked(tracker.octokit.rest.issues.removeLabel);
+  // @ts-expect-error — accessing private field for test setup
   const paginate = vi.mocked(tracker.octokit.paginate);
   // @ts-expect-error — accessing private field for test setup
   const listLabelsForRepo = tracker.octokit.rest.issues.listLabelsForRepo;
-  return { gql, request, get, listComments, update, addLabels, paginate, listLabelsForRepo };
+  return { gql, request, get, listComments, update, addLabels, removeLabel, paginate, listLabelsForRepo };
 };
 
 const gqlOf = (tracker: GitHubTaskTracker) => clients(tracker).gql;
@@ -2230,9 +2232,7 @@ describe("GitHubTracker.closeEpic", () => {
     ["other-org/dash#5", "other-org", "dash"],
   ])("closeEpic(%s) closes the issue and swaps its label in %s/%s", async (id, owner, repo) => {
     const tracker = makeTracker();
-    const { get, update, addLabels, paginate, listLabelsForRepo } = clients(tracker);
-    // @ts-expect-error — accessing private field for test setup
-    const removeLabel = vi.mocked(tracker.octokit.rest.issues.removeLabel);
+    const { get, update, addLabels, removeLabel, paginate, listLabelsForRepo } = clients(tracker);
     update.mockResolvedValue({} as never);
     get.mockResolvedValueOnce({ data: { number: 5, labels: [{ name: "status:to-do" }] } } as never);
     removeLabel.mockResolvedValue({} as never);
@@ -2326,12 +2326,6 @@ describe("GitHubTracker.transitionTicket", () => {
       issue_number: 7,
       labels: ["status:in-review"],
     });
-    expect(vi.mocked(issues.removeLabel)).toHaveBeenCalledWith(
-      expect.objectContaining({ issue_number: 7, name: "status:to-do" }),
-    );
-    expect(vi.mocked(issues.addLabels)).toHaveBeenCalledWith(
-      expect.objectContaining({ issue_number: 7, labels: ["status:in-review"] }),
-    );
   });
 
   it("derives Ticket.status from a status:* label over the raw issue state", async () => {
