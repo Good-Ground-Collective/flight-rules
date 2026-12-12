@@ -2223,6 +2223,48 @@ describe("GitHubTracker.closeEpic", () => {
       expect.objectContaining({ issue_number: 42, labels: ["status:closed"] }),
     );
   });
+
+  it.each([
+    ["#5", "acme", "proj"],
+    ["5", "acme", "proj"],
+    ["other-org/dash#5", "other-org", "dash"],
+  ])("closeEpic(%s) closes the issue and swaps its label in %s/%s", async (id, owner, repo) => {
+    const tracker = makeTracker();
+    const { get, update, addLabels, paginate, listLabelsForRepo } = clients(tracker);
+    // @ts-expect-error — accessing private field for test setup
+    const removeLabel = vi.mocked(tracker.octokit.rest.issues.removeLabel);
+    update.mockResolvedValue({} as never);
+    get.mockResolvedValueOnce({ data: { number: 5, labels: [{ name: "status:to-do" }] } } as never);
+    removeLabel.mockResolvedValue({} as never);
+    addLabels.mockResolvedValue({} as never);
+
+    await tracker.closeEpic(id);
+
+    const target = { owner, repo, issue_number: 5 };
+    expect(update).toHaveBeenCalledWith({ ...target, state: "closed", state_reason: "completed" });
+    expect(paginate).toHaveBeenCalledWith(listLabelsForRepo, expect.objectContaining({ owner, repo }));
+    expect(get).toHaveBeenCalledWith(target);
+    expect(removeLabel).toHaveBeenCalledWith({ ...target, name: "status:to-do" });
+    expect(addLabels).toHaveBeenCalledWith({ ...target, labels: ["status:closed"] });
+  });
+});
+
+describe("GitHubTracker.getTicketFormatSignals ids", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ["5", "acme", "proj"],
+    ["#5", "acme", "proj"],
+    ["other-org/dash#5", "other-org", "dash"],
+  ])("reads %s from %s/%s", async (id, owner, repo) => {
+    const tracker = makeTracker();
+    const { get } = clients(tracker);
+    get.mockResolvedValueOnce({ data: { number: 5, body: "", type: { name: "Bug" } } } as never);
+
+    await tracker.getTicketFormatSignals(id);
+
+    expect(get).toHaveBeenCalledWith({ owner, repo, issue_number: 5 });
+  });
 });
 
 describe("GitHubTracker.transitionTicket", () => {
@@ -2272,6 +2314,18 @@ describe("GitHubTracker.transitionTicket", () => {
 
     await tracker.transitionTicket("7", "In Review");
 
+    expect(vi.mocked(issues.removeLabel)).toHaveBeenCalledWith({
+      owner: "acme",
+      repo: "proj",
+      issue_number: 7,
+      name: "status:to-do",
+    });
+    expect(vi.mocked(issues.addLabels)).toHaveBeenCalledWith({
+      owner: "acme",
+      repo: "proj",
+      issue_number: 7,
+      labels: ["status:in-review"],
+    });
     expect(vi.mocked(issues.removeLabel)).toHaveBeenCalledWith(
       expect.objectContaining({ issue_number: 7, name: "status:to-do" }),
     );
