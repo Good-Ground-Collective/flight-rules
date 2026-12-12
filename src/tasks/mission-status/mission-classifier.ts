@@ -261,13 +261,13 @@ export class MissionClassifier {
   }
 
   /**
-   * Keeps at most `cap` tickets in flight: a ticket of this repository is in flight when it is open and has an open pull request,
-   * or is in progress or in review without one. Tickets of other repositories never use a slot. Startable tickets beyond the free slots stop with `wip-limit`,
+   * Keeps at most `cap` tickets in flight: a ticket is in flight when it is open and has an open pull request,
+   * or is in progress or in review without one. Startable tickets beyond the free slots stop with `wip-limit`,
    * the earliest wave and id first, subset tickets before the rest, and starts a settled entry would hold last.
    */
   private applyWorkInProgressCap(items: MissionItem[], cap: number, subset: Set<string> | null, storedRun: MissionRun | null): void {
     const inFlight = items.filter((item) => {
-      if (item.ticket.status === 'done' || item.action === 'close' || this.isForeign(item.ticket.id)) return false
+      if (item.ticket.status === 'done' || item.action === 'close') return false
       if (item.pr !== null) return item.pr.state === 'open'
       return item.ticket.status === 'in-progress' || item.ticket.status === 'in-review'
     }).length
@@ -322,27 +322,19 @@ export class MissionClassifier {
     if (ticket.repositoryProblem !== null) return { action: 'human', reasons: [this.repositoryReason(ticket)] }
 
     const signals = this.signalsState(ticket, input)
-    const unstartedWithoutPr = status === 'todo' && pr === null
-    if (this.isForeign(ticket.id) && !(unstartedWithoutPr && signals !== 'failed')) {
-      return { action: 'none', reasons: [{ code: 'other-repository', detail: `ticket ${ticket.id} lives in another repository, so this checkout cannot act on it` }] }
-    }
-
     const signalsMissing = signals !== 'available'
-    if (unstartedWithoutPr && signals === 'failed') {
+    if (status === 'todo' && pr === null && signals === 'failed') {
       return { action: 'wait', reasons: [{ code: 'merge-state-unknown', detail: 'pull request signals could not be read, so an existing pull request cannot be ruled out' }] }
     }
-    if (unstartedWithoutPr) {
+    if (status === 'todo' && pr === null) {
       const reasons: MissionReason[] = []
       const external = ticket.blockedBy.filter((id) => !context.inScope.has(id) && input.externalBlockerStatus[id] !== 'done')
       if (external.length > 0) reasons.push({ code: 'external-blocker', detail: `open blocker outside the mission: ${external.join(', ')}` })
       const internal = ticket.blockedBy.filter((id) => context.inScope.has(id) && context.isOpen(id))
       if (internal.length > 0) reasons.push({ code: 'waiting-on-blocker', detail: `waiting on open ticket(s): ${internal.join(', ')}` })
       else if (wave > 0) reasons.push({ code: 'waiting-on-blocker', detail: 'waiting on a ticket that is itself blocked or in a dependency cycle' })
-      if (wave === 0 && context.epicInFlight !== null && context.epicInFlight !== ticket.epicId) {
-        reasons.push({ code: 'epic-not-in-flight', detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight})` })
-      }
-      if (this.isForeign(ticket.id)) {
-        reasons.push({ code: 'other-repository', detail: `ticket ${ticket.id} lives in another repository, so it cannot be started from this checkout` })
+      if (wave === 0 && context.epicInFlight !== ticket.epicId) {
+        reasons.push({ code: 'epic-not-in-flight', detail: `epic ${ticket.epicId} is not the epic in flight (${context.epicInFlight ?? 'none'})` })
       }
       if (reasons.length === 0) return { action: 'start', reasons: [{ code: 'ready-to-start', detail: 'wave 0, no open blocker, epic is in flight' }] }
       return { action: 'none', reasons }
@@ -399,8 +391,7 @@ export class MissionClassifier {
 
   /**
    * The earliest epic with a started-but-open ticket, else the first epic with an open ticket. A started
-   * ticket counts wherever it is; with a subset, only a subset ticket can open a new epic. Tickets in
-   * another repository never decide it, since this checkout cannot work on them.
+   * ticket counts wherever it is; with a subset, only a subset ticket can open a new epic.
    */
   private epicInFlight(input: MissionClassifierInput, statusOf: Map<string, string>, subset: Set<string> | null): string | null {
     const order = [...input.epicOrder]
@@ -410,11 +401,11 @@ export class MissionClassifier {
     const open = (epic: string, started: boolean): boolean =>
       input.tickets.some((ticket) => {
         const status = statusOf.get(ticket.id)
-        if (ticket.epicId !== epic || this.isForeign(ticket.id)) return false
+        if (ticket.epicId !== epic) return false
         if (started) return status === 'in-progress' || status === 'in-review'
         return status !== 'done' && (subset === null || subset.has(ticket.id))
       })
-    const anyOpen = (epic: string): boolean => input.tickets.some((ticket) => ticket.epicId === epic && !this.isForeign(ticket.id) && statusOf.get(ticket.id) !== 'done')
+    const anyOpen = (epic: string): boolean => input.tickets.some((ticket) => ticket.epicId === epic && statusOf.get(ticket.id) !== 'done')
     return order.find((epic) => open(epic, true)) ?? order.find((epic) => open(epic, false)) ?? order.find(anyOpen) ?? null
   }
 
@@ -457,11 +448,6 @@ export class MissionClassifier {
 
     for (const id of edges.keys()) if (!index.has(id)) visit(id)
     return found.sort((a, b) => this.compareIds(a[0] ?? '', b[0] ?? ''))
-  }
-
-  /** A qualified id (`owner/repo#n`) names a ticket that lives in another repository. */
-  private isForeign(id: string): boolean {
-    return id.includes('/')
   }
 
   private bucketFor(item: MissionItem): MissionBucket {

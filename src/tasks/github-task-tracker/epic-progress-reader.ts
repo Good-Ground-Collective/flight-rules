@@ -70,6 +70,8 @@ export interface EpicProgressTicket {
   id: string;
   issue: {
     number: number;
+    owner: string;
+    repo: string;
     title: string;
     state: string;
     body: string;

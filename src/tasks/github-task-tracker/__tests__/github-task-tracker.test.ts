@@ -199,6 +199,21 @@ describe("GitHubTracker.getEpicProgress", () => {
     expect(epic.id).toBe(expected);
   });
 
+  it("places a foreign sub-issue in its own repository and leaves a local one unplaced", async () => {
+    const tracker = makeTracker();
+    const { gql } = clients(tracker);
+    gql.mockResolvedValue(
+      epicPage([node(10, "OPEN", ["ticket"]), { ...node(11, "OPEN", ["ticket"]), repository: foreignRepository }]) as never,
+    );
+
+    const epic = await tracker.getEpicProgress("887");
+
+    expect(epic.childIssues.map((child) => [child.id, child.repository])).toEqual([
+      ["10", null],
+      ["Good-Ground-Collective/dash#11", "Good-Ground-Collective/dash"],
+    ]);
+  });
+
   it("reads a foreign sub-issue's further blocker pages from its own repository", async () => {
     const tracker = makeTracker();
     const { gql } = clients(tracker);
@@ -1014,6 +1029,18 @@ describe("GitHubTracker cross-repository issues", () => {
       issue_number: 7,
       labels: ["status:In-Progress"],
     });
+  });
+
+  it("getTicket places a foreign issue in the repository of its qualified id and a local one nowhere", async () => {
+    const tracker = makeTracker();
+    const { get, listComments, request } = clients(tracker);
+    listComments.mockResolvedValue({ data: [] } as never);
+    request.mockResolvedValue({ data: [] } as never);
+    get.mockImplementation((async (params: { issue_number: number }) => ({ data: issue(params.issue_number) })) as never);
+
+    expect((await tracker.getTicket("Other-Org/Dash#7")).repository).toBe("Other-Org/Dash");
+    expect((await tracker.getTicket("acme/proj#7")).repository).toBeNull();
+    expect((await tracker.getTicket("7")).repository).toBeNull();
   });
 
   describe("technical designs", () => {

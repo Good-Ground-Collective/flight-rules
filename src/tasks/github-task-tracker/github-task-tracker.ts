@@ -326,6 +326,7 @@ export class GitHubTaskTracker implements TaskTracker {
         blockedBy,
         [],
         this.bodyMetadata.parse(issue.body),
+        { owner: issue.owner, repo: issue.repo },
       ),
       id: ticketId,
     }));
@@ -382,6 +383,7 @@ export class GitHubTaskTracker implements TaskTracker {
       blockedBy,
       blocking,
       metadata,
+      ref,
     );
     return { ...ticket, id: this.refs.format(ref) };
   }
@@ -1103,6 +1105,7 @@ export class GitHubTaskTracker implements TaskTracker {
     blockedBy: string[] = [],
     blocking: string[] = [],
     metadata: EntityMetadata = {},
+    home?: { owner: string; repo: string },
   ): Ticket {
     const labels = issue.labels.map((l) => this.labelName(l)).filter(Boolean);
     return {
@@ -1122,9 +1125,21 @@ export class GitHubTaskTracker implements TaskTracker {
       issueType: issue.type?.name ?? "Issue",
       blockedBy,
       blocking,
-      repository: StoredRepositorySchema.parse(metadata.repository),
+      repository: StoredRepositorySchema.parse(metadata.repository) ?? this.foreignRepository(home),
       metadata,
       updatedAt: issue.updated_at,
     };
+  }
+
+  /**
+   * The `owner/repo` an issue lives in when that is not the configured repository, else null,
+   * so a foreign issue is placed in its own repository and a local one stays unchanged.
+   */
+  private foreignRepository(home: { owner: string; repo: string } | undefined): string | null {
+    if (home === undefined) return null;
+    const local =
+      home.owner.toLowerCase() === this.owner.toLowerCase() &&
+      home.repo.toLowerCase() === this.repo.toLowerCase();
+    return local ? null : `${home.owner}/${home.repo}`;
   }
 }
