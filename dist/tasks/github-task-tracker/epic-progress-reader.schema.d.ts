@@ -12,7 +12,6 @@ export declare const EpicPageSchema: z.ZodObject<{
     repository: z.ZodObject<{
         issue: z.ZodObject<{
             title: z.ZodString;
-            state: z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>;
             subIssues: z.ZodObject<{
                 pageInfo: z.ZodObject<{
                     hasNextPage: z.ZodBoolean;

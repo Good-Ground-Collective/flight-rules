@@ -16,13 +16,13 @@ export declare const MissionRunSchema: z.ZodObject<{
     settled: z.ZodArray<z.ZodObject<{
         ticket: z.ZodString;
         action: z.ZodEnum<{
-            start: "start";
             merge: "merge";
+            none: "none";
+            start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
-            human: "human";
-            none: "none";
         }>;
         headSha: z.ZodNullable<z.ZodString>;
         reason: z.ZodString;
@@ -53,13 +53,13 @@ export declare const LegacyMissionRunSchema: z.ZodObject<{
     settled: z.ZodArray<z.ZodObject<{
         ticket: z.ZodString;
         action: z.ZodEnum<{
-            start: "start";
             merge: "merge";
+            none: "none";
+            start: "start";
+            human: "human";
             remediate: "remediate";
             close: "close";
             wait: "wait";
-            human: "human";
-            none: "none";
         }>;
         headSha: z.ZodNullable<z.ZodString>;
         reason: z.ZodString;

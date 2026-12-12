@@ -3,13 +3,6 @@ import { type MailboxFiles } from "../mailbox-files/mailbox-files.js";
 /** The question file a skill writes: the question payload minus what `ask` fills in, plus the terminal hint. */
 export declare const QuestionFileSchema: z.ZodObject<{
     context: z.ZodString;
-    permission: z.ZodOptional<z.ZodObject<{
-        tool: z.ZodString;
-        command: z.ZodString;
-        cwd: z.ZodString;
-        reason: z.ZodOptional<z.ZodString>;
-        expiresAt: z.ZodISODateTime;
-    }, z.core.$strip>>;
     agentId: z.ZodOptional<z.ZodString>;
     links: z.ZodOptional<z.ZodObject<{
         repository: z.ZodOptional<z.ZodString>;
@@ -46,13 +39,6 @@ declare const SendPropsSchema: z.ZodObject<{
     harness: z.ZodString;
     question: z.ZodObject<{
         context: z.ZodString;
-        permission: z.ZodOptional<z.ZodObject<{
-            tool: z.ZodString;
-            command: z.ZodString;
-            cwd: z.ZodString;
-            reason: z.ZodOptional<z.ZodString>;
-            expiresAt: z.ZodISODateTime;
-        }, z.core.$strip>>;
         agentId: z.ZodOptional<z.ZodString>;
         links: z.ZodOptional<z.ZodObject<{
             repository: z.ZodOptional<z.ZodString>;

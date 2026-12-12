@@ -37,11 +37,6 @@ export declare class GitHubTaskTracker implements TaskTracker {
     blockTicket(ticketId: string, blockedById: string): Promise<void>;
     unblockTicket(ticketId: string, blockedById: string): Promise<void>;
     transitionTicket(ticketId: string, status: string): Promise<void>;
-    /**
-     * Closing the issue and setting its status label are both done, so a reader
-     * of either signal sees a finished epic.
-     */
-    closeEpic(id: string): Promise<void>;
     listTransitions(): Promise<string[]>;
     /**
      * GitHub labels double as the tracker's type system — `epic`/`ticket` and
@@ -103,13 +98,6 @@ export declare class GitHubTaskTracker implements TaskTracker {
      * which is why `listTransitions` ignores the ticket id it is handed.
      */
     private statusLabelNames;
-    /**
-     * GitHub has no native in-progress/in-review concept, so status is encoded
-     * as a `status:<slug>` label (matching the epic/ticket label convention).
-     * A label the repo already defines under different capitalisation is the
-     * same status, so its exact name is reused rather than adding a second label.
-     */
-    private swapStatusLabel;
     private labelName;
     private mapComment;
     private ticketStatus;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
+import type { MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 import { RepositoryLeaseStore } from "../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../git/repository-lease/session-lease-holders.js";
@@ -7,7 +7,7 @@ import type { SubagentHarness } from "../subagent-status/subagent-status.js";
 import { MissionMarkerStore } from "../mission-marker/mission-marker-store.js";
 import type { MissionScope } from "../mission-marker/mission-marker.schema.js";
 export type StartSweepFunction = (scope: MissionScope, id: string, repositoryRoot: string) => void;
-export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionSnapshot>;
+export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionStatus>;
 declare const MissionStopHookPropsSchema: z.ZodObject<{
     markers: z.ZodDefault<z.ZodInstanceOf<MissionMarkerStore>>;
     runs: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;

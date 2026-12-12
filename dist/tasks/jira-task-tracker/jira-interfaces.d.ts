@@ -52,9 +52,6 @@ export interface JiraTransition {
     name: string;
     to: {
         name: string;
-        statusCategory?: {
-            key?: string;
-        };
     };
 }
 export interface JiraTransitionsResponse {

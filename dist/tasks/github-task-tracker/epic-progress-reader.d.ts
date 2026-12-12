@@ -31,7 +31,6 @@ export interface EpicProgressTicket {
 }
 export interface EpicProgressSnapshot {
     title: string;
-    state: string;
     tickets: EpicProgressTicket[];
 }
 export interface EpicProgressReader {

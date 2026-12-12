@@ -4,9 +4,9 @@ import { type MergePolicySource } from '../../pr/merge-policy/repository-merge-p
 import type { PullRequestHost } from '../../pr/pull-request-host/pull-request-host.js';
 import type { TaskTracker } from '../task-tracker/task-tracker.js';
 import type { MissionRun } from '../mission-run/mission-run.schema.js';
-import { type MissionClassifierInput, type MissionEpic } from './mission-classifier.js';
+import { type MissionClassifierInput } from './mission-classifier.js';
 import { type MissionScopeTicket } from './mission-repository-resolver.js';
-import type { MissionSnapshot } from '@good-ground-collective/agentic-communication-standards';
+import type { MissionStatus } from './mission-status.schema.js';
 declare const PropsSchema: z.ZodObject<{
     getTracker: z.ZodCustom<() => TaskTracker, () => TaskTracker>;
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
@@ -38,13 +38,12 @@ export interface MissionScope {
     title: string;
     epicOrder: string[];
     tickets: MissionScopeTicket[];
-    epics?: MissionEpic[];
     plan: MissionClassifierInput['plan'];
     /** The stored run for this scope in this checkout, if one was started. */
     run?: MissionRun | null;
 }
 export interface MissionStatusReader {
-    read(scope: MissionScope): Promise<MissionSnapshot>;
+    read(scope: MissionScope): Promise<MissionStatus>;
 }
 /**
  * Gathers what the classifier cannot fetch itself: the status of blockers outside the mission and, for each
@@ -55,7 +54,7 @@ export interface MissionStatusReader {
 export declare class TrackerMissionStatusReader implements MissionStatusReader {
     private readonly props;
     constructor(props: MissionStatusReaderProps);
-    read(scope: MissionScope): Promise<MissionSnapshot>;
+    read(scope: MissionScope): Promise<MissionStatus>;
     private externalBlockerStatus;
     private readRepositories;
     private signalsByRepository;
