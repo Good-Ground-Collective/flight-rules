@@ -16,7 +16,7 @@ import { RepositoryLeaseStore } from "../../../../git/repository-lease/repositor
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionClassifier, type MissionClassifierInput, type MissionPullRequest, type MissionTicket } from "../../../mission-status/mission-classifier.js";
-import { MissionStatusSchema, type MissionStatus } from "../../../mission-status/mission-status.schema.js";
+import { missionBaseLimit, missionSnapshotSchema, type MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 
 const unused = (): never => {
   throw new Error("not used by these commands");
@@ -74,7 +74,7 @@ const setup = () => {
     { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", repository: null, blockedBy: [], resolvedRepository: null, repositoryProblem: null, clonePaths: [], cloneReason: null },
     { id: "354", title: "Ready to start", status: "todo", epicId: "352", repository: null, blockedBy: [], resolvedRepository: null, repositoryProblem: null, clonePaths: [], cloneReason: null },
   ];
-  const status = (scope: "epic" | "initiative", id: string): MissionStatus => {
+  const status = (scope: "epic" | "initiative", id: string): MissionSnapshot => {
     const input: MissionClassifierInput = {
       scope: { kind: scope, id, title: "Epic" },
       epicOrder: ["352"],
@@ -95,7 +95,7 @@ const setup = () => {
         effects: ["read"],
         cli: { path: ["mission", "status"], aliases: [] },
         inputSchema: z.object({ scope: z.enum(["epic", "initiative"]), id: z.string() }),
-        outputSchema: MissionStatusSchema,
+        outputSchema: missionSnapshotSchema,
         handler: ({ scope, id }: { scope: "epic" | "initiative"; id: string }) => status(scope, id),
       },
     ],
@@ -374,6 +374,16 @@ describe("createMissionCommand", () => {
       await expect(attempt).rejects.toThrow(MissionRunError);
       await expect(attempt).rejects.toThrow(/owner\/repo=branch/);
     }
+    expect(runs.read({ trackerIdentity: world.tracker, scope: "epic", id: "352" })).toBeUndefined();
+  });
+
+  it("rejects a --base repository longer than the standard allows and more repositories than it allows", async () => {
+    const { run, runs, world } = setup();
+    const tooLong = `${"o".repeat(150)}/${"r".repeat(60)}=main`;
+    await expect(run(["start", "epic", "352", "--base", tooLong])).rejects.toThrow(MissionRunError);
+
+    const tooMany = Array.from({ length: missionBaseLimit + 1 }, (_, index) => ["--base", `acme/repo-${index}=main`]).flat();
+    await expect(run(["start", "epic", "352", ...tooMany])).rejects.toThrow(/at most 50 repositories/);
     expect(runs.read({ trackerIdentity: world.tracker, scope: "epic", id: "352" })).toBeUndefined();
   });
 

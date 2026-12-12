@@ -19,7 +19,7 @@ import type {
   Ticket,
   TrackerUser,
 } from "../../tasks/task-tracker/task-tracker.js";
-import type { MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import type { MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 import type { OperationCliError, OperationRegistry } from "../operation-registry.js";
 import { DefaultTrackerReadOperations } from "../tracker-read-operations.js";
 
@@ -439,7 +439,7 @@ describe("mission status", () => {
     }).registry();
     const result = await registry.invoke("mission-status", { scope: "epic", id: "PROJ-10" });
     if (result.status !== "success") throw new Error(result.error.message);
-    return result.data as MissionStatus;
+    return result.data as MissionSnapshot;
   };
 
   it("runs without a pull request host, leaving every pull request null and the reason in warnings", async () => {

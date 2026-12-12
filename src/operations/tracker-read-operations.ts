@@ -24,7 +24,7 @@ import {
 } from "../tasks/task-tracker/task-tracker.js";
 import { edgeResult, TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
 import { TrackerMissionStatusReader } from "../tasks/mission-status/mission-status-reader.js";
-import { MissionStatusSchema } from "../tasks/mission-status/mission-status.schema.js";
+import { missionSnapshotSchema } from "@good-ground-collective/agentic-communication-standards";
 import { LaunchTrackerIdentity } from "../hooks/mission-marker/launch-tracker-identity.js";
 import { MissionRunStore } from "../tasks/mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../hooks/mission-marker/repository-root-finder.js";
@@ -253,7 +253,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         ["read", "network", "process"],
         ["mission", "status"],
         missionStatusInput,
-        MissionStatusSchema,
+        missionSnapshotSchema,
         (input) => this.missionStatus(input),
       ),
     ];

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { MissionItem, MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import type { MissionItem, MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 import { MissionNextItemSelector } from "../../tasks/mission-status/mission-next-items.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 import { MissionSweepTargets } from "../../tasks/mission-run/mission-sweep-targets.js";
@@ -20,7 +20,7 @@ const StopPayloadSchema = z.looseObject({
 
 export type StartSweepFunction = (scope: MissionScope, id: string, repositoryRoot: string) => void;
 
-export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionStatus>;
+export type MissionStatusFunction = (scope: MissionScope, id: string, cwd: string) => Promise<MissionSnapshot>;
 
 const MissionStopHookPropsSchema = z.object({
   markers: z.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
@@ -153,7 +153,7 @@ export class MissionStopHook {
     this.markers.update(harness, marker.sessionId, { consecutiveBlocks: 0, lastFingerprint: null });
   }
 
-  private async statusWithinDeadline(marker: MissionMarker, launchDir: string): Promise<MissionStatus> {
+  private async statusWithinDeadline(marker: MissionMarker, launchDir: string): Promise<MissionSnapshot> {
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new MissionStatusDeadlineError(`mission status exceeded ${this.deadlineMs} ms`)), this.deadlineMs);
@@ -165,7 +165,7 @@ export class MissionStopHook {
     }
   }
 
-  private nextItems(status: MissionStatus): MissionItem[] {
+  private nextItems(status: MissionSnapshot): MissionItem[] {
     return this.nextItemSelector.select(status);
   }
 

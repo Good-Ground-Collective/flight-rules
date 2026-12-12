@@ -5,15 +5,15 @@ import type { DependencyPlan } from '../dependency-planner/dependency-planner.js
 import type { MissionRun } from '../mission-run/mission-run.schema.js'
 import { MergeDecisionKey } from './merge-decision-key.js'
 import { MissionNextItemSelector } from './mission-next-items.js'
+import { missionMaxTicketsInFlightDefault } from './mission-in-flight-default.js'
 import {
-  MissionStatusSchema,
+  missionSnapshotSchema,
   missionBucketLimit,
   missionCycleLimit,
-  MissionCrossEpicEdgeSchema,
+  missionCrossEpicEdgeSchema,
   missionBuckets,
   type MissionRunView,
   missionDetailLimit,
-  missionMaxTicketsInFlightDefault,
   missionReasonLimit,
   missionWarningLength,
   missionWarningLimit,
@@ -21,13 +21,13 @@ import {
   type MissionAction,
   type MissionItem,
   type MissionRepository,
-  type MissionStatus,
+  type MissionSnapshot,
   missionRepositoryLimit,
-} from './mission-status.schema.js'
+} from '@good-ground-collective/agentic-communication-standards'
 
 type MissionBucket = (typeof missionBuckets)[number]
 type MissionReason = MissionItem['reasons'][number]
-type CrossEpicEdge = MissionStatus['crossEpicEdges'][number]
+type CrossEpicEdge = MissionSnapshot['crossEpicEdges'][number]
 
 export interface MissionTicket {
   id: string
@@ -115,7 +115,7 @@ export class MissionClassifier {
     this.statuses = new TicketStatusClassifier(props)
   }
 
-  classify(input: MissionClassifierInput): MissionStatus {
+  classify(input: MissionClassifierInput): MissionSnapshot {
     const warnings: string[] = []
     const statusOf = new Map(input.tickets.map((ticket) => [ticket.id, this.statuses.classify(ticket.status)]))
     const inScope = new Set(input.tickets.map((ticket) => ticket.id))
@@ -172,7 +172,7 @@ export class MissionClassifier {
       }
     }
 
-    const validEdges = input.plan.crossEpicEdges.filter((edge) => MissionCrossEpicEdgeSchema.safeParse({ ...edge, justification: null }).success)
+    const validEdges = input.plan.crossEpicEdges.filter((edge) => missionCrossEpicEdgeSchema.safeParse({ ...edge, justification: null }).success)
     if (validEdges.length < input.plan.crossEpicEdges.length) {
       warnings.push(`${input.plan.crossEpicEdges.length - validEdges.length} cross-epic edges have an empty or over-long id and are not listed`)
     }
@@ -184,7 +184,7 @@ export class MissionClassifier {
     })
     if (cycles.length > limitedCycles.length) warnings.push(`${cycles.length} dependency cycles found; only the first ${missionCycleLimit} are listed`)
 
-    return MissionStatusSchema.parse({
+    return missionSnapshotSchema.parse({
       v: 1,
       scope: { kind: input.scope.kind, id: input.scope.id, title: this.fit(input.scope.title, 500, input.scope.id) },
       epicInFlight,

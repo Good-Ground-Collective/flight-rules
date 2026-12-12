@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { MissionIdSchema, MissionRepositorySchema, MissionScopeSchema } from '../../hooks/mission-marker/mission-marker.schema.js'
-import { MissionGoAheadSchema, MissionSettledItemSchema, missionSettledLimit } from '../mission-status/mission-status.schema.js'
+import { missionGoAheadSchema, missionSettledItemSchema, missionSettledLimit } from '@good-ground-collective/agentic-communication-standards'
 
 const runFields = {
   scope: MissionScopeSchema,
   id: MissionIdSchema,
-  goAhead: MissionGoAheadSchema,
-  settled: z.array(MissionSettledItemSchema).max(missionSettledLimit),
+  goAhead: missionGoAheadSchema,
+  settled: z.array(missionSettledItemSchema).max(missionSettledLimit),
 }
 
 /** One started mission's state: the go-ahead it was given and the items it settled, keyed by the tracker work it carries. */

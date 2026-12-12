@@ -7,7 +7,7 @@ import { PullRequestHostSelector } from '../../pr/pull-request-host/pull-request
 import { PullRequestHostNotConfiguredError } from './mission-status-errors.js'
 import { MergeDecisionKey } from './merge-decision-key.js'
 import type { MissionPullRequest, PullRequestSignalsState } from './mission-classifier.js'
-import type { MissionRepository } from './mission-status.schema.js'
+import type { MissionRepository } from '@good-ground-collective/agentic-communication-standards'
 
 const PropsSchema = z.object({
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === 'function').optional(),

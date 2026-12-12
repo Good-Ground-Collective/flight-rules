@@ -1,7 +1,7 @@
 import { createFlightRules } from "../../flight-rules/flight-rules.js";
 import { RegistryCommandOperationClient } from "../../operations/command-operation-client.js";
 import { DefaultTrackerReadOperations } from "../../operations/tracker-read-operations.js";
-import { MissionStatusSchema, type MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import { missionSnapshotSchema, type MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 import type { MissionScope } from "../mission-marker/mission-marker.schema.js";
 
 /**
@@ -11,7 +11,7 @@ import type { MissionScope } from "../mission-marker/mission-marker.schema.js";
  * `read` runs, so sessions without a mission never pay for it.
  */
 export class OperationMissionStatusReader {
-  async read(scope: MissionScope, id: string, cwd: string): Promise<MissionStatus> {
+  async read(scope: MissionScope, id: string, cwd: string): Promise<MissionSnapshot> {
     const flightRules = createFlightRules({ cwd });
     const operations = new DefaultTrackerReadOperations({
       getTracker: () => flightRules.tracker(),
@@ -22,6 +22,6 @@ export class OperationMissionStatusReader {
       cwd,
     });
     const client = new RegistryCommandOperationClient({ registry: operations.registry() });
-    return client.invoke("mission-status", { scope, id }, MissionStatusSchema);
+    return client.invoke("mission-status", { scope, id }, missionSnapshotSchema);
   }
 }

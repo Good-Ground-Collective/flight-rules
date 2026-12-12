@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { MissionRun } from '../../mission-run/mission-run.schema.js'
 import { MissionClassifier, type MissionClassifierInput, type MissionPullRequest, type MissionTicket } from '../mission-classifier.js'
 import { MergeDecisionKey } from '../merge-decision-key.js'
-import { MissionStatusSchema, type MissionStatus } from '../mission-status.schema.js'
+import { missionIdLimit, missionSnapshotSchema, type MissionSnapshot } from '@good-ground-collective/agentic-communication-standards'
 import { MergePolicySchema, type MergeBlocker, type MergeBlockerCode, type MergeDecision } from '../../../pr/merge-policy/merge-policy.schema.js'
 import { MergePolicyEvaluator } from '../../../pr/merge-policy/merge-policy-evaluator.js'
 
@@ -65,7 +65,7 @@ const run = (
   tickets: MissionTicket[],
   layout: string[][],
   extra: Partial<MissionClassifierInput> = {},
-): MissionStatus =>
+): MissionSnapshot =>
   new MissionClassifier().classify({
     scope: { kind: 'epic', id: 'E1', title: 'Epic' },
     epicOrder: ['E1'],
@@ -77,7 +77,7 @@ const run = (
     ...extra,
   })
 
-const only = (status: MissionStatus) => [...status.startable, ...status.inFlight, ...status.mergeable, ...status.awaitingHuman, ...status.blocked, ...status.done][0]
+const only = (status: MissionSnapshot) => [...status.startable, ...status.inFlight, ...status.mergeable, ...status.awaitingHuman, ...status.blocked, ...status.done][0]
 
 describe('MissionClassifier rules', () => {
   const cases: [string, MissionTicket, Partial<MissionClassifierInput>, string, string, string][] = [
@@ -170,7 +170,7 @@ describe('MissionClassifier across repositories', () => {
     expect(status.startable[0]).toMatchObject({ repository: 'acme/api', clonePath: '/clones/acme/api' })
     expect(status.done[0]).toMatchObject({ repository: null, clonePath: null })
     expect(status.repositories).toEqual(repositories)
-    expect(MissionStatusSchema.parse(status)).toEqual(status)
+    expect(missionSnapshotSchema.parse(status)).toEqual(status)
   })
 
   it('gives an ambiguous repository its clone paths in the reason and no clone path on the item', () => {
@@ -190,7 +190,7 @@ describe('MissionClassifier shape', () => {
     expect(status.blocked[0]?.reasons[0]?.code).toBe('waiting-on-blocker')
     expect(status.done[0]?.wave).toBe(0)
     expect(status.counts).toEqual({ startable: 2, inFlight: 0, mergeable: 0, awaitingHuman: 0, blocked: 1, done: 1 })
-    expect(MissionStatusSchema.parse(status)).toEqual(status)
+    expect(missionSnapshotSchema.parse(status)).toEqual(status)
   })
 
   it('computes next and complete', () => {
@@ -266,7 +266,7 @@ describe('MissionClassifier shape', () => {
   it('drops cross-epic edges whose ids the v1 schema rejects, with a warning', () => {
     const edge = { ticket: '1', ticketEpic: 'E1', blockedBy: 'X-1', blockerEpic: 'E2', justification: null }
     const status = run([ticket('1')], [['1']], {
-      plan: { waves: [], crossEpicEdges: [edge, { ...edge, blockedBy: 'y'.repeat(65) }, { ...edge, ticket: '' }], warnings: [] },
+      plan: { waves: [], crossEpicEdges: [edge, { ...edge, blockedBy: 'y'.repeat(missionIdLimit + 1) }, { ...edge, ticket: '' }], warnings: [] },
     })
     expect(status.crossEpicEdges).toEqual([edge])
     expect(status.warnings).toContain('2 cross-epic edges have an empty or over-long id and are not listed')
@@ -345,7 +345,7 @@ describe('MissionClassifier work-in-progress cap', () => {
     expect(held?.reasons.map((reason) => reason.code)).toEqual(['wip-limit'])
     expect(status.startable).toEqual([])
     expect(status.next).not.toContain('start')
-    expect(MissionStatusSchema.parse(status)).toEqual(status)
+    expect(missionSnapshotSchema.parse(status)).toEqual(status)
   })
 
   it('keeps only the earliest startable per free slot', () => {
@@ -440,7 +440,7 @@ describe('MissionClassifier with a stored run', () => {
     expect(status.mergeable.map((item) => [item.ticket.id, item.excludedBy])).toEqual([['2', 'settled']])
     expect(status.startable.map((item) => [item.ticket.id, item.excludedBy])).toEqual([['1', null]])
     expect(status.next).toEqual(['start'])
-    expect(MissionStatusSchema.parse(status)).toEqual(status)
+    expect(missionSnapshotSchema.parse(status)).toEqual(status)
   })
 
   it('puts a settled item back in next once its action or pull request head changes, keeping the reason', () => {

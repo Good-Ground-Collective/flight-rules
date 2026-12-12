@@ -201,8 +201,14 @@ A reader may rely on these bounds; the command enforces them and adds a warning 
 | Reason detail | 200 characters |
 | Warnings | 50, each at most 500 characters |
 | Titles | 500 characters |
-| Ticket ids | 1 to 64 characters |
+| Ticket ids | 1 to 200 characters |
 | Wave | 1000 |
+
+## Who owns the format
+
+The mission status format belongs to `@good-ground-collective/agentic-communication-standards`, not to flight-rules. The schema, the actions, statuses, reason codes and every limit above are imported from that package, and flight-rules keeps no copy. `flight-rules mission status` validates what it prints against the standards' `missionSnapshotSchema`, and a merge policy blocker code that the standards do not list as a reason code fails a test.
+
+To add or change a reason code, action, field or limit, make the change in the standards package and release it first, then move flight-rules to that version. The tables in this document describe how flight-rules uses the format; the standards define it.
 
 ## Versioning
 
