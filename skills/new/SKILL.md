@@ -118,7 +118,7 @@ Run `flight-rules doc layered-body-format` and read the whole output, then write
 - `## Solution`: what will be built.
 - `## Acceptance Criteria`: `- [ ]` checkboxes. For a ticket, the conditions under which it is done. For an epic or initiative, the outcomes its children add up to.
 - `## High-level technical writeup`: open with a `**Context:**` line when the node has a parent (for example, a new epic added to an existing initiative). Then add these level-3 subsections. Level 3 matters: the section reader splits on level-2 headings.
-  - `### Ticket Sketch` (epic) or `### Epic Sketch` (initiative): one line per child, with ordering only where it matters. This is the outline `break-down-work` grounds in code. A ticket has no sketch.
+  - `### Ticket Sketch` (epic) or `### Epic Sketch` (initiative): one line per child, with ordering only where it matters. When the work spans repositories, a line may end with `(repo: owner/repo)`. This is the outline `break-down-work` grounds in code. A ticket has no sketch.
   - `### Decisions`: one bullet per decision, with its reason.
   - `### Deferred`: what can wait, and when it would be picked up.
   - `### Out of scope`

@@ -18,6 +18,7 @@ import type { OperationEffect } from "../operation.schema.js";
 import { buildProgram } from "../../cli/cli.js";
 import { createFlightRules } from "../../flight-rules/flight-rules.js";
 import type { DocResolver } from "../../bundled-docs/doc-resolver/doc-resolver.js";
+import { DefaultRepositoryOperations } from "../repository-operations.js";
 import { DefaultPrOperations } from "../pr-operations.js";
 
 const resolver: DocResolver = {
@@ -229,6 +230,7 @@ describe("shared operations", () => {
         ...core.gitConfigOperations().operations(),
         ...core.reviewOperations().operations(),
         ...core.trackerEntityOperations().operations(),
+        ...new DefaultRepositoryOperations({ getCloneLocator: () => core.cloneLocator() }).operations(),
         ...new DefaultPrOperations({
           cwd: process.cwd(),
           getHost: () => core.prHost(),
@@ -237,8 +239,8 @@ describe("shared operations", () => {
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "process", "network"] }),
     });
     const routes = cliRouteCoverage.check(program, registry);
-    expect(routes).toHaveLength(82);
-    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(60);
+    expect(routes).toHaveLength(85);
+    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(63);
     expect(
       cliRouteCoverage.list().filter((item) => item.status === "pending-migration"),
     ).toHaveLength(0);
@@ -316,6 +318,7 @@ describe("shared operations", () => {
       "ticket-block",
       "ticket-unblock",
       "ticket-status",
+      "ticket-advance",
       "ticket-comment",
       "ticket-label",
       "epic-create",
@@ -329,6 +332,7 @@ describe("shared operations", () => {
       "tdd-create",
       "tdd-comment",
       "tdd-edit",
+      "repository-locate",
       "pr-create",
       "pr-comment",
       "pr-edit",
@@ -336,6 +340,7 @@ describe("shared operations", () => {
       "pr-threads",
       "pr-thread-reply",
       "pr-request-review",
+      "pr-rerun-review",
       "pr-merge-status",
       "pr-merge",
     ]);

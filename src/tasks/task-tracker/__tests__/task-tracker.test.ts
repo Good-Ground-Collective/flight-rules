@@ -136,6 +136,13 @@ describe('EntityMetadataSchema', () => {
     expect(result.notes).toBe('hi')
   })
 
+  it('keeps a repository, even a malformed one, so reads stay lenient', () => {
+    expect(EntityMetadataSchema.parse({ repository: 'acme/widget' }).repository).toBe('acme/widget')
+    expect(EntityMetadataSchema.parse({ repository: 'nope' }).repository).toBe('nope')
+    expect(EntityMetadataSchema.parse({ repository: 5 }).repository).toBe(5)
+    expect(EntityMetadataSchema.parse({ repository: ['a/b'] }).repository).toEqual(['a/b'])
+  })
+
   it('passes unknown keys through', () => {
     const result = EntityMetadataSchema.parse({ tddId: 1, foo: 'bar' })
     expect((result as Record<string, unknown>)['foo']).toBe('bar')

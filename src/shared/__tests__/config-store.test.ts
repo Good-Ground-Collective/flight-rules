@@ -40,6 +40,44 @@ describe("ConfigStore", () => {
     inProgressStatus: "In Progress",
   };
 
+  describe("repository clone settings", () => {
+    it("stores owner/repo=path pairs as a map in a JSON-backed scope and splits at the first equals sign", () => {
+      writeSettings(userSettings(), jiraShared);
+      store().set("repositories", ["acme/widget=/code/widget", "acme/gadget=/code/a=b"], "local");
+      expect(store().load().repositories).toEqual({ "acme/widget": "/code/widget", "acme/gadget": "/code/a=b" });
+    });
+
+    it("rejects an item without an equals sign and a key that is not owner/repo", () => {
+      expect(() => store().set("repositories", ["acme/widget"], "local")).toThrow(/owner\/repo=path/);
+      expect(() => store().set("repositories", ["widget=/code/widget"], "local")).toThrow(/Invalid value for repositories/);
+    });
+
+    it("merges maps per repository across layers, later layers winning", () => {
+      writeSettings(userSettings(), {
+        ...jiraShared,
+        repositories: { "acme/widget": "/user/widget", "acme/gadget": "/user/gadget" },
+      });
+      writeSettings(projectSettings(), { repositories: { "acme/widget": "/project/widget" } });
+      expect(store().load().repositories).toEqual({
+        "acme/widget": "/project/widget",
+        "acme/gadget": "/user/gadget",
+      });
+    });
+
+    it("refuses to write the map into the markdown config file, and defaults a write elsewhere", () => {
+      writeFileSync(configFile(), "---\ntracker: github\nrepo: acme/x\n---\n");
+      expect(() => store().set("repositories", ["acme/widget=/code/widget"], "file")).toThrow(/user, project or local/);
+      expect(readFileSync(configFile(), "utf-8")).toBe("---\ntracker: github\nrepo: acme/x\n---\n");
+      expect(store().defaultScopeFor("repositories")).toBe("local");
+    });
+
+    it("stores repositoryRoots as a list", () => {
+      writeSettings(userSettings(), jiraShared);
+      store().set("repositoryRoots", ["~/Developer", "/work"], "user");
+      expect(store().load().repositoryRoots).toEqual(["~/Developer", "/work"]);
+    });
+  });
+
   it("loads config from user settings alone", () => {
     writeSettings(userSettings(), jiraShared);
     const config = store().load();

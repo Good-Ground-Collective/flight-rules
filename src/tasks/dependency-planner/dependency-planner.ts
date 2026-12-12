@@ -1,20 +1,28 @@
-import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
+import { TicketStatusClassifier, type TicketStatusClassifierProps } from '../ticket-status/ticket-status-classifier.js'
 
 export interface PlannerTicket {
   id: string
   status: string
   blockedBy: string[]
+  repository?: string | null
   /** Set by initiative plans, so a caller can work one epic at a time. */
   epicId?: string
 }
 
+export type PlannedTicket = PlannerTicket & { repository: string | null }
+
 export interface DependencyPlan {
-  waves: PlannerTicket[][]
+  waves: PlannedTicket[][]
   cycles: string[]
 }
 
 export class DependencyPlannerService {
-  private readonly statuses = new TicketStatusClassifier()
+  private readonly statuses: TicketStatusClassifier
+
+  /** Takes the configured status names, so a custom verification status unblocks dependents. */
+  constructor(props: TicketStatusClassifierProps = {}) {
+    this.statuses = new TicketStatusClassifier(props)
+  }
 
   plan(tickets: PlannerTicket[]): DependencyPlan {
     const byId = new Map(tickets.map((t) => [t.id, t]))
@@ -50,7 +58,7 @@ export class DependencyPlannerService {
 
     const maxWave = scheduled.reduce((max, t) => Math.max(max, waveOf.get(t.id) ?? 0), -1)
     const waves = Array.from({ length: maxWave + 1 }, (_, i) =>
-      scheduled.filter((t) => waveOf.get(t.id) === i),
+      scheduled.filter((t) => waveOf.get(t.id) === i).map((t) => ({ ...t, repository: t.repository ?? null })),
     )
 
     return { waves, cycles }

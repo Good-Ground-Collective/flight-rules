@@ -3,7 +3,7 @@
   "agents": [
     {
       "name": "code-implementation",
-      "sha256": "74e61ca43816a57233142d77641c4598bf22bd422fe5ba0ce04b4d84c0b620c0",
+      "sha256": "c2022079c3bac270f9db0a9d6ec767f868c28884c54798fdc68daa8d6220ae38",
       "registration": {
         "name": "code-implementation",
         "description": "Implements a single ticket's acceptance criteria against the coding charter. Dispatched by the execute-work skill with the ticket's layered body, any RFC/TDD context, and — on a retry — the verifier's itemized failures. Writes and edits code and tests; it never commits, branches, or opens PRs (the orchestrating skill owns git). Use when a ticket needs to be built.",
@@ -20,7 +20,7 @@
     },
     {
       "name": "code-implementation-escalated",
-      "sha256": "fd23db1dd0136f4a7881bec12c2a034105d02501b36ba3d94f5ecc06ee4ef909",
+      "sha256": "4f3bfa58856b54f472cc88ed68da5e7ad45e64c3141823f0b8a91c64bbba7cdb",
       "registration": {
         "name": "code-implementation-escalated",
         "description": "Implements the final attempt for a ticket after two recorded verifier rejections. Shares the code-implementation instructions, acceptance criteria and structured report; use only on attempt three of execute-work.",
@@ -37,7 +37,7 @@
     },
     {
       "name": "code-verifier",
-      "sha256": "f9d238dde8b1b717a8da42172fb27631a970994700d906bb50111ce1c3fdb7fb",
+      "sha256": "39b8df5681c031816f50706dbed24648329cb799612c87088af09688323439b5",
       "registration": {
         "name": "code-verifier",
         "description": "Verifies acceptance criteria and accepted review fixes, or triages review findings before remediation. Dispatched by the execute-work skill after code-implementation runs. Read-only — it inspects code and runs tests but never edits anything. Use to independently confirm a ticket is actually done.",
@@ -85,7 +85,7 @@
     },
     {
       "name": "research-agent",
-      "sha256": "b7cd38b30a1943769ba314da1acb5d7522ce0d149e745d414d54a89f753779c4",
+      "sha256": "2d9676df8e3ebb8fa0775c9a0fdc9be76774235357377eedb58cb1b62914f0af",
       "registration": {
         "name": "research-agent",
         "description": "Single-shot investigator that answers one focused research brief by reading code and/or searching the web, and returns a structured, mode-typed findings report. Dispatch one per question; parallel fan-out is the caller's job. Use for grounding decomposition/planning in real code, or for ad-hoc questions like \"does library X support Y, and how do I do it with the Z SDK?\".",

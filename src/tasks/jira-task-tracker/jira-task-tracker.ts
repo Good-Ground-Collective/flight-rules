@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { z } from "zod";
+import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { JiraClient } from "./jira-client.js";
 import { EpicCloseTransitionError } from "./epic-close-transition-error.js";
 import { ConfluenceClient } from "./confluence-client.js";
@@ -190,10 +191,13 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
-    const issuetype = await this.resolveIssueType("Story");
+    const issuetype = await this.resolveTicketIssueType(input);
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input.body),
-      input.metadata ?? {},
+      {
+        ...input.metadata,
+        ...(input.repository !== undefined ? { repository: input.repository } : {}),
+      },
     );
 
     const created = await this.client.request<JiraCreatedIssue>("POST", "/issue", {
@@ -225,6 +229,16 @@ export class JiraTaskTracker implements TaskTracker {
 
   async getTicketStatus(id: string): Promise<string> {
     return (await this.getTicket(id)).status;
+  }
+
+  async getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }> {
+    const issue = await this.client.request<JiraIssue>("GET", `/issue/${id}`, undefined, {
+      fields: "issuetype,description",
+    });
+    return {
+      issueType: issue.fields.issuetype?.name ?? "unknown",
+      metadata: this.parseMetadata(issue),
+    };
   }
 
   async linkTicketToEpic(ticketId: string, epicId: string): Promise<void> {
@@ -678,6 +692,7 @@ export class JiraTaskTracker implements TaskTracker {
       issue.fields.issuelinks ?? [],
       blocksLinkType,
     );
+    const metadata = this.parseMetadata(issue);
     return {
       id: issue.key,
       size: "ticket",
@@ -692,7 +707,8 @@ export class JiraTaskTracker implements TaskTracker {
       issueType: issue.fields.issuetype?.name ?? "unknown",
       blockedBy,
       blocking,
-      metadata: this.parseMetadata(issue),
+      repository: StoredRepositorySchema.parse(metadata.repository),
+      metadata,
       updatedAt: issue.fields.updated ?? "",
     };
   }
@@ -933,6 +949,18 @@ export class JiraTaskTracker implements TaskTracker {
 
   private isMetadataNode(node: AdfNode): boolean {
     return node.type === "expand" && node.attrs?.["title"] === metadataExpandTitle;
+  }
+
+  /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+  private async resolveTicketIssueType(input: CreateTicketInput): Promise<string> {
+    if (input.kind !== "bug") return this.resolveIssueType("Story");
+    if (input.kindInferred === true) {
+      const available = await this.availableIssueTypes();
+      if (!available.some((type) => type.toLowerCase() === "bug")) {
+        return this.resolveIssueType("Story");
+      }
+    }
+    return this.resolveIssueType("Bug");
   }
 
   private async resolveIssueType(name: string): Promise<string> {

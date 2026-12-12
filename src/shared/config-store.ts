@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { z } from "zod";
 import { ConfigSchema, parseFrontmatter, resolveConfigPath } from "./config.js";
 import type { Config, PathProbe } from "./config.js";
+import { RepositoriesInFileScopeError, RepositoryEntryFormatError } from "./config-errors.js";
 import { ClaudeSettingsSource } from "./host-settings/claude-settings-source.js";
 import { NeutralSettingsSource } from "./host-settings/neutral-settings-source.js";
 import { NativeHostSchema, type NativeHost } from "../plugins/native-installation/native-installation.js";
@@ -141,10 +143,11 @@ export class ConfigStore {
     const layers = this.layers();
     const owner = [...layers].reverse().find((layer) => key in layer.values);
     if (owner !== undefined) return owner.scope;
-    return this.layer(layers, "file").present ? "file" : "local";
+    return this.layer(layers, "file").present && key !== "repositories" ? "file" : "local";
   }
 
   set(key: string, rawValues: readonly string[], scope: ConfigScope): ConfigScope {
+    if (key === "repositories" && scope === "file") throw new RepositoriesInFileScopeError(this.filePath());
     const value = this.coerce(key, rawValues);
     this.write(scope, (values) => ({ ...values, [key]: value }));
     return scope;
@@ -179,7 +182,7 @@ export class ConfigStore {
     const sources: ConfigReport["sources"] = {};
     for (const layer of layers) {
       for (const [key, value] of Object.entries(layer.values)) {
-        values[key] = value;
+        values[key] = key === "repositories" ? this.mergedRepositories(values[key], value) : value;
         sources[key] = { scope: layer.scope, path: layer.path };
       }
     }
@@ -188,6 +191,12 @@ export class ConfigStore {
       sources,
       layers: layers.map(({ scope, path, present }) => ({ scope, path, present })),
     };
+  }
+
+  private mergedRepositories(earlier: unknown, later: unknown): unknown {
+    const isMap = (value: unknown): value is Record<string, unknown> =>
+      typeof value === "object" && value !== null && !Array.isArray(value);
+    return isMap(later) ? { ...(isMap(earlier) ? earlier : {}), ...later } : later;
   }
 
   private layer(layers: ConfigLayer[], scope: ConfigScope): ConfigLayer {
@@ -243,6 +252,7 @@ export class ConfigStore {
     this.assertKnownKey(key);
     const field = Object.entries(ConfigSchema.shape).find(([name]) => name === key)?.[1];
     if (field === undefined) return undefined;
+    if (key === "repositories") return this.coerceRepositories(field, rawValues);
     // Array fields (defaultLabels) accept a list and reject a
     // bare string; every other field is a scalar string.
     const isArray = field.safeParse([]).success && !field.safeParse("").success;
@@ -251,6 +261,19 @@ export class ConfigStore {
     const result = field.safeParse(value);
     if (!result.success) {
       throw new Error(`Invalid value for ${key}: ${result.error.issues.map((i) => i.message).join("; ")}`);
+    }
+    return result.data;
+  }
+
+  private coerceRepositories(field: z.ZodType, rawValues: readonly string[]): unknown {
+    const entries = rawValues.map((item) => {
+      const separator = item.indexOf("=");
+      if (separator <= 0) throw new RepositoryEntryFormatError(item);
+      return [item.slice(0, separator), item.slice(separator + 1)] as const;
+    });
+    const result = field.safeParse(Object.fromEntries(entries));
+    if (!result.success) {
+      throw new Error(`Invalid value for repositories: ${result.error.issues.map((i) => i.message).join("; ")}`);
     }
     return result.data;
   }

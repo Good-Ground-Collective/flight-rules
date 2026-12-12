@@ -67,7 +67,7 @@ export function createHookCommand(
   hook
     .command("mission-marker")
     .description(
-      "PostToolUse(shell): record which session started a mission, from `flight-rules mission start` and `mission stop`, under $XDG_STATE_HOME/flight-rules/missions; Claude Code and Codex; local only, no output, never blocks",
+      "PostToolUse(shell): record which session started a mission, from `flight-rules mission start` and `mission stop`, under the flight-rules home (~/.flight-rules/missions/markers, or $FLIGHT_RULES_HOME); Claude Code and Codex; local only, no output, never blocks",
     )
     .option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code")
     .exitOverride()

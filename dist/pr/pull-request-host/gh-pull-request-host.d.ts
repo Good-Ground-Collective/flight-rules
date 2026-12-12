@@ -1,11 +1,8 @@
 import { z } from 'zod';
+import type { ExecFileFn } from './exec-file.js';
 import { type PullRequestBuilder, type PullRequestTemplate } from '../../git/pr-template/pr-template.js';
-import type { CreatedPullRequest, EditedPullRequest, ListReviewThreadsOptions, MergeOutcome, MergePullRequestOptions, OpenPullRequest, PullRequestAttachOptions, PullRequestComment, PullRequestEdit, PullRequestHost, PullRequestThreads, ReviewerRequestResult, ReviewThreadReply } from './pull-request-host.js';
+import type { CreatedPullRequest, EditedPullRequest, ListReviewThreadsOptions, MergeOutcome, MergePullRequestOptions, OpenPullRequest, PullRequestAttachOptions, PullRequestComment, PullRequestEdit, PullRequestHost, PullRequestThreads, RerunReview, RerunReviewOptions, ReviewerRequestResult, ReviewThreadReply } from './pull-request-host.js';
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js';
-type ExecFileFn = (file: string, args: readonly string[]) => Promise<{
-    stdout: string;
-    stderr: string;
-}>;
 declare const GhPullRequestHostPropsSchema: z.ZodObject<{
     repo: z.ZodString;
     cwd: z.ZodOptional<z.ZodString>;
@@ -34,6 +31,7 @@ export declare class GhPullRequestHost implements PullRequestHost {
     private readonly codec;
     private readonly execFile;
     private readonly signalReader;
+    private readonly rerunner;
     constructor(props: GhPullRequestHostProps);
     createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest>;
     commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment>;
@@ -44,6 +42,7 @@ export declare class GhPullRequestHost implements PullRequestHost {
     mergePullRequest(number: number, options: MergePullRequestOptions): Promise<MergeOutcome>;
     defaultBranch(): Promise<string>;
     requestReviewers(number: number, logins: readonly string[]): Promise<ReviewerRequestResult>;
+    rerunReview(number: number, options: RerunReviewOptions): Promise<RerunReview>;
     listReviewThreads(number: number, options: ListReviewThreadsOptions): Promise<PullRequestThreads>;
     replyToReviewThread(threadId: string, body: string): Promise<ReviewThreadReply>;
     private pullRequestQuery;

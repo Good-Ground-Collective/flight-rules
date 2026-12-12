@@ -2,12 +2,18 @@ import { z } from "zod";
 import { type TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import { type OperationAccessPolicy, type OperationRegistry } from "./operation-registry.js";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import type { MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
 declare const propsSchema: z.ZodObject<{
     getTracker: z.ZodCustom<() => TaskTracker, () => TaskTracker>;
     getPrHost: z.ZodOptional<z.ZodCustom<() => PullRequestHost, () => PullRequestHost>>;
-    getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">, () => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">>>;
+    getPrHostFor: z.ZodOptional<z.ZodCustom<(repository: string) => PullRequestHost, (repository: string) => PullRequestHost>>;
+    getCloneLocator: z.ZodOptional<z.ZodCustom<() => CloneLocator, () => CloneLocator>>;
+    getMergePolicySource: z.ZodOptional<z.ZodCustom<(cwd: string, defaultBranch: string) => MergePolicySource, (cwd: string, defaultBranch: string) => MergePolicySource>>;
+    getConfig: z.ZodOptional<z.ZodCustom<() => Pick<Config, "repo" | "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">, () => Pick<Config, "repo" | "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>>;
+    getTrackerIdentity: z.ZodOptional<z.ZodCustom<() => string, () => string>>;
     cwd: z.ZodString;
     trustedRoots: z.ZodDefault<z.ZodArray<z.ZodString>>;
 }, z.core.$strip>;
@@ -27,8 +33,13 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     private editEpic;
     private createInitiative;
     private editInitiative;
+    /** A malformed block yields no metadata because body validation reports it separately. */
+    private llmContextMetadata;
+    private assertRepositoryAgrees;
     private createTicket;
     private editTicket;
+    private partialTicketEditResult;
+    private editTicketBody;
     private createTdd;
     private partialTddCreate;
     private trustedSpecs;
@@ -36,7 +47,10 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     private editTdd;
     private updateTdd;
     private partialTddEdit;
-    /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
+    /**
+     * Epics and initiatives are layered bodies; a ticket's format follows its metadata kind,
+     * then a Bug issue type, then a leading `## Symptom`.
+     */
     private ticketBodyFormat;
     private assertBodyFormat;
     private assertPortable;

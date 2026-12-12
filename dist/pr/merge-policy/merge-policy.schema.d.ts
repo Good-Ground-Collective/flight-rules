@@ -22,6 +22,7 @@ export declare const MergeBlockerCodeSchema: z.ZodEnum<{
     "no-reviewer-verdict": "no-reviewer-verdict";
     "verdict-not-approved": "verdict-not-approved";
     "verdict-stale": "verdict-stale";
+    "reviewer-usage-limit": "reviewer-usage-limit";
     "checks-pending": "checks-pending";
     "checks-failed": "checks-failed";
     "checks-truncated": "checks-truncated";
@@ -41,6 +42,7 @@ export declare const MergeBlockerSchema: z.ZodObject<{
         "no-reviewer-verdict": "no-reviewer-verdict";
         "verdict-not-approved": "verdict-not-approved";
         "verdict-stale": "verdict-stale";
+        "reviewer-usage-limit": "reviewer-usage-limit";
         "checks-pending": "checks-pending";
         "checks-failed": "checks-failed";
         "checks-truncated": "checks-truncated";
@@ -77,6 +79,7 @@ export declare const MergeDecisionSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             "no-reviewer-verdict": "no-reviewer-verdict";
             "verdict-not-approved": "verdict-not-approved";
             "verdict-stale": "verdict-stale";
+            "reviewer-usage-limit": "reviewer-usage-limit";
             "checks-pending": "checks-pending";
             "checks-failed": "checks-failed";
             "checks-truncated": "checks-truncated";

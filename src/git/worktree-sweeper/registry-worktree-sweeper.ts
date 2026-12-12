@@ -16,6 +16,7 @@ const RegistryWorktreeSweeperPropsSchema = z.object({
   repositoryRoot: z.string().min(1).describe("The main checkout; leases and the registry are kept in its git dir"),
   registry: z.custom<WorktreeRegistry>((value) => typeof value === "object" && value !== null),
   leases: z.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
+  trackerIdentity: z.string().min(1).optional().describe("The tracker the swept mission reads; without it, a live lease on the scope and id held for any tracker keeps the worktrees"),
   commitMessages: z
     .custom<CommitMessageBuilder>((value) => typeof value === "object" && value !== null)
     .default(() => new DefaultCommitMessageBuilder({ binPath: process.argv[1] ?? "" })),
@@ -36,6 +37,7 @@ export class RegistryWorktreeSweeper implements WorktreeSweeper {
   private readonly repositoryRoot: string;
   private readonly registry: WorktreeRegistry;
   private readonly leases: RepositoryLeaseStore;
+  private readonly trackerIdentity: string | undefined;
   private readonly commitMessages: CommitMessageBuilder;
   private readonly occupiedDirectories: string[];
   private readonly sessions: SessionPresenceStore;
@@ -46,6 +48,7 @@ export class RegistryWorktreeSweeper implements WorktreeSweeper {
     this.repositoryRoot = parsed.repositoryRoot;
     this.registry = parsed.registry;
     this.leases = parsed.leases;
+    this.trackerIdentity = parsed.trackerIdentity;
     this.commitMessages = parsed.commitMessages;
     this.occupiedDirectories = parsed.occupiedDirectories;
     this.sessions = parsed.sessions;
@@ -155,8 +158,11 @@ export class RegistryWorktreeSweeper implements WorktreeSweeper {
   private liveLease(record: WorktreeRecord): RepositoryLease | undefined {
     const scope = MissionScopeSchema.safeParse(record.missionScope);
     if (!scope.success || record.missionId === undefined) return undefined;
-    const lease = this.leases.read(this.repositoryRoot, { kind: "scope", scope: scope.data, id: record.missionId });
-    return lease !== undefined && this.leases.isLive(lease) ? lease : undefined;
+    if (this.trackerIdentity !== undefined) {
+      const lease = this.leases.read(this.repositoryRoot, { kind: "scope", trackerIdentity: this.trackerIdentity, scope: scope.data, id: record.missionId });
+      return lease !== undefined && this.leases.isLive(lease) ? lease : undefined;
+    }
+    return this.leases.listScopes(this.repositoryRoot).find((lease) => lease.scope === scope.data && lease.id === record.missionId && this.leases.isLive(lease));
   }
 
   private isInside(worktree: string, directory: string): boolean {

@@ -1,6 +1,6 @@
-import { missionAgentActions, type MissionItem, type MissionStatus } from './mission-status.schema.js'
+import { missionAgentActions, type MissionItem, type MissionSnapshot } from '@good-ground-collective/agentic-communication-standards'
 
-type NextItemsSource = Pick<MissionStatus, 'mergeable' | 'inFlight' | 'startable'>
+type NextItemsSource = Pick<MissionSnapshot, 'mergeable' | 'inFlight' | 'startable'>
 
 const agentActions = new Set<string>(missionAgentActions)
 

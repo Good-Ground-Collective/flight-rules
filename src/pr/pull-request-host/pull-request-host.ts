@@ -95,6 +95,20 @@ export interface MergePullRequestOptions {
   deleteBranch: boolean
 }
 
+export interface RerunReviewOptions {
+  /** Login from the merge policy; with the word "review", it picks the reviewer's checks by name. */
+  reviewer?: string | undefined
+}
+
+export interface RerunReview {
+  number: number
+  headSha: string
+  runId: number
+  checkName: string
+  /** The attempt the re-run started: the run's attempt before it, plus one. */
+  attempt: number
+}
+
 export interface PullRequestEdit {
   title?: string
   body?: string
@@ -136,6 +150,12 @@ export interface PullRequestHost {
   defaultBranch(): Promise<string>
   /** Attempts every login and reports each outcome rather than stopping at the first failure. */
   requestReviewers(number: number, logins: readonly string[]): Promise<ReviewerRequestResult>
+  /**
+   * Re-runs the Actions run behind the reviewer's check on the PR head and reports the attempt it started. Fails with a
+   * named error when the head has no reviewer check, none that ran in an Actions run, or runs whose reviewer check
+   * names differ (runs that carry the same names re-run the newest).
+   */
+  rerunReview(number: number, options: RerunReviewOptions): Promise<RerunReview>
   /** Every review thread, resolved and outdated included, since neither state proves a finding closed. */
   listReviewThreads(number: number, options: ListReviewThreadsOptions): Promise<PullRequestThreads>
   /** Posts one reply in an existing review thread by its GraphQL node id. Never resolves the thread. */

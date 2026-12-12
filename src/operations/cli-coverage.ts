@@ -315,6 +315,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["ticket block", "ticket-block"],
       ["ticket unblock", "ticket-unblock"],
       ["ticket status", "ticket-status"],
+      ["ticket advance", "ticket-advance"],
       ["ticket comment", "ticket-comment"],
       ["ticket label", "ticket-label"],
       ["users get", "users-get"],
@@ -341,6 +342,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["git checkout", "git-checkout"],
       ["git push", "git-push"],
       ["git merge", "git-merge"],
+      ["repository locate", "repository-locate"],
       ["commit-message", "commit-message"],
       ["branch-name", "branch-name"],
       ["check", "check"],
@@ -357,6 +359,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr threads", "pr-threads"],
       ["pr thread-reply", "pr-thread-reply"],
       ["pr request-review", "pr-request-review"],
+      ["pr rerun-review", "pr-rerun-review"],
       ["pr merge-status", "pr-merge-status"],
       ["pr merge", "pr-merge"],
     ].map(([path, operationId]) => ({

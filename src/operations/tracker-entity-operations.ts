@@ -11,6 +11,9 @@ import {
 import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
 import { bodyValidationGuard } from "../tasks/body-validation/body-validation.js";
 import type { BodyFormat } from "../tasks/body-sections/body-sections.js";
+import { TicketEditEmptyError, TicketKindConflictError, TicketRepositoryConflictError } from "./tracker-entity-errors.js";
+import { RepositorySlugSchema } from "../git/repository/repository-slug.schema.js";
+import { BodyMetadataService } from "../tasks/body-metadata/body-metadata.js";
 import { portableContextGuard } from "../tasks/portable-context/portable-context.js";
 import {
   CreateEpicInputSchema,
@@ -39,6 +42,8 @@ import {
   type OperationRegistry,
 } from "./operation-registry.js";
 import { DefaultTrackerReadOperations } from "./tracker-read-operations.js";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import type { MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
 import { DefaultTicketLifecycleOperations } from "./ticket-lifecycle-operations.js";
@@ -75,6 +80,7 @@ const createTicketInput = z
   .object({
     ...CreateTicketInputSchema.shape,
     labels: labelsSchema,
+    kindInferred: z.never().optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
   })
@@ -82,6 +88,8 @@ const createTicketInput = z
 const updateTicketInput = z
   .object({
     ...UpdateTicketInputSchema.shape,
+    body: z.string().optional(),
+    repository: RepositorySlugSchema.optional(),
     labels: labelListSchema.optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
@@ -104,7 +112,11 @@ const linkInput = z.object({ epicId: entityId, initiativeId: entityId }).strict(
 const partialTicketEdit = z.object({
   id: entityId,
   attachments: z.array(AttachmentSchema),
-  body: z.string(),
+  body: z.string().optional(),
+  completedSteps: z
+    .array(z.enum(["body-updated", "repository-updated"]))
+    .optional()
+    .describe("Writes that landed before the failure."),
 });
 const ticketEditResult = z.union([TicketSchema, partialTicketEdit]);
 const partialTicketCreate = z.object({ id: entityId, title: z.string() });
@@ -119,11 +131,15 @@ const partialTddCreate = z.object({ id: entityId, epicId: entityId, body: z.stri
 const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === "function").optional(),
+  getPrHostFor: z.custom<(repository: string) => PullRequestHost>((value) => typeof value === "function").optional(),
+  getCloneLocator: z.custom<() => CloneLocator>((value) => typeof value === "function").optional(),
+  getMergePolicySource: z.custom<(cwd: string, defaultBranch: string) => MergePolicySource>((value) => typeof value === "function").optional(),
   getConfig: z
-    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">>(
+    .custom<() => Pick<Config, "repo" | "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>(
       (value) => typeof value === "function",
     )
     .optional(),
+  getTrackerIdentity: z.custom<() => string>((value) => typeof value === "function").optional(),
   cwd: z.string().min(1),
   trustedRoots: z.array(z.string().min(1)).default([]),
 });
@@ -149,11 +165,16 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       ...new DefaultTrackerReadOperations({
         getTracker: this.props.getTracker,
         ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+        ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
+        ...(this.props.getCloneLocator === undefined ? {} : { getCloneLocator: this.props.getCloneLocator }),
+        ...(this.props.getMergePolicySource === undefined ? {} : { getMergePolicySource: this.props.getMergePolicySource }),
         ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
+        ...(this.props.getTrackerIdentity === undefined ? {} : { getTrackerIdentity: this.props.getTrackerIdentity }),
         cwd: this.props.cwd,
       }).operations(),
       ...new DefaultTicketLifecycleOperations({
         getTracker: this.props.getTracker,
+        ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
         cwd: this.props.cwd,
         trustedRoots: this.props.trustedRoots,
       }).operations(),
@@ -368,10 +389,82 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
+  /** A malformed block yields no metadata because body validation reports it separately. */
+  private llmContextMetadata(body: string): EntityMetadata {
+    try {
+      return new BodyMetadataService().parse(body);
+    } catch {
+      return {};
+    }
+  }
+
+  private assertRepositoryAgrees(
+    input: { repository?: string | undefined; metadata?: EntityMetadata | undefined },
+    blockRepository: unknown,
+  ) {
+    const sources = [
+      { name: "repository", value: input.repository },
+      { name: "metadata.repository", value: input.metadata?.repository },
+      { name: "the body's LLM Context repository", value: blockRepository },
+    ].filter((source) => source.value !== undefined);
+    const [first, ...rest] = sources;
+    const disagreeing = rest.find((source) => source.value !== first?.value);
+    if (first === undefined || disagreeing === undefined) return;
+    throw new TicketRepositoryConflictError(
+      `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`,
+    );
+  }
+
   private async createTicket(input: z.infer<typeof createTicketInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body, input.metadata));
-    const fields = CreateTicketInputSchema.parse(input);
+
+    const blockContext = this.llmContextMetadata(input.body);
+    const blockKind = blockContext.kind;
+    this.assertRepositoryAgrees(input, blockContext.repository);
+    if (input.metadata?.repository !== undefined) RepositorySlugSchema.parse(input.metadata.repository);
+    if (blockContext.repository !== undefined) RepositorySlugSchema.parse(blockContext.repository);
+    if (
+      input.kind !== undefined &&
+      input.metadata?.kind !== undefined &&
+      input.metadata.kind !== input.kind
+    ) {
+      throw new TicketKindConflictError(
+        `kind "${input.kind}" conflicts with metadata.kind "${input.metadata.kind}"`,
+      );
+    }
+    if (input.kind !== undefined && blockKind !== undefined && blockKind !== input.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input.kind}" conflicts with the body's LLM Context kind "${blockKind}"`,
+      );
+    }
+    if (
+      input.metadata?.kind !== undefined &&
+      blockKind !== undefined &&
+      input.metadata.kind !== blockKind
+    ) {
+      throw new TicketKindConflictError(
+        `metadata.kind "${input.metadata.kind}" conflicts with the body's LLM Context kind "${blockKind}"`,
+      );
+    }
+    const headingKind =
+      bodyFormatDetector.detect({ body: input.body, metadata: {} }) === "bug-report"
+        ? "bug"
+        : undefined;
+    const kind = input.kind ?? input.metadata?.kind ?? blockKind ?? headingKind;
+    const metadata = kind === undefined ? input.metadata : { ...input.metadata, kind };
+
+    this.assertBodyFormat(
+      input.body,
+      input.skipBodyValidation,
+      this.ticketBodyFormat({ body: input.body, metadata: metadata ?? {} }),
+    );
+    const fields = CreateTicketInputSchema.parse({
+      ...input,
+      ...(kind === undefined ? {} : { kind }),
+      ...(kind !== undefined && input.kind === undefined ? { kindInferred: true } : {}),
+      ...(metadata === undefined ? {} : { metadata }),
+    });
+
     try {
       return await this.props.getTracker().createTicket(fields);
     } catch (error) {
@@ -385,7 +478,74 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   }
 
   private async editTicket(id: string, input: z.infer<typeof updateTicketInput>) {
-    this.assertBodyFormat(input.body, input.skipBodyValidation, this.ticketBodyFormat(input.body));
+    if (input.body === undefined && input.repository === undefined) {
+      throw new TicketEditEmptyError("one of body or repository is required");
+    }
+    if (input.body === undefined) {
+      if (input.title !== undefined || input.labels !== undefined || input.attach.length > 0) {
+        throw new TicketEditEmptyError("title, labels and attach require a body");
+      }
+      const tracker = this.props.getTracker();
+      await tracker.updateTicketMetadata(id, { repository: input.repository });
+      try {
+        return await tracker.getTicket(id);
+      } catch (error) {
+        return this.partialTicketEditResult({ id, attachments: [], completedSteps: ["repository-updated"] }, error);
+      }
+    }
+
+    const blockRepository = this.llmContextMetadata(input.body).repository;
+    this.assertRepositoryAgrees({ repository: input.repository }, blockRepository);
+    if (blockRepository !== undefined) RepositorySlugSchema.parse(blockRepository);
+
+    const written = await this.editTicketBody(id, { ...input, body: input.body });
+    if ("partial" in written) return written.partial;
+    if (input.repository === undefined) return written.ticket;
+
+    const tracker = this.props.getTracker();
+    const bodyWritten = { id, attachments: written.attachments, body: input.body };
+    try {
+      await tracker.updateTicketMetadata(id, { repository: input.repository });
+    } catch (error) {
+      return this.partialTicketEditResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error);
+    }
+
+    try {
+      return await tracker.getTicket(id);
+    } catch (error) {
+      return this.partialTicketEditResult(
+        { ...bodyWritten, completedSteps: ["body-updated", "repository-updated"] },
+        error,
+      );
+    }
+  }
+
+  private partialTicketEditResult(data: z.infer<typeof partialTicketEdit>, error: unknown) {
+    return {
+      status: "partial" as const,
+      data,
+      error: {
+        name: error instanceof Error ? error.name : "Error",
+        message: error instanceof Error ? error.message : String(error),
+      },
+    };
+  }
+
+  private async editTicketBody(id: string, input: z.infer<typeof updateTicketInput> & { body: string }) {
+    if (!input.skipBodyValidation) {
+      const stored = await this.props.getTracker().getTicketFormatSignals(id);
+      const isBug = stored.issueType.toLowerCase() === "bug";
+      this.assertBodyFormat(
+        input.body,
+        false,
+        this.ticketBodyFormat({
+          body: input.body,
+          metadata: stored.metadata,
+          ...(isBug ? { issueType: stored.issueType } : {}),
+        }),
+      );
+    }
+
     const specs = input.attach;
     const safeSpecs = specs.map((spec) => {
       const parsed = AttachmentSpecSchema.parse(spec);
@@ -411,32 +571,19 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
           if (error instanceof EvidenceUploadFailure) throw error.cause;
           throw error;
         }
-        return {
-          status: "partial" as const,
-          data: { id, attachments: error.attachments, body: input.body },
-          error: {
-            name: error.cause instanceof Error ? error.cause.name : "Error",
-            message: error.cause instanceof Error ? error.cause.message : String(error.cause),
-          },
-        };
+        return { partial: this.partialTicketEditResult({ id, attachments: error.attachments, body: input.body }, error.cause) };
       }
     } else {
       this.assertPortable(body, input.allowLocalPaths);
     }
     try {
       const fields = UpdateTicketInputSchema.parse(input);
-      return await tracker.updateTicketDescription(id, { ...fields, body });
+      const ticket = await tracker.updateTicketDescription(id, { ...fields, body });
+      return { ticket, attachments };
     } catch (error) {
       if (attachments.length === 0 && !TaskTrackerPartialWriteError.isPartialWrite(error))
         throw error;
-      return {
-        status: "partial" as const,
-        data: { id, attachments, body },
-        error: {
-          name: error instanceof Error ? error.name : "Error",
-          message: error instanceof Error ? error.message : String(error),
-        },
-      };
+      return { partial: this.partialTicketEditResult({ id, attachments, body }, error) };
     }
   }
 
@@ -577,9 +724,16 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     };
   }
 
-  /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
-  private ticketBodyFormat(body: string, metadata: EntityMetadata = {}): BodyFormat {
-    return bodyFormatDetector.detect({ body, metadata });
+  /**
+   * Epics and initiatives are layered bodies; a ticket's format follows its metadata kind,
+   * then a Bug issue type, then a leading `## Symptom`.
+   */
+  private ticketBodyFormat(signals: {
+    body: string;
+    metadata: EntityMetadata;
+    issueType?: string;
+  }): BodyFormat {
+    return bodyFormatDetector.detect(signals);
   }
 
   private assertBodyFormat(

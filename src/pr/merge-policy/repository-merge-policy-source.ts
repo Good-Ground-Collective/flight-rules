@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { GitRemoteUrlSchema } from '../../git/remote-url/git-remote-url.schema.js'
 import { MergePolicySchema, type MergePolicy } from './merge-policy.schema.js'
 
 const run = promisify(execFile)
@@ -78,10 +79,8 @@ export class RepositoryMergePolicySource implements MergePolicySource {
     } catch {
       return null
     }
-    const match =
-      /^(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url) ??
-      /^(?:[^@/\s]+@)?([^/:\s]+):([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url)
-    return match ? `${match[1]}/${match[2]}/${match[3]}`.toLowerCase() : null
+    const remote = GitRemoteUrlSchema.safeParse(url)
+    return remote.success ? `${remote.data.host}/${remote.data.owner}/${remote.data.name}` : null
   }
 
   async read(options: ReadMergePolicyOptions = {}): Promise<LoadedMergePolicy> {

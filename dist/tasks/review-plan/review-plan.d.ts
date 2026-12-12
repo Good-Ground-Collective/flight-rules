@@ -26,6 +26,8 @@ export interface ReviewPlanInput {
     tickets: Ticket[];
     pullRequests: OpenPullRequest[];
     defaultBranch: string;
+    /** The default branch of the repository each ticket's pull request lives in; a ticket not listed uses `defaultBranch`. */
+    defaultBranchByTicket?: Record<string, string>;
     inReviewStatus?: string | undefined;
 }
 export interface ReviewPlan {
@@ -43,7 +45,7 @@ export interface ReviewPlan {
  * maxSimplePrCount PRs. Every rule that fires is named in `reasons`.
  */
 export declare class ReviewRouteClassifier {
-    classify(blocked: readonly BlockedTicket[], defaultBranch: string): ReviewRouteDecision;
+    classify(blocked: readonly BlockedTicket[], defaultBranch: string, defaultBranchByTicket?: Record<string, string>): ReviewRouteDecision;
 }
 /**
  * Joins the dependency waves of an epic or initiative, ticket titles and open

@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { ReviewPlanService, ReviewRouteClassifier, type BlockedTicket } from '../review-plan.js'
-import type { DependencyPlan, PlannerTicket } from '../../dependency-planner/dependency-planner.js'
+import type { DependencyPlan, PlannedTicket } from '../../dependency-planner/dependency-planner.js'
 import type { Ticket } from '../../task-tracker/task-tracker.js'
 import type { OpenPullRequest } from '../../../pr/pull-request-host/pull-request-host.js'
 
-const planned = (id: string, status = 'in-review', blockedBy: string[] = []): PlannerTicket => ({ id, status, blockedBy })
+const planned = (id: string, status = 'in-review', blockedBy: string[] = []): PlannedTicket => ({ id, status, blockedBy, repository: null })
 
 const ticket = (id: string): Ticket => ({
   id,
@@ -20,6 +20,7 @@ const ticket = (id: string): Ticket => ({
   issueType: 'Story',
   blockedBy: [],
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: '2026-01-01T00:00:00Z',
 })
@@ -66,6 +67,32 @@ describe('ReviewRouteClassifier.classify', () => {
     expect(result.route).toBe(route)
     expect(result.reasons).toHaveLength(expected.length)
     expected.forEach((fragment, i) => expect(result.reasons[i]).toContain(fragment))
+  })
+})
+
+describe('ReviewRouteClassifier.classify with a default branch per ticket', () => {
+  const classifier = new ReviewRouteClassifier()
+
+  it('is simple when each PR targets its own repository default branch', () => {
+    const result = classifier.classify([entry('1', 0, 'main'), entry('2', 0, 'trunk')], 'main', { '1': 'main', '2': 'trunk' })
+    expect(result).toEqual({ route: 'simple', reasons: [] })
+  })
+
+  it('reports a PR stacked on another repository default branch', () => {
+    const result = classifier.classify([entry('1', 0, 'main'), entry('2', 0, 'main')], 'main', { '1': 'main', '2': 'trunk' })
+    expect(result.route).toBe('complex')
+    expect(result.reasons).toEqual(['stacked base: a PR targets main (expected trunk)'])
+  })
+})
+
+describe('ReviewRouteClassifier.classify stacked base reason', () => {
+  it('names only the stacked PRs with the default each one expected', () => {
+    const result = new ReviewRouteClassifier().classify(
+      [entry('1', 0, 'release'), entry('2', 0, 'main'), entry('3', 0, 'main')],
+      'main',
+      { '1': 'develop', '2': 'main', '3': 'trunk' },
+    )
+    expect(result.reasons).toEqual(['stacked base: a PR targets release (expected develop), main (expected trunk)'])
   })
 })
 

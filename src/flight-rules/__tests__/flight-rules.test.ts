@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Octokit } from "@octokit/rest";
@@ -98,6 +98,39 @@ describe("createFlightRules", () => {
     env.FR_FIXTURE = "mutated-after-launch";
 
     await expect(core.prHost().defaultBranch()).resolves.toBe("launch");
+  });
+
+  it("targets the overridden repository on every gh call and leaves the tracker on config repo", async () => {
+    writeConfig();
+    const fixtureBin = join(cwd, "fixture-bin");
+    mkdirSync(fixtureBin);
+    const log = join(cwd, "gh-args.log");
+    const fakeGh = join(fixtureBin, "gh");
+    writeFileSync(fakeGh, `#!/bin/sh\nprintf "%s\\n" "$*" >> "${log}"\nprintf main\n`);
+    chmodSync(fakeGh, 0o755);
+    const core = createFlightRules({
+      cwd,
+      env: {
+        PATH: `${fixtureBin}:${process.env.PATH ?? ""}`,
+        CLAUDE_CONFIG_DIR: join(cwd, "no-user-settings"),
+        GITHUB_TOKEN: "t",
+      },
+    });
+
+    await core.prHost(undefined, "other/repo").defaultBranch();
+
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call).toContain("other/repo");
+    expect(calls.join("\n")).not.toContain("acme/proj");
+    expect(core.config().repo).toBe("acme/proj");
+    expect(core.tracker()).toBeInstanceOf(GitHubTaskTracker);
+  });
+
+  it("rejects a malformed overridden repository before any gh call", () => {
+    writeConfig();
+    const core = createFlightRules({ cwd, env: {} });
+    expect(() => core.prHost(undefined, "not-a-repo")).toThrow('expected "owner/repo"');
   });
 
   it.each(["github", "jira"])("honors overrides on a %s config", (tracker) => {
@@ -238,5 +271,58 @@ describe("createFlightRules", () => {
     expect(core.docs().resolve("example").contents).toBe("Example");
     env.FLIGHT_RULES_HOME = join(cwd, "missing");
     expect(() => core.docs()).toThrow("does not exist or is not a directory");
+  });
+});
+
+describe("cloneLocator", () => {
+  const writeClone = (relative: string, url: string): string => {
+    const path = join(cwd, "home", relative);
+    mkdirSync(join(path, ".git"), { recursive: true });
+    writeFileSync(join(path, ".git", "config"), `[remote "origin"]\n\turl = ${url}\n`);
+    return path;
+  };
+
+  it("scans the default Developer root without any config, and builds one locator", async () => {
+    const path = writeClone("Developer/widget", "git@github.com:acme/widget.git");
+    const core = createFlightRules({ cwd });
+    expect(await core.cloneLocator().locate("acme/widget")).toMatchObject({ status: "found", paths: [path] });
+    expect(core.cloneLocator()).toBe(core.cloneLocator());
+  });
+
+  it("scans the configured repositoryRoots and honors the repositories map", async () => {
+    const scanned = writeClone("Code/widget", "git@github.com:acme/widget.git");
+    const mapped = writeClone("Elsewhere/gadget", "https://github.com/acme/gadget.git");
+    mkdirSync(join(cwd, ".claude"), { recursive: true });
+    writeFileSync(
+      join(cwd, ".claude", "settings.json"),
+      JSON.stringify({
+        pluginConfigs: {
+          "flight-rules@flight-rules": {
+            options: { repositoryRoots: ["~/Code"], repositories: { "acme/gadget": mapped } },
+          },
+        },
+      }),
+    );
+    const locator = createFlightRules({ cwd }).cloneLocator();
+    expect(await locator.locate("acme/widget")).toMatchObject({ status: "found", paths: [scanned] });
+    expect(await locator.locate("acme/gadget")).toMatchObject({ status: "found", paths: [mapped] });
+  });
+});
+
+describe("trackerIdentity", () => {
+  it("names a GitHub tracker by its lowercased repository", () => {
+    writeConfig("github", "Acme/Proj");
+    expect(createFlightRules({ cwd, env: {} }).trackerIdentity()).toBe("github:acme/proj");
+  });
+
+  it("names a Jira tracker by its lowercased host, with the environment overriding the config and a full URL reduced to the host", () => {
+    writeConfig("jira");
+    expect(createFlightRules({ cwd, env: {} }).trackerIdentity()).toBe("jira:acme.atlassian.net");
+    expect(createFlightRules({ cwd, env: { JIRA_HOST: "https://Other.Atlassian.NET/" } }).trackerIdentity()).toBe("jira:other.atlassian.net");
+  });
+
+  it("follows an overridden tracker", () => {
+    writeConfig("github", "acme/proj");
+    expect(createFlightRules({ cwd, env: {} }).trackerIdentity("jira")).toBe("jira:acme.atlassian.net");
   });
 });

@@ -11,6 +11,7 @@ export declare const TrackerDependencyPlanSchema: z.ZodObject<{
         id: z.ZodString;
         status: z.ZodString;
         blockedBy: z.ZodArray<z.ZodString>;
+        repository: z.ZodNullable<z.ZodString>;
         epicId: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>>;
     cycles: z.ZodArray<z.ZodString>;

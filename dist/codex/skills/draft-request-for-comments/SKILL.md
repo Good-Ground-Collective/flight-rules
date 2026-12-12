@@ -141,7 +141,7 @@ Ask:
 
 > "Roughly what tickets make this up? One line each — just enough to show the shape. Note ordering only where it matters."
 
-Save as a bulleted list. Do not expand these into full tickets; that is a downstream task.
+Save as a bulleted list. When the work spans repositories, a line may end with `(repo: owner/repo)`. Do not expand these into full tickets; that is a downstream task.
 
 ### initiative → Epic Sketch + Definition of Success
 
@@ -151,7 +151,7 @@ Ask two questions:
 
 > "How will we know this initiative succeeded — in product-outcome terms, not code?"
 
-Save the epic sketch as a bulleted list and the Definition of Success as a short paragraph or bulleted outcomes. Do not expand the epic sketch into full epics; that is a downstream task.
+Save the epic sketch as a bulleted list (a line may end with `(repo: owner/repo)` when the work spans repositories) and the Definition of Success as a short paragraph or bulleted outcomes. Do not expand the epic sketch into full epics; that is a downstream task.
 
 ---
 

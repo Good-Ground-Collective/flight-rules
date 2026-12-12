@@ -50,6 +50,7 @@ describe("hook mission-stop process", () => {
       ...env,
       HOME: root,
       XDG_STATE_HOME: state,
+      FLIGHT_RULES_HOME: state,
       FLIGHT_RULES_CONFIG: configPath,
       JIRA_TOKEN: "test-token",
     };
@@ -63,13 +64,14 @@ describe("hook mission-stop process", () => {
       configPath,
       `---\ntracker: jira\njiraHost: 127.0.0.1:${port}\njiraEmail: dev@example.com\njiraProject: PRJ\n---\n`,
     );
-    new MissionMarkerStore({ env: { XDG_STATE_HOME: state } }).write({
+    new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } }).write({
       v: 1,
       harness: "claude-code",
       sessionId: "s1",
       scope: "epic",
       id: "PRJ-1",
       repositoryRoot,
+      launchDir: repositoryRoot,
       startedAt: "2026-12-06T14:00:00Z",
       consecutiveBlocks: 0,
       lastFingerprint: null,

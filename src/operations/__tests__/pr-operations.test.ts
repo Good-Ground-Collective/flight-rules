@@ -36,6 +36,7 @@ const hostFixture = (): PullRequestHost => ({
   requestReviewers: vi.fn().mockResolvedValue({ number: 12, requested: ["alice"], failed: [{ login: "bob", error: "not found" }] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  rerunReview: vi.fn(),
 });
 
 const registryFor = (cwd: string, host: PullRequestHost, allowedEffects: Array<"read" | "write" | "network" | "process"> = ["read", "write", "network", "process"]) =>
@@ -57,6 +58,7 @@ describe("shared PR operations", () => {
       ["pr-threads", ["pr", "threads"]],
       ["pr-thread-reply", ["pr", "thread-reply"]],
       ["pr-request-review", ["pr", "request-review"]],
+      ["pr-rerun-review", ["pr", "rerun-review"]],
       ["pr-merge-status", ["pr", "merge-status"]],
       ["pr-merge", ["pr", "merge"]],
     ]);
@@ -191,7 +193,7 @@ const readySignals = {
   headSha: "abc123", headRefName: "feat/x", baseRefName: "main", labels: [],
   mergeable: "MERGEABLE" as const, mergeStateStatus: "CLEAN" as const,
   checks: [{ name: "ci", status: "completed", conclusion: "success" }], checksTruncated: false,
-  unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const },
+  unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const }, reviewerUsageLimit: null,
 };
 
 const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "github.com/o/r") => {
@@ -206,6 +208,22 @@ const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<st
   });
   return { host, read, registry };
 };
+
+describe("pr rerun-review", () => {
+  it("re-runs the reviewer run using the reviewer login from the merge policy", async () => {
+    const { host, registry } = await mergeRegistry({ v: 1, mode: "when-ready", reviewer: "example-review-bot[bot]" });
+    const rerun = { number: 12, headSha: "abc123", runId: 5, checkName: "review", attempt: 2 };
+    vi.mocked(host.rerunReview).mockResolvedValue(rerun);
+    expect(await registry.invoke("pr-rerun-review", { number: 12 })).toEqual({ status: "success", data: rerun });
+    expect(host.rerunReview).toHaveBeenCalledWith(12, { reviewer: "example-review-bot[bot]" });
+  });
+
+  it("surfaces the host's named failure", async () => {
+    const { host, registry } = await mergeRegistry({ v: 1 });
+    vi.mocked(host.rerunReview).mockRejectedValue(Object.assign(new Error("no reviewer run"), { name: "ReviewerRunNotFoundError" }));
+    expect(await registry.invoke("pr-rerun-review", { number: 12 })).toMatchObject({ status: "error", error: { name: "ReviewerRunNotFoundError" } });
+  });
+});
 
 describe("pr merge-status and pr merge", () => {
   const whenReady = { v: 1, mode: "when-ready", reviewer: "example-review-bot[bot]" };
@@ -246,6 +264,20 @@ describe("pr merge-status and pr merge", () => {
     expect(host.mergePullRequest).not.toHaveBeenCalled();
   });
 
+  it("merge passes the origin pin from a clone of the overridden host repository and fails safe from another", async () => {
+    const hostSignals = { ...readySignals, url: "https://github.com/other/repo/pull/12" };
+    const fromHostClone = await mergeRegistry(whenReady, hostSignals, null, "github.com/other/repo");
+    expect(await fromHostClone.registry.invoke("pr-merge", { number: 12 })).toMatchObject({ status: "success", data: { result: "merged" } });
+
+    const fromOtherClone = await mergeRegistry(whenReady, hostSignals, null, "github.com/o/r");
+    expect(await fromOtherClone.registry.invoke("pr-merge", { number: 12 })).toMatchObject({
+      status: "partial",
+      data: { policy: { mode: "never" } },
+      error: { name: "MergeBlocked" },
+    });
+    expect(fromOtherClone.host.mergePullRequest).not.toHaveBeenCalled();
+  });
+
   it("merge reports queued and auto-merge-enabled outcomes as returned by the host", async () => {
     const { host, registry } = await mergeRegistry(whenReady);
     vi.mocked(host.mergePullRequest).mockResolvedValue("queued");
@@ -284,5 +316,85 @@ describe("pr merge-status and pr merge", () => {
     expect(await registry.invoke("pr-merge", { number: 12 })).toMatchObject({ status: "error", error: { name: "OperationAccessDeniedError" } });
     expect(host.defaultBranch).not.toHaveBeenCalled();
     expect(host.mergePullRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe("linked ticket moves", () => {
+  const advanced = (event: string, outcome = "moved") => ({ id: "FRT-9", event, outcome, from: "In Progress", moved: outcome === "moved" ? ["In Review"] : [], reason: outcome === "failed" ? "refused" : null });
+
+  it("pr create moves the linked ticket to in review and reports it", async () => {
+    const cwd = await makeRoot();
+    const host = hostFixture();
+    const advance = vi.fn().mockResolvedValue(advanced("pr-opened"));
+    const registry = new MapOperationRegistry({
+      operations: new DefaultPrOperations({ cwd, getHost: () => host, getAdvancer: () => ({ advance }) }).operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
+    });
+    const result = await registry.invoke("pr-create", {
+      type: "feat", scope: "FRT-9", description: "add it", why: "Because.", what: ["Added it."], base: "main", head: "feat/FRT-9-add-it", ticketId: "FRT-9",
+    });
+    expect(result).toEqual({ status: "success", data: { number: 12, url: "https://github.com/o/r/pull/12", ticket: advanced("pr-opened") } });
+    expect(advance).toHaveBeenCalledWith("FRT-9", "pr-opened");
+  });
+
+  it("pr create still succeeds with a warning when the ticket cannot move", async () => {
+    const cwd = await makeRoot();
+    const advance = vi.fn().mockRejectedValue(new Error("tracker down"));
+    const registry = new MapOperationRegistry({
+      operations: new DefaultPrOperations({ cwd, getHost: () => hostFixture(), getAdvancer: () => ({ advance }) }).operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
+    });
+    const result = await registry.invoke("pr-create", {
+      type: "feat", scope: "FRT-9", description: "add it", why: "Because.", what: ["Added it."], base: "main", head: "feat/FRT-9-add-it", ticketId: "FRT-9",
+    });
+    expect(result).toMatchObject({
+      status: "success",
+      data: { number: 12, ticket: { outcome: "failed", reason: "tracker down" }, warning: "PR opened but ticket FRT-9 did not move to in review: tracker down" },
+    });
+  });
+
+  it("pr create leaves tickets alone without a ticket id", async () => {
+    const cwd = await makeRoot();
+    const advance = vi.fn();
+    const registry = new MapOperationRegistry({
+      operations: new DefaultPrOperations({ cwd, getHost: () => hostFixture(), getAdvancer: () => ({ advance }) }).operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
+    });
+    await registry.invoke("pr-create", { type: "feat", scope: "x", description: "add it", why: "Because.", what: ["Added it."], base: "main", head: "feat/x" });
+    expect(advance).not.toHaveBeenCalled();
+  });
+
+  it("pr merge moves the linked ticket only when the PR actually merged", async () => {
+    const cwd = await makeRoot();
+    const host = hostFixture();
+    vi.mocked(host.pullRequestSignals).mockResolvedValue(readySignals as never);
+    const read = vi.fn().mockResolvedValue({ policy: MergePolicySchema.parse({ v: 1, mode: "when-ready", reviewer: "example-review-bot[bot]" }), warning: null });
+    const advance = vi.fn().mockResolvedValue(advanced("merged"));
+    const registry = new MapOperationRegistry({
+      operations: new DefaultPrOperations({
+        cwd,
+        getHost: () => host,
+        getMergePolicySource: () => ({ read, originRepository: async () => "github.com/o/r" }),
+        getAdvancer: () => ({ advance }),
+      }).operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
+    });
+
+    vi.mocked(host.mergePullRequest).mockResolvedValue("queued");
+    expect(await registry.invoke("pr-merge", { number: 12, ticketId: "FRT-9" })).toMatchObject({ status: "success", data: { result: "queued" } });
+    expect(advance).not.toHaveBeenCalled();
+
+    vi.mocked(host.mergePullRequest).mockResolvedValue("merged");
+    expect(await registry.invoke("pr-merge", { number: 12, ticketId: "FRT-9" })).toMatchObject({
+      status: "success",
+      data: { result: "merged", ticket: advanced("merged") },
+    });
+    expect(advance).toHaveBeenCalledWith("FRT-9", "merged");
+
+    advance.mockResolvedValue(advanced("merged", "failed"));
+    expect(await registry.invoke("pr-merge", { number: 12, ticketId: "FRT-9" })).toMatchObject({
+      status: "success",
+      data: { result: "merged", ticket: { outcome: "failed" }, ticketWarning: "PR merged but ticket FRT-9 did not move: refused" },
+    });
   });
 });
