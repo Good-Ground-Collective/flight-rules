@@ -1,7 +1,7 @@
 import type { graphql } from "@octokit/graphql";
 import { z } from "zod";
-import type { IssueRefCodec } from "./github-issue-ref-codec.js";
-import type { GitHubIssueRef } from "./github-issue-ref.schema.js";
+import type { IssueRefCodec } from "../../git/issue-ref/github-issue-ref-codec.js";
+import type { GitHubIssueRef } from "../../git/issue-ref/github-issue-ref.schema.js";
 import { BlockerPageResponseSchema, EpicPageSchema, type BlockerPageSchema } from "./epic-progress-reader.schema.js";
 
 export type GraphqlClient = ReturnType<typeof graphql.defaults>;

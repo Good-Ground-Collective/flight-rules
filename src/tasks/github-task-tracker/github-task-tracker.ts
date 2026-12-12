@@ -6,8 +6,8 @@ import { z } from "zod";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
 import { TicketStatusClassifier } from "../ticket-status/ticket-status-classifier.js";
-import { GitHubIssueRefCodec, type IssueRefCodec } from "./github-issue-ref-codec.js";
-import type { GitHubIssueRef } from "./github-issue-ref.schema.js";
+import { GitHubIssueRefCodec, type IssueRefCodec } from "../../git/issue-ref/github-issue-ref-codec.js";
+import type { GitHubIssueRef } from "../../git/issue-ref/github-issue-ref.schema.js";
 import {
   IssueRefListSchema,
   IssueRefSchema,

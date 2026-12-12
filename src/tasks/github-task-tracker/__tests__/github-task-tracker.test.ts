@@ -5,6 +5,9 @@ import { BodyMetadataService } from "../../body-metadata/body-metadata.js";
 import { UnsupportedTrackerOperationError } from "../../task-tracker/unsupported-tracker-operation-error.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../operations/operation-registry.js";
 import { DefaultTrackerReadOperations } from "../../../operations/tracker-read-operations.js";
+import type { CloneLocator } from "../../../git/clone-locator/clone-locator.js";
+import type { MergePolicySource } from "../../../pr/merge-policy/repository-merge-policy-source.js";
+import type { PullRequestHost } from "../../../pr/pull-request-host/pull-request-host.js";
 import type { TaskTrackerPartialWriteError } from "../../task-tracker/task-tracker.js";
 
 vi.mock("@octokit/rest", () => ({
@@ -399,6 +402,39 @@ describe("GitHubTracker.getEpicProgress", () => {
       expect(result.status).toBe("success");
       expect(gql).toHaveBeenCalledTimes(1);
       expect(request).not.toHaveBeenCalled();
+    });
+
+    it("places a foreign sub-issue in its issue's repository and a local one in the configured repository", async () => {
+      const tracker = makeTracker();
+      const { gql } = clients(tracker);
+      gql.mockResolvedValue(
+        epicPage([node(1, "OPEN", ["ticket"]), { ...node(2, "OPEN", ["ticket"]), repository: foreignRepository }]) as never,
+      );
+      const registry = new MapOperationRegistry({
+        operations: new DefaultTrackerReadOperations({
+          getTracker: () => tracker,
+          getConfig: () => ({ repo: "acme/proj" }),
+          getCloneLocator: () =>
+            ({ locate: async (repository: string) => ({ repository, status: "found", paths: [`/clones/${repository}`] }) }) as unknown as CloneLocator,
+          getMergePolicySource: () => ({ originRepository: async () => "github.com/acme/proj" }) as unknown as MergePolicySource,
+          getPrHostFor: () =>
+            ({ defaultBranch: async () => "main", pullRequestSignalsForTickets: async () => [] }) as unknown as PullRequestHost,
+          cwd: "/launch",
+        }).operations(),
+        policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] }),
+      });
+
+      const result = await registry.invoke("mission-status", { scope: "epic", id: "887" });
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") return;
+      const data = result.data as Record<string, Array<{ ticket: { id: string }; repository: string | null }>>;
+      const items = ["startable", "inFlight", "mergeable", "awaitingHuman", "blocked", "done"].flatMap((key) => data[key] ?? []);
+      expect(items.map((item) => [item.ticket.id, item.repository]).sort()).toEqual([
+        ["1", "acme/proj"],
+        ["Good-Ground-Collective/dash#2", "Good-Ground-Collective/dash"],
+      ]);
+      expect(JSON.stringify(result.data)).not.toContain("repository-unset");
     });
 
     it("carries each ticket's repository and still succeeds when one stored value is malformed", async () => {
@@ -859,6 +895,43 @@ describe("GitHubTracker cross-repository issues", () => {
     expect(epic.childIssues.map((child) => child.id)).toEqual(["5", "Other-Org/dash#842"]);
     expect(mockGet).toHaveBeenCalledWith({ owner: "Other-Org", repo: "dash", issue_number: 842 });
     expect(epic.childIssues[1]?.title).toBe("Other-Org/dash");
+  });
+
+  it("epic-review-plan reads a foreign in-review ticket's pull requests from its own repository's host", async () => {
+    const tracker = makeTracker();
+    const { get: mockGet, listComments: mockListComments, request: mockRequest } = clients(tracker);
+    mockListComments.mockResolvedValue({ data: [] } as never);
+    mockGet.mockImplementation((async (params: { issue_number: number }) => ({
+      data: issue(params.issue_number, { labels: [{ name: "ticket" }, { name: "status:in-review" }] }),
+    })) as never);
+    mockRequest.mockImplementation(((route: string, params: { issue_number: number }) => {
+      if (route.endsWith("/sub_issues") && params.issue_number === 411) {
+        return Promise.resolve({ data: [{ number: 842, repository_url: repoUrl("Good-Ground-Collective/dash") }] });
+      }
+      return Promise.resolve({ data: [] });
+    }) as never);
+    const read: string[] = [];
+    const hostFor = (repository: string) =>
+      ({
+        defaultBranch: async () => "main",
+        listOpenPullRequestsForTickets: async (ids: string[]) => {
+          read.push(`${repository}:${ids.join(",")}`);
+          return [];
+        },
+      }) as unknown as PullRequestHost;
+    const registry = new MapOperationRegistry({
+      operations: new DefaultTrackerReadOperations({
+        getTracker: () => tracker,
+        getConfig: () => ({ repo: "acme/proj", inReviewStatus: "In Review" }),
+        getPrHostFor: hostFor,
+      }).operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] }),
+    });
+
+    const result = await registry.invoke("epic-review-plan", { id: "411" });
+
+    expect(result.status).toBe("success");
+    expect(read).toEqual(["Good-Ground-Collective/dash:Good-Ground-Collective/dash#842"]);
   });
 
   it("getEpic reads every page of sub-issues", async () => {

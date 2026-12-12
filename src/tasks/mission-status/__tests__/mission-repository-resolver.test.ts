@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { CloneLocator } from '../../../git/clone-locator/clone-locator.js'
-import { MissionRepositoryPlacement } from '../mission-repository-placement.js'
 import { MissionRepositoryResolver, type MissionScopeTicket } from '../mission-repository-resolver.js'
 
 const ticket = (id: string, extra: Partial<MissionScopeTicket> = {}): MissionScopeTicket => ({
@@ -41,21 +40,5 @@ describe('MissionRepositoryResolver with foreign tracker issues', () => {
       ['1', null, 'unset'],
       ['2', 'other/dash', null],
     ])
-  })
-})
-
-describe('MissionRepositoryPlacement with foreign tracker issues', () => {
-  it('is not mixed by a tracker repository alone', () => {
-    const placement = new MissionRepositoryPlacement({ repository: 'acme/proj', tickets: [{ repository: null }, { repository: null, trackerRepository: 'other/dash' }] })
-    expect(placement.mixed).toBe(false)
-    expect(placement.place(null)).toBe('acme/proj')
-    expect(placement.place(null, 'other/dash')).toBe('other/dash')
-    expect(placement.isUnset(null, 'other/dash')).toBe(false)
-  })
-
-  it('is mixed by a stored repository naming another repo', () => {
-    const placement = new MissionRepositoryPlacement({ repository: 'acme/proj', tickets: [{ repository: null }, { repository: 'other/dash' }] })
-    expect(placement.mixed).toBe(true)
-    expect(placement.isUnset(null)).toBe(true)
   })
 })

@@ -7,6 +7,7 @@ import { FindingRecordSchema } from '../../../code-review/review.schema.js'
 import { JsonReviewCodec } from '../../../code-review/review-codec.js'
 import { GhPullRequestHost } from '../gh-pull-request-host.js'
 import type { ExecFileFn } from '../exec-file.js'
+import { GitHubIssueRefCodec } from '../../../git/issue-ref/github-issue-ref-codec.js'
 
 const template: PullRequestTemplate = {
   type: 'feat',
@@ -306,6 +307,24 @@ describe('GhPullRequestHost.listOpenPullRequestsForTickets with qualified ids', 
     const host = webHost('acme/web', [ghPr(5, 'fix/7-x', 'unrelated')])
     const result = await host.listOpenPullRequestsForTickets(['Acme/Web#7'])
     expect(result).toEqual([{ ticket: 'Acme/Web#7', ...ghPr(5, 'fix/7-x', 'unrelated') }])
+  })
+
+  it('falls back to the raw ticket id when the id is not a GitHub issue id', async () => {
+    const host = webHost('acme/web', [ghPr(5, 'fix/PROJ-12-x', 'unrelated')])
+    const result = await host.listOpenPullRequestsForTickets(['PROJ-12'])
+    expect(result.map((r) => [r.ticket, r.number])).toEqual([['PROJ-12', 5]])
+  })
+
+  it('propagates an unexpected codec error instead of falling back', async () => {
+    const spy = vi.spyOn(GitHubIssueRefCodec.prototype, 'parse').mockImplementation(() => {
+      throw new TypeError('boom')
+    })
+    try {
+      const host = webHost('acme/web', [ghPr(5, 'fix/7-x', 'unrelated')])
+      await expect(host.listOpenPullRequestsForTickets(['7'])).rejects.toThrow('boom')
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('matches acme/web#7 to a title scope in acme/web', async () => {
