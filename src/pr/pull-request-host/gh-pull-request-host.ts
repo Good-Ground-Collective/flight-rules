@@ -32,6 +32,8 @@ import type {
   ReviewThreadComment,
   ReviewThreadReply,
 } from './pull-request-host.js'
+import { GitHubIssueRefCodec, type IssueRefCodec } from '../../git/issue-ref/github-issue-ref-codec.js'
+import { InvalidIssueRefError } from '../../git/issue-ref/invalid-issue-ref-error.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
 import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
@@ -205,6 +207,7 @@ export const defaultMaxBuffer = 64 * 1024 * 1024
  */
 export class GhPullRequestHost implements PullRequestHost {
   private readonly repo: string
+  private readonly issueRefs: IssueRefCodec
   private readonly builder: PullRequestBuilder
   private readonly codec: ReviewCodec
   private readonly execFile: ExecFileFn
@@ -214,6 +217,8 @@ export class GhPullRequestHost implements PullRequestHost {
   constructor(props: GhPullRequestHostProps) {
     const parsed = GhPullRequestHostPropsSchema.parse(props)
     this.repo = parsed.repo
+    const [owner = '', name = ''] = this.repo.split('/')
+    this.issueRefs = new GitHubIssueRefCodec({ owner, repo: name })
     this.builder = props.builder ?? new DefaultPullRequestBuilder()
     this.codec = new JsonReviewCodec()
 
@@ -508,13 +513,27 @@ export class GhPullRequestHost implements PullRequestHost {
     ticketIds: readonly string[],
   ): (T & { ticket: string })[] {
     return ticketIds.flatMap((ticket) => {
-      const id = this.escapeRegExp(ticket)
+      const id = this.escapeRegExp(this.branchTicketId(ticket))
       const branch = new RegExp(`^[a-z]+/${id}(-|$)`)
       const titleScope = new RegExp(`^[a-z]+\\(${id}\\)!?:`)
       return candidates
         .filter((candidate) => branch.test(candidate.headRefName) || titleScope.test(candidate.title))
         .map((candidate) => ({ ticket, ...candidate }))
     })
+  }
+
+  /**
+   * The id this repository's branches and titles carry for a ticket: an issue of this very repository,
+   * written `n`, `#n` or `owner/repo#n`, is its bare number; any other id is left as it is. The match keeps
+   * the original id, so tickets sharing a number (`7` and `acme/web#7`) each get the pull request.
+   */
+  private branchTicketId(ticket: string): string {
+    try {
+      return this.issueRefs.format(this.issueRefs.parse(ticket))
+    } catch (err) {
+      if (err instanceof InvalidIssueRefError) return ticket
+      throw err
+    }
   }
 
   private escapeRegExp(text: string): string {

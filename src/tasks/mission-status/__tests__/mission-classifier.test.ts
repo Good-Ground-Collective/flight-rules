@@ -226,6 +226,34 @@ describe('MissionClassifier closes', () => {
 })
 
 describe('MissionClassifier across repositories', () => {
+  it('starts a foreign tracker ticket whose clone was found, like any other ticket', () => {
+    const foreign = inRepository(ticket('other-org/other-repo#7'), 'other-org/other-repo')
+    const status = run([foreign], [[foreign.id]])
+    expect(status.startable.map((item) => [item.ticket.id, item.action, item.repository])).toEqual([['other-org/other-repo#7', 'start', 'other-org/other-repo']])
+    expect(only(status)?.reasons.map((reason) => reason.code)).toEqual(['ready-to-start'])
+  })
+
+  it('gives a foreign tracker ticket with no clone the repository-no-clone treatment', () => {
+    const foreign: MissionTicket = { ...ticket('other-org/other-repo#7'), repository: 'other-org/other-repo', resolvedRepository: 'other-org/other-repo', repositoryProblem: 'no-clone' }
+    const item = only(run([foreign], [[foreign.id]]))
+    expect(item?.action).toBe('human')
+    expect(item?.reasons.map((reason) => reason.code)).toEqual(['repository-no-clone'])
+  })
+
+  it('matches a pull request to a qualified ticket id', () => {
+    const foreign = inRepository(ticket('other-org/other-repo#7', 'in-review'), 'other-org/other-repo')
+    const status = run([foreign], [[foreign.id]], { prs: [pr('other-org/other-repo#7', 5, 'open', 'other-org/other-repo')], decisions: keyed({ 5: ready() }, 'other-org/other-repo') })
+    expect(status.mergeable.map((item) => [item.ticket.id, item.pr?.number])).toEqual([['other-org/other-repo#7', 5]])
+  })
+
+  it('counts a foreign tracker ticket in flight toward maxTicketsInFlight', () => {
+    const foreign = ['other-org/dash#1', 'other-org/dash#2'].map((id) => inRepository(ticket(id, 'in-progress'), 'other-org/dash'))
+    const local = inRepository(ticket('1'), 'acme/api')
+    const status = run([local, ...foreign], [[local.id], foreign.map((item) => item.id)], { maxTicketsInFlight: 2 })
+    expect(status.startable).toEqual([])
+    expect(status.blocked.find((item) => item.ticket.id === '1')?.reasons.map((reason) => reason.code)).toEqual(['wip-limit'])
+  })
+
   it('keeps merge decisions of two repositories with the same pull request number apart', () => {
     const tickets = [inRepository(ticket('1', 'in-review'), 'acme/api'), inRepository(ticket('2', 'in-review'), 'acme/web')]
     const status = run(tickets, [['1', '2']], {

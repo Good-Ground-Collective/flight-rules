@@ -14,7 +14,7 @@ export type TrackerUser = z.infer<typeof TrackerUserSchema>;
 export const EntityMetadataSchema = z
   .object({
     tddId: z.number().optional(),
-    epicId: z.number().optional(),
+    epicId: z.union([z.number(), z.string()]).optional(),
     notes: z.string().optional(),
     /** Explicit body-format override read first by BodyFormatDetector (docs/bug-report-format.md). */
     kind: z.enum(["bug", "story"]).optional(),
@@ -79,6 +79,10 @@ export const TicketSchema = z.object({
   blockedBy: z.array(z.string()).default([]),
   blocking: z.array(z.string()).default([]),
   repository: z.string().nullable().default(null),
+  trackerRepository: z
+    .string()
+    .optional()
+    .describe("The `owner/repo` the tracker issue lives in, set only when that is not the configured repository. Unlike `repository`, it is not a stored placement and never makes a mission mixed."),
   metadata: EntityMetadataSchema.default({}),
   updatedAt: z.string(),
 });

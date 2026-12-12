@@ -15,6 +15,7 @@ export type ReviewPlanPullRequestReaderProps = z.input<typeof PropsSchema>
 export interface ReviewPlanTicket {
   id: string
   repository?: string | null | undefined
+  trackerRepository?: string | undefined
 }
 
 export interface ReviewPlanPullRequestReads {
@@ -72,17 +73,18 @@ export class ReviewPlanPullRequestReader {
   }
 
   private groupByRepository(tickets: readonly ReviewPlanTicket[], ids: readonly string[]): { groups: RepositoryGroup[]; warnings: string[] } {
-    const placement = new MissionRepositoryPlacement({ ...this.configured(), tickets: tickets.map(({ repository }) => ({ repository })) })
-    const repositoryOf = new Map(tickets.map((ticket) => [ticket.id, ticket.repository ?? null]))
+    const placement = new MissionRepositoryPlacement({ ...this.configured(), tickets: tickets.map(({ repository, trackerRepository }) => ({ repository, trackerRepository })) })
+    const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]))
     const groups = new Map<string, RepositoryGroup>()
     const warnings: string[] = []
     for (const id of ids) {
-      const named = repositoryOf.get(id) ?? null
-      if (placement.isUnset(named)) {
+      const named = byId.get(id)?.repository ?? null
+      const tracker = byId.get(id)?.trackerRepository
+      if (placement.isUnset(named, tracker)) {
         warnings.push(`${id}: in review with no repository while other tickets name different repositories; its repository is unset, so its pull request was not read`)
         continue
       }
-      const repository = placement.place(named)
+      const repository = placement.place(named, tracker)
       const key = repository?.toLowerCase() ?? ''
       const group = groups.get(key) ?? { key, repository, ids: [] }
       group.ids.push(id)
