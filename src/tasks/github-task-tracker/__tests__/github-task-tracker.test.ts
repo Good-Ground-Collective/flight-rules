@@ -3,7 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GitHubTaskTracker } from "../github-task-tracker.js";
 import { BodyMetadataService } from "../../body-metadata/body-metadata.js";
 import { UnsupportedTrackerOperationError } from "../../task-tracker/unsupported-tracker-operation-error.js";
-import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../operations/operation-registry.js";
+import {
+  LaunchOperationAccessPolicy,
+  MapOperationRegistry,
+} from "../../../operations/operation-registry.js";
 import { DefaultTrackerReadOperations } from "../../../operations/tracker-read-operations.js";
 import type { CloneLocator } from "../../../git/clone-locator/clone-locator.js";
 import type { MergePolicySource } from "../../../pr/merge-policy/repository-merge-policy-source.js";
@@ -67,7 +70,17 @@ const clients = (tracker: GitHubTaskTracker) => {
   const paginate = vi.mocked(tracker.octokit.paginate);
   // @ts-expect-error — accessing private field for test setup
   const listLabelsForRepo = tracker.octokit.rest.issues.listLabelsForRepo;
-  return { gql, request, get, listComments, update, addLabels, removeLabel, paginate, listLabelsForRepo };
+  return {
+    gql,
+    request,
+    get,
+    listComments,
+    update,
+    addLabels,
+    removeLabel,
+    paginate,
+    listLabelsForRepo,
+  };
 };
 
 const gqlOf = (tracker: GitHubTaskTracker) => clients(tracker).gql;
@@ -172,21 +185,26 @@ describe("GitHubTracker.getEpicProgress", () => {
   });
 
   const ticketsOf = (count: number) =>
-    Array.from({ length: count }, (_, i) => node(200 + i, i % 2 === 0 ? "OPEN" : "CLOSED", ["ticket"], [100 + i]));
+    Array.from({ length: count }, (_, i) =>
+      node(200 + i, i % 2 === 0 ? "OPEN" : "CLOSED", ["ticket"], [100 + i]),
+    );
 
-  it.each([1, 8, 16, 100])("reads %i tickets with one GraphQL request and no REST request", async (count) => {
-    const tracker = makeTracker();
-    const { gql, request, get, listComments } = clients(tracker);
-    gql.mockResolvedValue(epicPage(ticketsOf(count)) as never);
+  it.each([1, 8, 16, 100])(
+    "reads %i tickets with one GraphQL request and no REST request",
+    async (count) => {
+      const tracker = makeTracker();
+      const { gql, request, get, listComments } = clients(tracker);
+      gql.mockResolvedValue(epicPage(ticketsOf(count)) as never);
 
-    const epic = await tracker.getEpicProgress("887");
+      const epic = await tracker.getEpicProgress("887");
 
-    expect(gql).toHaveBeenCalledTimes(1);
-    expect(request).not.toHaveBeenCalled();
-    expect(get).not.toHaveBeenCalled();
-    expect(listComments).not.toHaveBeenCalled();
-    expect(epic.childIssues).toHaveLength(count);
-  });
+      expect(gql).toHaveBeenCalledTimes(1);
+      expect(request).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+      expect(listComments).not.toHaveBeenCalled();
+      expect(epic.childIssues).toHaveLength(count);
+    },
+  );
 
   it.each([
     ["887", "887"],
@@ -206,12 +224,17 @@ describe("GitHubTracker.getEpicProgress", () => {
     const tracker = makeTracker();
     const { gql } = clients(tracker);
     gql.mockResolvedValue(
-      epicPage([node(10, "OPEN", ["ticket"]), { ...node(11, "OPEN", ["ticket"]), repository: foreignRepository }]) as never,
+      epicPage([
+        node(10, "OPEN", ["ticket"]),
+        { ...node(11, "OPEN", ["ticket"]), repository: foreignRepository },
+      ]) as never,
     );
 
     const epic = await tracker.getEpicProgress("887");
 
-    expect(epic.childIssues.map((child) => [child.id, child.repository, child.trackerRepository])).toEqual([
+    expect(
+      epic.childIssues.map((child) => [child.id, child.repository, child.trackerRepository]),
+    ).toEqual([
       ["10", null, undefined],
       ["Good-Ground-Collective/dash#11", null, "Good-Ground-Collective/dash"],
     ]);
@@ -228,18 +251,16 @@ describe("GitHubTracker.getEpicProgress", () => {
         nodes: [{ number: 1, repository: foreignRepository }],
       },
     };
-    gql
-      .mockResolvedValueOnce(epicPage([crowded]) as never)
-      .mockResolvedValueOnce({
-        repository: {
-          issue: {
-            blockedBy: {
-              pageInfo: { hasNextPage: false, endCursor: null },
-              nodes: [{ number: 2, repository: localRepository }],
-            },
+    gql.mockResolvedValueOnce(epicPage([crowded]) as never).mockResolvedValueOnce({
+      repository: {
+        issue: {
+          blockedBy: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [{ number: 2, repository: localRepository }],
           },
         },
-      } as never);
+      },
+    } as never);
 
     const epic = await tracker.getEpicProgress("887");
 
@@ -270,7 +291,10 @@ describe("GitHubTracker.getEpicProgress", () => {
 
     const epic = await tracker.getEpicProgress("887");
 
-    expect(epic.childIssues.map((child) => child.id)).toEqual(["Good-Ground-Collective/dash#842", "5"]);
+    expect(epic.childIssues.map((child) => child.id)).toEqual([
+      "Good-Ground-Collective/dash#842",
+      "5",
+    ]);
     expect(epic.childIssues[0]?.blockedBy).toEqual(["Good-Ground-Collective/dash#3", "3"]);
   });
 
@@ -317,7 +341,12 @@ describe("GitHubTracker.getEpicProgress", () => {
       ["3", "in-progress"],
       ["4", "open"],
     ]);
-    expect(epic.childIssues[2]).toMatchObject({ title: "Ticket 3", blockedBy: ["1", "2"], blocking: [], comments: [] });
+    expect(epic.childIssues[2]).toMatchObject({
+      title: "Ticket 3",
+      blockedBy: ["1", "2"],
+      blocking: [],
+      comments: [],
+    });
   });
 
   it("keeps a recorded cross-epic reason from the ticket body metadata", async () => {
@@ -330,7 +359,9 @@ describe("GitHubTracker.getEpicProgress", () => {
 
     const epic = await tracker.getEpicProgress("887");
 
-    expect(epic.childIssues[0]?.metadata.crossEpicReasons).toEqual({ "900": "needs the shared schema" });
+    expect(epic.childIssues[0]?.metadata.crossEpicReasons).toEqual({
+      "900": "needs the shared schema",
+    });
     expect(epic.childIssues[0]?.blockedBy).toEqual(["900"]);
   });
 
@@ -340,38 +371,44 @@ describe("GitHubTracker.getEpicProgress", () => {
     ["a numeric stored repository", 5, null],
     ["a list stored repository", ["acme/widget"], null],
     ["a map stored repository", { name: "acme/widget" }, null],
-  ])("reads %s from the ticket body metadata as the ticket's repository", async (_name, stored, expected) => {
-    const tracker = makeTracker();
-    const { gql } = clients(tracker);
-    const body = new BodyMetadataService().splice("Details", { repository: stored });
-    gql.mockResolvedValue(epicPage([{ ...node(5, "OPEN", ["ticket"]), body }]) as never);
+  ])(
+    "reads %s from the ticket body metadata as the ticket's repository",
+    async (_name, stored, expected) => {
+      const tracker = makeTracker();
+      const { gql } = clients(tracker);
+      const body = new BodyMetadataService().splice("Details", { repository: stored });
+      gql.mockResolvedValue(epicPage([{ ...node(5, "OPEN", ["ticket"]), body }]) as never);
 
-    const epic = await tracker.getEpicProgress("887");
+      const epic = await tracker.getEpicProgress("887");
 
-    expect(epic.childIssues[0]?.repository).toBe(expected);
-  });
+      expect(epic.childIssues[0]?.repository).toBe(expected);
+    },
+  );
 
   it.each([
     ["a closed issue", "CLOSED", ["ticket"]],
     ["an open issue labelled status:closed", "OPEN", ["ticket", "status:closed"]],
-  ])("reads no blockers of %s, even when it has an external blocker and a further blocker page", async (_name, state, labels) => {
-    const tracker = makeTracker();
-    const { gql, request } = clients(tracker);
-    const crowded = {
-      ...node(7, state, labels, [800]),
-      blockedBy: {
-        pageInfo: { hasNextPage: true, endCursor: "b-1" },
-        nodes: [{ number: 800, repository: localRepository }],
-      },
-    };
-    gql.mockResolvedValue(epicPage([crowded]) as never);
+  ])(
+    "reads no blockers of %s, even when it has an external blocker and a further blocker page",
+    async (_name, state, labels) => {
+      const tracker = makeTracker();
+      const { gql, request } = clients(tracker);
+      const crowded = {
+        ...node(7, state, labels, [800]),
+        blockedBy: {
+          pageInfo: { hasNextPage: true, endCursor: "b-1" },
+          nodes: [{ number: 800, repository: localRepository }],
+        },
+      };
+      gql.mockResolvedValue(epicPage([crowded]) as never);
 
-    const epic = await tracker.getEpicProgress("887");
+      const epic = await tracker.getEpicProgress("887");
 
-    expect(gql).toHaveBeenCalledTimes(1);
-    expect(request).not.toHaveBeenCalled();
-    expect(epic.childIssues[0]?.blockedBy).toEqual([]);
-  });
+      expect(gql).toHaveBeenCalledTimes(1);
+      expect(request).not.toHaveBeenCalled();
+      expect(epic.childIssues[0]?.blockedBy).toEqual([]);
+    },
+  );
 
   describe("mission status through the tracker", () => {
     const missionStatus = async (tracker: GitHubTaskTracker) => {
@@ -385,40 +422,58 @@ describe("GitHubTracker.getEpicProgress", () => {
     it.each([
       ["a closed issue", "CLOSED", ["ticket"]],
       ["an open issue labelled status:closed", "OPEN", ["ticket", "status:closed"]],
-    ])("looks up no cross-epic edge for %s with an external blocker", async (_name, state, labels) => {
-      const tracker = makeTracker();
-      const { gql, request } = clients(tracker);
-      const crowded = {
-        ...node(7, state, labels, [800]),
-        blockedBy: {
-          pageInfo: { hasNextPage: true, endCursor: "b-1" },
-          nodes: [{ number: 800, repository: localRepository }],
-        },
-      };
-      gql.mockResolvedValue(epicPage([crowded]) as never);
+    ])(
+      "looks up no cross-epic edge for %s with an external blocker",
+      async (_name, state, labels) => {
+        const tracker = makeTracker();
+        const { gql, request } = clients(tracker);
+        const crowded = {
+          ...node(7, state, labels, [800]),
+          blockedBy: {
+            pageInfo: { hasNextPage: true, endCursor: "b-1" },
+            nodes: [{ number: 800, repository: localRepository }],
+          },
+        };
+        gql.mockResolvedValue(epicPage([crowded]) as never);
 
-      const result = await missionStatus(tracker);
+        const result = await missionStatus(tracker);
 
-      expect(result.status).toBe("success");
-      expect(gql).toHaveBeenCalledTimes(1);
-      expect(request).not.toHaveBeenCalled();
-    });
+        expect(result.status).toBe("success");
+        expect(gql).toHaveBeenCalledTimes(1);
+        expect(request).not.toHaveBeenCalled();
+      },
+    );
 
     it("places a foreign sub-issue in its issue's repository and a local one in the configured repository", async () => {
       const tracker = makeTracker();
       const { gql } = clients(tracker);
       gql.mockResolvedValue(
-        epicPage([node(1, "OPEN", ["ticket"]), { ...node(2, "OPEN", ["ticket"]), repository: foreignRepository }]) as never,
+        epicPage([
+          node(1, "OPEN", ["ticket"]),
+          { ...node(2, "OPEN", ["ticket"]), repository: foreignRepository },
+        ]) as never,
       );
       const registry = new MapOperationRegistry({
         operations: new DefaultTrackerReadOperations({
           getTracker: () => tracker,
           getConfig: () => ({ repo: "acme/proj" }),
           getCloneLocator: () =>
-            ({ locate: async (repository: string) => ({ repository, status: "found", paths: [`/clones/${repository}`] }) }) as unknown as CloneLocator,
-          getMergePolicySource: () => ({ originRepository: async () => "github.com/acme/proj" }) as unknown as MergePolicySource,
+            ({
+              locate: async (repository: string) => ({
+                repository,
+                status: "found",
+                paths: [`/clones/${repository}`],
+              }),
+            }) as unknown as CloneLocator,
+          getMergePolicySource: () =>
+            ({
+              originRepository: async () => "github.com/acme/proj",
+            }) as unknown as MergePolicySource,
           getPrHostFor: () =>
-            ({ defaultBranch: async () => "main", pullRequestSignalsForTickets: async () => [] }) as unknown as PullRequestHost,
+            ({
+              defaultBranch: async () => "main",
+              pullRequestSignalsForTickets: async () => [],
+            }) as unknown as PullRequestHost,
           cwd: "/launch",
         }).operations(),
         policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "network", "process"] }),
@@ -428,8 +483,18 @@ describe("GitHubTracker.getEpicProgress", () => {
 
       expect(result.status).toBe("success");
       if (result.status !== "success") return;
-      const data = result.data as Record<string, Array<{ ticket: { id: string }; repository: string | null }>>;
-      const items = ["startable", "inFlight", "mergeable", "awaitingHuman", "blocked", "done"].flatMap((key) => data[key] ?? []);
+      const data = result.data as Record<
+        string,
+        Array<{ ticket: { id: string }; repository: string | null }>
+      >;
+      const items = [
+        "startable",
+        "inFlight",
+        "mergeable",
+        "awaitingHuman",
+        "blocked",
+        "done",
+      ].flatMap((key) => data[key] ?? []);
       expect(items.map((item) => [item.ticket.id, item.repository]).sort()).toEqual([
         ["1", "acme/proj"],
         ["Good-Ground-Collective/dash#2", "Good-Ground-Collective/dash"],
@@ -440,7 +505,8 @@ describe("GitHubTracker.getEpicProgress", () => {
     it("carries each ticket's repository and still succeeds when one stored value is malformed", async () => {
       const tracker = makeTracker();
       const { gql } = clients(tracker);
-      const stored = (value: string) => new BodyMetadataService().splice("Details", { repository: value });
+      const stored = (value: string) =>
+        new BodyMetadataService().splice("Details", { repository: value });
       gql.mockResolvedValue(
         epicPage([
           { ...node(1, "OPEN", ["ticket"]), body: stored("acme/widget") },
@@ -452,7 +518,9 @@ describe("GitHubTracker.getEpicProgress", () => {
 
       expect(result.status).toBe("success");
       if (result.status !== "success") return;
-      const { awaitingHuman } = result.data as { awaitingHuman: Array<{ ticket: { id: string; repository: string | null } }> };
+      const { awaitingHuman } = result.data as {
+        awaitingHuman: Array<{ ticket: { id: string; repository: string | null } }>;
+      };
       expect(awaitingHuman.map((item) => [item.ticket.id, item.ticket.repository])).toEqual([
         ["1", "acme/widget"],
         ["2", null],
@@ -476,7 +544,9 @@ describe("GitHubTracker.getEpicProgress", () => {
       request.mockResolvedValue({
         data: { number: 700, repository_url: "https://api.github.com/repos/acme/proj" },
       } as never);
-      get.mockResolvedValue({ data: { number: 900, state: "open", labels: [], title: "Blocker", body: "" } } as never);
+      get.mockResolvedValue({
+        data: { number: 900, state: "open", labels: [], title: "Blocker", body: "" },
+      } as never);
 
       const result = await missionStatus(tracker);
 
@@ -529,13 +599,19 @@ describe("GitHubTracker.getEpicProgress", () => {
       ...node(7, "OPEN", ["ticket"], [1, 2]),
       blockedBy: {
         pageInfo: { hasNextPage: true, endCursor: "b-1" },
-        nodes: [{ number: 1, repository: localRepository }, { number: 2, repository: localRepository }],
+        nodes: [
+          { number: 1, repository: localRepository },
+          { number: 2, repository: localRepository },
+        ],
       },
     };
     gql.mockResolvedValueOnce(epicPage([crowded]) as never).mockResolvedValueOnce({
       repository: {
         issue: {
-          blockedBy: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ number: 3, repository: localRepository }] },
+          blockedBy: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [{ number: 3, repository: localRepository }],
+          },
         },
       },
     } as never);
@@ -610,9 +686,13 @@ describe("GitHubTracker.getTicket", () => {
     mockListComments.mockResolvedValueOnce({ data: [] } as never);
     mockRequest.mockImplementation((route: string) => {
       if (route.includes("/dependencies/blocked_by"))
-        return Promise.resolve({ data: [{ number: 3, repository_url: "https://api.github.com/repos/acme/proj" }] } as never);
+        return Promise.resolve({
+          data: [{ number: 3, repository_url: "https://api.github.com/repos/acme/proj" }],
+        } as never);
       if (route.includes("/dependencies/blocking"))
-        return Promise.resolve({ data: [{ number: 9, repository_url: "https://api.github.com/repos/acme/proj" }] } as never);
+        return Promise.resolve({
+          data: [{ number: 9, repository_url: "https://api.github.com/repos/acme/proj" }],
+        } as never);
       return Promise.resolve({ data: [] } as never);
     });
 
@@ -751,7 +831,9 @@ describe("GitHubTracker.createTicket", () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup
     const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
-    mockCreate.mockRejectedValueOnce(Object.assign(new Error("Validation Failed"), { status: 422 }));
+    mockCreate.mockRejectedValueOnce(
+      Object.assign(new Error("Validation Failed"), { status: 422 }),
+    );
 
     await expect(
       tracker.createTicket({ title: "Feature", body: "b", labels: [], kind: "story" }),
@@ -763,7 +845,9 @@ describe("GitHubTracker.createTicket", () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup
     const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
-    mockGet.mockResolvedValueOnce({ data: { number: 7, body: "Details", type: { name: "Bug" } } } as never);
+    mockGet.mockResolvedValueOnce({
+      data: { number: 7, body: "Details", type: { name: "Bug" } },
+    } as never);
 
     await expect(tracker.getTicketFormatSignals("7")).resolves.toEqual({
       issueType: "Bug",
@@ -875,7 +959,11 @@ describe("GitHubTracker cross-repository issues", () => {
     const tracker = makeTracker();
     const { get: mockGet, listComments: mockListComments, request: mockRequest } = clients(tracker);
     mockListComments.mockResolvedValue({ data: [] } as never);
-    mockGet.mockImplementation((async (params: { owner: string; repo: string; issue_number: number }) => ({
+    mockGet.mockImplementation((async (params: {
+      owner: string;
+      repo: string;
+      issue_number: number;
+    }) => ({
       data: issue(params.issue_number, { title: `${params.owner}/${params.repo}` }),
     })) as never);
     mockRequest.mockImplementation(((route: string, params: { issue_number: number }) => {
@@ -902,11 +990,15 @@ describe("GitHubTracker cross-repository issues", () => {
     const { get: mockGet, listComments: mockListComments, request: mockRequest } = clients(tracker);
     mockListComments.mockResolvedValue({ data: [] } as never);
     mockGet.mockImplementation((async (params: { issue_number: number }) => ({
-      data: issue(params.issue_number, { labels: [{ name: "ticket" }, { name: "status:in-review" }] }),
+      data: issue(params.issue_number, {
+        labels: [{ name: "ticket" }, { name: "status:in-review" }],
+      }),
     })) as never);
     mockRequest.mockImplementation(((route: string, params: { issue_number: number }) => {
       if (route.endsWith("/sub_issues") && params.issue_number === 411) {
-        return Promise.resolve({ data: [{ number: 842, repository_url: repoUrl("Good-Ground-Collective/dash") }] });
+        return Promise.resolve({
+          data: [{ number: 842, repository_url: repoUrl("Good-Ground-Collective/dash") }],
+        });
       }
       return Promise.resolve({ data: [] });
     }) as never);
@@ -941,10 +1033,21 @@ describe("GitHubTracker cross-repository issues", () => {
     mockGet.mockImplementation((async (params: { issue_number: number }) => ({
       data: issue(params.issue_number),
     })) as never);
-    const firstPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1000, repository_url: repoUrl("acme/proj") }));
-    mockRequest.mockImplementation(((route: string, params: { issue_number: number; page?: number }) => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      number: index + 1000,
+      repository_url: repoUrl("acme/proj"),
+    }));
+    mockRequest.mockImplementation(((
+      route: string,
+      params: { issue_number: number; page?: number },
+    ) => {
       if (route.endsWith("/sub_issues") && params.issue_number === 411) {
-        return Promise.resolve({ data: params.page === 1 ? firstPage : [{ number: 2000, repository_url: repoUrl("acme/proj") }] });
+        return Promise.resolve({
+          data:
+            params.page === 1
+              ? firstPage
+              : [{ number: 2000, repository_url: repoUrl("acme/proj") }],
+        });
       }
       return Promise.resolve({ data: [] });
     }) as never);
@@ -969,7 +1072,9 @@ describe("GitHubTracker cross-repository issues", () => {
         });
       }
       if (route.includes("/dependencies/blocking")) {
-        return Promise.resolve({ data: [{ number: 9, repository_url: repoUrl("other-org/dash") }] });
+        return Promise.resolve({
+          data: [{ number: 9, repository_url: repoUrl("other-org/dash") }],
+        });
       }
       return Promise.resolve({ data: [] });
     }) as never);
@@ -1051,6 +1156,30 @@ describe("GitHubTracker cross-repository issues", () => {
     expect(mockRequest).toHaveBeenCalledTimes(1);
   });
 
+  it("blockTicket recognises an existing blocker whose repository is spelled differently", async () => {
+    const tracker = makeTracker();
+    const { request: mockRequest } = clients(tracker);
+    mockRequest.mockResolvedValueOnce({
+      data: [{ number: 3, repository_url: repoUrl("Other-Org/dash") }],
+    } as never);
+
+    await tracker.blockTicket("7", "other-org/dash#3");
+
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("linkTicketToEpic recognises an existing sub-issue whose repository is spelled differently", async () => {
+    const tracker = makeTracker();
+    const { request } = clients(tracker);
+    request.mockResolvedValueOnce({
+      data: [{ number: 7, repository_url: repoUrl("other-org/dash") }],
+    } as never);
+
+    await tracker.linkTicketToEpic("other-org/DASH#7", "10");
+
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("linkTicketToEpic resolves a foreign ticket in its own repository and posts to the epic's", async () => {
     const tracker = makeTracker();
     const { get, request } = clients(tracker);
@@ -1109,7 +1238,9 @@ describe("GitHubTracker cross-repository issues", () => {
     const { get, listComments, request } = clients(tracker);
     listComments.mockResolvedValue({ data: [] } as never);
     request.mockResolvedValue({ data: [] } as never);
-    get.mockImplementation((async (params: { issue_number: number }) => ({ data: issue(params.issue_number) })) as never);
+    get.mockImplementation((async (params: { issue_number: number }) => ({
+      data: issue(params.issue_number),
+    })) as never);
 
     const foreign = await tracker.getTicket("Other-Org/Dash#7");
     expect(foreign.trackerRepository).toBe("Other-Org/Dash");
@@ -1122,21 +1253,32 @@ describe("GitHubTracker cross-repository issues", () => {
 
   describe("technical designs", () => {
     const created = (number: number) =>
-      ({ createDiscussion: { discussion: { number, body: "B", updatedAt: "2026-01-01T00:00:00Z" } } }) as never;
+      ({
+        createDiscussion: { discussion: { number, body: "B", updatedAt: "2026-01-01T00:00:00Z" } },
+      }) as never;
 
     it("createTechnicalDesign for a foreign epic creates the design in the epic's repository", async () => {
       const tracker = makeTracker();
       const { gql, get, update } = clients(tracker);
       gql
-        .mockResolvedValueOnce({ repository: { id: "R_dash", discussionCategory: { id: "DC_dash" } } } as never)
+        .mockResolvedValueOnce({
+          repository: { id: "R_dash", discussionCategory: { id: "DC_dash" } },
+        } as never)
         .mockResolvedValueOnce(created(5));
       get.mockResolvedValueOnce({ data: { body: "Epic body" } } as never);
       update.mockResolvedValueOnce({} as never);
 
-      const tdd = await tracker.createTechnicalDesign({ title: "T", body: "B", epicId: "other-org/dash#9" });
+      const tdd = await tracker.createTechnicalDesign({
+        title: "T",
+        body: "B",
+        epicId: "other-org/dash#9",
+      });
 
       expect(gql.mock.calls[0]?.[1]).toEqual({ owner: "other-org", repo: "dash", slug: "tdds" });
-      expect(gql.mock.calls[1]?.[1]).toMatchObject({ repositoryId: "R_dash", categoryId: "DC_dash" });
+      expect(gql.mock.calls[1]?.[1]).toMatchObject({
+        repositoryId: "R_dash",
+        categoryId: "DC_dash",
+      });
       expect(update).toHaveBeenCalledWith(
         expect.objectContaining({ owner: "other-org", repo: "dash", issue_number: 9 }),
       );
@@ -1147,18 +1289,33 @@ describe("GitHubTracker cross-repository issues", () => {
       const tracker = makeTracker();
       const { gql, get, listComments, request, update } = clients(tracker);
       gql
-        .mockResolvedValueOnce({ repository: { id: "R_dash", discussionCategory: { id: "DC_dash" } } } as never)
+        .mockResolvedValueOnce({
+          repository: { id: "R_dash", discussionCategory: { id: "DC_dash" } },
+        } as never)
         .mockResolvedValueOnce(created(5));
       get.mockResolvedValue({ data: issue(9, { body: "Epic body" }) } as never);
       update.mockResolvedValueOnce({} as never);
-      const tdd = await tracker.createTechnicalDesign({ title: "T", body: "B", epicId: "other-org/dash#9" });
+      const tdd = await tracker.createTechnicalDesign({
+        title: "T",
+        body: "B",
+        epicId: "other-org/dash#9",
+      });
       listComments.mockResolvedValue({ data: [] } as never);
       request.mockResolvedValue({ data: [] } as never);
       get.mockResolvedValue({
-        data: issue(9, { body: "Epic\n\n<details>\n<summary>LLM Context</summary>\n<!-- flight-rules:metadata -->\n\n```yaml\ntddId: 5\n```\n\n</details>" }),
+        data: issue(9, {
+          body: "Epic\n\n<details>\n<summary>LLM Context</summary>\n<!-- flight-rules:metadata -->\n\n```yaml\ntddId: 5\n```\n\n</details>",
+        }),
       } as never);
       gql.mockResolvedValueOnce({
-        repository: { discussion: { number: 5, body: "B", updatedAt: "2026-01-01T00:00:00Z", comments: { nodes: [] } } },
+        repository: {
+          discussion: {
+            number: 5,
+            body: "B",
+            updatedAt: "2026-01-01T00:00:00Z",
+            comments: { nodes: [] },
+          },
+        },
       } as never);
 
       const epic = await tracker.getEpic("other-org/dash#9");
@@ -1171,7 +1328,9 @@ describe("GitHubTracker cross-repository issues", () => {
       const tracker = makeTracker();
       const { gql, get, update } = clients(tracker);
       gql
-        .mockResolvedValueOnce({ repository: { id: "R_abc", discussionCategory: { id: "DC_abc" } } } as never)
+        .mockResolvedValueOnce({
+          repository: { id: "R_abc", discussionCategory: { id: "DC_abc" } },
+        } as never)
         .mockResolvedValueOnce(created(5));
       get.mockResolvedValueOnce({ data: { body: "Epic body" } } as never);
       update.mockResolvedValueOnce({} as never);
@@ -1220,7 +1379,9 @@ describe("GitHubTracker.linkTicketToEpic", () => {
     // @ts-expect-error — accessing private field for test setup
     const mockRequest = vi.mocked(tracker.octokit.request);
 
-    mockRequest.mockResolvedValueOnce({ data: [{ number: 7, repository_url: "https://api.github.com/repos/acme/proj" }] } as never);
+    mockRequest.mockResolvedValueOnce({
+      data: [{ number: 7, repository_url: "https://api.github.com/repos/acme/proj" }],
+    } as never);
 
     await tracker.linkTicketToEpic("7", "10");
 
@@ -1239,7 +1400,9 @@ describe("GitHubTracker.getTicketEpicId", () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup
     const mockRequest = vi.mocked(tracker.octokit.request);
-    mockRequest.mockResolvedValueOnce({ data: { number: 166, title: "E1", repository_url: "https://api.github.com/repos/acme/proj" } } as never);
+    mockRequest.mockResolvedValueOnce({
+      data: { number: 166, title: "E1", repository_url: "https://api.github.com/repos/acme/proj" },
+    } as never);
 
     await expect(tracker.getTicketEpicId("177")).resolves.toBe("166");
     expect(mockRequest).toHaveBeenCalledWith(
@@ -1302,7 +1465,9 @@ describe("GitHubTracker.blockTicket", () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup
     const mockRequest = vi.mocked(tracker.octokit.request);
-    mockRequest.mockResolvedValueOnce({ data: [{ number: 3, repository_url: "https://api.github.com/repos/acme/proj" }] } as never);
+    mockRequest.mockResolvedValueOnce({
+      data: [{ number: 3, repository_url: "https://api.github.com/repos/acme/proj" }],
+    } as never);
 
     await tracker.blockTicket("7", "3");
 
@@ -1389,21 +1554,45 @@ describe("GitHubTracker.getEpic design lookup", () => {
   const epicBody =
     "Epic body\n\n<details>\n<summary>LLM Context</summary>\n<!-- flight-rules:metadata -->\n\n```yaml\ntddId: 5\n```\n\n</details>";
 
-  const queriedRepositories = async (epicId: string): Promise<Array<{ owner: string; repo: string; number: number }>> => {
+  const queriedRepositories = async (
+    epicId: string,
+  ): Promise<Array<{ owner: string; repo: string; number: number }>> => {
     const tracker = makeTracker();
-    const { get: mockGet, listComments: mockListComments, request: mockRequest, gql: mockGql } = clients(tracker);
+    const {
+      get: mockGet,
+      listComments: mockListComments,
+      request: mockRequest,
+      gql: mockGql,
+    } = clients(tracker);
     mockGet.mockResolvedValueOnce({
-      data: { number: 10, state: "open", labels: [], title: "Epic", body: epicBody, updated_at: "2026-01-01T00:00:00Z", assignee: null },
+      data: {
+        number: 10,
+        state: "open",
+        labels: [],
+        title: "Epic",
+        body: epicBody,
+        updated_at: "2026-01-01T00:00:00Z",
+        assignee: null,
+      },
     } as never);
     mockListComments.mockResolvedValueOnce({ data: [] } as never);
     mockRequest.mockResolvedValue({ data: [] } as never);
     mockGql.mockResolvedValueOnce({
-      repository: { discussion: { number: 5, body: "TDD body", updatedAt: "2026-01-01T00:00:00Z", comments: { nodes: [] } } },
+      repository: {
+        discussion: {
+          number: 5,
+          body: "TDD body",
+          updatedAt: "2026-01-01T00:00:00Z",
+          comments: { nodes: [] },
+        },
+      },
     } as never);
 
     await tracker.getEpic(epicId);
 
-    return mockGql.mock.calls.map((call) => call[1] as { owner: string; repo: string; number: number });
+    return mockGql.mock.calls.map(
+      (call) => call[1] as { owner: string; repo: string; number: number },
+    );
   };
 
   it("reads a foreign epic's design from the epic's own repository", async () => {
@@ -1777,15 +1966,18 @@ describe("GitHubTracker technical design ids", () => {
     },
   });
 
-  it.each(["5", "#5", "acme/proj#5"])("reads discussion %s from the configured repository", async (id) => {
-    const tracker = makeTracker();
-    const { gql: mockGql } = clients(tracker);
-    mockGql.mockResolvedValueOnce(discussionReply("Body") as never);
+  it.each(["5", "#5", "acme/proj#5"])(
+    "reads discussion %s from the configured repository",
+    async (id) => {
+      const tracker = makeTracker();
+      const { gql: mockGql } = clients(tracker);
+      mockGql.mockResolvedValueOnce(discussionReply("Body") as never);
 
-    await tracker.getTechnicalDesign(id);
+      await tracker.getTechnicalDesign(id);
 
-    expect(mockGql.mock.calls[0]?.[1]).toEqual({ owner: "acme", repo: "proj", number: 5 });
-  });
+      expect(mockGql.mock.calls[0]?.[1]).toEqual({ owner: "acme", repo: "proj", number: 5 });
+    },
+  );
 
   it("keeps the qualification of a foreign epic on the design it reads back", async () => {
     const tracker = makeTracker();
@@ -1799,17 +1991,34 @@ describe("GitHubTracker technical design ids", () => {
     expect(tdd.epicId).toBe("Good-Ground-Collective/dash#9");
   });
 
+  it("resolves a numeric epicId against the design's own repository", async () => {
+    const tracker = makeTracker();
+    const { gql: mockGql } = clients(tracker);
+    const body =
+      "TDD\n\n<details>\n<summary>LLM Context</summary>\n<!-- flight-rules:metadata -->\n\n```yaml\nepicId: 9\n```\n\n</details>";
+    mockGql.mockResolvedValueOnce(discussionReply(body) as never);
+
+    const tdd = await tracker.getTechnicalDesign("other-org/dash#5");
+
+    expect(tdd.epicId).toBe("other-org/dash#9");
+    expect(tdd.id).toBe("other-org/dash#5");
+  });
+
   it.each([
     ["#10", "epicId: 10"],
     ["acme/proj#10", "epicId: 10"],
-    ["Good-Ground-Collective/dash#9", "epicId: Good-Ground-Collective/dash#9"],
+    ["Good-Ground-Collective/dash#9", "epicId: 9"],
   ])("writes epic %s into the design metadata as %s", async (epicId, expected) => {
     const tracker = makeTracker();
     const { gql: mockGql, get: mockGet, update: mockUpdate } = clients(tracker);
     mockGql
-      .mockResolvedValueOnce({ repository: { id: "R_abc", discussionCategory: { id: "DC_abc" } } } as never)
       .mockResolvedValueOnce({
-        createDiscussion: { discussion: { number: 5, body: "B", updatedAt: "2026-01-01T00:00:00Z" } },
+        repository: { id: "R_abc", discussionCategory: { id: "DC_abc" } },
+      } as never)
+      .mockResolvedValueOnce({
+        createDiscussion: {
+          discussion: { number: 5, body: "B", updatedAt: "2026-01-01T00:00:00Z" },
+        },
       } as never);
     mockGet.mockResolvedValueOnce({ data: { body: "Epic body" } } as never);
     mockUpdate.mockResolvedValueOnce({} as never);
@@ -2346,7 +2555,10 @@ describe("GitHubTracker.closeEpic", () => {
 
     const target = { owner, repo, issue_number: 5 };
     expect(update).toHaveBeenCalledWith({ ...target, state: "closed", state_reason: "completed" });
-    expect(paginate).toHaveBeenCalledWith(listLabelsForRepo, expect.objectContaining({ owner, repo }));
+    expect(paginate).toHaveBeenCalledWith(
+      listLabelsForRepo,
+      expect.objectContaining({ owner, repo }),
+    );
     expect(get).toHaveBeenCalledWith(target);
     expect(removeLabel).toHaveBeenCalledWith({ ...target, name: "status:to-do" });
     expect(addLabels).toHaveBeenCalledWith({ ...target, labels: ["status:closed"] });

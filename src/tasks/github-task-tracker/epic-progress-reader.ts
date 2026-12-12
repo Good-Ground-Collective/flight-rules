@@ -2,7 +2,11 @@ import type { graphql } from "@octokit/graphql";
 import { z } from "zod";
 import type { IssueRefCodec } from "../../git/issue-ref/github-issue-ref-codec.js";
 import type { GitHubIssueRef } from "../../git/issue-ref/github-issue-ref.schema.js";
-import { BlockerPageResponseSchema, EpicPageSchema, type BlockerPageSchema } from "./epic-progress-reader.schema.js";
+import {
+  BlockerPageResponseSchema,
+  EpicPageSchema,
+  type BlockerPageSchema,
+} from "./epic-progress-reader.schema.js";
 
 export type GraphqlClient = ReturnType<typeof graphql.defaults>;
 
@@ -124,7 +128,10 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
 
       for (const node of issue.subIssues.nodes) {
         if (node === null) continue;
-        const done = this.isDone({ state: node.issue.state, labels: node.issue.labels.map((label) => label.name) });
+        const done = this.isDone({
+          state: node.issue.state,
+          labels: node.issue.labels.map((label) => label.name),
+        });
         const ref = { owner: node.issue.owner, repo: node.issue.repo, number: node.issue.number };
         const blockedBy = done ? [] : await this.allBlockers(ref, node.blockers);
         tickets.push({
@@ -135,12 +142,16 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
       }
 
       const { hasNextPage, endCursor } = issue.subIssues.pageInfo;
-      if (!hasNextPage || endCursor === null) return { title: issue.title, state: issue.state, tickets };
+      if (!hasNextPage || endCursor === null)
+        return { title: issue.title, state: issue.state, tickets };
       after = endCursor;
     }
   }
 
-  private async allBlockers(ticket: GitHubIssueRef, first: z.output<typeof BlockerPageSchema>): Promise<string[]> {
+  private async allBlockers(
+    ticket: GitHubIssueRef,
+    first: z.output<typeof BlockerPageSchema>,
+  ): Promise<string[]> {
     const ids = this.blockerIds(first);
     let page = first;
 
@@ -162,7 +173,13 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
     return page.nodes.flatMap((node) =>
       node === null
         ? []
-        : [this.refs.format({ owner: node.repository.owner.login, repo: node.repository.name, number: node.number })],
+        : [
+            this.refs.format({
+              owner: node.repository.owner.login,
+              repo: node.repository.name,
+              number: node.number,
+            }),
+          ],
     );
   }
 }

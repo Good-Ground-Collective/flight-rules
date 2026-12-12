@@ -18,6 +18,8 @@ export interface IssueRefCodec {
   parse(id: string): GitHubIssueRef;
   format(ref: GitHubIssueRef): string;
   formatFromRepositoryUrl(repositoryUrl: string, number: number): string;
+  /** Whether two refs name the same issue: owner and repo compare case-insensitively, the number exactly. */
+  sameIssue(a: GitHubIssueRef, b: GitHubIssueRef): boolean;
   /** The `owner/repo` of an issue living outside the configured repository, else null. */
   foreignRepository(ref: { owner: string; repo: string }): string | null;
 }
@@ -53,6 +55,14 @@ export class GitHubIssueRefCodec implements IssueRefCodec {
     if (!parsed.success) throw new UnrecognisedRepositoryUrlError(repositoryUrl);
 
     return this.format({ ...parsed.data, number });
+  }
+
+  sameIssue(a: GitHubIssueRef, b: GitHubIssueRef): boolean {
+    return (
+      a.number === b.number &&
+      a.owner.toLowerCase() === b.owner.toLowerCase() &&
+      a.repo.toLowerCase() === b.repo.toLowerCase()
+    );
   }
 
   foreignRepository(ref: { owner: string; repo: string }): string | null {

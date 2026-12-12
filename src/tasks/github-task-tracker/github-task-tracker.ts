@@ -6,7 +6,10 @@ import { z } from "zod";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
 import { TicketStatusClassifier } from "../ticket-status/ticket-status-classifier.js";
-import { GitHubIssueRefCodec, type IssueRefCodec } from "../../git/issue-ref/github-issue-ref-codec.js";
+import {
+  GitHubIssueRefCodec,
+  type IssueRefCodec,
+} from "../../git/issue-ref/github-issue-ref-codec.js";
 import type { GitHubIssueRef } from "../../git/issue-ref/github-issue-ref.schema.js";
 import {
   IssueRefListSchema,
@@ -128,7 +131,8 @@ export class GitHubTaskTracker implements TaskTracker {
     this.epicProgress = new GraphqlEpicProgressReader({
       gql: this.gql,
       refs: this.refs,
-      isDone: (issue) => new TicketStatusClassifier().isDone(this.ticketStatus(issue.state, issue.labels)),
+      isDone: (issue) =>
+        new TicketStatusClassifier().isDone(this.ticketStatus(issue.state, issue.labels)),
     });
   }
 
@@ -331,7 +335,12 @@ export class GitHubTaskTracker implements TaskTracker {
       id: ticketId,
     }));
 
-    return { id: this.refs.format(ref), title: snapshot.title, status: snapshot.state, childIssues };
+    return {
+      id: this.refs.format(ref),
+      title: snapshot.title,
+      status: snapshot.state,
+      childIssues,
+    };
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
@@ -373,10 +382,12 @@ export class GitHubTaskTracker implements TaskTracker {
         target,
       ),
     ]);
+
     const body = issueResponse.data.body ?? "";
     const metadata = this.bodyMetadata.parse(body);
     const blockedBy = blockedByRefs.map((blocker) => this.issueRefId(blocker));
     const blocking = blockingRefs.map((blocked) => this.issueRefId(blocked));
+
     const ticket = this.mapTicket(
       issueResponse.data,
       commentsResponse.data,
@@ -393,7 +404,9 @@ export class GitHubTaskTracker implements TaskTracker {
     return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
   }
 
-  async getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }> {
+  async getTicketFormatSignals(
+    id: string,
+  ): Promise<{ issueType: string; metadata: EntityMetadata }> {
     const { data } = await this.octokit.rest.issues.get(this.issueTarget(id));
     return {
       issueType: data.type?.name ?? "Issue",
@@ -409,8 +422,7 @@ export class GitHubTaskTracker implements TaskTracker {
       "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
       epicTarget,
     );
-    const childIds = existing.map((ref) => this.issueRefId(ref));
-    if (childIds.includes(this.refs.format(ticketRef))) return;
+    if (existing.some((ref) => this.isSameIssue(ref, ticketRef))) return;
 
     const subIssueId = await this.resolveIssueId(ticketRef);
     await this.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
@@ -436,15 +448,14 @@ export class GitHubTaskTracker implements TaskTracker {
   async blockTicket(ticketId: string, blockedById: string): Promise<void> {
     const ticketRef = this.refs.parse(ticketId);
     const blockerRef = this.refs.parse(blockedById);
-    const blockerId = this.refs.format(blockerRef);
-    if (this.refs.format(ticketRef) === blockerId) throw new Error("a ticket cannot block itself");
+    if (this.refs.sameIssue(ticketRef, blockerRef)) throw new Error("a ticket cannot block itself");
 
     const ticketTarget = this.issueTarget(ticketId);
     const existing = await this.listIssueRefs(
       "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
       ticketTarget,
     );
-    if (existing.some((ref) => this.issueRefId(ref) === blockerId)) return;
+    if (existing.some((ref) => this.isSameIssue(ref, blockerRef))) return;
 
     const issueId = await this.resolveIssueId(blockerRef);
     await this.octokit.request(
@@ -611,7 +622,7 @@ export class GitHubTaskTracker implements TaskTracker {
     }
 
     const body = this.bodyMetadata.splice(input.body, {
-      epicId: this.metadataEpicId(input.epicId),
+      epicId: epicRef.number,
       ...input.metadata,
     });
     const createData = await this.gql<{
@@ -688,6 +699,7 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async getTechnicalDesign(id: string): Promise<TechnicalDesign> {
+    const designRef = this.refs.parse(id);
     const data = await this.gql<{
       repository: {
         discussion: {
@@ -725,10 +737,10 @@ export class GitHubTaskTracker implements TaskTracker {
       throw new Error(`Discussion #${id} not found`);
     }
     const metadata = this.bodyMetadata.parse(discussion.body);
-    const epicId = metadata.epicId !== undefined ? String(metadata.epicId) : "";
+    const epicId = this.designEpicId(designRef, metadata.epicId);
 
     return {
-      id,
+      id: this.refs.format(designRef),
       epicId,
       ...(discussion.url !== undefined ? { url: discussion.url } : {}),
       body: discussion.body,
@@ -1002,20 +1014,25 @@ export class GitHubTaskTracker implements TaskTracker {
     return data.id;
   }
 
+  /** A numeric epicId lives in the design's own repository; a stored qualified id is normalised. */
+  private designEpicId(designRef: GitHubIssueRef, stored: unknown): string {
+    if (stored === undefined) return "";
+    if (typeof stored === "number") return this.refs.format({ ...designRef, number: stored });
+    return this.refs.format(this.refs.parse(String(stored)));
+  }
+
   private discussionVariables(id: string): { owner: string; repo: string; number: number } {
     const ref = this.refs.parse(id);
     return { owner: ref.owner, repo: ref.repo, number: ref.number };
   }
 
-  private metadataEpicId(epicId: string): number | string {
-    const ref = this.refs.parse(epicId);
-    const formatted = this.refs.format(ref);
-    return formatted === String(ref.number) ? ref.number : formatted;
-  }
-
   private issueTarget(id: string): IssueTarget {
     const ref = this.refs.parse(id);
     return { owner: ref.owner, repo: ref.repo, issue_number: ref.number };
+  }
+
+  private isSameIssue(listed: IssueRef, ref: GitHubIssueRef): boolean {
+    return this.refs.sameIssue(this.refs.parse(this.issueRefId(listed)), ref);
   }
 
   private issueRefId(ref: IssueRef): string {
@@ -1026,10 +1043,7 @@ export class GitHubTaskTracker implements TaskTracker {
    * Every issue GitHub lists for a sub-issue or dependency route, one page of
    * 100 at a time, so an epic or ticket with more links than a page is not cut off.
    */
-  private async listIssueRefs(
-    route: IssueListRoute,
-    target: IssueTarget,
-  ): Promise<IssueRef[]> {
+  private async listIssueRefs(route: IssueListRoute, target: IssueTarget): Promise<IssueRef[]> {
     const refs: IssueRef[] = [];
     for (let page = 1; ; page++) {
       const { data } = await this.octokit.request(route, {
@@ -1096,7 +1110,9 @@ export class GitHubTaskTracker implements TaskTracker {
 
   private ticketStatus(state: string, labels: string[]): string {
     const statusLabel = labels.find((name) => name.startsWith("status:"));
-    return state === "closed" || statusLabel === undefined ? state : statusLabel.slice("status:".length);
+    return state === "closed" || statusLabel === undefined
+      ? state
+      : statusLabel.slice("status:".length);
   }
 
   private mapTicket(
@@ -1133,7 +1149,9 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   /** `trackerRepository` is set only for an issue living outside the configured repository, so a local ticket's shape is unchanged. */
-  private trackerRepositoryField(home: { owner: string; repo: string } | undefined): { trackerRepository?: string } {
+  private trackerRepositoryField(home: { owner: string; repo: string } | undefined): {
+    trackerRepository?: string;
+  } {
     const foreign = home === undefined ? null : this.refs.foreignRepository(home);
     return foreign === null ? {} : { trackerRepository: foreign };
   }
