@@ -8,7 +8,7 @@ export declare const TrackerUserSchema: z.ZodObject<{
 export type TrackerUser = z.infer<typeof TrackerUserSchema>;
 export declare const EntityMetadataSchema: z.ZodObject<{
     tddId: z.ZodOptional<z.ZodNumber>;
-    epicId: z.ZodOptional<z.ZodNumber>;
+    epicId: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
     notes: z.ZodOptional<z.ZodString>;
     kind: z.ZodOptional<z.ZodEnum<{
         bug: "bug";
@@ -53,7 +53,7 @@ export declare const TechnicalDesignSchema: z.ZodObject<{
     }, z.core.$strip>>>;
     metadata: z.ZodDefault<z.ZodObject<{
         tddId: z.ZodOptional<z.ZodNumber>;
-        epicId: z.ZodOptional<z.ZodNumber>;
+        epicId: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
         notes: z.ZodOptional<z.ZodString>;
         kind: z.ZodOptional<z.ZodEnum<{
             bug: "bug";
@@ -92,9 +92,10 @@ export declare const TicketSchema: z.ZodObject<{
     blockedBy: z.ZodDefault<z.ZodArray<z.ZodString>>;
     blocking: z.ZodDefault<z.ZodArray<z.ZodString>>;
     repository: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+    trackerRepository: z.ZodOptional<z.ZodString>;
     metadata: z.ZodDefault<z.ZodObject<{
         tddId: z.ZodOptional<z.ZodNumber>;
-        epicId: z.ZodOptional<z.ZodNumber>;
+        epicId: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
         notes: z.ZodOptional<z.ZodString>;
         kind: z.ZodOptional<z.ZodEnum<{
             bug: "bug";
@@ -140,9 +141,10 @@ export declare const EpicSchema: z.ZodObject<{
         blockedBy: z.ZodDefault<z.ZodArray<z.ZodString>>;
         blocking: z.ZodDefault<z.ZodArray<z.ZodString>>;
         repository: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+        trackerRepository: z.ZodOptional<z.ZodString>;
         metadata: z.ZodDefault<z.ZodObject<{
             tddId: z.ZodOptional<z.ZodNumber>;
-            epicId: z.ZodOptional<z.ZodNumber>;
+            epicId: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
             notes: z.ZodOptional<z.ZodString>;
             kind: z.ZodOptional<z.ZodEnum<{
                 bug: "bug";
@@ -181,7 +183,7 @@ export declare const EpicSchema: z.ZodObject<{
         }, z.core.$strip>>>;
         metadata: z.ZodDefault<z.ZodObject<{
             tddId: z.ZodOptional<z.ZodNumber>;
-            epicId: z.ZodOptional<z.ZodNumber>;
+            epicId: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
             notes: z.ZodOptional<z.ZodString>;
             kind: z.ZodOptional<z.ZodEnum<{
                 bug: "bug";
@@ -194,7 +196,7 @@ export declare const EpicSchema: z.ZodObject<{
     }, z.core.$strip>>;
     metadata: z.ZodDefault<z.ZodObject<{
         tddId: z.ZodOptional<z.ZodNumber>;
-        epicId: z.ZodOptional<z.ZodNumber>;
+        epicId: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
         notes: z.ZodOptional<z.ZodString>;
         kind: z.ZodOptional<z.ZodEnum<{
             bug: "bug";
@@ -211,7 +213,7 @@ export declare const CreateEpicInputSchema: z.ZodObject<{
     labels: z.ZodDefault<z.ZodArray<z.ZodString>>;
     metadata: z.ZodOptional<z.ZodObject<{
         tddId: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
-        epicId: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
+        epicId: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>>;
         notes: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         kind: z.ZodOptional<z.ZodOptional<z.ZodEnum<{
             bug: "bug";
@@ -229,7 +231,7 @@ export declare const CreateTicketInputSchema: z.ZodObject<{
     assignee: z.ZodOptional<z.ZodString>;
     metadata: z.ZodOptional<z.ZodObject<{
         tddId: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
-        epicId: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
+        epicId: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>>;
         notes: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         kind: z.ZodOptional<z.ZodOptional<z.ZodEnum<{
             bug: "bug";
@@ -251,7 +253,7 @@ export declare const CreateTechnicalDesignInputSchema: z.ZodObject<{
     epicId: z.ZodString;
     metadata: z.ZodOptional<z.ZodObject<{
         tddId: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
-        epicId: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
+        epicId: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>>;
         notes: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         kind: z.ZodOptional<z.ZodOptional<z.ZodEnum<{
             bug: "bug";

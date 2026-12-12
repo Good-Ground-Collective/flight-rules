@@ -13,6 +13,7 @@ export declare class GitHubTaskTracker implements TaskTracker {
     private readonly linkVisibilityTimeoutMs;
     private readonly linkPollIntervalMs;
     private readonly epicProgress;
+    private readonly refs;
     constructor(config: GitHubTrackerConfig);
     createEpic(input: CreateEpicInput): Promise<Epic>;
     createInitiative(input: CreateInitiativeInput): Promise<Initiative>;
@@ -85,7 +86,6 @@ export declare class GitHubTaskTracker implements TaskTracker {
     /** Runs a project lookup, mapping GitHub's NOT_FOUND on `projectV2` to a readable error. */
     private projectQuery;
     private initiativeNotFound;
-    private isThisRepo;
     private projectNodeId;
     private updateProjectReadme;
     private replaceIssueBody;
@@ -97,10 +97,21 @@ export declare class GitHubTaskTracker implements TaskTracker {
      */
     private mergeLabels;
     private resolveIssueId;
+    /** A numeric epicId lives in the design's own repository; a stored qualified id is normalised. */
+    private designEpicId;
+    private discussionVariables;
+    private issueTarget;
+    private isSameIssue;
+    private issueRefId;
+    /**
+     * Every issue GitHub lists for a sub-issue or dependency route, one page of
+     * 100 at a time, so an epic or ticket with more links than a page is not cut off.
+     */
+    private listIssueRefs;
     /**
      * Every `status:` label the repo defines, paginated so a repo with more than
      * one page of labels cannot silently omit some. The vocabulary is repo-wide,
-     * which is why `listTransitions` ignores the ticket id it is handed.
+     * so a transition reads the labels of the repository the ticket lives in.
      */
     private statusLabelNames;
     /**
@@ -114,4 +125,6 @@ export declare class GitHubTaskTracker implements TaskTracker {
     private mapComment;
     private ticketStatus;
     private mapTicket;
+    /** `trackerRepository` is set only for an issue living outside the configured repository, so a local ticket's shape is unchanged. */
+    private trackerRepositoryField;
 }

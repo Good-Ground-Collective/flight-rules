@@ -9,6 +9,7 @@ export type ReviewPlanPullRequestReaderProps = z.input<typeof PropsSchema>;
 export interface ReviewPlanTicket {
     id: string;
     repository?: string | null | undefined;
+    trackerRepository?: string | undefined;
 }
 export interface ReviewPlanPullRequestReads {
     pullRequests: OpenPullRequest[];

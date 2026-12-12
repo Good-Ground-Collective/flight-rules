@@ -10,7 +10,10 @@ declare const PropsSchema: z.ZodObject<{
 }, z.core.$strip>;
 export type MissionRepositoryResolverProps = z.input<typeof PropsSchema>;
 /** A ticket as the tracker reports it, before its repository is resolved. */
-export type MissionScopeTicket = Pick<MissionTicket, 'id' | 'title' | 'status' | 'epicId' | 'repository' | 'blockedBy' | 'statusLabels'>;
+export type MissionScopeTicket = Pick<MissionTicket, 'id' | 'title' | 'status' | 'epicId' | 'repository' | 'blockedBy' | 'statusLabels'> & {
+    /** The `owner/repo` the tracker issue lives in when that is not the configured repository; not a stored placement. */
+    trackerRepository?: string | undefined;
+};
 export interface ResolvedRepository {
     repository: string;
     location: CloneLocation;

@@ -27,6 +27,7 @@ export declare const defaultMaxBuffer: number;
  */
 export declare class GhPullRequestHost implements PullRequestHost {
     private readonly repo;
+    private readonly issueRefs;
     private readonly builder;
     private readonly codec;
     private readonly execFile;
@@ -55,6 +56,12 @@ export declare class GhPullRequestHost implements PullRequestHost {
     private describeFailure;
     private listPullRequestsByState;
     private matchTickets;
+    /**
+     * The id this repository's branches and titles carry for a ticket: an issue of this very repository,
+     * written `n`, `#n` or `owner/repo#n`, is its bare number; any other id is left as it is. The match keeps
+     * the original id, so tickets sharing a number (`7` and `acme/web#7`) each get the pull request.
+     */
+    private branchTicketId;
     private escapeRegExp;
     private runCreate;
     private parseCreated;

@@ -1,4 +1,10 @@
 import { z } from "zod";
+export declare const IssueRepositorySchema: z.ZodObject<{
+    name: z.ZodString;
+    owner: z.ZodObject<{
+        login: z.ZodString;
+    }, z.core.$strip>;
+}, z.core.$strip>;
 export declare const BlockerPageSchema: z.ZodObject<{
     pageInfo: z.ZodObject<{
         hasNextPage: z.ZodBoolean;
@@ -6,6 +12,12 @@ export declare const BlockerPageSchema: z.ZodObject<{
     }, z.core.$strip>;
     nodes: z.ZodArray<z.ZodNullable<z.ZodObject<{
         number: z.ZodNumber;
+        repository: z.ZodObject<{
+            name: z.ZodString;
+            owner: z.ZodObject<{
+                login: z.ZodString;
+            }, z.core.$strip>;
+        }, z.core.$strip>;
     }, z.core.$strip>>>;
 }, z.core.$strip>;
 export declare const EpicPageSchema: z.ZodObject<{
@@ -20,6 +32,12 @@ export declare const EpicPageSchema: z.ZodObject<{
                 }, z.core.$strip>;
                 nodes: z.ZodArray<z.ZodNullable<z.ZodPipe<z.ZodObject<{
                     number: z.ZodNumber;
+                    repository: z.ZodObject<{
+                        name: z.ZodString;
+                        owner: z.ZodObject<{
+                            login: z.ZodString;
+                        }, z.core.$strip>;
+                    }, z.core.$strip>;
                     title: z.ZodString;
                     state: z.ZodString;
                     body: z.ZodNullable<z.ZodString>;
@@ -36,11 +54,19 @@ export declare const EpicPageSchema: z.ZodObject<{
                         }, z.core.$strip>;
                         nodes: z.ZodArray<z.ZodNullable<z.ZodObject<{
                             number: z.ZodNumber;
+                            repository: z.ZodObject<{
+                                name: z.ZodString;
+                                owner: z.ZodObject<{
+                                    login: z.ZodString;
+                                }, z.core.$strip>;
+                            }, z.core.$strip>;
                         }, z.core.$strip>>>;
                     }, z.core.$strip>;
                 }, z.core.$strip>, z.ZodTransform<{
                     issue: {
                         number: number;
+                        owner: string;
+                        repo: string;
                         title: string;
                         state: string;
                         body: string | null;
@@ -56,10 +82,22 @@ export declare const EpicPageSchema: z.ZodObject<{
                         };
                         nodes: ({
                             number: number;
+                            repository: {
+                                name: string;
+                                owner: {
+                                    login: string;
+                                };
+                            };
                         } | null)[];
                     };
                 }, {
                     number: number;
+                    repository: {
+                        name: string;
+                        owner: {
+                            login: string;
+                        };
+                    };
                     title: string;
                     state: string;
                     body: string | null;
@@ -76,6 +114,12 @@ export declare const EpicPageSchema: z.ZodObject<{
                         };
                         nodes: ({
                             number: number;
+                            repository: {
+                                name: string;
+                                owner: {
+                                    login: string;
+                                };
+                            };
                         } | null)[];
                     };
                 }>>>>;
@@ -93,6 +137,12 @@ export declare const BlockerPageResponseSchema: z.ZodObject<{
                 }, z.core.$strip>;
                 nodes: z.ZodArray<z.ZodNullable<z.ZodObject<{
                     number: z.ZodNumber;
+                    repository: z.ZodObject<{
+                        name: z.ZodString;
+                        owner: z.ZodObject<{
+                            login: z.ZodString;
+                        }, z.core.$strip>;
+                    }, z.core.$strip>;
                 }, z.core.$strip>>>;
             }, z.core.$strip>;
         }, z.core.$strip>;

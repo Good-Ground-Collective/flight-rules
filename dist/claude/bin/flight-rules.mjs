@@ -33384,6 +33384,93 @@ ${lines}` });
 };
 var pullRequestBuilder = new DefaultPullRequestBuilder();
 
+// src/git/issue-ref/github-issue-ref.schema.ts
+var GitHubIssueRefCodecPropsSchema = external_exports.object({
+  owner: external_exports.string().min(1).describe("Owner of the configured repository"),
+  repo: external_exports.string().min(1).describe("Name of the configured repository")
+});
+var OwnerNameSchema = external_exports.string().max(39).regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/);
+var RepoNameSchema = external_exports.string().max(100).regex(/^[\w.-]+$/).refine((name) => name !== "." && name !== "..");
+var GitHubIssueIdSchema = external_exports.string().trim().transform((id) => {
+  const match = /^(?:(?:([^/#]+)\/([^/#]+))?#|)(\d+)$/.exec(id);
+  return { owner: match?.[1], repo: match?.[2], number: Number(match?.[3]) };
+}).pipe(
+  external_exports.object({
+    owner: OwnerNameSchema.or(external_exports.undefined()),
+    repo: RepoNameSchema.or(external_exports.undefined()),
+    number: external_exports.number().int()
+  })
+).describe("An issue id written as n, #n or owner/repo#n");
+var RepositoryUrlSchema = external_exports.string().regex(/\/repos\/[^/]+\/[^/]+\/?$/).transform((url2) => {
+  const [owner = "", repo = ""] = url2.replace(/\/$/, "").split("/").slice(-2);
+  return { owner, repo };
+}).describe("REST repository_url, https://api.github.com/repos/<owner>/<repo>");
+var GitHubIssueRefSchema = external_exports.object({
+  owner: external_exports.string(),
+  repo: external_exports.string(),
+  number: external_exports.number()
+});
+
+// src/git/issue-ref/invalid-issue-ref-error.ts
+var InvalidIssueRefError = class extends Error {
+  constructor(id) {
+    super(`"${id}" is not a GitHub issue id: expected n, #n or owner/repo#n`);
+    this.id = id;
+  }
+  id;
+  name = "InvalidIssueRefError";
+};
+
+// src/git/issue-ref/unrecognised-repository-url-error.ts
+var UnrecognisedRepositoryUrlError = class extends Error {
+  constructor(repositoryUrl) {
+    super(
+      `"${repositoryUrl}" is not a GitHub repository URL: expected https://api.github.com/repos/<owner>/<repo>`
+    );
+    this.repositoryUrl = repositoryUrl;
+  }
+  repositoryUrl;
+  name = "UnrecognisedRepositoryUrlError";
+};
+
+// src/git/issue-ref/github-issue-ref-codec.ts
+var GitHubIssueRefCodec = class {
+  owner;
+  repo;
+  constructor(props) {
+    const validProps = GitHubIssueRefCodecPropsSchema.parse(props);
+    this.owner = validProps.owner;
+    this.repo = validProps.repo;
+  }
+  parse(id) {
+    const parsed = GitHubIssueIdSchema.safeParse(id);
+    if (!parsed.success) throw new InvalidIssueRefError(id);
+    return {
+      owner: parsed.data.owner ?? this.owner,
+      repo: parsed.data.repo ?? this.repo,
+      number: parsed.data.number
+    };
+  }
+  format(ref) {
+    if (this.isConfiguredRepository(ref)) return String(ref.number);
+    return `${ref.owner}/${ref.repo}#${ref.number}`;
+  }
+  formatFromRepositoryUrl(repositoryUrl, number4) {
+    const parsed = RepositoryUrlSchema.safeParse(repositoryUrl);
+    if (!parsed.success) throw new UnrecognisedRepositoryUrlError(repositoryUrl);
+    return this.format({ ...parsed.data, number: number4 });
+  }
+  sameIssue(a, b) {
+    return a.number === b.number && a.owner.toLowerCase() === b.owner.toLowerCase() && a.repo.toLowerCase() === b.repo.toLowerCase();
+  }
+  foreignRepository(ref) {
+    return this.isConfiguredRepository(ref) ? null : `${ref.owner}/${ref.repo}`;
+  }
+  isConfiguredRepository(ref) {
+    return ref.owner.toLowerCase() === this.owner.toLowerCase() && ref.repo.toLowerCase() === this.repo.toLowerCase();
+  }
+};
+
 // src/pr/pull-request-host/pull-request-host-errors.ts
 var PullRequestNotFoundError = class extends Error {
   name = "PullRequestNotFoundError";
@@ -33969,6 +34056,7 @@ var GhOutputParseError = class extends Error {
 var defaultMaxBuffer = 64 * 1024 * 1024;
 var GhPullRequestHost = class {
   repo;
+  issueRefs;
   builder;
   codec;
   execFile;
@@ -33977,6 +34065,8 @@ var GhPullRequestHost = class {
   constructor(props) {
     const parsed = GhPullRequestHostPropsSchema.parse(props);
     this.repo = parsed.repo;
+    const [owner = "", name = ""] = this.repo.split("/");
+    this.issueRefs = new GitHubIssueRefCodec({ owner, repo: name });
     this.builder = props.builder ?? new DefaultPullRequestBuilder();
     this.codec = new JsonReviewCodec();
     const promisified = promisify2(execFile2);
@@ -34232,11 +34322,24 @@ var GhPullRequestHost = class {
   }
   matchTickets(candidates, ticketIds) {
     return ticketIds.flatMap((ticket) => {
-      const id = this.escapeRegExp(ticket);
+      const id = this.escapeRegExp(this.branchTicketId(ticket));
       const branch = new RegExp(`^[a-z]+/${id}(-|$)`);
       const titleScope = new RegExp(`^[a-z]+\\(${id}\\)!?:`);
       return candidates.filter((candidate) => branch.test(candidate.headRefName) || titleScope.test(candidate.title)).map((candidate) => ({ ticket, ...candidate }));
     });
+  }
+  /**
+   * The id this repository's branches and titles carry for a ticket: an issue of this very repository,
+   * written `n`, `#n` or `owner/repo#n`, is its bare number; any other id is left as it is. The match keeps
+   * the original id, so tickets sharing a number (`7` and `acme/web#7`) each get the pull request.
+   */
+  branchTicketId(ticket) {
+    try {
+      return this.issueRefs.format(this.issueRefs.parse(ticket));
+    } catch (err) {
+      if (err instanceof InvalidIssueRefError) return ticket;
+      throw err;
+    }
   }
   escapeRegExp(text6) {
     return text6.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -39177,7 +39280,7 @@ var TrackerUserSchema = external_exports.object({
 });
 var EntityMetadataSchema = external_exports.object({
   tddId: external_exports.number().optional(),
-  epicId: external_exports.number().optional(),
+  epicId: external_exports.union([external_exports.number(), external_exports.string()]).optional(),
   notes: external_exports.string().optional(),
   /** Explicit body-format override read first by BodyFormatDetector (docs/bug-report-format.md). */
   kind: external_exports.enum(["bug", "story"]).optional(),
@@ -39229,6 +39332,7 @@ var TicketSchema = external_exports.object({
   blockedBy: external_exports.array(external_exports.string()).default([]),
   blocking: external_exports.array(external_exports.string()).default([]),
   repository: external_exports.string().nullable().default(null),
+  trackerRepository: external_exports.string().optional().describe("The `owner/repo` the tracker issue lives in, set only when that is not the configured repository. Unlike `repository`, it is not a stored placement and never makes a mission mixed."),
   metadata: EntityMetadataSchema.default({}),
   updatedAt: external_exports.string()
 });
@@ -39434,17 +39538,30 @@ var TicketStatusClassifier = class {
   }
 };
 
+// src/tasks/github-task-tracker/github-issue-list.schema.ts
+var IssueRefSchema = external_exports.object({
+  number: external_exports.number(),
+  repository_url: external_exports.string()
+}).transform((ref) => ({ number: ref.number, repositoryUrl: ref.repository_url }));
+var IssueRefListSchema = external_exports.array(IssueRefSchema);
+var issueListPageSize = 100;
+
 // src/tasks/github-task-tracker/epic-progress-reader.schema.ts
 var PageInfoSchema = external_exports.object({
   hasNextPage: external_exports.boolean(),
   endCursor: external_exports.string().nullable()
 });
+var IssueRepositorySchema = external_exports.object({
+  name: external_exports.string(),
+  owner: external_exports.object({ login: external_exports.string() })
+});
 var BlockerPageSchema = external_exports.object({
   pageInfo: PageInfoSchema,
-  nodes: external_exports.array(external_exports.object({ number: external_exports.number() }).nullable())
+  nodes: external_exports.array(external_exports.object({ number: external_exports.number(), repository: IssueRepositorySchema }).nullable())
 });
 var SubIssueNodeSchema = external_exports.object({
   number: external_exports.number(),
+  repository: IssueRepositorySchema,
   title: external_exports.string(),
   state: external_exports.string(),
   body: external_exports.string().nullable(),
@@ -39454,6 +39571,8 @@ var SubIssueNodeSchema = external_exports.object({
 }).transform((node3) => ({
   issue: {
     number: node3.number,
+    owner: node3.repository.owner.login,
+    repo: node3.repository.name,
     title: node3.title,
     state: node3.state.toLowerCase(),
     body: node3.body,
@@ -39481,8 +39600,7 @@ var BlockerPageResponseSchema = external_exports.object({
 // src/tasks/github-task-tracker/epic-progress-reader.ts
 var ReaderPropsSchema = external_exports.object({
   gql: external_exports.custom((value) => typeof value === "function"),
-  owner: external_exports.string(),
-  repo: external_exports.string(),
+  refs: external_exports.custom((value) => typeof value === "object" && value !== null),
   /** Finished tickets are reported without blockers, so their blocker pages are never read. */
   isDone: external_exports.custom((value) => typeof value === "function")
 });
@@ -39498,6 +39616,7 @@ var epicQuery = `
           pageInfo { hasNextPage endCursor }
           nodes {
             number
+            repository { name owner { login } }
             title
             state
             body
@@ -39505,7 +39624,7 @@ var epicQuery = `
             labels(first: 100) { nodes { name } }
             blockedBy(first: ${blockerPageSize}) {
               pageInfo { hasNextPage endCursor }
-              nodes { number }
+              nodes { number repository { name owner { login } } }
             }
           }
         }
@@ -39519,7 +39638,7 @@ var blockerQuery = `
       issue(number: $number) {
         blockedBy(first: ${blockerPageSize}, after: $after) {
           pageInfo { hasNextPage endCursor }
-          nodes { number }
+          nodes { number repository { name owner { login } } }
         }
       }
     }
@@ -39527,64 +39646,74 @@ var blockerQuery = `
 `;
 var GraphqlEpicProgressReader = class {
   gql;
-  owner;
-  repo;
+  refs;
   isDone;
   constructor(props) {
     const valid = ReaderPropsSchema.parse(props);
     this.gql = valid.gql;
-    this.owner = valid.owner;
-    this.repo = valid.repo;
+    this.refs = valid.refs;
     this.isDone = valid.isDone;
   }
-  async read(issueNumber) {
+  async read(epic) {
     const tickets = [];
     let after = null;
     for (; ; ) {
       const raw = await this.gql(epicQuery, {
-        owner: this.owner,
-        name: this.repo,
-        number: issueNumber,
+        owner: epic.owner,
+        name: epic.repo,
+        number: epic.number,
         after
       });
       const { issue: issue2 } = EpicPageSchema.parse(raw).repository;
       for (const node3 of issue2.subIssues.nodes) {
         if (node3 === null) continue;
-        const done = this.isDone({ state: node3.issue.state, labels: node3.issue.labels.map((label) => label.name) });
-        const blockedBy = done ? [] : await this.allBlockers(node3.issue.number, node3.blockers);
+        const done = this.isDone({
+          state: node3.issue.state,
+          labels: node3.issue.labels.map((label) => label.name)
+        });
+        const ref = { owner: node3.issue.owner, repo: node3.issue.repo, number: node3.issue.number };
+        const blockedBy = done ? [] : await this.allBlockers(ref, node3.blockers);
         tickets.push({
+          id: this.refs.format(ref),
           issue: { ...node3.issue, body: node3.issue.body ?? "" },
           blockedBy
         });
       }
       const { hasNextPage, endCursor } = issue2.subIssues.pageInfo;
-      if (!hasNextPage || endCursor === null) return { title: issue2.title, state: issue2.state, tickets };
+      if (!hasNextPage || endCursor === null)
+        return { title: issue2.title, state: issue2.state, tickets };
       after = endCursor;
     }
   }
-  async allBlockers(issueNumber, first) {
-    const numbers = this.blockerNumbers(first);
+  async allBlockers(ticket, first) {
+    const ids = this.blockerIds(first);
     let page = first;
     while (page.pageInfo.hasNextPage && page.pageInfo.endCursor !== null) {
       const raw = await this.gql(blockerQuery, {
-        owner: this.owner,
-        name: this.repo,
-        number: issueNumber,
+        owner: ticket.owner,
+        name: ticket.repo,
+        number: ticket.number,
         after: page.pageInfo.endCursor
       });
       page = BlockerPageResponseSchema.parse(raw).repository.issue.blockedBy;
-      numbers.push(...this.blockerNumbers(page));
+      ids.push(...this.blockerIds(page));
     }
-    return numbers;
+    return ids;
   }
-  blockerNumbers(page) {
-    return page.nodes.flatMap((node3) => node3 === null ? [] : [String(node3.number)]);
+  blockerIds(page) {
+    return page.nodes.flatMap(
+      (node3) => node3 === null ? [] : [
+        this.refs.format({
+          owner: node3.repository.owner.login,
+          repo: node3.repository.name,
+          number: node3.number
+        })
+      ]
+    );
   }
 };
 
 // src/tasks/github-task-tracker/github-task-tracker.ts
-var IssueRefSchema = external_exports.object({ number: external_exports.number() });
-var IssueRefListSchema = external_exports.array(IssueRefSchema);
 var ParentNotFoundSchema = external_exports.object({ status: external_exports.literal(404) });
 var UnprocessableSchema = external_exports.object({ status: external_exports.literal(422) });
 var ProjectNotFoundSchema = external_exports.object({
@@ -39604,15 +39733,16 @@ var GitHubTaskTracker = class {
   linkVisibilityTimeoutMs = 1e4;
   linkPollIntervalMs = 1e3;
   epicProgress;
+  refs;
   constructor(config2) {
     this.octokit = new Octokit2({ auth: config2.token });
     this.gql = graphql2.defaults({ headers: { authorization: `token ${config2.token}` } });
     this.owner = config2.owner;
     this.repo = config2.repo;
+    this.refs = new GitHubIssueRefCodec({ owner: config2.owner, repo: config2.repo });
     this.epicProgress = new GraphqlEpicProgressReader({
       gql: this.gql,
-      owner: this.owner,
-      repo: this.repo,
+      refs: this.refs,
       isDone: (issue2) => new TicketStatusClassifier().isDone(this.ticketStatus(issue2.state, issue2.labels))
     });
   }
@@ -39705,34 +39835,43 @@ var GitHubTaskTracker = class {
       body = project.readme ?? "";
       for (const item of project.items.nodes) {
         const issue2 = item?.content;
-        if (!issue2?.number || !issue2.repository || !this.isThisRepo(issue2.repository)) continue;
+        if (!issue2?.number || !issue2.repository) continue;
         if (!issue2.labels?.nodes.some((label) => label?.name.toLowerCase() === "epic")) continue;
-        epics.push({ id: String(issue2.number), title: issue2.title ?? "" });
+        epics.push({
+          id: this.refs.format({
+            owner: issue2.repository.owner.login,
+            repo: issue2.repository.name,
+            number: issue2.number
+          }),
+          title: issue2.title ?? ""
+        });
       }
       after = project.items.pageInfo.hasNextPage ? project.items.pageInfo.endCursor : null;
     } while (after);
     return { id, size: "initiative", title: title ?? "", body: body ?? "", epics };
   }
   async linkEpicToInitiative(epicId, initiativeId) {
+    const epicRef = this.refs.parse(epicId);
     const { repositoryOwner, repository } = await this.projectQuery(
       initiativeId,
-      `query LinkEpicTargets($owner: String!, $repo: String!, $number: Int!, $issue: Int!) {
-        repositoryOwner(login: $owner) {
+      `query LinkEpicTargets($projectOwner: String!, $owner: String!, $repo: String!, $number: Int!, $issue: Int!) {
+        repositoryOwner(login: $projectOwner) {
           ... on ProjectV2Owner { projectV2(number: $number) { id } }
         }
         repository(owner: $owner, name: $repo) { issue(number: $issue) { id } }
       }`,
       {
-        owner: this.owner,
-        repo: this.repo,
+        projectOwner: this.owner,
+        owner: epicRef.owner,
+        repo: epicRef.repo,
         number: this.projectNumber(initiativeId),
-        issue: parseInt(epicId, 10)
+        issue: epicRef.number
       }
     );
     const projectId = repositoryOwner?.projectV2?.id;
     if (!projectId) throw this.initiativeNotFound(initiativeId);
     if (!repository.issue)
-      throw new Error(`epic ${epicId} not found in ${this.owner}/${this.repo}`);
+      throw new Error(`epic ${epicId} not found in ${epicRef.owner}/${epicRef.repo}`);
     await this.gql(
       `mutation LinkEpicToInitiative($projectId: ID!, $contentId: ID!) {
         addProjectV2ItemById(input: { projectId: $projectId, contentId: $contentId }) { item { id } }
@@ -39742,37 +39881,24 @@ var GitHubTaskTracker = class {
     await this.waitForProjectItem(projectId, repository.issue.id);
   }
   async getEpic(id) {
-    const issueNumber = parseInt(id, 10);
-    const [issueResponse, commentsResponse, subIssuesResponse] = await Promise.all([
-      this.octokit.rest.issues.get({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber
-      }),
-      this.octokit.rest.issues.listComments({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber
-      }),
-      this.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber
-      })
+    const target = this.issueTarget(id);
+    const [issueResponse, commentsResponse, subIssueRefs] = await Promise.all([
+      this.octokit.rest.issues.get(target),
+      this.octokit.rest.issues.listComments(target),
+      this.listIssueRefs("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", target)
     ]);
     const issue2 = issueResponse.data;
     const body = issue2.body ?? "";
     const metadata = this.bodyMetadata.parse(body);
-    const childNumbers = IssueRefListSchema.parse(subIssuesResponse.data).map(
-      (ref) => String(ref.number)
-    );
-    const childIssues = await Promise.all(childNumbers.map((n) => this.getTicket(n)));
+    const childIds = subIssueRefs.map((ref) => this.issueRefId(ref));
+    const childIssues = await Promise.all(childIds.map((childId) => this.getTicket(childId)));
     let tdd;
     if (metadata.tddId !== void 0) {
-      tdd = await this.getTechnicalDesign(String(metadata.tddId));
+      const epicRef = this.refs.parse(id);
+      tdd = await this.getTechnicalDesign(this.refs.format({ ...epicRef, number: metadata.tddId }));
     }
     return {
-      id,
+      id: this.refs.format(this.refs.parse(id)),
       size: "epic",
       status: issue2.state,
       labels: issue2.labels.map((l) => this.labelName(l)).filter(Boolean),
@@ -39791,17 +39917,25 @@ var GitHubTaskTracker = class {
    * blockers. Comments and the blocking direction are never fetched.
    */
   async getEpicProgress(id) {
-    const snapshot = await this.epicProgress.read(parseInt(id, 10));
-    const childIssues = snapshot.tickets.map(
-      ({ issue: issue2, blockedBy }) => this.mapTicket(
+    const ref = this.refs.parse(id);
+    const snapshot = await this.epicProgress.read(ref);
+    const childIssues = snapshot.tickets.map(({ id: ticketId, issue: issue2, blockedBy }) => ({
+      ...this.mapTicket(
         { ...issue2, updated_at: issue2.updatedAt },
         [],
         blockedBy,
         [],
-        this.bodyMetadata.parse(issue2.body)
-      )
-    );
-    return { id, title: snapshot.title, status: snapshot.state, childIssues };
+        this.bodyMetadata.parse(issue2.body),
+        { owner: issue2.owner, repo: issue2.repo }
+      ),
+      id: ticketId
+    }));
+    return {
+      id: this.refs.format(ref),
+      title: snapshot.title,
+      status: snapshot.state,
+      childIssues
+    };
   }
   async createTicket(input2) {
     const body = this.bodyMetadata.splice(input2.body, {
@@ -39827,78 +39961,56 @@ var GitHubTaskTracker = class {
     return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? ""));
   }
   async getTicket(id) {
-    const issueNumber = parseInt(id, 10);
-    const [issueResponse, commentsResponse, blockedByResponse, blockingResponse] = await Promise.all([
-      this.octokit.rest.issues.get({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber
-      }),
-      this.octokit.rest.issues.listComments({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber
-      }),
-      this.octokit.request(
+    const ref = this.refs.parse(id);
+    const target = this.issueTarget(id);
+    const [issueResponse, commentsResponse, blockedByRefs, blockingRefs] = await Promise.all([
+      this.octokit.rest.issues.get(target),
+      this.octokit.rest.issues.listComments(target),
+      this.listIssueRefs(
         "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
-        {
-          owner: this.owner,
-          repo: this.repo,
-          issue_number: issueNumber
-        }
+        target
       ),
-      this.octokit.request(
+      this.listIssueRefs(
         "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking",
-        {
-          owner: this.owner,
-          repo: this.repo,
-          issue_number: issueNumber
-        }
+        target
       )
     ]);
     const body = issueResponse.data.body ?? "";
     const metadata = this.bodyMetadata.parse(body);
-    const blockedBy = IssueRefListSchema.parse(blockedByResponse.data).map(
-      (ref) => String(ref.number)
+    const blockedBy = blockedByRefs.map((blocker) => this.issueRefId(blocker));
+    const blocking = blockingRefs.map((blocked) => this.issueRefId(blocked));
+    const ticket = this.mapTicket(
+      issueResponse.data,
+      commentsResponse.data,
+      blockedBy,
+      blocking,
+      metadata,
+      ref
     );
-    const blocking = IssueRefListSchema.parse(blockingResponse.data).map(
-      (ref) => String(ref.number)
-    );
-    return this.mapTicket(issueResponse.data, commentsResponse.data, blockedBy, blocking, metadata);
+    return { ...ticket, id: this.refs.format(ref) };
   }
   async getTicketStatus(id) {
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: parseInt(id, 10)
-    });
+    const { data } = await this.octokit.rest.issues.get(this.issueTarget(id));
     return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
   }
   async getTicketFormatSignals(id) {
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: parseInt(id, 10)
-    });
+    const { data } = await this.octokit.rest.issues.get(this.issueTarget(id));
     return {
       issueType: data.type?.name ?? "Issue",
       metadata: this.bodyMetadata.parse(data.body ?? "")
     };
   }
   async linkTicketToEpic(ticketId, epicId) {
-    const epicNumber = parseInt(epicId, 10);
-    const ticketNumber = parseInt(ticketId, 10);
-    const existing = await this.octokit.request(
+    const epicTarget = this.issueTarget(epicId);
+    const ticketRef = this.refs.parse(ticketId);
+    const existing = await this.listIssueRefs(
       "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
-      { owner: this.owner, repo: this.repo, issue_number: epicNumber }
+      epicTarget
     );
-    const childNumbers = IssueRefListSchema.parse(existing.data).map((ref) => ref.number);
-    if (childNumbers.includes(ticketNumber)) return;
-    const subIssueId = await this.resolveIssueId(ticketNumber);
+    if (existing.some((ref) => this.isSameIssue(ref, ticketRef))) return;
+    const subIssueId = await this.resolveIssueId(ticketRef);
     await this.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: epicNumber,
+      ...epicTarget,
       sub_issue_id: subIssueId
     });
   }
@@ -39906,59 +40018,52 @@ var GitHubTaskTracker = class {
     try {
       const { data } = await this.octokit.request(
         "GET /repos/{owner}/{repo}/issues/{issue_number}/parent",
-        {
-          owner: this.owner,
-          repo: this.repo,
-          issue_number: parseInt(ticketId, 10)
-        }
+        this.issueTarget(ticketId)
       );
-      return String(IssueRefSchema.parse(data).number);
+      return this.issueRefId(IssueRefSchema.parse(data));
     } catch (error62) {
       if (ParentNotFoundSchema.safeParse(error62).success) return null;
       throw error62;
     }
   }
   async blockTicket(ticketId, blockedById) {
-    if (ticketId === blockedById) throw new Error("a ticket cannot block itself");
-    const ticketNumber = parseInt(ticketId, 10);
-    const blockerNumber = parseInt(blockedById, 10);
-    const existing = await this.octokit.request(
+    const ticketRef = this.refs.parse(ticketId);
+    const blockerRef = this.refs.parse(blockedById);
+    if (this.refs.sameIssue(ticketRef, blockerRef)) throw new Error("a ticket cannot block itself");
+    const ticketTarget = this.issueTarget(ticketId);
+    const existing = await this.listIssueRefs(
       "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
-      { owner: this.owner, repo: this.repo, issue_number: ticketNumber }
+      ticketTarget
     );
-    const blockerNumbers = IssueRefListSchema.parse(existing.data).map((ref) => ref.number);
-    if (blockerNumbers.includes(blockerNumber)) return;
-    const issueId = await this.resolveIssueId(blockerNumber);
+    if (existing.some((ref) => this.isSameIssue(ref, blockerRef))) return;
+    const issueId = await this.resolveIssueId(blockerRef);
     await this.octokit.request(
       "POST /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
-      { owner: this.owner, repo: this.repo, issue_number: ticketNumber, issue_id: issueId }
+      { ...ticketTarget, issue_id: issueId }
     );
   }
   async unblockTicket(ticketId, blockedById) {
-    const ticketNumber = parseInt(ticketId, 10);
-    const issueId = await this.resolveIssueId(parseInt(blockedById, 10));
+    const issueId = await this.resolveIssueId(this.refs.parse(blockedById));
     await this.octokit.request(
       "DELETE /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by/{issue_id}",
-      { owner: this.owner, repo: this.repo, issue_number: ticketNumber, issue_id: issueId }
+      { ...this.issueTarget(ticketId), issue_id: issueId }
     );
   }
   async transitionTicket(ticketId, status) {
-    await this.swapStatusLabel(parseInt(ticketId, 10), status);
+    await this.swapStatusLabel(this.issueTarget(ticketId), status);
   }
   /**
    * Closing the issue and setting its status label are both done, so a reader
    * of either signal sees a finished epic.
    */
   async closeEpic(id) {
-    const issueNumber = parseInt(id, 10);
+    const target = this.issueTarget(id);
     await this.octokit.rest.issues.update({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
+      ...target,
       state: "closed",
       state_reason: "completed"
     });
-    await this.swapStatusLabel(issueNumber, "closed");
+    await this.swapStatusLabel(target, "closed");
   }
   async listTransitions() {
     return (await this.statusLabelNames()).map(
@@ -39989,30 +40094,18 @@ var GitHubTaskTracker = class {
     );
   }
   async updateEpicMetadata(epicId, patch) {
-    const issueNumber = parseInt(epicId, 10);
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber
-    });
+    const target = this.issueTarget(epicId);
+    const { data } = await this.octokit.rest.issues.get(target);
     await this.octokit.rest.issues.update({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
+      ...target,
       body: this.bodyMetadata.splice(data.body ?? "", patch)
     });
   }
   async updateTicketMetadata(ticketId, patch) {
-    const issueNumber = parseInt(ticketId, 10);
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber
-    });
+    const target = this.issueTarget(ticketId);
+    const { data } = await this.octokit.rest.issues.get(target);
     await this.octokit.rest.issues.update({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
+      ...target,
       body: this.bodyMetadata.splice(data.body ?? "", patch)
     });
   }
@@ -40048,7 +40141,7 @@ var GitHubTaskTracker = class {
           discussion(number: $number) { id body }
         }
       }`,
-      { owner: this.owner, repo: this.repo, number: parseInt(tddId, 10) }
+      this.discussionVariables(tddId)
     );
     const discussion = fetchData.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${tddId} not found`);
@@ -40065,6 +40158,7 @@ var GitHubTaskTracker = class {
     );
   }
   async createTechnicalDesign(input2) {
+    const epicRef = this.refs.parse(input2.epicId);
     const repoData = await this.gql(
       `query GetRepoAndCategory($owner: String!, $repo: String!, $slug: String!) {
         repository(owner: $owner, name: $repo) {
@@ -40072,7 +40166,7 @@ var GitHubTaskTracker = class {
           discussionCategory(slug: $slug) { id }
         }
       }`,
-      { owner: this.owner, repo: this.repo, slug: "tdds" }
+      { owner: epicRef.owner, repo: epicRef.repo, slug: "tdds" }
     );
     const categoryId = repoData.repository.discussionCategory?.id;
     if (categoryId === void 0) {
@@ -40081,7 +40175,7 @@ var GitHubTaskTracker = class {
       );
     }
     const body = this.bodyMetadata.splice(input2.body, {
-      epicId: parseInt(input2.epicId, 10),
+      epicId: epicRef.number,
       ...input2.metadata
     });
     const createData = await this.gql(
@@ -40093,13 +40187,14 @@ var GitHubTaskTracker = class {
       { repositoryId: repoData.repository.id, categoryId, title: input2.title, body }
     );
     const discussion = createData.createDiscussion.discussion;
+    const designId = this.refs.format({ ...epicRef, number: discussion.number });
     try {
       await this.updateEpicMetadata(input2.epicId, { tddId: discussion.number });
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: String(discussion.number), cause });
+      throw new TaskTrackerPartialWriteError({ id: designId, cause });
     }
     return {
-      id: String(discussion.number),
+      id: designId,
       epicId: input2.epicId,
       ...discussion.url !== void 0 ? { url: discussion.url } : {},
       body: discussion.body,
@@ -40116,7 +40211,7 @@ var GitHubTaskTracker = class {
           discussion(number: $number) { id body }
         }
       }`,
-      { owner: this.owner, repo: this.repo, number: parseInt(id, 10) }
+      this.discussionVariables(id)
     );
     const discussion = fetched.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${id} not found`);
@@ -40139,6 +40234,7 @@ var GitHubTaskTracker = class {
     }
   }
   async getTechnicalDesign(id) {
+    const designRef = this.refs.parse(id);
     const data = await this.gql(
       `query GetDiscussion($owner: String!, $repo: String!, $number: Int!) {
         repository(owner: $owner, name: $repo) {
@@ -40150,16 +40246,16 @@ var GitHubTaskTracker = class {
           }
         }
       }`,
-      { owner: this.owner, repo: this.repo, number: parseInt(id, 10) }
+      this.discussionVariables(id)
     );
     const discussion = data.repository.discussion;
     if (discussion === null) {
       throw new Error(`Discussion #${id} not found`);
     }
     const metadata = this.bodyMetadata.parse(discussion.body);
-    const epicId = metadata.epicId !== void 0 ? String(metadata.epicId) : "";
+    const epicId = this.designEpicId(designRef, metadata.epicId);
     return {
-      id,
+      id: this.refs.format(designRef),
       epicId,
       ...discussion.url !== void 0 ? { url: discussion.url } : {},
       body: discussion.body,
@@ -40193,7 +40289,7 @@ var GitHubTaskTracker = class {
           discussion(number: $number) { id }
         }
       }`,
-      { owner: this.owner, repo: this.repo, number: parseInt(id, 10) }
+      this.discussionVariables(id)
     );
     const discussion = fetchData.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${id} not found`);
@@ -40216,9 +40312,7 @@ var GitHubTaskTracker = class {
   }
   async addComment(entityId2, body) {
     const { data } = await this.octokit.rest.issues.createComment({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: parseInt(entityId2, 10),
+      ...this.issueTarget(entityId2),
       body
     });
     return {
@@ -40324,9 +40418,6 @@ var GitHubTaskTracker = class {
       `initiative ${initiativeId} not found: no GitHub Project #${initiativeId} owned by ${this.owner}`
     );
   }
-  isThisRepo(repository) {
-    return repository.name.toLowerCase() === this.repo.toLowerCase() && repository.owner.login.toLowerCase() === this.owner.toLowerCase();
-  }
   async projectNodeId(initiativeId) {
     const { repositoryOwner } = await this.projectQuery(
       initiativeId,
@@ -40350,17 +40441,11 @@ var GitHubTaskTracker = class {
     );
   }
   async replaceIssueBody(id, role, input2) {
-    const issueNumber = parseInt(id, 10);
-    const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber
-    });
+    const target = this.issueTarget(id);
+    const { data } = await this.octokit.rest.issues.get(target);
     const body = this.bodyMetadata.splice(input2.body, this.bodyMetadata.parse(data.body ?? ""));
     await this.octokit.rest.issues.update({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
+      ...target,
       body,
       ...input2.title !== void 0 ? { title: input2.title } : {},
       ...input2.labels !== void 0 ? { labels: this.mergeLabels(data.labels, role, input2.labels) } : {}
@@ -40381,23 +40466,60 @@ var GitHubTaskTracker = class {
     for (const name of next) preserved.add(name);
     return [...preserved];
   }
-  async resolveIssueId(issueNumber) {
+  async resolveIssueId(ref) {
     const { data } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber
+      owner: ref.owner,
+      repo: ref.repo,
+      issue_number: ref.number
     });
     return data.id;
+  }
+  /** A numeric epicId lives in the design's own repository; a stored qualified id is normalised. */
+  designEpicId(designRef, stored) {
+    if (stored === void 0) return "";
+    if (typeof stored === "number") return this.refs.format({ ...designRef, number: stored });
+    return this.refs.format(this.refs.parse(stored));
+  }
+  discussionVariables(id) {
+    const ref = this.refs.parse(id);
+    return { owner: ref.owner, repo: ref.repo, number: ref.number };
+  }
+  issueTarget(id) {
+    const ref = this.refs.parse(id);
+    return { owner: ref.owner, repo: ref.repo, issue_number: ref.number };
+  }
+  isSameIssue(listed, ref) {
+    return this.refs.sameIssue(this.refs.parse(this.issueRefId(listed)), ref);
+  }
+  issueRefId(ref) {
+    return this.refs.formatFromRepositoryUrl(ref.repositoryUrl, ref.number);
+  }
+  /**
+   * Every issue GitHub lists for a sub-issue or dependency route, one page of
+   * 100 at a time, so an epic or ticket with more links than a page is not cut off.
+   */
+  async listIssueRefs(route, target) {
+    const refs2 = [];
+    for (let page = 1; ; page++) {
+      const { data } = await this.octokit.request(route, {
+        ...target,
+        per_page: issueListPageSize,
+        page
+      });
+      const pageRefs = IssueRefListSchema.parse(data);
+      refs2.push(...pageRefs);
+      if (pageRefs.length < issueListPageSize) return refs2;
+    }
   }
   /**
    * Every `status:` label the repo defines, paginated so a repo with more than
    * one page of labels cannot silently omit some. The vocabulary is repo-wide,
-   * which is why `listTransitions` ignores the ticket id it is handed.
+   * so a transition reads the labels of the repository the ticket lives in.
    */
-  async statusLabelNames() {
+  async statusLabelNames(owner = this.owner, repo = this.repo) {
     const labels = await this.octokit.paginate(this.octokit.rest.issues.listLabelsForRepo, {
-      owner: this.owner,
-      repo: this.repo,
+      owner,
+      repo,
       per_page: 100
     });
     return labels.map((label) => this.labelName(label)).filter((name) => name.startsWith("status:"));
@@ -40408,30 +40530,16 @@ var GitHubTaskTracker = class {
    * A label the repo already defines under different capitalisation is the
    * same status, so its exact name is reused rather than adding a second label.
    */
-  async swapStatusLabel(issueNumber, status) {
+  async swapStatusLabel(target, status) {
     const slug = `status:${status.trim().toLowerCase().replace(/\s+/g, "-")}`;
-    const existing = await this.statusLabelNames();
+    const existing = await this.statusLabelNames(target.owner, target.repo);
     const label = existing.find((name) => name.toLowerCase() === slug) ?? slug;
-    const { data: issue2 } = await this.octokit.rest.issues.get({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber
-    });
+    const { data: issue2 } = await this.octokit.rest.issues.get(target);
     const stale = issue2.labels.map((l) => this.labelName(l)).filter((name) => name.startsWith("status:") && name.toLowerCase() !== label.toLowerCase());
     for (const name of stale) {
-      await this.octokit.rest.issues.removeLabel({
-        owner: this.owner,
-        repo: this.repo,
-        issue_number: issueNumber,
-        name
-      });
+      await this.octokit.rest.issues.removeLabel({ ...target, name });
     }
-    await this.octokit.rest.issues.addLabels({
-      owner: this.owner,
-      repo: this.repo,
-      issue_number: issueNumber,
-      labels: [label]
-    });
+    await this.octokit.rest.issues.addLabels({ ...target, labels: [label] });
   }
   labelName(label) {
     if (typeof label === "string") return label;
@@ -40450,7 +40558,7 @@ var GitHubTaskTracker = class {
     const statusLabel = labels.find((name) => name.startsWith("status:"));
     return state === "closed" || statusLabel === void 0 ? state : statusLabel.slice("status:".length);
   }
-  mapTicket(issue2, comments, blockedBy = [], blocking = [], metadata = {}) {
+  mapTicket(issue2, comments, blockedBy = [], blocking = [], metadata = {}, home) {
     const labels = issue2.labels.map((l) => this.labelName(l)).filter(Boolean);
     return {
       id: String(issue2.number),
@@ -40468,9 +40576,15 @@ var GitHubTaskTracker = class {
       blockedBy,
       blocking,
       repository: StoredRepositorySchema.parse(metadata.repository),
+      ...this.trackerRepositoryField(home),
       metadata,
       updatedAt: issue2.updated_at
     };
+  }
+  /** `trackerRepository` is set only for an issue living outside the configured repository, so a local ticket's shape is unchanged. */
+  trackerRepositoryField(home) {
+    const foreign = home === void 0 ? null : this.refs.foreignRepository(home);
+    return foreign === null ? {} : { trackerRepository: foreign };
   }
 };
 
@@ -52558,7 +52672,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.48.0";
+var appVersion = false ? devAppVersion : "3.48.1";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -54896,7 +55010,7 @@ var PullRequestHostSelector = class {
 // src/tasks/mission-status/mission-repository-placement.ts
 var PropsSchema5 = external_exports.object({
   repository: external_exports.string().optional().describe("The `repo` from config: where a ticket that names no repository belongs unless the mission is mixed."),
-  tickets: external_exports.array(external_exports.object({ repository: external_exports.string().nullable().optional() })).describe("Every ticket of the mission; only the repository each names counts.")
+  tickets: external_exports.array(external_exports.object({ repository: external_exports.string().nullable().optional(), trackerRepository: external_exports.string().optional() })).describe("Every ticket of the mission; the repository each stores and, apart from it, the repository its tracker issue lives in.")
 });
 var MissionRepositoryPlacement = class {
   mixed;
@@ -54906,20 +55020,23 @@ var MissionRepositoryPlacement = class {
     const { repository, tickets } = PropsSchema5.parse(props);
     const configured = repository === void 0 ? null : repository.toLowerCase();
     if (repository !== void 0) this.spellings.set(repository.toLowerCase(), repository);
-    for (const { repository: named } of tickets) {
-      if (named != null && !this.spellings.has(named.toLowerCase())) this.spellings.set(named.toLowerCase(), named);
+    for (const { repository: stored, trackerRepository } of tickets) {
+      for (const named of [stored, trackerRepository]) {
+        if (named != null && !this.spellings.has(named.toLowerCase())) this.spellings.set(named.toLowerCase(), named);
+      }
     }
     this.mixed = tickets.some(({ repository: named }) => named != null && named.toLowerCase() !== configured);
     this.fallback = this.mixed || repository === void 0 ? null : repository;
   }
-  /** The repository, in its first-seen spelling, a ticket naming `repository` belongs to; null when none is known. */
-  place(repository) {
-    if (repository == null) return this.fallback;
-    return this.spellings.get(repository.toLowerCase()) ?? null;
+  /** The repository, in its first-seen spelling, a ticket belongs to: its stored one, else its tracker issue's, else the fallback; null when none is known. */
+  place(repository, trackerRepository) {
+    const named = repository ?? trackerRepository;
+    if (named == null) return this.fallback;
+    return this.spellings.get(named.toLowerCase()) ?? null;
   }
-  /** True for a ticket that names no repository in a mixed mission, which is never placed. */
-  isUnset(repository) {
-    return repository == null && this.mixed;
+  /** True for a ticket that names no repository, stored or tracker, in a mixed mission, which is never placed. */
+  isUnset(repository, trackerRepository) {
+    return repository == null && trackerRepository === void 0 && this.mixed;
   }
 };
 
@@ -54944,17 +55061,18 @@ var ReviewPlanPullRequestReader = class {
     return this.assemble(reads, warnings);
   }
   groupByRepository(tickets, ids) {
-    const placement = new MissionRepositoryPlacement({ ...this.configured(), tickets: tickets.map(({ repository }) => ({ repository })) });
-    const repositoryOf = new Map(tickets.map((ticket) => [ticket.id, ticket.repository ?? null]));
+    const placement = new MissionRepositoryPlacement({ ...this.configured(), tickets: tickets.map(({ repository, trackerRepository }) => ({ repository, trackerRepository })) });
+    const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
     const groups = /* @__PURE__ */ new Map();
     const warnings = [];
     for (const id of ids) {
-      const named = repositoryOf.get(id) ?? null;
-      if (placement.isUnset(named)) {
+      const named = byId.get(id)?.repository ?? null;
+      const tracker = byId.get(id)?.trackerRepository;
+      if (placement.isUnset(named, tracker)) {
         warnings.push(`${id}: in review with no repository while other tickets name different repositories; its repository is unset, so its pull request was not read`);
         continue;
       }
-      const repository = placement.place(named);
+      const repository = placement.place(named, tracker);
       const key = repository?.toLowerCase() ?? "";
       const group = groups.get(key) ?? { key, repository, ids: [] };
       group.ids.push(id);
@@ -56325,9 +56443,8 @@ var MissionRepositoryResolver = class {
   async resolve(tickets, isOpen) {
     const placement = new MissionRepositoryPlacement({ ...this.props.repository === void 0 ? {} : { repository: this.props.repository }, tickets });
     const configured = this.props.repository === void 0 ? null : this.props.repository.toLowerCase();
-    const mixed = placement.mixed;
     const warnings = [];
-    const placed = tickets.map((ticket) => ({ ticket, resolved: placement.place(ticket.repository) }));
+    const placed = tickets.map((ticket) => ({ ticket, resolved: placement.place(ticket.repository, ticket.trackerRepository) }));
     const readable = new Set(placed.flatMap(({ ticket, resolved }) => resolved !== null && isOpen(ticket) ? [resolved] : []));
     const locations = /* @__PURE__ */ new Map();
     await Promise.all(
@@ -56336,7 +56453,7 @@ var MissionRepositoryResolver = class {
       })
     );
     return {
-      tickets: placed.map(({ ticket, resolved }) => this.resolveTicket(ticket, resolved, isOpen(ticket), mixed, locations)),
+      tickets: placed.map(({ ticket, resolved }) => this.resolveTicket(ticket, resolved, isOpen(ticket), placement, locations)),
       repositories: [...locations.entries()].map(([repository, location]) => ({ repository, location })).sort((a, b) => a.repository < b.repository ? -1 : 1),
       warnings
     };
@@ -56356,11 +56473,11 @@ var MissionRepositoryResolver = class {
     const origin = await this.props.getOriginRepository(this.props.cwd).catch(() => null);
     return origin !== null && origin.split("/").slice(1).join("/") === repository.toLowerCase();
   }
-  resolveTicket(ticket, resolved, open2, mixed, locations) {
+  resolveTicket(ticket, resolved, open2, placement, locations) {
     const location = resolved === null || !open2 ? void 0 : locations.get(resolved);
     const clonePaths = location?.status === "found" || location?.status === "ambiguous" ? location.paths : [];
     let repositoryProblem = null;
-    if (open2 && ticket.repository === null && mixed) repositoryProblem = "unset";
+    if (open2 && placement.isUnset(ticket.repository, ticket.trackerRepository)) repositoryProblem = "unset";
     else if (location?.status === "missing") repositoryProblem = "no-clone";
     else if (location?.status === "ambiguous") repositoryProblem = "ambiguous-clone";
     const cloneReason = location?.status === "ambiguous" ? location.reason ?? null : null;
@@ -57621,7 +57738,7 @@ var DefaultTrackerReadOperations = class {
         id: ticket.id,
         status: ticket.status,
         blockedBy: ticket.blockedBy,
-        repository: ticket.repository,
+        repository: ticket.repository ?? ticket.trackerRepository ?? null,
         ...input2.scope === "initiative" ? { epicId: ticket.epicId } : {}
       }))
     );
@@ -57655,6 +57772,7 @@ var DefaultTrackerReadOperations = class {
         status: ticket.status,
         epicId: epic.id,
         repository: ticket.repository,
+        trackerRepository: ticket.trackerRepository,
         blockedBy: ticket.blockedBy,
         statusLabels: ticket.statusLabels ?? []
       }))
@@ -57712,7 +57830,7 @@ var DefaultTrackerReadOperations = class {
       id: ticket.id,
       status: ticket.status,
       blockedBy: ticket.blockedBy,
-      repository: ticket.repository
+      repository: ticket.repository ?? ticket.trackerRepository ?? null
     }));
   }
   statusNames() {

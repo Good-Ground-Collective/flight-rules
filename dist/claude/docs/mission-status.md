@@ -28,7 +28,7 @@ A ticket's work can live in another repository than the one the mission was laun
 - Its own `repository`, when it has one.
 - Otherwise config `repo`, but only when no ticket in the mission names a different repository. In a mixed mission an unset ticket is never guessed: it is a `human` item with reason `repository-unset`.
 
-The launch directory is used as the clone of config `repo` only when its `origin` is that repository; otherwise, and for every other repository, the clone locator finds the clone (`repositories` and `repositoryRoots` in config). A repository with no clone gives its tickets `human` with `repository-no-clone`, and one with more than one clone, or a configured path that is not a clone of the repository, gives `repository-ambiguous-clone` with the paths and, when there is one, the reason in the detail. `orchestrate`, `execute-wave` and `execute-work` read these fields to run each ticket in its own repository's clone, wherever they were launched. A repository problem is reported before dependency blocking, so a todo ticket that is blocked and has one is `human`, not `none`; no pull request read is attempted for it. The merge policy of a repository is read only from a clone whose `origin` is that repository; a mismatch gives mode `never` and a warning. A merge decision belongs to a repository and a pull request number together, so two repositories that both have pull request 5 never collide. The work-in-progress cap still counts the whole mission.
+The launch directory is used as the clone of config `repo` only when its `origin` is that repository; otherwise, and for every other repository, the clone locator finds the clone (`repositories` and `repositoryRoots` in config). A repository with no clone gives its tickets `human` with `repository-no-clone`, and one with more than one clone, or a configured path that is not a clone of the repository, gives `repository-ambiguous-clone` with the paths and, when there is one, the reason in the detail. `orchestrate`, `execute-wave` and `execute-work` read these fields to run each ticket in its own repository's clone, wherever they were launched. A repository problem is reported before dependency blocking, so a todo ticket that is blocked and has one is `human`, not `none`; no pull request read is attempted for it. The merge policy of a repository is read only from a clone whose `origin` is that repository; a mismatch gives mode `never` and a warning. A merge decision belongs to a repository and a pull request number together, so two repositories that both have pull request 5 never collide. A tracker issue that lives in another repository than the configured `repo` (its id reads `owner/repo#n`) is placed in its own issue's repository, unless it stores one, and then routed like any other ticket: startable when that repository's clone is found, `repository-*` reasons otherwise. A foreign tracker issue does not make the mission mixed: only a stored `repository` naming another repository does, so local tickets with no stored repository still belong to config `repo` beside it, in mission status and in review planning alike. A pull request is matched to it by its number in that repository (branch `<type>/n-...` or title scope `type(n):`). The work-in-progress cap still counts the whole mission, foreign tickets included.
 
 The status of each blocker outside the mission (from `crossEpicEdges`) is read from the tracker; while a blocker is open, its dependents stay blocked.
 
@@ -203,7 +203,7 @@ A reader may rely on these bounds; the command enforces them and adds a warning 
 | Reason detail | 200 characters |
 | Warnings | 50, each at most 500 characters |
 | Titles | 500 characters |
-| Ticket ids | 1 to 200 characters |
+| Ticket ids | 1 to 200 characters. An id for an issue in another repository reads `owner/repo#n` |
 | Wave | 1000 |
 
 ## Who owns the format
@@ -214,4 +214,4 @@ To add or change a reason code, action, field or limit, make the change in the s
 
 ## Versioning
 
-`v` is the version of this shape. Adding a field or a reason code is a minor change and does not change `v`, so a reader must ignore fields it does not know. Renaming or removing a field, narrowing a documented enum, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.
+`v` is the version of this shape. Adding a field or a reason code is a minor change and does not change `v`, so a reader must ignore fields it does not know and tolerate reason codes it does not know. Widening a documented bound, such as the ticket id length, also keeps `v`. Renaming or removing a field, narrowing a documented enum or bound, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.
