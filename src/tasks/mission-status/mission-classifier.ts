@@ -15,6 +15,8 @@ import {
   type MissionRunView,
   missionDetailLimit,
   missionReasonLimit,
+  missionJustificationLength,
+  missionTitleLimit,
   missionWarningLength,
   missionWarningLimit,
   missionWaveLimit,
@@ -135,7 +137,7 @@ export class MissionClassifier {
       const pr = this.pickPullRequest(ticket, input.prs, warnings)
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input, inScope, isOpen, epicInFlight })
       return {
-        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
+        ticket: { id: ticket.id, title: this.fit(ticket.title, missionTitleLimit, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
         repository: ticket.resolvedRepository,
         clonePath: ticket.repositoryProblem === null && ticket.clonePaths.length === 1 ? (ticket.clonePaths[0] ?? null) : null,
@@ -176,7 +178,7 @@ export class MissionClassifier {
     if (validEdges.length < input.plan.crossEpicEdges.length) {
       warnings.push(`${input.plan.crossEpicEdges.length - validEdges.length} cross-epic edges have an empty or over-long id and are not listed`)
     }
-    const edges = validEdges.slice(0, missionBucketLimit).map((edge) => ({ ...edge, justification: edge.justification === null ? null : edge.justification.slice(0, 1000) }))
+    const edges = validEdges.slice(0, missionBucketLimit).map((edge) => ({ ...edge, justification: edge.justification === null ? null : edge.justification.slice(0, missionJustificationLength) }))
     if (validEdges.length > edges.length) warnings.push(`${validEdges.length} cross-epic edges found; only the first ${missionBucketLimit} are listed`)
     const limitedCycles = cycles.slice(0, missionCycleLimit).map((cycle) => {
       if (cycle.length > missionBucketLimit) warnings.push(`a dependency cycle has ${cycle.length} tickets; only the first ${missionBucketLimit} are listed`)
@@ -186,7 +188,7 @@ export class MissionClassifier {
 
     return missionSnapshotSchema.parse({
       v: 1,
-      scope: { kind: input.scope.kind, id: input.scope.id, title: this.fit(input.scope.title, 500, input.scope.id) },
+      scope: { kind: input.scope.kind, id: input.scope.id, title: this.fit(input.scope.title, missionTitleLimit, input.scope.id) },
       epicInFlight,
       complete: items.every((item) => item.ticket.status === 'done'),
       next,

@@ -17,7 +17,7 @@ import { RepositoryLeaseStore } from "../../../../git/repository-lease/repositor
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionClassifier, type MissionClassifierInput, type MissionPullRequest, type MissionTicket } from "../../../mission-status/mission-classifier.js";
-import { missionBaseLimit, missionSnapshotSchema, type MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
+import { missionBaseLimit, missionRepositoryEntryLength, missionSnapshotSchema, type MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 
 const unused = (): never => {
   throw new Error("not used by these commands");
@@ -380,12 +380,19 @@ describe("createMissionCommand", () => {
 
   it("rejects a --base repository longer than the standard allows and more repositories than it allows", async () => {
     const { run, runs, world } = setup();
-    const tooLong = `${"o".repeat(150)}/${"r".repeat(60)}=main`;
-    await expect(run(["start", "epic", "352", "--base", tooLong])).rejects.toThrow(MissionRunError);
+    const repositoryOfLength = (length: number): string => `${"o".repeat(100)}/${"r".repeat(length - 101)}`;
+    const tooLong = `${repositoryOfLength(missionRepositoryEntryLength + 1)}=main`;
+    await expect(run(["start", "epic", "352", "--base", tooLong])).rejects.toThrow(`the repository is at most ${missionRepositoryEntryLength} characters`);
 
     const tooMany = Array.from({ length: missionBaseLimit + 1 }, (_, index) => ["--base", `acme/repo-${index}=main`]).flat();
-    await expect(run(["start", "epic", "352", ...tooMany])).rejects.toThrow(/at most 50 repositories/);
+    await expect(run(["start", "epic", "352", ...tooMany])).rejects.toThrow(`give --base for at most ${missionBaseLimit} repositories: got ${missionBaseLimit + 1}`);
     expect(runs.read({ trackerIdentity: world.tracker, scope: "epic", id: "352" })).toBeUndefined();
+  });
+
+  it("accepts a --base repository exactly at the standards limit", async () => {
+    const { run } = setup();
+    const atLimit = `${"o".repeat(100)}/${"r".repeat(missionRepositoryEntryLength - 101)}=main`;
+    await expect(run(["start", "epic", "352", "--base", atLimit])).resolves.toBeDefined();
   });
 
   it("rejects two bare --base values and a --base on --resume", async () => {

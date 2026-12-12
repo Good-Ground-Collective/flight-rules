@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { MissionRun } from '../../mission-run/mission-run.schema.js'
 import { MissionClassifier, type MissionClassifierInput, type MissionPullRequest, type MissionTicket } from '../mission-classifier.js'
 import { MergeDecisionKey } from '../merge-decision-key.js'
-import { missionIdLimit, missionSnapshotSchema, type MissionSnapshot } from '@good-ground-collective/agentic-communication-standards'
+import { missionIdLimit, missionSnapshotSchema, missionTitleLimit, type MissionSnapshot } from '@good-ground-collective/agentic-communication-standards'
 import { MergePolicySchema, type MergeBlocker, type MergeBlockerCode, type MergeDecision } from '../../../pr/merge-policy/merge-policy.schema.js'
 import { MergePolicyEvaluator } from '../../../pr/merge-policy/merge-policy-evaluator.js'
 
@@ -468,6 +468,15 @@ describe('MissionClassifier with a stored run', () => {
 
     const onlyFirst = run([ticket('1', 'in-review'), ticket('2')], [['1', '2']], { prs: [pr('1', 5)], decisions: keyed({ 5: ready() }), run: stored([], ['2']) })
     expect(onlyFirst.next).toEqual(['start'])
+  })
+
+  it('truncates an over-long ticket and scope title to the standards limit and still parses', () => {
+    const long = 'x'.repeat(missionTitleLimit + 50)
+    const tickets = [{ ...ticket('1'), title: long }]
+    const status = run(tickets, [['1']], { scope: { kind: 'epic', id: 'E1', title: long } })
+    expect(status.scope.title.length).toBeLessThanOrEqual(missionTitleLimit)
+    expect(only(status)?.ticket.title.length).toBeLessThanOrEqual(missionTitleLimit)
+    expect(missionSnapshotSchema.safeParse(status).success).toBe(true)
   })
 
   it('keeps subset tickets listed when a bucket is truncated', () => {

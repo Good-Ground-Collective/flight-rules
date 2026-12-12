@@ -169,7 +169,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `goAhead.givenAt` | When `mission start` recorded the go-ahead, in UTC. |
 | `goAhead.trustedLogins` | Review logins whose threads remediation may fix. At most 50. |
 | `goAhead.baseBranch` | The branch every repository branches from unless `bases` names its own, or `null` when none was given. |
-| `goAhead.bases` | The branch to start from in each repository, keyed by `owner/repo`, from `--base owner/repo=branch`; empty when none was given. A repository not listed uses `baseBranch`, or its default branch when that is `null`. |
+| `goAhead.bases` | The branch to start from in each repository, keyed by `owner/repo`, from `--base owner/repo=branch`; empty when none was given. At most 50 repositories, each name at most 200 characters. A repository not listed uses `baseBranch`, or its default branch when that is `null`. |
 | `goAhead.subset` | The tickets the go-ahead covers, or `null` for the whole scope. At most 200. Tickets outside it stay in their buckets but are left out of `next`. |
 | `settled[].ticket`, `action`, `headSha` | The ticket, and the action and pull request head it reported when it was settled. `headSha` is `null` without a pull request. |
 | `settled[].reason`, `settledAt` | Why and when it was settled. The reason is at most 500 characters. |
@@ -206,7 +206,7 @@ A reader may rely on these bounds; the command enforces them and adds a warning 
 
 ## Who owns the format
 
-The mission status format belongs to `@good-ground-collective/agentic-communication-standards`, not to flight-rules. The schema, the actions, statuses, reason codes and every limit above are imported from that package, and flight-rules keeps no copy. `flight-rules mission status` validates what it prints against the standards' `missionSnapshotSchema`, and a merge policy blocker code that the standards do not list as a reason code fails a test.
+The mission status format belongs to `@good-ground-collective/agentic-communication-standards`, not to flight-rules. The schema, the actions, statuses, reason codes and every limit above are imported from that package, and flight-rules keeps no copy. `flight-rules mission status` validates what it prints against the standards' `missionSnapshotSchema`, and a merge policy blocker code that the standards do not list as a reason code fails typecheck.
 
 To add or change a reason code, action, field or limit, make the change in the standards package and release it first, then move flight-rules to that version. The tables in this document describe how flight-rules uses the format; the standards define it.
 

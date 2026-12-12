@@ -70,8 +70,8 @@ export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSc
 export const missingSessionIdMessage = "no session id; run this from a Claude Code or Codex session, or pass `--session <id>`";
 const noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 
-const LoginSchema = z.string().regex(new RegExp(`^\\S{1,${missionTrustedLoginLength}}$`));
-const TicketIdSchema = z.string().regex(new RegExp(`^\\S{1,${missionIdLimit}}$`));
+const LoginSchema = z.string().min(1).max(missionTrustedLoginLength).regex(/^\S+$/);
+const TicketIdSchema = z.string().min(1).max(missionIdLimit).regex(/^\S+$/);
 
 const BaseSpecSchema = z.string().regex(/^[^/\s=]+\/[^/\s=]+=\S{1,256}$/);
 
@@ -138,8 +138,10 @@ export function createMissionCommand(
       if (separator > missionRepositoryEntryLength) throw new MissionRunError(`invalid --base "${value}": the repository is at most ${missionRepositoryEntryLength} characters`);
       bases[value.slice(0, separator).toLowerCase()] = value.slice(separator + 1);
     }
+
     if (Object.keys(bases).length > missionBaseLimit) throw new MissionRunError(`give --base for at most ${missionBaseLimit} repositories: got ${Object.keys(bases).length}`);
     if (bare.length > 1) throw new MissionRunError(`give at most one --base without a repository, and \`owner/repo=branch\` for each repository with its own: got ${bare.join(", ")}`);
+
     const [baseBranch] = bare;
     if (baseBranch !== undefined && (baseBranch === "" || baseBranch.length > 256)) throw new MissionRunError("--base must be 1 to 256 characters");
     return { baseBranch: baseBranch ?? null, bases };
