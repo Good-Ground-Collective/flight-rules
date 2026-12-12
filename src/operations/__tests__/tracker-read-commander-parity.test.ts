@@ -19,7 +19,7 @@ import type {
   Ticket,
   TrackerUser,
 } from "../../tasks/task-tracker/task-tracker.js";
-import type { MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import type { MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 import type { OperationCliError, OperationRegistry } from "../operation-registry.js";
 import { DefaultTrackerReadOperations } from "../tracker-read-operations.js";
 
@@ -39,6 +39,7 @@ const ticket = (id: string, status = "open", blockedBy: string[] = []): Ticket =
   issueType: "Story",
   blockedBy,
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: "2026-10-01T00:00:00Z",
 });
@@ -90,6 +91,10 @@ const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => {
     getEpic: vi.fn(async (id: string) => epics.find((item) => item.id === id) ?? epic(id, [])),
     getEpicProgress: vi.fn((id: string) => tracker.getEpic(id)),
     getTicketStatus: vi.fn(async (id: string) => (await tracker.getTicket(id)).status),
+    getTicketFormatSignals: vi.fn(async (id: string) => {
+      const ticket = await tracker.getTicket(id);
+      return { issueType: ticket.issueType, metadata: ticket.metadata };
+    }),
     createTicket: vi.fn(),
     getTicket: vi.fn(async (id: string) => ticket(id)),
     linkTicketToEpic: vi.fn(),
@@ -97,6 +102,7 @@ const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => {
     blockTicket: vi.fn(),
     unblockTicket: vi.fn(),
     transitionTicket: vi.fn(),
+    closeEpic: vi.fn(),
     listTransitions: vi.fn().mockResolvedValue(["In Progress", "Done"]),
     addLabel: vi.fn(),
     removeLabel: vi.fn(),
@@ -145,6 +151,7 @@ const makeHost = (): PullRequestHost => ({
   requestReviewers: vi.fn(),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  rerunReview: vi.fn(),
 });
 
 const makeProgram = (
@@ -433,7 +440,7 @@ describe("mission status", () => {
     }).registry();
     const result = await registry.invoke("mission-status", { scope: "epic", id: "PROJ-10" });
     if (result.status !== "success") throw new Error(result.error.message);
-    return result.data as MissionStatus;
+    return result.data as MissionSnapshot;
   };
 
   it("runs without a pull request host, leaving every pull request null and the reason in warnings", async () => {

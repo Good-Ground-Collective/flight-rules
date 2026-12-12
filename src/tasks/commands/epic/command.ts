@@ -172,6 +172,15 @@ export function createEpicCommand(
     });
 
   epic
+    .command("close")
+    .exitOverride()
+    .argument("<id>", "epic id")
+    .action(async (id: string) => {
+      const result = await operations.invoke("epic-close", { id }, z.unknown());
+      process.stdout.write(JSON.stringify(result) + "\n");
+    });
+
+  epic
     .command("link-initiative")
     .exitOverride()
     .argument("<epicId>", "epic id")

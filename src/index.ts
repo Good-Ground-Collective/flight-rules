@@ -91,6 +91,7 @@ export type {
 export { DependencyPlannerService } from "./tasks/dependency-planner/dependency-planner.js";
 export type {
   PlannerTicket,
+  PlannedTicket,
   DependencyPlan,
 } from "./tasks/dependency-planner/dependency-planner.js";
 export { BodyMetadataService } from "./tasks/body-metadata/body-metadata.js";

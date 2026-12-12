@@ -1,9 +1,13 @@
 import { z } from "zod";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import type { MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../shared/config.js";
 import { CrossEpicEdgeFinder } from "../tasks/epic-boundary/epic-boundary.js";
 import { DependencyPlannerService } from "../tasks/dependency-planner/dependency-planner.js";
 import { ReviewPlanService } from "../tasks/review-plan/review-plan.js";
+import { PullRequestHostUnavailableError } from "../tasks/review-plan/review-plan-errors.js";
+import { ReviewPlanPullRequestReader } from "../tasks/review-plan/review-plan-pull-request-reader.js";
 import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
 import { bodyValidationGuard, type BodyValidation } from "../tasks/body-validation/body-validation.js";
 import { blobSectionSource, sectionSelector } from "../tasks/body-sections/body-sections.js";
@@ -20,7 +24,8 @@ import {
 } from "../tasks/task-tracker/task-tracker.js";
 import { edgeResult, TrackerDependencyPlanSchema } from "./tracker-dependency-plan.schema.js";
 import { TrackerMissionStatusReader } from "../tasks/mission-status/mission-status-reader.js";
-import { MissionStatusSchema } from "../tasks/mission-status/mission-status.schema.js";
+import { missionSnapshotSchema } from "@good-ground-collective/agentic-communication-standards";
+import { LaunchTrackerIdentity } from "../hooks/mission-marker/launch-tracker-identity.js";
 import { MissionRunStore } from "../tasks/mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../hooks/mission-marker/repository-root-finder.js";
 import type { OperationDescriptor } from "./operation-registry.js";
@@ -34,13 +39,23 @@ import type { OperationEffect } from "./operation.schema.js";
 const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
   getPrHost: z.custom<() => PullRequestHost>((value) => typeof value === "function").optional(),
+  getPrHostFor: z
+    .custom<(repository: string) => PullRequestHost>((value) => typeof value === "function")
+    .optional()
+    .describe("A pull request host for one owner/repo, so each ticket's pull requests are read from the repository it belongs to."),
+  getCloneLocator: z.custom<() => CloneLocator>((value) => typeof value === "function").optional(),
+  getMergePolicySource: z.custom<(cwd: string, defaultBranch: string) => MergePolicySource>((value) => typeof value === "function").optional(),
   getConfig: z
-    .custom<() => Pick<Config, "inProgressStatus" | "inReviewStatus" | "maxTicketsInFlight">>(
+    .custom<() => Pick<Config, "repo" | "inProgressStatus" | "inReviewStatus" | "verificationStatus" | "doneStatus" | "maxTicketsInFlight">>(
       (value) => typeof value === "function",
     )
     .optional(),
+  getTrackerIdentity: z
+    .custom<() => string>((value) => typeof value === "function")
+    .optional()
+    .describe("The tracker identity a mission run is keyed by; without it `mission-status` reports no stored run."),
   cwd: z.string().min(1).default(() => process.cwd()),
-  missionRuns: z.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  missionRuns: z.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
 });
 
@@ -238,7 +253,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         ["read", "network", "process"],
         ["mission", "status"],
         missionStatusInput,
-        MissionStatusSchema,
+        missionSnapshotSchema,
         (input) => this.missionStatus(input),
       ),
     ];
@@ -315,12 +330,19 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
 
   private async missionStatus(input: z.infer<typeof missionStatusInput>) {
     const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input);
-    const repositoryRoot = this.props.repositoryRoots.findMain(this.props.cwd);
     const run =
-      repositoryRoot === undefined ? undefined : this.props.missionRuns.read({ repositoryRoot, scope: input.scope, id: input.id });
+      this.props.getTrackerIdentity === undefined
+        ? undefined
+        : this.props.missionRuns.read(
+            { trackerIdentity: this.props.getTrackerIdentity(), scope: input.scope, id: input.id },
+            this.props.repositoryRoots.findMain(this.props.cwd),
+          );
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
       ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+      ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
+      ...(this.props.getCloneLocator === undefined ? {} : { getCloneLocator: this.props.getCloneLocator }),
+      ...(this.props.getMergePolicySource === undefined ? {} : { getMergePolicySource: this.props.getMergePolicySource }),
       ...(this.props.getConfig === undefined ? {} : { getConfig: this.props.getConfig }),
       cwd: this.props.cwd,
     }).read({ ...loaded, kind: input.scope, plan: { waves: plan.waves, crossEpicEdges, warnings }, run: run ?? null });
@@ -332,11 +354,12 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       input.scope === "epic"
         ? await this.loadEpicScope(tracker, input.id)
         : await this.loadInitiativeScope(tracker, input.id);
-    const plan = new DependencyPlannerService().plan(
+    const plan = new DependencyPlannerService(this.statusNames()).plan(
       scoped.tickets.map((ticket) => ({
         id: ticket.id,
         status: ticket.status,
         blockedBy: ticket.blockedBy,
+        repository: ticket.repository,
         ...(input.scope === "initiative" ? { epicId: ticket.epicId } : {}),
       })),
     );
@@ -346,6 +369,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       id: input.id,
       title: scoped.title,
       epicOrder: scoped.epics.map((epic) => epic.id),
+      epics: scoped.epics.map((epic) => ({ id: epic.id, title: epic.title, status: epic.status })),
       tickets: scoped.tickets,
       plan,
       crossEpicEdges,
@@ -371,7 +395,9 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
         title: ticket.title,
         status: ticket.status,
         epicId: epic.id,
+        repository: ticket.repository,
         blockedBy: ticket.blockedBy,
+        statusLabels: ticket.statusLabels ?? [],
       })),
     );
   }
@@ -396,29 +422,39 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
   }) {
     const tracker = this.props.getTracker();
     const tickets = input.epics.flatMap((epic) => epic.childIssues);
-    const plan = new DependencyPlannerService().plan(this.plannerTickets(tickets));
+    const plan = new DependencyPlannerService(this.statusNames()).plan(this.plannerTickets(tickets));
     const { inReviewStatus } = this.props.getConfig?.() ?? {};
     const service = new ReviewPlanService();
     const ids = service.inReviewTicketIds(plan, inReviewStatus);
-    const host = this.props.getPrHost?.();
-    if (host === undefined)
-      throw new PullRequestHostUnavailableError(
-        "pull request host is unavailable for review planning",
-      );
-    const pullRequests = ids.length > 0 ? await host.listOpenPullRequestsForTickets(ids) : [];
-    const defaultBranch = await host.defaultBranch();
-    const result = service.build({ plan, tickets, pullRequests, defaultBranch, inReviewStatus });
+    const config = this.props.getConfig?.() ?? {};
+    const reads = await this.readOpenPullRequests(tickets, ids, config.repo);
+    const result = service.build({
+      plan,
+      tickets,
+      pullRequests: reads.pullRequests,
+      defaultBranch: reads.defaultBranch,
+      defaultBranchByTicket: reads.defaultBranchByTicket,
+      inReviewStatus,
+    });
     const edges = new CrossEpicEdgeFinder(tracker);
     const crossEpicEdges = await edges.find(input.epics);
     return {
       ...(input.epic === undefined ? {} : { epic: { id: input.epic.id, title: input.epic.title } }),
       ...(input.initiative === undefined ? {} : { initiative: input.initiative }),
-      defaultBranch,
+      defaultBranch: reads.defaultBranch,
       ...result,
       crossEpicEdges,
-      warnings: edges.warnings(crossEpicEdges),
+      warnings: [...reads.warnings, ...edges.warnings(crossEpicEdges)],
       cycles: plan.cycles,
     };
+  }
+
+  private readOpenPullRequests(tickets: readonly Ticket[], ids: string[], configuredRepository: string | undefined) {
+    return new ReviewPlanPullRequestReader({
+      ...(this.props.getPrHost === undefined ? {} : { getPrHost: this.props.getPrHost }),
+      ...(this.props.getPrHostFor === undefined ? {} : { getPrHostFor: this.props.getPrHostFor }),
+      ...(configuredRepository === undefined ? {} : { repository: configuredRepository }),
+    }).read(tickets, ids);
   }
 
   private plannerTickets(tickets: readonly Ticket[]) {
@@ -426,10 +462,14 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       id: ticket.id,
       status: ticket.status,
       blockedBy: ticket.blockedBy,
+      repository: ticket.repository,
     }));
+  }
+
+  private statusNames(): { inProgressStatus?: string | undefined; inReviewStatus?: string | undefined; verificationStatus?: string | undefined; doneStatus?: string | undefined } {
+    const { inProgressStatus, inReviewStatus, verificationStatus, doneStatus } = this.props.getConfig?.() ?? {};
+    return { inProgressStatus, inReviewStatus, verificationStatus, doneStatus };
   }
 }
 
-export class PullRequestHostUnavailableError extends Error {
-  override name = "PullRequestHostUnavailableError";
-}
+export { PullRequestHostUnavailableError };

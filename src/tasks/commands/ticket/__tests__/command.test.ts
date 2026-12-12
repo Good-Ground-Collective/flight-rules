@@ -27,6 +27,7 @@ const mockTicket: Ticket = {
   issueType: "Story",
   blockedBy: [],
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: "2026-01-01T00:00:00Z",
 };
@@ -36,6 +37,7 @@ const makeTracker = (): TaskTracker => ({
   getEpic: vi.fn(),
   getEpicProgress: vi.fn(),
   getTicketStatus: vi.fn(),
+  getTicketFormatSignals: vi.fn().mockResolvedValue({ issueType: "Story", metadata: {} }),
   createTicket: vi.fn().mockResolvedValue(mockTicket),
   getTicket: vi.fn().mockResolvedValue(mockTicket),
   linkTicketToEpic: vi.fn(),
@@ -43,6 +45,7 @@ const makeTracker = (): TaskTracker => ({
   blockTicket: vi.fn(),
   unblockTicket: vi.fn(),
   transitionTicket: vi.fn(),
+  closeEpic: vi.fn(),
   listTransitions: vi.fn().mockResolvedValue([]),
   addLabel: vi.fn(),
   removeLabel: vi.fn(),
@@ -113,6 +116,57 @@ describe("ticket command", () => {
     output.mockRestore();
   });
 
+  it('passes --kind bug through "create" and validates the body as a bug report', async () => {
+    const tracker = makeTracker();
+    await expect(
+      run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--kind", "bug"]),
+    ).rejects.toThrow(/bug-report format/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it('passes --repository through "create"', async () => {
+    const tracker = makeTracker();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--repository", "acme/widget"]);
+    output.mockRestore();
+    expect(tracker.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ repository: "acme/widget" }),
+    );
+  });
+
+  it('rejects a malformed --repository on "create" before writing', async () => {
+    const tracker = makeTracker();
+    await expect(
+      run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--repository", "widget"]),
+    ).rejects.toThrow(/expected .*owner\/repo/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
+  it('sets the repository with "edit --repository" and no body', async () => {
+    const tracker = makeTracker();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["edit", "7", "--repository", "acme/widget"]);
+    output.mockRestore();
+    expect(tracker.updateTicketMetadata).toHaveBeenCalledWith("7", { repository: "acme/widget" });
+    expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed --repository on "edit" before writing', async () => {
+    const tracker = makeTracker();
+    await expect(run(tracker, ["edit", "7", "--repository", "widget"])).rejects.toThrow(
+      /expected .*owner\/repo/,
+    );
+    expect(tracker.updateTicketMetadata).not.toHaveBeenCalled();
+  });
+
+  it("rejects a --kind outside bug and story", async () => {
+    const tracker = makeTracker();
+    await expect(
+      run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--kind", "epic"]),
+    ).rejects.toThrow(/Allowed choices are bug, story/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+  });
+
   it('rejects "create" when the body references a machine-local path, before calling the tracker', async () => {
     const tracker = makeTracker();
     await expect(
@@ -177,9 +231,9 @@ describe("ticket command", () => {
     output.mockRestore();
   });
 
-  it('rejects "edit" when neither --body nor --body-file is given', async () => {
+  it('rejects "edit" when none of --body, --body-file or --repository is given', async () => {
     const tracker = makeTracker();
-    await expect(run(tracker, ["edit", "7"])).rejects.toThrow("one of --body or --body-file");
+    await expect(run(tracker, ["edit", "7"])).rejects.toThrow("one of --body, --body-file or --repository");
     expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
   });
 
@@ -568,6 +622,17 @@ describe("ticket command", () => {
     await run(tracker, ["status", "7", "--to", "In Review"]);
     expect(tracker.transitionTicket).toHaveBeenCalledWith("7", "In Review");
     expect(output).toHaveBeenCalledWith(JSON.stringify({ id: "7", status: "In Review" }) + "\n");
+    output.mockRestore();
+  });
+
+  it('prints the failed result for "advance" and still exits with an error', async () => {
+    const tracker = makeTracker();
+    vi.mocked(tracker.getTicketStatus).mockResolvedValue("To Do");
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await expect(run(tracker, ["advance", "7", "--event", "started"])).rejects.toThrow("inProgressStatus is not configured");
+    const printed = JSON.parse(String(output.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(printed).toMatchObject({ id: "7", event: "started", outcome: "failed", reason: "inProgressStatus is not configured" });
+    expect(tracker.transitionTicket).not.toHaveBeenCalled();
     output.mockRestore();
   });
 

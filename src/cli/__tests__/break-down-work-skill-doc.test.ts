@@ -1,0 +1,49 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it, expect } from "vitest";
+
+const root = join(import.meta.dirname, "..", "..", "..");
+const text = readFileSync(join(root, "skills", "break-down-work", "SKILL.md"), "utf8").replace(
+  /\s+/g,
+  " ",
+);
+
+describe("break-down-work walkthrough command checks", () => {
+  it("checks walkthrough commands against the default branch", () => {
+    expect(text).toContain("Check every walkthrough command against the default branch");
+    expect(text).toContain("git show origin/HEAD:<dir>/go.mod");
+  });
+
+  it("sends the commands brief as deep and internal, on top of the other briefs", () => {
+    expect(text).toContain("itself sent with `depth: deep` and `mode: internal`");
+    expect(text).toContain("in addition to the one or two other cross-cutting briefs");
+  });
+});
+
+describe("break-down-work repository handling", () => {
+  it("decides one repository per ticket and shows it in the preview", () => {
+    expect(text).toContain("Every ticket names exactly one repository");
+    expect(text).toContain("show each ticket's **repository**");
+  });
+
+  it("scopes briefs and checks to the ticket's repository", () => {
+    expect(text).toContain("`hints.repos: [owner/repo]`");
+    expect(text).toContain("Send this brief once per repository in scope");
+    expect(text).toContain("`flight-rules repository locate <owner/repo>`");
+  });
+
+  it("passes --repository when creating and editing tickets", () => {
+    expect(text).toContain("--epic-id <epicId> --repository <owner/repo>");
+    expect(text).toContain("ticket edit <ticketId> --body-file ticket.md --repository <owner/repo>");
+  });
+
+  it("carries epic sketch repositories into the created epic", () => {
+    expect(text).toContain("Carry each Epic Sketch line's `(repo: owner/repo)` into the created epic's `### Ticket Sketch` lines");
+  });
+
+  it("researches each brief in its own repository clone and stops when none exists", () => {
+    expect(text).toContain("pass the clone path in the brief");
+    expect(text).toContain("stop and report it rather than researching the current checkout");
+    expect(text).toContain("Research ran against each brief's repository clone");
+  });
+});

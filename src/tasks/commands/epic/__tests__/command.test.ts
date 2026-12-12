@@ -32,6 +32,7 @@ const child = (id: string, blockedBy: string[] = [], status = 'open'): Ticket =>
   issueType: 'Story',
   blockedBy,
   blocking: [],
+  repository: null,
   metadata: {},
   updatedAt: '2026-01-01T00:00:00Z',
 })
@@ -42,6 +43,7 @@ const makeTracker = (): TaskTracker => {
     getEpic: vi.fn().mockResolvedValue(mockEpic),
     getEpicProgress: vi.fn((id: string) => tracker.getEpic(id)),
     getTicketStatus: vi.fn(),
+    getTicketFormatSignals: vi.fn(),
     createTicket: vi.fn(),
     getTicket: vi.fn(),
     linkTicketToEpic: vi.fn(),
@@ -49,6 +51,7 @@ const makeTracker = (): TaskTracker => {
     blockTicket: vi.fn(),
     unblockTicket: vi.fn(),
     transitionTicket: vi.fn(),
+    closeEpic: vi.fn(),
     listTransitions: vi.fn().mockResolvedValue([]),
     addLabel: vi.fn(),
     removeLabel: vi.fn(),
@@ -87,6 +90,7 @@ const makeHost = (open: OpenPullRequest[] = []): PullRequestHost => ({
   requestReviewers: vi.fn(),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  rerunReview: vi.fn(),
 })
 
 const run = (tracker: TaskTracker, args: string[], host: PullRequestHost = makeHost()) =>
@@ -105,6 +109,15 @@ describe('epic command', () => {
       labels: [],
     })
     expect(output).toHaveBeenCalledWith(JSON.stringify(mockEpic) + '\n')
+    output.mockRestore()
+  })
+
+  it('closes the epic through the tracker and prints its id for "close"', async () => {
+    const tracker = makeTracker()
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(tracker, ['close', '42'])
+    expect(tracker.closeEpic).toHaveBeenCalledWith('42')
+    expect(output).toHaveBeenCalledWith(JSON.stringify({ id: '42' }) + '\n')
     output.mockRestore()
   })
 

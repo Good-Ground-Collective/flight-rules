@@ -4,6 +4,10 @@ export declare const PullRequestCheckSchema: z.ZodObject<{
     status: z.ZodString;
     conclusion: z.ZodNullable<z.ZodString>;
 }, z.core.$strip>;
+export declare const ReviewerUsageLimitSchema: z.ZodObject<{
+    resetsAt: z.ZodNullable<z.ZodString>;
+    resetText: z.ZodNullable<z.ZodString>;
+}, z.core.$strip>;
 export declare const PullRequestSignalsSchema: z.ZodObject<{
     ticket: z.ZodString;
     number: z.ZodNumber;
@@ -51,7 +55,12 @@ export declare const PullRequestSignalsSchema: z.ZodObject<{
             INCOMPLETE: "INCOMPLETE";
         }>;
     }, z.core.$strip>>;
+    reviewerUsageLimit: z.ZodNullable<z.ZodObject<{
+        resetsAt: z.ZodNullable<z.ZodString>;
+        resetText: z.ZodNullable<z.ZodString>;
+    }, z.core.$strip>>;
 }, z.core.$strip>;
+export type ReviewerUsageLimit = z.infer<typeof ReviewerUsageLimitSchema>;
 export type PullRequestCheck = z.infer<typeof PullRequestCheckSchema>;
 export type PullRequestSignals = z.infer<typeof PullRequestSignalsSchema>;
 /** Signals for a pull request read by number, where no ticket was matched. */

@@ -156,10 +156,11 @@ describe("GitHubTracker.getEpicProgress", () => {
     },
   });
 
-  const epicPage = (nodes: unknown[], next: string | null = null) => ({
+  const epicPage = (nodes: unknown[], next: string | null = null, state = "OPEN") => ({
     repository: {
       issue: {
         title: "Mission",
+        state,
         subIssues: { pageInfo: { hasNextPage: next !== null, endCursor: next }, nodes },
       },
     },
@@ -267,6 +268,14 @@ describe("GitHubTracker.getEpicProgress", () => {
     });
   });
 
+  it("reports the epic's own issue state as its status", async () => {
+    const tracker = makeTracker();
+    const { gql } = clients(tracker);
+    gql.mockResolvedValue(epicPage([node(1, "CLOSED", ["ticket"])], null, "CLOSED") as never);
+
+    expect((await tracker.getEpicProgress("887")).status).toBe("closed");
+  });
+
   it("maps title, status labels, closed state and blockers like a ticket read", async () => {
     const tracker = makeTracker();
     const { gql } = clients(tracker);
@@ -303,6 +312,23 @@ describe("GitHubTracker.getEpicProgress", () => {
 
     expect(epic.childIssues[0]?.metadata.crossEpicReasons).toEqual({ "900": "needs the shared schema" });
     expect(epic.childIssues[0]?.blockedBy).toEqual(["900"]);
+  });
+
+  it.each([
+    ["a stored repository", "acme/widget", "acme/widget"],
+    ["a malformed stored repository", "not a slug", null],
+    ["a numeric stored repository", 5, null],
+    ["a list stored repository", ["acme/widget"], null],
+    ["a map stored repository", { name: "acme/widget" }, null],
+  ])("reads %s from the ticket body metadata as the ticket's repository", async (_name, stored, expected) => {
+    const tracker = makeTracker();
+    const { gql } = clients(tracker);
+    const body = new BodyMetadataService().splice("Details", { repository: stored });
+    gql.mockResolvedValue(epicPage([{ ...node(5, "OPEN", ["ticket"]), body }]) as never);
+
+    const epic = await tracker.getEpicProgress("887");
+
+    expect(epic.childIssues[0]?.repository).toBe(expected);
   });
 
   it.each([
@@ -356,6 +382,28 @@ describe("GitHubTracker.getEpicProgress", () => {
       expect(result.status).toBe("success");
       expect(gql).toHaveBeenCalledTimes(1);
       expect(request).not.toHaveBeenCalled();
+    });
+
+    it("carries each ticket's repository and still succeeds when one stored value is malformed", async () => {
+      const tracker = makeTracker();
+      const { gql } = clients(tracker);
+      const stored = (value: string) => new BodyMetadataService().splice("Details", { repository: value });
+      gql.mockResolvedValue(
+        epicPage([
+          { ...node(1, "OPEN", ["ticket"]), body: stored("acme/widget") },
+          { ...node(2, "OPEN", ["ticket"]), body: stored("not a slug") },
+        ]) as never,
+      );
+
+      const result = await missionStatus(tracker);
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") return;
+      const { awaitingHuman } = result.data as { awaitingHuman: Array<{ ticket: { id: string; repository: string | null } }> };
+      expect(awaitingHuman.map((item) => [item.ticket.id, item.ticket.repository])).toEqual([
+        ["1", "acme/widget"],
+        ["2", null],
+      ]);
     });
 
     it("reports waves, a cycle and a recorded cross-epic reason from a GraphQL epic read", async () => {
@@ -523,6 +571,36 @@ describe("GitHubTracker.getTicket", () => {
     expect(ticket.issueType).toBe("Bug");
     expect(ticket.attachments).toEqual([]);
   });
+
+  it("supplies the status: labels as statusLabels, even on a closed issue", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    // @ts-expect-error — accessing private field for test setup
+    const mockListComments = vi.mocked(tracker.octokit.rest.issues.listComments);
+    // @ts-expect-error — accessing private field for test setup
+    const mockRequest = vi.mocked(tracker.octokit.request);
+    mockGet.mockResolvedValueOnce({
+      data: {
+        number: 8,
+        state: "closed",
+        labels: [{ name: "ticket" }, { name: "status:in-review" }],
+        title: "T",
+        body: "Details",
+        updated_at: "2026-01-01T00:00:00Z",
+        assignee: null,
+        user: { login: "alice" },
+        type: { name: "Issue" },
+      },
+    } as never);
+    mockListComments.mockResolvedValueOnce({ data: [] } as never);
+    mockRequest.mockResolvedValue({ data: [] } as never);
+
+    const ticket = await tracker.getTicket("8");
+
+    expect(ticket.status).toBe("closed");
+    expect(ticket.statusLabels).toEqual(["in-review"]);
+  });
 });
 
 describe("GitHubTracker.createTicket", () => {
@@ -539,6 +617,120 @@ describe("GitHubTracker.createTicket", () => {
       updated_at: "2026-01-01T00:00:00Z",
     },
   };
+
+  it("sends the Bug issue type for kind bug and none otherwise", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockResolvedValue(createdIssue as never);
+
+    await tracker.createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" });
+    await tracker.createTicket({ title: "Feature", body: "b", labels: [], kind: "story" });
+
+    expect(mockCreate.mock.calls[0]?.[0]).toMatchObject({ type: "Bug" });
+    expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
+  });
+
+  it("stores the repository in the body's LLM Context block", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockResolvedValue(createdIssue as never);
+
+    await tracker.createTicket({ title: "T", body: "b", labels: [], repository: "acme/widget" });
+
+    const sent = mockCreate.mock.calls[0]?.[0] as { body: string };
+    expect(new BodyMetadataService().parse(sent.body).repository).toBe("acme/widget");
+  });
+
+  it("retries once without the type when GitHub answers 422 to a typed create", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate
+      .mockRejectedValueOnce(Object.assign(new Error("Validation Failed"), { status: 422 }))
+      .mockResolvedValueOnce(createdIssue as never);
+
+    const ticket = await tracker.createTicket({
+      title: "Crash",
+      body: "b",
+      labels: [],
+      kind: "bug",
+      metadata: { kind: "bug" },
+    });
+
+    expect(ticket.id).toBe("7");
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockCreate.mock.calls[0]?.[0]).toMatchObject({ type: "Bug" });
+    expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
+    expect(mockCreate.mock.calls[1]?.[0]).toMatchObject({
+      body: expect.stringMatching(/^kind: bug$/m),
+    });
+  });
+
+  it("does not retry a typed create that fails with a non-422 error", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error("Server Error"), { status: 500 }));
+
+    await expect(
+      tracker.createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" }),
+    ).rejects.toThrow("Server Error");
+    expect(mockCreate).toHaveBeenCalledOnce();
+  });
+
+  it("raises the retry's error when the untyped retry also fails", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate
+      .mockRejectedValueOnce(Object.assign(new Error("first"), { status: 422 }))
+      .mockRejectedValueOnce(new Error("second"));
+
+    await expect(
+      tracker.createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" }),
+    ).rejects.toThrow("second");
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a 422 on a create that sent no type", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error("Validation Failed"), { status: 422 }));
+
+    await expect(
+      tracker.createTicket({ title: "Feature", body: "b", labels: [], kind: "story" }),
+    ).rejects.toThrow("Validation Failed");
+    expect(mockCreate).toHaveBeenCalledOnce();
+  });
+
+  it("reads issue type and stored metadata with one issue read", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    mockGet.mockResolvedValueOnce({ data: { number: 7, body: "Details", type: { name: "Bug" } } } as never);
+
+    await expect(tracker.getTicketFormatSignals("7")).resolves.toEqual({
+      issueType: "Bug",
+      metadata: {},
+    });
+    expect(mockGet).toHaveBeenCalledOnce();
+  });
+
+  it("reads the stored kind from the body's LLM Context block when the issue has no type", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.issues.get);
+    const body = new BodyMetadataService().splice("Details", { kind: "bug" });
+    mockGet.mockResolvedValueOnce({ data: { number: 7, body, type: null } } as never);
+
+    await expect(tracker.getTicketFormatSignals("7")).resolves.toEqual({
+      issueType: "Issue",
+      metadata: { kind: "bug" },
+    });
+  });
 
   it("links the new ticket to its epic as a sub-issue", async () => {
     const tracker = makeTracker();
@@ -2002,6 +2194,34 @@ describe("GitHubTracker.ping", () => {
     const mockGet = vi.mocked(tracker.octokit.rest.repos.get);
     mockGet.mockRejectedValueOnce(new Error("Not Found"));
     await expect(tracker.ping()).rejects.toThrow("Not Found");
+  });
+});
+
+describe("GitHubTracker.closeEpic", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("closes the issue as completed and swaps its status label to closed", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const issues = tracker.octokit.rest.issues;
+    vi.mocked(issues.update).mockResolvedValue({} as never);
+    vi.mocked(issues.get).mockResolvedValueOnce({
+      data: { number: 42, labels: [{ name: "epic" }, { name: "status:in-progress" }] },
+    } as never);
+    vi.mocked(issues.removeLabel).mockResolvedValue({} as never);
+    vi.mocked(issues.addLabels).mockResolvedValue({} as never);
+
+    await tracker.closeEpic("42");
+
+    expect(vi.mocked(issues.update)).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 42, state: "closed", state_reason: "completed" }),
+    );
+    expect(vi.mocked(issues.removeLabel)).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 42, name: "status:in-progress" }),
+    );
+    expect(vi.mocked(issues.addLabels)).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 42, labels: ["status:closed"] }),
+    );
   });
 });
 

@@ -89,10 +89,12 @@ export declare class ConfigStore {
      */
     shadowingScope(key: string, scope: ConfigScope): ConfigScope | undefined;
     private merge;
+    private mergedRepositories;
     private layer;
     private readLayer;
     private write;
     private toFrontmatter;
     private assertKnownKey;
     private coerce;
+    private coerceRepositories;
 }

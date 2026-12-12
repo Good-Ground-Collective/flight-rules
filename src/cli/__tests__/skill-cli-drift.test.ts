@@ -72,6 +72,13 @@ const resolve = (invocation: string): string => {
     const token = tokens[index]
     if (token === undefined) break
     if (token.startsWith('-')) {
+      const globalOption =
+        node === program ? program.options.find((option) => option.long === token.split('=')[0]) : undefined
+      if (globalOption !== undefined) {
+        index += globalOption.required && !token.includes('=') ? 2 : 1
+        if (index >= tokens.length) stoppedOnFlag = true
+        continue
+      }
       stoppedOnFlag = true
       break
     }
@@ -136,5 +143,19 @@ describe('skills and the review-remediation doc reference a real CLI surface', (
     const invocations = invocationsIn(readFileSync(file, 'utf8'))
     const failures = invocations.map(resolve).filter((result) => result !== 'ok')
     expect(failures).toEqual([])
+  })
+})
+
+describe('resolve handles program-level options', () => {
+  it.each([
+    'flight-rules --repository <owner/repo> pr merge <number>',
+    'flight-rules --repository=<owner/repo> pr threads <number>',
+    'flight-rules --version',
+  ])('accepts %s', (invocation) => {
+    expect(resolve(invocation)).toBe('ok')
+  })
+
+  it('rejects a program-level option written after pr', () => {
+    expect(resolve('flight-rules pr --repository x merge 1')).not.toBe('ok')
   })
 })

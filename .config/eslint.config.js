@@ -44,6 +44,10 @@ export default defineConfig([
         { allowedSuffixes: ["Command", "Program", "FlightRules"] },
       ],
 
+      // The package ships no `imports` map, so cross-folder imports are
+      // relative throughout.
+      "preflight/no-parent-relative-imports": "off",
+
       // Type-aware assertion bans — not in preflight, and they need the
       // projectService wired above.
       "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],

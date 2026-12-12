@@ -30,6 +30,11 @@ export type { TrackerEntityOperations } from "../operations/tracker-entity-opera
 export { DefaultTicketLifecycleOperations } from "../operations/ticket-lifecycle-operations.js";
 export type { TicketLifecycleOperations } from "../operations/ticket-lifecycle-operations.js";
 export { DefaultTrackerReadOperations } from "../operations/tracker-read-operations.js";
+export { DefaultRepositoryOperations } from "../operations/repository-operations.js";
+export type { RepositoryOperations } from "../operations/repository-operations.js";
+export { DirectoryScanCloneLocator } from "../git/clone-locator/directory-scan-clone-locator.js";
+export type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+export type { CloneLocation } from "../git/clone-locator/clone-locator.schema.js";
 export { DefaultPrOperations } from "../operations/pr-operations.js";
 export { DefaultGitConfigOperations } from "../operations/git-config-operations.js";
 export type { GitConfigOperations } from "../operations/git-config-operations.js";

@@ -14,3 +14,21 @@ export declare class MergeNotConfirmedError extends Error {
         state: string;
     });
 }
+/** The head commit has no reviewer check that ran in a GitHub Actions run, so there is no run to re-run. */
+export declare class ReviewerRunNotFoundError extends Error {
+    name: string;
+    constructor(props: {
+        number: number;
+        headSha: string;
+        reason: string;
+    });
+}
+/** Differently named reviewer checks on the head commit belong to different workflow runs, so none can be picked safely. */
+export declare class ReviewerRunAmbiguousError extends Error {
+    name: string;
+    constructor(props: {
+        number: number;
+        headSha: string;
+        runIds: readonly number[];
+    });
+}

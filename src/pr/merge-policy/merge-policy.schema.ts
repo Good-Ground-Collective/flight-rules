@@ -22,6 +22,7 @@ export const MergeBlockerCodeSchema = z.enum([
   'no-reviewer-verdict',
   'verdict-not-approved',
   'verdict-stale',
+  'reviewer-usage-limit',
   'checks-pending',
   'checks-failed',
   'checks-truncated',

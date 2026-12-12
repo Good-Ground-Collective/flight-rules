@@ -39,12 +39,16 @@ import { createAgentsCommand } from "../plugins/commands/agents/command.js";
 import { cliRouteCoverage } from "../operations/cli-coverage.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 import { createMcpCommand } from "../mcp/command.js";
+import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
+import { DefaultRepositoryOperations } from "../operations/repository-operations.js";
+import { createRepositoryCommand } from "../git/commands/repository/command.js";
 import { DefaultPrOperations } from "../operations/pr-operations.js";
+import { TrackerTicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 
 export function buildProgram(
   getTracker: (overrideTracker?: string) => TaskTracker,
   getConfig: (overrideTracker?: string) => Config,
-  getPrHost: (overrideTracker?: string) => PullRequestHost,
+  getPrHost: (overrideTracker?: string, overrideRepository?: string) => PullRequestHost,
   getConfigPath: () => string = () => createFlightRules().configPath(),
   services: Pick<
     FlightRules,
@@ -58,23 +62,31 @@ export function buildProgram(
     | "installation"
     | "host"
     | "evidence"
-  > = createFlightRules(),
+  > &
+    Partial<Pick<FlightRules, "cloneLocator" | "trackerIdentity">> = createFlightRules(),
 ): Command {
   const launchCwd = process.cwd();
   const program = new Command("flight-rules");
   program.version(appVersion);
   program.exitOverride();
+  program.enablePositionalOptions();
   program.option("--tracker <tracker>", "override the configured tracker for this run");
+  program.option("--repository <owner/repo>", "select the pull request host repository for this run");
 
   let overrideTracker: string | undefined;
+  let overrideRepository: string | undefined;
   program.hook("preAction", () => {
     const value = program.opts()["tracker"];
     overrideTracker = typeof value === "string" ? value : undefined;
+    const repository = program.opts()["repository"];
+    overrideRepository = typeof repository === "string" ? repository : undefined;
   });
 
   const tracker = (): TaskTracker => getTracker(overrideTracker);
   const config = (): Config => getConfig(overrideTracker);
-  const prHost = (): PullRequestHost => getPrHost(overrideTracker);
+  const prHost = (): PullRequestHost => getPrHost(overrideTracker, overrideRepository);
+  const trackerIdentity = (): string =>
+    services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd }).trackerIdentity(overrideTracker);
 
   program.addCommand(createAgentsCommand(() => services.installation()));
   program.addCommand(createHookCommand());
@@ -91,6 +103,8 @@ export function buildProgram(
     getTracker: tracker,
     getConfigPath,
   });
+  let cloneLocator: CloneLocator | undefined;
+  const locateClones = (): CloneLocator => (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator());
   const operationRegistry = new MapOperationRegistry({
     operations: [
       docOperation,
@@ -109,10 +123,20 @@ export function buildProgram(
       ...new DefaultTrackerEntityOperations({
         getTracker: tracker,
         getPrHost: prHost,
+        getPrHostFor: (repository: string) => getPrHost(overrideTracker, repository),
+        getCloneLocator: locateClones,
         getConfig: config,
+        getTrackerIdentity: trackerIdentity,
         cwd: launchCwd,
       }).operations(),
-      ...new DefaultPrOperations({ cwd: launchCwd, getHost: prHost }).operations(),
+      ...new DefaultRepositoryOperations({
+        getCloneLocator: locateClones,
+      }).operations(),
+      ...new DefaultPrOperations({
+        cwd: launchCwd,
+        getHost: prHost,
+        getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()),
+      }).operations(),
     ],
     policy: new LaunchOperationAccessPolicy({
       allowedEffects: ["read", "write", "process", "network"],
@@ -127,13 +151,14 @@ export function buildProgram(
   );
   program.addCommand(createShowCommand());
   program.addCommand(createCommentsCommand());
-  program.addCommand(createMissionCommand(tracker, prHost, config, operationRegistry));
+  program.addCommand(createMissionCommand(tracker, prHost, config, operationRegistry, { trackerIdentity }));
   program.addCommand(createInitiativeCommand(tracker, prHost, config, operationRegistry));
   program.addCommand(createTicketCommand(tracker, operationRegistry));
   program.addCommand(createTddCommand(tracker, operationRegistry));
   program.addCommand(createUsersCommand(tracker, operationRegistry));
   program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
-  program.addCommand(createWorktreeCommand(config));
+  program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()), trackerIdentity }));
+  program.addCommand(createRepositoryCommand(operationRegistry));
   program.addCommand(createCommitMessageCommand(operationRegistry));
   program.addCommand(createBranchNameCommand(operationRegistry));
   new CommanderLocalDiscoveryCli({
@@ -172,7 +197,7 @@ export async function run(
   await buildProgram(
     (override) => flightRules.tracker(override),
     (override) => flightRules.config(override),
-    (override) => flightRules.prHost(override),
+    (override, repository) => flightRules.prHost(override, repository),
     () => flightRules.configPath(),
     flightRules,
   ).parseAsync(argv, {

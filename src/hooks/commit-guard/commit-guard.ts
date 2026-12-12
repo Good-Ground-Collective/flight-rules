@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createFlightRules } from "../../flight-rules/flight-rules.js";
 import { GitArgv, type GitMessageFile } from "../../shared/shell-git-argv/git-argv.js";
 import { ShellCommandParser } from "../../shared/shell-git-argv/shell-command-parser.js";
+import { ShellDirectory } from "../../shared/shell-git-argv/shell-directory.js";
 import type { ShellSegment } from "../../shared/shell-git-argv/shell-segment.js";
 
 /** The fields of a Claude Code PreToolUse hook payload this guard reads. */
@@ -36,7 +37,9 @@ export const bypassVariable = "FLIGHT_RULES_RAW_GIT";
  * with a reason pointing at `flight-rules git commit`. It never blocks
  * outside a flight-rules repo, never blocks a commit that writes no new
  * message (`--no-edit`), and honours `FLIGHT_RULES_RAW_GIT=1` as a deliberate
- * bypass. Command parsing is best-effort: anything it cannot read is allowed.
+ * bypass. The repo is the one the commit runs in, following `cd` and `git -C`,
+ * and the session's project directory when the command does not move. Command
+ * parsing is best-effort: anything it cannot read is allowed.
  */
 export class CommitGuard {
   private readonly isConfigured: (dir: string) => boolean;
@@ -61,10 +64,9 @@ export class CommitGuard {
     if (input.tool_name !== "Bash") return undefined;
     const command = input.tool_input?.command;
     if (command === undefined) return undefined;
-    if (!this.commitsWithMessage(command, input.cwd)) return undefined;
-
-    const dir = this.env["CLAUDE_PROJECT_DIR"] ?? input.cwd;
-    if (dir === undefined || !this.configured(dir)) return undefined;
+    const fallback = this.env["CLAUDE_PROJECT_DIR"] ?? input.cwd;
+    const directories = this.authoringCommitDirectories(command, input.cwd).map((dir) => (dir === undefined || dir === input.cwd ? fallback : dir));
+    if (!directories.some((dir) => dir !== undefined && this.configured(dir))) return undefined;
 
     return {
       hookSpecificOutput: {
@@ -92,11 +94,31 @@ export class CommitGuard {
    * and is not hand-written.
    */
   commitsWithMessage(command: string, cwd?: string): boolean {
-    if (new RegExp(`(^|[\\s;&|(])(export\\s+)?${bypassVariable}=1\\b`).test(command)) return false;
+    return this.authoringCommitDirectories(command, cwd).length > 0;
+  }
+
+  /**
+   * The directory each hand-written-message commit in the command runs in,
+   * following `cd`, `pushd` and `git -C`; undefined for one whose directory
+   * cannot be known. A directory equal to `cwd` is the one the command started in.
+   */
+  private authoringCommitDirectories(command: string, cwd?: string): (string | undefined)[] {
+    if (new RegExp(`(^|[\\s;&|(])(export\\s+)?${bypassVariable}=1\\b`).test(command)) return [];
     try {
-      return ShellCommandParser.parse(command, this.env).some((segment) => this.isAuthoringCommit(segment, cwd));
+      const directories: (string | undefined)[] = [];
+      let dir = cwd;
+      for (const segment of ShellCommandParser.parse(command, this.env)) {
+        const moved = ShellDirectory.after(segment, dir);
+        if (moved !== undefined) {
+          dir = moved.dir;
+          continue;
+        }
+        const argv = this.authoringCommit(segment, dir);
+        if (argv !== undefined) directories.push(argv.dir);
+      }
+      return directories;
     } catch {
-      return false;
+      return [];
     }
   }
 
@@ -109,12 +131,12 @@ export class CommitGuard {
     }
   }
 
-  private isAuthoringCommit(segment: ShellSegment, cwd: string | undefined): boolean {
+  private authoringCommit(segment: ShellSegment, cwd: string | undefined): GitArgv | undefined {
     const argv = GitArgv.from(segment, cwd);
-    if (argv?.subcommand !== "commit") return false;
-    if (argv.args.includes("--no-edit")) return false;
+    if (argv?.subcommand !== "commit") return undefined;
+    if (argv.args.includes("--no-edit")) return undefined;
     const messageFile = argv.messageFile();
-    return messageFile === undefined || !this.isCliMessage(messageFile);
+    return messageFile === undefined || !this.isCliMessage(messageFile) ? argv : undefined;
   }
 
   private isCliMessage(file: GitMessageFile): boolean {

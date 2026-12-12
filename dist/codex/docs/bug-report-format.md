@@ -112,7 +112,8 @@ reads: a missing or empty required section, or a malformed LLM Context block,
 is a problem that names its section.
 
 - **On write**, `ticket`, `epic` and `initiative` `create` and `edit` reject a
-  body that fails, before any tracker call. The error names each failing
+  body that fails, before any tracker write. `ticket edit` makes one tracker
+  read first, to learn the ticket's type. The error names each failing
   section. Technical designs are free-form and are never validated.
 - **On read**, `ticket`, `epic` and `initiative` `get` add
   `bodyValidation: { format, ok, problems: [{ section, message }] }` to the
@@ -124,8 +125,28 @@ is a problem that names its section.
   meant to follow the format.
 
 A ticket is validated as a bug report when `PrecedenceBodyFormatDetector` picks
-this format: an issue type of `Bug`, then `metadata.kind`, then the leading
-`## Symptom` heading.
+this format: `metadata.kind`, then an issue type of `Bug`, then the leading
+`## Symptom` heading. On `ticket edit`, only a stored `Bug` type counts as a
+type signal; any other stored type falls through to the heading, so a ticket
+created as a Story can still be edited into a bug report. On `ticket create`
+the kind is `--kind`, else `metadata.kind`, else the body's LLM Context kind,
+else `bug` when the body opens with `## Symptom`; the chosen kind is stored as
+`metadata.kind`.
+
+`ticket create --kind bug` chooses this format explicitly: the body is validated
+as a bug report, `metadata.kind: bug` is stored, and the tracker creates a
+Bug-typed ticket (Jira fails with a clear error when the project has no Bug
+type). GitHub is sent the `Bug` issue type; if the create is rejected with a
+422, it is retried once without the type, so the ticket is still created and
+`metadata.kind` is the durable signal. Any other error, or a failure of the
+retry, is raised. When the bug kind is only inferred (the `## Symptom` heading,
+the body's LLM Context kind, or `metadata.kind`, with no `--kind`), Jira creates
+a Story when the project has no Bug type, and `metadata.kind: bug` is still
+stored. `--kind story` creates a layered-body ticket. A `--kind` or
+`metadata.kind` that conflicts with another source of kind is rejected. `ticket
+edit` reads the ticket's stored `metadata.kind` and issue type with one extra
+tracker read, so a Bug ticket is checked against the bug report sections even
+when the new body lacks `## Symptom`.
 
 ## Rules
 
@@ -139,10 +160,11 @@ this format: an issue type of `Bug`, then `metadata.kind`, then the leading
   Steps To Reproduce maps to an Atlassian Document Format (ADF) panel, so the
 warning survives the trip from
   markdown to Jira instead of flattening to a quote.
-- **The format is identified by issue type, then `metadata.kind`, then the
-  heading.** A Jira issue type of `Bug` selects this format first. An explicit
-  `metadata.kind` in the LLM Context YAML overrides it. A leading `## Symptom`
-  heading is the last fallback.
+- **The format is identified by `metadata.kind`, then issue type, then the
+  heading.** An explicit `metadata.kind` in the LLM Context YAML wins. Without
+  one, an issue type of `Bug` selects this format and any other real type
+  selects the layered body. A leading `## Symptom` heading is the last
+  fallback.
 - **Only the sentinel-keyed YAML is managed by `BodyMetadataService`.** It keys off
   the `<!-- flight-rules:metadata -->` sentinel and rewrites only the fenced YAML
   beneath it; everything above, all prose and both `<details>` blocks, is left

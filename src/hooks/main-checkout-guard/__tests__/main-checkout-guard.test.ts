@@ -31,7 +31,7 @@ describe("MainCheckoutGuard", () => {
     worktree = join(main, ".claude", "worktrees", "t1");
     execFileSync("git", ["worktree", "add", "-q", "-b", "t1", worktree], { cwd: main });
 
-    env = { XDG_STATE_HOME: join(root, "state") };
+    env = { XDG_STATE_HOME: join(root, "state"), FLIGHT_RULES_HOME: join(root, "state") };
     new MissionMarkerStore({ env }).write({
       v: 1,
       harness: "claude-code",
@@ -66,6 +66,7 @@ describe("MainCheckoutGuard", () => {
     "git branch -D a",
     "git branch --delete a",
     "flight-rules git commit --all",
+    "flight-rules --repository x/y git commit --all",
     "flight-rules git checkout x",
     "flight-rules git merge x",
     "flight-rules git push",
@@ -117,6 +118,30 @@ describe("MainCheckoutGuard", () => {
     expect(guard().decide(payload("git commit -m x", main))).toMatchObject({
       hookSpecificOutput: { permissionDecision: "deny" },
     });
+  });
+
+  it("guards every main checkout the marker records, and still allows an unrelated repository", () => {
+    const second = join(root, "second");
+    execFileSync("git", ["init", "-q", "-b", "main", second]);
+    const unrelated = join(root, "unrelated");
+    execFileSync("git", ["init", "-q", "-b", "main", unrelated]);
+    new MissionMarkerStore({ env }).write({
+      v: 1,
+      harness: "claude-code",
+      sessionId: session,
+      scope: "epic",
+      id: "449",
+      repositoryRoot: main,
+      repositories: [{ repository: "acme/second", mainCheckout: second }],
+      startedAt: "2026-12-10T00:00:00Z",
+      consecutiveBlocks: 0,
+      lastFingerprint: null,
+    });
+
+    expect(guard().decide(payload("git commit -m x", second))).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(guard().decide(payload(`cd ${second} && git checkout x`, main))).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(guard().decide(payload("git commit -m x", unrelated))).toBeUndefined();
+    expect(guard().decide(payload("git status", second))).toBeUndefined();
   });
 
   it("matches the marker root through a symlink", () => {

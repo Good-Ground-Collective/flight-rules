@@ -19,9 +19,10 @@ export type MainCheckoutGuardProps = z.input<typeof MainCheckoutGuardPropsSchema
  * in the main checkout would move HEAD under every other ticket, so a
  * subagent's `git checkout`, `commit`, `merge` and the like, or the
  * matching `flight-rules git` verb, is denied there and pointed at the
- * ticket's worktree. The orchestrating session, sessions with no mission,
- * and read-only git are never restricted. Directory tracking follows `cd`,
- * `pushd` and `git -C`; anything it cannot resolve is allowed. It is a
+ * ticket's worktree. Every main checkout the mission recorded is guarded, not
+ * only the one it started in. The orchestrating session, sessions with no
+ * mission, and read-only git are never restricted. Directory tracking follows
+ * `cd`, `pushd` and `git -C`; anything it cannot resolve is allowed. It is a
  * guardrail, not a security boundary.
  */
 export declare class MainCheckoutGuard {
@@ -32,11 +33,11 @@ export declare class MainCheckoutGuard {
     constructor(props?: MainCheckoutGuardProps);
     decide(payload: unknown): PreToolUseDecision | undefined;
     private evaluate;
+    private guardedCheckouts;
     private sameDirectory;
     private realPath;
     private withoutPrefixes;
     private skipPrefixOptions;
-    private moveDirectory;
     private blockedCommand;
     private mutates;
     private deny;

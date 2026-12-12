@@ -57,11 +57,16 @@ render. This section is only present on tickets.>
 
 ```yaml
 size: ticket
+repository: owner/repo
 # ...other EntityMetadata fields spliced by BodyMetadataService
 ```
 
 </details>
 ```
+
+`repository` names the repository (`owner/repo`) a ticket's work belongs in.
+`ticket create` and `ticket edit` take `--repository` and reject a value that is
+not `owner/repo`; reads are lenient, so a malformed stored value reads as `null`.
 
 ## Portable context
 
@@ -84,7 +89,7 @@ one of three places:
 - Tracker keys and URLs: `FRT-123`, `#45`, an issue or epic link.
 - Confluence, GitHub Discussion, and GitHub file URLs.
 - Repo-relative paths, such as `src/auth/session.ts`, but only for files that
-  exist on the default branch or that this ticket creates.
+  exist on the default branch of the ticket's repository or that this ticket creates.
 
 ### Forbidden references
 
@@ -236,7 +241,8 @@ reads: a missing or empty required section, or a malformed LLM Context block,
 is a problem that names its section.
 
 - **On write**, `ticket`, `epic` and `initiative` `create` and `edit` reject a
-  body that fails, before any tracker call. The error names each failing
+  body that fails, before any tracker write. `ticket edit` makes one tracker
+  read first, to learn the ticket's type. The error names each failing
   section. Technical designs are free-form and are never validated.
 - **On read**, `ticket`, `epic` and `initiative` `get` add
   `bodyValidation: { format, ok, problems: [{ section, message }] }` to the

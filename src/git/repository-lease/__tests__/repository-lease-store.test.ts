@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FlightRulesHome } from "../../../shared/flight-rules-home/flight-rules-home.js";
 import { RepositoryLeaseBusyError, RepositoryLeaseLocationError } from "../repository-lease-errors.js";
 import { RepositoryLeaseStore } from "../repository-lease-store.js";
 import { RepositoryLeaseSchema, repositoryLeaseMaxLifetimeMs, type LeaseHolder, type LeaseKey } from "../repository-lease.schema.js";
@@ -273,5 +274,112 @@ describe("RepositoryLeaseStore", () => {
 
   it("fails outside a git repository", () => {
     expect(() => new RepositoryLeaseStore().acquire(temporary(), scope, holder("a"), minute)).toThrow(RepositoryLeaseLocationError);
+  });
+});
+
+describe("RepositoryLeaseStore scope leases in the flight-rules home", () => {
+  const tracked: LeaseKey = { kind: "scope", trackerIdentity: "github:acme/widgets", scope: "epic", id: "449" };
+  const homeStore = (): { store: RepositoryLeaseStore; home: string } => {
+    const home = temporary();
+    return { home, store: new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: home } }) }) };
+  };
+  const homeFiles = (home: string): string[] => readdirSync(join(home, "leases")).filter((name) => /^scope-[0-9a-f]{32}\.json$/.test(name));
+
+  it("keeps the lease in the home directory, keyed by tracker, scope and id, from a directory outside any repository", () => {
+    const { store, home } = homeStore();
+
+    expect(store.acquire(undefined, tracked, holder("a"), 10 * minute).acquired).toBe(true);
+    expect(store.acquire(temporary(), { ...tracked, trackerIdentity: "github:acme/other" }, holder("b"), 10 * minute).acquired).toBe(true);
+
+    expect(homeFiles(home)).toHaveLength(2);
+    expect(store.acquire(undefined, tracked, holder("b"), 10 * minute).acquired).toBe(false);
+    expect(store.read(undefined, tracked)).toMatchObject({ trackerIdentity: "github:acme/widgets", scope: "epic", id: "449", holder: holder("a") });
+  });
+
+  it("is shared by every checkout, since it does not live in a git directory", () => {
+    const { store } = homeStore();
+    const first = repository();
+    const second = repository();
+    store.acquire(first, tracked, holder("a"), 10 * minute);
+
+    expect(existsSync(leaseFolder(first))).toBe(false);
+    expect(store.acquire(second, tracked, holder("b"), 10 * minute).acquired).toBe(false);
+    expect(store.release(second, tracked, holder("a"))).toBe(true);
+  });
+
+  it("lists the home's scope leases with a repository's earlier ones, and without a repository", () => {
+    const { store } = homeStore();
+    const cwd = repository();
+    store.acquire(cwd, tracked, holder("a"), 10 * minute);
+    store.acquire(cwd, scope, holder("a"), 10 * minute);
+
+    expect(store.listScopes(cwd).map((lease) => lease.trackerIdentity)).toEqual(["github:acme/widgets", undefined]);
+    expect(store.listScopes(undefined)).toHaveLength(1);
+  });
+
+  describe("a scope lease that still lives in the git common directory", () => {
+    it("refuses another holder while it is live, and is read as live", () => {
+      const { store } = homeStore();
+      const cwd = repository();
+      store.acquire(cwd, scope, holder("a"), 10 * minute);
+
+      expect(store.acquire(cwd, tracked, holder("b"), 10 * minute).acquired).toBe(false);
+      expect(store.read(cwd, tracked)).toMatchObject({ holder: holder("a") });
+      expect(store.read(cwd, tracked)?.expiresAt).toBe(store.read(cwd, scope)?.expiresAt);
+      expect(Date.parse(store.read(cwd, tracked)?.expiresAt ?? "")).toBeGreaterThan(Date.now());
+    });
+
+    it("is renewed in place when it exists only there", () => {
+      const { store, home } = homeStore();
+      const cwd = repository();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-10T10:00:00.000Z"));
+      store.acquire(cwd, scope, holder("a"), 10 * minute);
+
+      vi.setSystemTime(new Date("2026-12-10T10:05:00.000Z"));
+      const renewed = store.renew(cwd, tracked, holder("a"), 10 * minute);
+
+      expect(renewed?.expiresAt).toBe("2026-12-10T10:15:00.000Z");
+      expect(store.read(cwd, scope)?.expiresAt).toBe("2026-12-10T10:15:00.000Z");
+      expect(existsSync(join(home, "leases"))).toBe(true);
+      expect(homeFiles(home)).toEqual([]);
+      expect(store.renew(cwd, tracked, holder("b"), 10 * minute)).toBeUndefined();
+    });
+
+    it("moves to the home directory when its holder acquires the scope again", () => {
+      const { store, home } = homeStore();
+      const cwd = repository();
+      store.acquire(cwd, scope, holder("a"), 10 * minute);
+
+      expect(store.acquire(cwd, tracked, holder("a"), 10 * minute).acquired).toBe(true);
+
+      expect(readdirSync(leaseFolder(cwd))).toEqual([]);
+      expect(homeFiles(home)).toHaveLength(1);
+    });
+
+    it("is taken over once expired", () => {
+      const { store } = homeStore();
+      const cwd = repository();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-10T10:00:00.000Z"));
+      store.acquire(cwd, scope, holder("a"), 10 * minute);
+
+      vi.setSystemTime(new Date("2026-12-10T10:11:00.000Z"));
+
+      expect(store.acquire(cwd, tracked, holder("b"), 10 * minute).acquired).toBe(true);
+    });
+
+    it("is released along with the home lease, and only for its holder", () => {
+      const { store, home } = homeStore();
+      const cwd = repository();
+      store.acquire(cwd, scope, holder("a"), 10 * minute);
+      store.acquire(undefined, tracked, holder("a"), 10 * minute);
+
+      expect(store.release(cwd, tracked, holder("b"))).toBe(false);
+      expect(store.release(cwd, tracked, holder("a"))).toBe(true);
+
+      expect(readdirSync(leaseFolder(cwd))).toEqual([]);
+      expect(homeFiles(home)).toEqual([]);
+    });
   });
 });

@@ -15775,7 +15775,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve24) {
+function isRecursive(inst, stack, resolve26) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -15785,7 +15785,7 @@ function isRecursive(inst, stack, resolve24) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve24);
+      const answer = isRecursive(child, stack, resolve26);
       if (answer > result)
         result = answer;
     }
@@ -15796,7 +15796,7 @@ function isRecursive(inst, stack, resolve24) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve24) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve26) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -15863,7 +15863,7 @@ function isRecursive(inst, stack, resolve24) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve24 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve26 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -30477,7 +30477,7 @@ var FileDocResolver = class _FileDocResolver {
 };
 
 // src/flight-rules/flight-rules.ts
-import { resolve as resolve12 } from "node:path";
+import { resolve as resolve13 } from "node:path";
 
 // src/git/git-executor/git-executor.ts
 import { execFile } from "node:child_process";
@@ -30834,6 +30834,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as join2 } from "node:path";
 import { promisify as promisify2 } from "node:util";
+
+// src/git/repository/repository-slug.schema.ts
+var RepositorySlugSchema = external_exports.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'expected "owner/repo"').describe("Repository as owner/repo, e.g. acme/widget");
 
 // src/code-review/review-codec.ts
 import { createHash } from "node:crypto";
@@ -33390,10 +33393,41 @@ var MergeNotConfirmedError = class extends Error {
     super(`pull request #${props.number} is ${props.state} after the merge call; it is not merged, queued or set to auto-merge`);
   }
 };
+var ReviewerRunNotFoundError = class extends Error {
+  name = "ReviewerRunNotFoundError";
+  constructor(props) {
+    super(`no reviewer run to re-run on pull request #${props.number} at ${props.headSha}: ${props.reason}`);
+  }
+};
+var ReviewerRunAmbiguousError = class extends Error {
+  name = "ReviewerRunAmbiguousError";
+  constructor(props) {
+    super(`reviewer checks on pull request #${props.number} at ${props.headSha} belong to several runs (${props.runIds.join(", ")}); re-run the right one by hand`);
+  }
+};
+
+// src/pr/pull-request-host/reviewer-usage-limit-parser.ts
+var titleLine = /^[ \t]*(?:>[ \t]*)?\*\*Incomplete: Claude usage limit reached\.\*\*/m;
+var resetsLine = /^[ \t]*(?:>[ \t]*)?\*\*Resets:\*\*[ \t]*(.*?)[ \t]*$/m;
+var utcTime = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC$/;
+var ReviewerUsageLimitParser = class {
+  /** The usage limit a state comment reports, or null when its title line is not the bot's usage-limit title. */
+  parse(body) {
+    if (!titleLine.test(body)) return null;
+    const value = resetsLine.exec(body)?.[1] ?? "";
+    if (value === "" || /^unknown\b/i.test(value)) return { resetsAt: null, resetText: null };
+    const utc = utcTime.exec(value);
+    if (utc !== null) {
+      const time3 = /* @__PURE__ */ new Date(`${utc[1]}T${utc[2]}:00.000Z`);
+      if (!Number.isNaN(time3.getTime())) return { resetsAt: time3.toISOString(), resetText: null };
+    }
+    return { resetsAt: null, resetText: value };
+  }
+};
 
 // src/pr/pull-request-host/gh-pull-request-signals-reader.ts
 var GhPullRequestSignalsReaderPropsSchema = external_exports.object({
-  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   execFile: external_exports.custom((value) => typeof value === "function")
 });
 var pullRequestFragment = `fragment PullRequestSignals on PullRequest {
@@ -33512,6 +33546,7 @@ var GhPullRequestSignalsReader = class {
   name;
   execFile;
   codec;
+  usageLimitParser = new ReviewerUsageLimitParser();
   constructor(props) {
     const parsed = GhPullRequestSignalsReaderPropsSchema.parse(props);
     this.repo = parsed.repo;
@@ -33572,6 +33607,7 @@ ${pullRequestFragment}`;
     const contexts = node3.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
     const { unresolvedThreads, outdatedThreads } = await this.countUnresolvedThreads(node3);
     const bodies = [...await this.readAllBodies(node3, "reviews"), ...await this.readAllBodies(node3, "comments")];
+    const { verdict, usageLimit } = this.readVerdict(bodies, options.reviewer);
     return {
       number: node3.number,
       url: node3.url,
@@ -33588,7 +33624,8 @@ ${pullRequestFragment}`;
       checksTruncated: contexts?.pageInfo.hasNextPage ?? false,
       unresolvedThreads,
       outdatedThreads,
-      reviewerVerdict: this.readVerdict(bodies, options.reviewer)
+      reviewerVerdict: verdict,
+      reviewerUsageLimit: usageLimit
     };
   }
   toCheck(context) {
@@ -33651,17 +33688,21 @@ ${pullRequestFragment}`;
     return bodies;
   }
   readVerdict(entries, reviewer) {
-    if (reviewer === void 0) return null;
+    const none = { verdict: null, usageLimit: null };
+    if (reviewer === void 0) return none;
     const newestFirst = entries.filter((entry) => this.isReviewer(entry.author, reviewer) && entry.body.includes(stateMarkerPrefix)).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
     for (const entry of newestFirst) {
       try {
         const state = this.codec.parseState(entry.body);
-        if (state !== null) return { sha: state.sha, outcome: state.outcome };
+        if (state !== null) {
+          const usageLimit = state.outcome === "INCOMPLETE" ? this.usageLimitParser.parse(entry.body) : null;
+          return { verdict: { sha: state.sha, outcome: state.outcome }, usageLimit };
+        }
       } catch {
-        return null;
+        return none;
       }
     }
-    return null;
+    return none;
   }
   isReviewer(author, reviewer) {
     if (author === null) return false;
@@ -33670,9 +33711,128 @@ ${pullRequestFragment}`;
   }
 };
 
+// src/pr/pull-request-host/reviewer-check-matcher.ts
+var ReviewerCheckMatcher = class {
+  matches(name, reviewer) {
+    const lower = name.toLowerCase();
+    if (lower.includes("review")) return true;
+    return this.mentionsLogin(lower, reviewer);
+  }
+  /** Stricter than `matches`: "review" must not follow a letter, so a `preview` check is not the reviewer's. */
+  matchesReviewerRun(name, reviewer) {
+    const lower = name.toLowerCase();
+    return /(^|[^a-z])review/.test(lower) || this.mentionsLogin(lower, reviewer);
+  }
+  mentionsLogin(lower, reviewer) {
+    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
+    return login !== void 0 && login !== "" && lower.includes(login);
+  }
+};
+
+// src/pr/pull-request-host/gh-reviewer-run-rerunner.ts
+var GhReviewerRunRerunnerPropsSchema = external_exports.object({
+  repo: RepositorySlugSchema,
+  execFile: external_exports.custom((value) => typeof value === "function")
+});
+var headChecksQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                pageInfo { hasNextPage }
+                nodes { type: __typename ... on CheckRun { name detailsUrl } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+var GhHeadChecksSchema = external_exports.object({
+  data: external_exports.object({
+    repository: external_exports.object({
+      pullRequest: external_exports.object({
+        headRefOid: external_exports.string(),
+        commits: external_exports.object({
+          nodes: external_exports.array(
+            external_exports.object({
+              commit: external_exports.object({
+                statusCheckRollup: external_exports.object({
+                  contexts: external_exports.object({
+                    pageInfo: external_exports.object({ hasNextPage: external_exports.boolean() }),
+                    nodes: external_exports.array(
+                      external_exports.union([
+                        external_exports.object({ type: external_exports.literal("CheckRun"), name: external_exports.string(), detailsUrl: external_exports.string().nullable() }),
+                        external_exports.object({ type: external_exports.string() })
+                      ])
+                    )
+                  })
+                }).nullable()
+              })
+            })
+          )
+        })
+      })
+    })
+  })
+});
+var GhRunAttemptSchema = external_exports.object({ attempt: external_exports.number().int().positive() });
+var actionsRunUrl = /\/actions\/runs\/(\d+)(?:[/?#]|$)/;
+var GhReviewerRunRerunner = class {
+  repo;
+  execFile;
+  reviewerChecks = new ReviewerCheckMatcher();
+  constructor(props) {
+    const parsed = GhReviewerRunRerunnerPropsSchema.parse(props);
+    this.repo = parsed.repo;
+    this.execFile = parsed.execFile;
+  }
+  async rerun(number4, options) {
+    const [owner = "", name = ""] = this.repo.split("/");
+    const { stdout } = await this.execFile("gh", ["api", "graphql", "-f", `query=${headChecksQuery}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number4}`]);
+    const { headRefOid: headSha, commits } = GhHeadChecksSchema.parse(JSON.parse(stdout)).data.repository.pullRequest;
+    const contexts = commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+    const truncated = contexts?.pageInfo.hasNextPage === true ? "; the head has more checks than were read" : "";
+    const reviewerChecks = (contexts?.nodes ?? []).flatMap(
+      (node3) => "name" in node3 && this.reviewerChecks.matchesReviewerRun(node3.name, options.reviewer) ? [{ name: node3.name, detailsUrl: node3.detailsUrl }] : []
+    );
+    if (reviewerChecks.length === 0) {
+      throw new ReviewerRunNotFoundError({ number: number4, headSha, reason: `no reviewer check is on the head commit${truncated}` });
+    }
+    const runs = /* @__PURE__ */ new Map();
+    for (const check2 of reviewerChecks) {
+      const runId2 = actionsRunUrl.exec(check2.detailsUrl ?? "")?.[1];
+      if (runId2 === void 0) continue;
+      const entry = runs.get(Number(runId2)) ?? { checkName: check2.name, names: /* @__PURE__ */ new Set() };
+      entry.names.add(check2.name);
+      runs.set(Number(runId2), entry);
+    }
+    const ordered = [...runs].sort(([a], [b]) => b - a);
+    const [first, ...others] = ordered;
+    if (first === void 0) {
+      const listed = reviewerChecks.map((check2) => check2.name).join(", ");
+      throw new ReviewerRunNotFoundError({ number: number4, headSha, reason: `the reviewer check (${listed}) has no GitHub Actions run${truncated}` });
+    }
+    const key = (names) => [...names].sort().join("\n");
+    if (others.some(([, other]) => key(other.names) !== key(first[1].names))) {
+      throw new ReviewerRunAmbiguousError({ number: number4, headSha, runIds: [...runs.keys()] });
+    }
+    const [runId, { checkName: checkName2 }] = first;
+    const viewed = await this.execFile("gh", ["run", "view", String(runId), "--repo", this.repo, "--json", "attempt"]);
+    const previous3 = GhRunAttemptSchema.parse(JSON.parse(viewed.stdout)).attempt;
+    await this.execFile("gh", ["run", "rerun", String(runId), "--repo", this.repo]);
+    return { number: number4, headSha, runId, checkName: checkName2, attempt: previous3 + 1 };
+  }
+};
+
 // src/pr/pull-request-host/gh-pull-request-host.ts
 var GhPullRequestHostPropsSchema = external_exports.object({
-  repo: external_exports.string().regex(/^[^/\s]+\/[^/\s]+$/, 'expected "owner/repo"'),
+  repo: RepositorySlugSchema,
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.custom(
     (value) => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -33809,6 +33969,7 @@ var GhPullRequestHost = class {
   codec;
   execFile;
   signalReader;
+  rerunner;
   constructor(props) {
     const parsed = GhPullRequestHostPropsSchema.parse(props);
     this.repo = parsed.repo;
@@ -33819,6 +33980,7 @@ var GhPullRequestHost = class {
     const env = { ...props.env ?? process.env };
     this.execFile = props.execFileFn ?? ((file2, args) => promisified(file2, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }));
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile });
+    this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile });
   }
   async createPullRequest(input2, options) {
     const template = PullRequestTemplateSchema.parse(input2);
@@ -33939,6 +34101,9 @@ var GhPullRequestHost = class {
       }
     }
     return result;
+  }
+  async rerunReview(number4, options) {
+    return this.rerunner.rerun(number4, options);
   }
   async listReviewThreads(number4, options) {
     const [owner = "", name = ""] = this.repo.split("/");
@@ -34156,11 +34321,23 @@ var ConfigSchema = external_exports.object({
   inReviewStatus: external_exports.string().optional().describe(
     "Tracker status meaning a PR is open; discovered and stored on first run"
   ),
+  verificationStatus: external_exports.string().optional().describe(
+    "Optional tracker status for merged work awaiting verification; when set, a merge moves the ticket here instead of to done"
+  ),
+  doneStatus: external_exports.string().optional().describe(
+    "Optional tracker status for finished work; when unset, a merge picks the first offered status named done, closed, resolved or complete"
+  ),
   maxTicketsInFlight: external_exports.coerce.number().int().positive().optional().describe(
     "Most tickets in flight per mission, counting tickets being built and tickets with an open PR; defaults to 3"
   ),
   worktreeRoot: external_exports.string().min(1).optional().describe(
     "Directory, relative to the main checkout, that holds one git worktree per ticket; defaults to .claude/worktrees"
+  ),
+  repositoryRoots: external_exports.array(external_exports.string()).optional().describe(
+    "Directories scanned for local clones of repositories; a leading tilde and relative paths resolve against the home directory; defaults to Developer"
+  ),
+  repositories: external_exports.record(RepositorySlugSchema, external_exports.string()).optional().describe(
+    "Explicit owner/repo to local clone path entries that win over scanning repositoryRoots; set with owner/repo=path pairs in a JSON-backed scope"
   ),
   defaultLabels: external_exports.array(external_exports.string()).default([]),
   rfcStorage: external_exports.enum(["local", "global"]).default("local"),
@@ -34287,6 +34464,22 @@ function getQaRecipePath(config2, configPath) {
   if (isAbsolute(recipe)) return recipe;
   return resolve2(dirname2(configPath), recipe);
 }
+
+// src/shared/config-errors.ts
+var RepositoriesInFileScopeError = class extends Error {
+  name = "RepositoriesInFileScopeError";
+  constructor(path5) {
+    super(
+      `The repositories map cannot be stored in the markdown config file (${path5}); use --scope user, project or local`
+    );
+  }
+};
+var RepositoryEntryFormatError = class extends Error {
+  name = "RepositoryEntryFormatError";
+  constructor(item) {
+    super(`Invalid repositories entry "${item}" \u2014 expected owner/repo=path`);
+  }
+};
 
 // src/shared/host-settings/claude-settings-source.ts
 import { existsSync as existsSync3, mkdirSync, readFileSync as readFileSync3, writeFileSync } from "node:fs";
@@ -34619,9 +34812,10 @@ var ConfigStore = class {
     const layers = this.layers();
     const owner = [...layers].reverse().find((layer) => key in layer.values);
     if (owner !== void 0) return owner.scope;
-    return this.layer(layers, "file").present ? "file" : "local";
+    return this.layer(layers, "file").present && key !== "repositories" ? "file" : "local";
   }
   set(key, rawValues, scope) {
+    if (key === "repositories" && scope === "file") throw new RepositoriesInFileScopeError(this.filePath());
     const value = this.coerce(key, rawValues);
     this.write(scope, (values) => ({ ...values, [key]: value }));
     return scope;
@@ -34639,8 +34833,8 @@ var ConfigStore = class {
    * A write to `scope` would then not take effect.
    */
   shadowingScope(key, scope) {
-    const rank = configScopes.indexOf(scope);
-    return [...this.layers()].reverse().find((layer) => configScopes.indexOf(layer.scope) > rank && key in layer.values)?.scope;
+    const rank2 = configScopes.indexOf(scope);
+    return [...this.layers()].reverse().find((layer) => configScopes.indexOf(layer.scope) > rank2 && key in layer.values)?.scope;
   }
   merge() {
     const layers = this.layers();
@@ -34651,7 +34845,7 @@ var ConfigStore = class {
     const sources = {};
     for (const layer of layers) {
       for (const [key, value] of Object.entries(layer.values)) {
-        values[key] = value;
+        values[key] = key === "repositories" ? this.mergedRepositories(values[key], value) : value;
         sources[key] = { scope: layer.scope, path: layer.path };
       }
     }
@@ -34660,6 +34854,10 @@ var ConfigStore = class {
       sources,
       layers: layers.map(({ scope, path: path5, present }) => ({ scope, path: path5, present }))
     };
+  }
+  mergedRepositories(earlier, later) {
+    const isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    return isMap(later) ? { ...isMap(earlier) ? earlier : {}, ...later } : later;
   }
   layer(layers, scope) {
     const found = layers.find((l) => l.scope === scope);
@@ -34707,6 +34905,7 @@ ${lines.join("\n")}
     this.assertKnownKey(key);
     const field = Object.entries(ConfigSchema.shape).find(([name]) => name === key)?.[1];
     if (field === void 0) return void 0;
+    if (key === "repositories") return this.coerceRepositories(field, rawValues);
     const isArray = field.safeParse([]).success && !field.safeParse("").success;
     const joined = rawValues.join(" ");
     const value = isArray ? [...rawValues] : joined;
@@ -34715,6 +34914,120 @@ ${lines.join("\n")}
       throw new Error(`Invalid value for ${key}: ${result.error.issues.map((i) => i.message).join("; ")}`);
     }
     return result.data;
+  }
+  coerceRepositories(field, rawValues) {
+    const entries = rawValues.map((item) => {
+      const separator = item.indexOf("=");
+      if (separator <= 0) throw new RepositoryEntryFormatError(item);
+      return [item.slice(0, separator), item.slice(separator + 1)];
+    });
+    const result = field.safeParse(Object.fromEntries(entries));
+    if (!result.success) {
+      throw new Error(`Invalid value for repositories: ${result.error.issues.map((i) => i.message).join("; ")}`);
+    }
+    return result.data;
+  }
+};
+
+// src/git/clone-locator/directory-scan-clone-locator.ts
+import { readFile, readdir } from "node:fs/promises";
+import { homedir as homedir4 } from "node:os";
+import { join as join7, resolve as resolve4 } from "node:path";
+
+// src/git/remote-url/git-remote-url.schema.ts
+var urlForm = /^(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/;
+var scpForm = /^(?:[^@/\s]+@)?([^/:\s]+):([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/;
+var GitRemoteUrlSchema = external_exports.string().trim().transform((url2, ctx) => {
+  const match = urlForm.exec(url2) ?? scpForm.exec(url2);
+  if (match === null) {
+    ctx.addIssue({ code: "custom", message: "not a git remote URL naming a host, owner and repository" });
+    return external_exports.NEVER;
+  }
+  const [, host = "", owner = "", name = ""] = match;
+  return { host: host.toLowerCase(), owner: owner.toLowerCase(), name: name.toLowerCase() };
+});
+
+// src/git/clone-locator/directory-scan-clone-locator.ts
+var maxDepth = 4;
+var skippedDirectories = /* @__PURE__ */ new Set(["node_modules", ".cleanup-backups"]);
+var originSection = /^\s*\[\s*remote\s+"origin"\s*\]/;
+var anySection = /^\s*\[/;
+var urlLine = /^\s*url\s*=\s*(.+?)\s*$/;
+var PropsSchema3 = external_exports.object({
+  roots: external_exports.array(external_exports.string().min(1)).default(["Developer"]).describe("Directories scanned for clones; a leading tilde and relative paths resolve against home"),
+  repositories: external_exports.record(RepositorySlugSchema, external_exports.string().min(1)).default({}).describe("Explicit owner/repo to clone path entries; they win over the scan"),
+  home: external_exports.string().min(1).default(homedir4).describe("The developer's home directory")
+});
+var DirectoryScanCloneLocator = class {
+  props;
+  index;
+  constructor(props = {}) {
+    this.props = PropsSchema3.parse(props);
+  }
+  async locate(repository) {
+    const slug = RepositorySlugSchema.parse(repository.trim());
+    const key = slug.toLowerCase();
+    const configured = Object.entries(this.props.repositories).find(([name]) => name.toLowerCase() === key);
+    if (configured !== void 0) return this.checkConfigured(slug, key, this.resolveHomePath(configured[1]));
+    const paths = (await this.scannedClones()).get(key) ?? [];
+    if (paths.length === 0) return { repository: slug, status: "missing", paths: [] };
+    if (paths.length === 1) return { repository: slug, status: "found", paths };
+    return { repository: slug, status: "ambiguous", paths };
+  }
+  async checkConfigured(slug, key, path5) {
+    const origin = await this.originOf(path5);
+    if (origin === key) return { repository: slug, status: "found", paths: [path5] };
+    const reason = origin === void 0 ? `${path5} is not a main checkout with an origin remote` : `${path5} is a clone of ${origin}, not ${key}`;
+    return { repository: slug, status: "ambiguous", paths: [path5], reason };
+  }
+  scannedClones() {
+    this.index ??= this.scanRoots();
+    return this.index;
+  }
+  async scanRoots() {
+    const index2 = /* @__PURE__ */ new Map();
+    for (const root of this.props.roots) await this.scan(this.resolveHomePath(root), 0, index2);
+    for (const paths of index2.values()) paths.sort();
+    return index2;
+  }
+  async scan(directory, depth, index2) {
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    const marker = entries.find((entry) => entry.name === ".git");
+    if (marker?.isDirectory() === true) {
+      const origin = await this.originOf(directory);
+      if (origin !== void 0) {
+        const paths = index2.get(origin) ?? [];
+        if (!paths.includes(directory)) index2.set(origin, [...paths, directory]);
+      }
+      return;
+    }
+    if (marker !== void 0 || depth >= maxDepth) return;
+    for (const entry of entries) {
+      const descend = entry.isDirectory() && !entry.name.startsWith(".") && !skippedDirectories.has(entry.name);
+      if (descend) await this.scan(join7(directory, entry.name), depth + 1, index2);
+    }
+  }
+  async originOf(directory) {
+    const contents = await readFile(join7(directory, ".git", "config"), "utf8").catch(() => "");
+    const remote = GitRemoteUrlSchema.safeParse(this.originUrl(contents));
+    return remote.success ? `${remote.data.owner}/${remote.data.name}` : void 0;
+  }
+  originUrl(gitConfig) {
+    let inOrigin = false;
+    for (const line of gitConfig.split("\n")) {
+      if (originSection.test(line)) inOrigin = true;
+      else if (anySection.test(line)) inOrigin = false;
+      else if (inOrigin) {
+        const url2 = urlLine.exec(line);
+        if (url2 !== null) return url2[1] ?? "";
+      }
+    }
+    return "";
+  }
+  resolveHomePath(path5) {
+    if (path5 === "~") return this.props.home;
+    if (path5.startsWith("~/")) return join7(this.props.home, path5.slice(2));
+    return resolve4(this.props.home, path5);
   }
 };
 
@@ -34743,7 +35056,7 @@ var WorktreeLocator = class {
 
 // src/tasks/evidence/evidence-location.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { dirname as dirname8, join as join7 } from "node:path";
+import { dirname as dirname8, join as join8 } from "node:path";
 var EvidenceLocation = class {
   root;
   execFileSync;
@@ -34755,7 +35068,7 @@ var EvidenceLocation = class {
     if (ticket.trim() === "" || /[/\\]|\.\./.test(ticket)) {
       throw new Error(`invalid ticket id "${ticket}" for an evidence directory`);
     }
-    const path5 = join7(dirname8(resolveConfigPath(this.root, void 0)), "evidence", ticket);
+    const path5 = join8(dirname8(resolveConfigPath(this.root, void 0)), "evidence", ticket);
     return { path: path5, gitignored: this.isIgnored(path5) };
   }
   isIgnored(path5) {
@@ -34796,6 +35109,9 @@ var EnvLoader = class {
     return this.cachedEnv;
   }
 };
+
+// src/tasks/task-tracker/stored-repository.schema.ts
+var StoredRepositorySchema = RepositorySlugSchema.nullable().catch(null);
 
 // node_modules/universal-user-agent/index.js
 function getUserAgent() {
@@ -38862,7 +39178,10 @@ var EntityMetadataSchema = external_exports.object({
   /** Explicit body-format override read first by BodyFormatDetector (docs/bug-report-format.md). */
   kind: external_exports.enum(["bug", "story"]).optional(),
   /** Why a blocked-by edge leaves this ticket's epic, keyed by blocker id (docs/epic-boundaries.md). */
-  crossEpicReasons: external_exports.record(external_exports.string(), external_exports.string()).optional()
+  crossEpicReasons: external_exports.record(external_exports.string(), external_exports.string()).optional(),
+  repository: external_exports.unknown().describe(
+    "Repository (`owner/repo`) the ticket's work belongs in; accepted as any value so a malformed stored value never fails a read; validated on write and narrowed on read by StoredRepositorySchema."
+  ).optional()
 }).passthrough();
 var CommentSchema = external_exports.object({
   id: external_exports.string(),
@@ -38902,6 +39221,7 @@ var TicketSchema = external_exports.object({
   issueType: external_exports.string().default("unknown"),
   blockedBy: external_exports.array(external_exports.string()).default([]),
   blocking: external_exports.array(external_exports.string()).default([]),
+  repository: external_exports.string().nullable().default(null),
   metadata: EntityMetadataSchema.default({}),
   updatedAt: external_exports.string()
 });
@@ -38931,7 +39251,14 @@ var CreateTicketInputSchema = external_exports.object({
   epicId: external_exports.string().optional(),
   labels: external_exports.array(external_exports.string()).default([]),
   assignee: external_exports.string().optional(),
-  metadata: EntityMetadataSchema.partial().optional()
+  metadata: EntityMetadataSchema.partial().optional(),
+  repository: RepositorySlugSchema.optional(),
+  kind: external_exports.enum(["bug", "story"]).optional().describe(
+    "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."
+  ),
+  kindInferred: external_exports.boolean().optional().describe(
+    "Set by the operation layer when `kind` was inferred (heading, LLM Context block or metadata) rather than requested; a tracker without a Bug type then creates a Story instead of failing."
+  )
 });
 var CreateTechnicalDesignInputSchema = external_exports.object({
   title: external_exports.string(),
@@ -39055,26 +39382,42 @@ var UnsupportedTrackerOperationError = class extends Error {
 // src/tasks/ticket-status/ticket-status-classifier.ts
 var propsSchema = external_exports.object({
   inProgressStatus: external_exports.string().optional(),
-  inReviewStatus: external_exports.string().optional()
+  inReviewStatus: external_exports.string().optional(),
+  verificationStatus: external_exports.string().optional(),
+  doneStatus: external_exports.string().optional()
 }).default({});
 var doneStatuses = /* @__PURE__ */ new Set(["closed", "done", "resolved", "complete", "completed"]);
+var todoStatuses = /* @__PURE__ */ new Set(["open", "to-do", "todo", "backlog", "new", "ready", "ready-for-development", "selected-for-development", "planned", "triage"]);
 var TicketStatusClassifier = class {
   inProgress;
   inReview;
+  verification;
+  done;
   constructor(props = {}) {
     const parsed = propsSchema.parse(props);
     this.inProgress = parsed.inProgressStatus === void 0 ? void 0 : this.normalize(parsed.inProgressStatus);
     this.inReview = parsed.inReviewStatus === void 0 ? void 0 : this.normalize(parsed.inReviewStatus);
+    this.verification = parsed.verificationStatus === void 0 ? void 0 : this.normalize(parsed.verificationStatus);
+    this.done = parsed.doneStatus === void 0 ? void 0 : this.normalize(parsed.doneStatus);
   }
   normalize(status) {
     return status.trim().toLowerCase().replace(/[\s-]+/g, "-");
   }
-  classify(status) {
+  stage(status) {
     const normalized = this.normalize(status);
-    if (doneStatuses.has(normalized)) return "done";
+    if (doneStatuses.has(normalized) || normalized === this.done) return "done";
+    if (normalized === "verification" || normalized === this.verification) return "verification";
     if (normalized === "in-review" || normalized === this.inReview) return "in-review";
     if (normalized === "in-progress" || normalized === this.inProgress) return "in-progress";
     return "todo";
+  }
+  /** Whether the status is one this classifier knows, rather than an unfamiliar one it files under todo. */
+  isRecognized(status) {
+    return this.stage(status) !== "todo" || todoStatuses.has(this.normalize(status));
+  }
+  classify(status) {
+    const stage = this.stage(status);
+    return stage === "verification" ? "done" : stage;
   }
   isDone(status) {
     return this.classify(status) === "done";
@@ -39234,6 +39577,7 @@ var GraphqlEpicProgressReader = class {
 var IssueRefSchema = external_exports.object({ number: external_exports.number() });
 var IssueRefListSchema = external_exports.array(IssueRefSchema);
 var ParentNotFoundSchema = external_exports.object({ status: external_exports.literal(404) });
+var UnprocessableSchema = external_exports.object({ status: external_exports.literal(422) });
 var ProjectNotFoundSchema = external_exports.object({
   errors: external_exports.array(
     external_exports.object({
@@ -39451,15 +39795,19 @@ var GitHubTaskTracker = class {
     return { id, title: snapshot.title, childIssues };
   }
   async createTicket(input2) {
-    const body = this.bodyMetadata.splice(input2.body, input2.metadata ?? {});
-    const { data } = await this.octokit.rest.issues.create({
+    const body = this.bodyMetadata.splice(input2.body, {
+      ...input2.metadata,
+      ...input2.repository !== void 0 ? { repository: input2.repository } : {}
+    });
+    const request2 = {
       owner: this.owner,
       repo: this.repo,
       title: input2.title,
       body,
       labels: ["ticket", ...input2.labels],
       ...input2.assignee !== void 0 ? { assignee: input2.assignee } : {}
-    });
+    };
+    const { data } = await this.createIssue(request2, input2.kind === "bug" ? "Bug" : void 0);
     if (input2.epicId !== void 0) {
       try {
         await this.linkTicketToEpic(String(data.number), input2.epicId);
@@ -39516,6 +39864,17 @@ var GitHubTaskTracker = class {
       issue_number: parseInt(id, 10)
     });
     return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? "")).status;
+  }
+  async getTicketFormatSignals(id) {
+    const { data } = await this.octokit.rest.issues.get({
+      owner: this.owner,
+      repo: this.repo,
+      issue_number: parseInt(id, 10)
+    });
+    return {
+      issueType: data.type?.name ?? "Issue",
+      metadata: this.bodyMetadata.parse(data.body ?? "")
+    };
   }
   async linkTicketToEpic(ticketId2, epicId) {
     const epicNumber = parseInt(epicId, 10);
@@ -39892,6 +40251,20 @@ var GitHubTaskTracker = class {
     });
   }
   /**
+   * Some repositories may reject an issue type they do not define, so a 422 on
+   * a typed create is retried once without the type; the body's metadata.kind
+   * still records the bug.
+   */
+  async createIssue(request2, type) {
+    if (type === void 0) return this.octokit.rest.issues.create(request2);
+    try {
+      return await this.octokit.rest.issues.create({ ...request2, type });
+    } catch (error62) {
+      if (!UnprocessableSchema.safeParse(error62).success) throw error62;
+      return this.octokit.rest.issues.create(request2);
+    }
+  }
+  /**
    * GitHub lists a new project item a few seconds after adding it, so a read
    * straight after a link can miss the epic. Poll until it is listed, up to
    * the timeout; the link has already succeeded, so a timeout is not an error.
@@ -39900,7 +40273,7 @@ var GitHubTaskTracker = class {
     const deadline = Date.now() + this.linkVisibilityTimeoutMs;
     while (!await this.projectListsItem(projectId, contentId)) {
       if (Date.now() >= deadline) return;
-      await new Promise((resolve24) => setTimeout(resolve24, this.linkPollIntervalMs));
+      await new Promise((resolve26) => setTimeout(resolve26, this.linkPollIntervalMs));
     }
   }
   async projectListsItem(projectId, contentId) {
@@ -40061,6 +40434,7 @@ var GitHubTaskTracker = class {
       issueType: issue2.type?.name ?? "Issue",
       blockedBy,
       blocking,
+      repository: StoredRepositorySchema.parse(metadata.repository),
       metadata,
       updatedAt: issue2.updated_at
     };
@@ -40168,7 +40542,7 @@ var JiraClient = class {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds;
       const jitter = 0.7 + Math.random() * 0.6;
       const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs);
-      await new Promise((resolve24) => setTimeout(resolve24, delayMs));
+      await new Promise((resolve26) => setTimeout(resolve26, delayMs));
       return this.fetchWithRetry(url2, init, attempt + 1);
     }
     return res;
@@ -40245,7 +40619,7 @@ var ConfluenceClient = class {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds2;
       const jitter = 0.7 + Math.random() * 0.6;
       const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs2);
-      await new Promise((resolve24) => setTimeout(resolve24, delayMs));
+      await new Promise((resolve26) => setTimeout(resolve26, delayMs));
       return this.fetchWithRetry(url2, init, attempt + 1);
     }
     return res;
@@ -42853,10 +43227,10 @@ function resolveAll(constructs2, events, context) {
   const called = [];
   let index2 = -1;
   while (++index2 < constructs2.length) {
-    const resolve24 = constructs2[index2].resolveAll;
-    if (resolve24 && !called.includes(resolve24)) {
-      events = resolve24(events, context);
-      called.push(resolve24);
+    const resolve26 = constructs2[index2].resolveAll;
+    if (resolve26 && !called.includes(resolve26)) {
+      events = resolve26(events, context);
+      called.push(resolve26);
     }
   }
   return events;
@@ -50289,10 +50663,13 @@ var JiraTaskTracker = class {
     return { id, title, childIssues };
   }
   async createTicket(input2) {
-    const issuetype = await this.resolveIssueType("Story");
+    const issuetype = await this.resolveTicketIssueType(input2);
     const description = this.metadata.splice(
       this.bodyFormat.toAdf(input2.body),
-      input2.metadata ?? {}
+      {
+        ...input2.metadata,
+        ...input2.repository !== void 0 ? { repository: input2.repository } : {}
+      }
     );
     const created = await this.client.request("POST", "/issue", {
       fields: {
@@ -50320,6 +50697,15 @@ var JiraTaskTracker = class {
   }
   async getTicketStatus(id) {
     return (await this.getTicket(id)).status;
+  }
+  async getTicketFormatSignals(id) {
+    const issue2 = await this.client.request("GET", `/issue/${id}`, void 0, {
+      fields: "issuetype,description"
+    });
+    return {
+      issueType: issue2.fields.issuetype?.name ?? "unknown",
+      metadata: this.parseMetadata(issue2)
+    };
   }
   async linkTicketToEpic(ticketId2, epicId) {
     const issue2 = await this.client.request("GET", `/issue/${ticketId2}`, void 0, {
@@ -50667,6 +51053,7 @@ var JiraTaskTracker = class {
       issue2.fields.issuelinks ?? [],
       blocksLinkType
     );
+    const metadata = this.parseMetadata(issue2);
     return {
       id: issue2.key,
       size: "ticket",
@@ -50681,7 +51068,8 @@ var JiraTaskTracker = class {
       issueType: issue2.fields.issuetype?.name ?? "unknown",
       blockedBy,
       blocking,
-      metadata: this.parseMetadata(issue2),
+      repository: StoredRepositorySchema.parse(metadata.repository),
+      metadata,
       updatedAt: issue2.fields.updated ?? ""
     };
   }
@@ -50880,6 +51268,17 @@ var JiraTaskTracker = class {
   isMetadataNode(node3) {
     return node3.type === "expand" && node3.attrs?.["title"] === metadataExpandTitle;
   }
+  /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+  async resolveTicketIssueType(input2) {
+    if (input2.kind !== "bug") return this.resolveIssueType("Story");
+    if (input2.kindInferred === true) {
+      const available = await this.availableIssueTypes();
+      if (!available.some((type) => type.toLowerCase() === "bug")) {
+        return this.resolveIssueType("Story");
+      }
+    }
+    return this.resolveIssueType("Bug");
+  }
   async resolveIssueType(name) {
     const available = await this.availableIssueTypes();
     const match = available.find((type) => type.toLowerCase() === name.toLowerCase());
@@ -50945,7 +51344,7 @@ var JiraTaskTracker = class {
   /** Caps in-flight footer-comment requests across the whole traversal; slots are held only per request. */
   async withFooterRequestSlot(task) {
     if (this.footerRequestsInFlight >= footerCommentConcurrency) {
-      await new Promise((resolve24) => this.footerRequestWaiters.push(resolve24));
+      await new Promise((resolve26) => this.footerRequestWaiters.push(resolve26));
     } else {
       this.footerRequestsInFlight += 1;
     }
@@ -51218,7 +51617,7 @@ var nodeToolProbe = new NodeToolProbe();
 import { execFile as execFile5 } from "node:child_process";
 import { access, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
-import { resolve as resolve5 } from "node:path";
+import { resolve as resolve6 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 
 // src/orchestration/orchestration-policy.ts
@@ -51402,8 +51801,8 @@ var RegistryOrchestrationPolicy = class {
         }
       };
     }
-    const { maxConcurrent, activeWorkers, currentDepth, maxDepth } = snapshot.limits;
-    if (maxConcurrent === null || maxDepth === null) {
+    const { maxConcurrent, activeWorkers, currentDepth, maxDepth: maxDepth2 } = snapshot.limits;
+    if (maxConcurrent === null || maxDepth2 === null) {
       return {
         status: "unavailable",
         failure: {
@@ -51413,12 +51812,12 @@ var RegistryOrchestrationPolicy = class {
         }
       };
     }
-    if (currentDepth >= maxDepth) {
+    if (currentDepth >= maxDepth2) {
       return {
         status: "unavailable",
         failure: {
           code: "DEPTH_EXCEEDED",
-          message: `A child at depth ${currentDepth + 1} exceeds the bound ${maxDepth}.`,
+          message: `A child at depth ${currentDepth + 1} exceeds the bound ${maxDepth2}.`,
           remedy: "Invoke orchestration in a supported caller context with remaining worker depth."
         }
       };
@@ -51497,8 +51896,8 @@ var RegistryOrchestrationPolicy = class {
 
 // src/tasks/readiness/pnpm-store-filesystem-check.ts
 import { execFile as execFile4 } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
-import { dirname as dirname9, join as join8, resolve as resolve4 } from "node:path";
+import { readFile as readFile2, stat } from "node:fs/promises";
+import { dirname as dirname9, join as join9, resolve as resolve5 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 var defaultWorktreeRoot = ".claude/worktrees";
 var checkName = "local:pnpm-store-filesystem";
@@ -51528,7 +51927,7 @@ var NodePnpmStoreFilesystemCheck = class {
     const storePath = await this.storePath();
     if (storePath === void 0) return this.skipped("pnpm store path is unavailable");
     const main = new WorktreeLocator().mainCheckoutFor(this.cwd) ?? this.cwd;
-    const worktreeRoot = resolve4(main, this.worktreeRoot);
+    const worktreeRoot = resolve5(main, this.worktreeRoot);
     const storeDevice = await this.deviceOfNearestAncestor(storePath);
     const worktreeDevice = await this.deviceOfNearestAncestor(worktreeRoot);
     if (storeDevice === worktreeDevice) {
@@ -51559,9 +51958,9 @@ var NodePnpmStoreFilesystemCheck = class {
     };
   }
   async usesPnpm() {
-    if (await this.exists(join8(this.cwd, "pnpm-lock.yaml"))) return true;
+    if (await this.exists(join9(this.cwd, "pnpm-lock.yaml"))) return true;
     try {
-      const manifest = JSON.parse(await readFile(join8(this.cwd, "package.json"), "utf8"));
+      const manifest = JSON.parse(await readFile2(join9(this.cwd, "package.json"), "utf8"));
       const parsed = external_exports.object({ packageManager: external_exports.string().startsWith("pnpm@") }).safeParse(manifest);
       return parsed.success;
     } catch {
@@ -51579,7 +51978,7 @@ var NodePnpmStoreFilesystemCheck = class {
         maxBuffer: 1024 * 1024
       });
       const path5 = stdout.trim();
-      return path5 === "" ? void 0 : resolve4(this.cwd, path5);
+      return path5 === "" ? void 0 : resolve5(this.cwd, path5);
     } catch {
       return void 0;
     }
@@ -51686,7 +52085,7 @@ var NodeWorkflowPreflight = class {
     const codeWorkflow = CodeWorkflows.includes(selected);
     const requiredAgents = codeWorkflow ? ["code-implementation", "code-implementation-escalated", "code-verifier", "tech-writer"] : selected === "remediate-review" ? [] : selected === "break-down-work" ? ["research-agent"] : [selected === "reproduce-bug" ? "qa-engineer" : "qa-engineer-verify"];
     const checks = [];
-    const contextMatches = resolve5(parsed.context.cwd) === resolve5(this.cwd);
+    const contextMatches = resolve6(parsed.context.cwd) === resolve6(this.cwd);
     checks.push({
       name: "host:context",
       ok: contextMatches,
@@ -51839,7 +52238,7 @@ var NodeWorkflowPreflight = class {
   async gitWrite(diagnostics) {
     try {
       const paths = await this.command(["rev-parse", "--git-dir", "--git-common-dir"]);
-      const directories = paths.split("\n").map((path5) => resolve5(this.cwd, path5));
+      const directories = paths.split("\n").map((path5) => resolve6(this.cwd, path5));
       if (directories.length !== 2) {
         return {
           name: "local:git-write",
@@ -52051,11 +52450,11 @@ var NodeRepositoryReadiness = class {
 
 // src/operations/git-config-operations.ts
 import { existsSync as existsSync7, lstatSync as lstatSync2, realpathSync as realpathSync3 } from "node:fs";
-import { dirname as dirname11, isAbsolute as isAbsolute3, join as join10, parse as parse6, relative as relative2, resolve as resolve6, sep as sep4 } from "node:path";
+import { dirname as dirname11, isAbsolute as isAbsolute3, join as join11, parse as parse6, relative as relative2, resolve as resolve7, sep as sep4 } from "node:path";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 import { readFileSync as readFileSync8 } from "node:fs";
-import { dirname as dirname10, join as join9 } from "node:path";
+import { dirname as dirname10, join as join10 } from "node:path";
 
 // src/shared/attribution-stripper/attribution-stripper.ts
 var trailerText = String.raw`(?:Co-Authored-By:[^\n"']*(?:Claude|anthropic\.com)[^\n"']*|Claude-Session:[^\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
@@ -52087,7 +52486,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.36.0";
+var appVersion = false ? devAppVersion : "3.47.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -52152,7 +52551,7 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
   static readPluginVersion(binPath, builtVersion) {
     if (builtVersion !== devAppVersion) return builtVersion;
     try {
-      const pkgPath = join9(dirname10(binPath), "..", "package.json");
+      const pkgPath = join10(dirname10(binPath), "..", "package.json");
       const parsed = JSON.parse(readFileSync8(pkgPath, "utf-8"));
       if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") {
         return parsed.version;
@@ -52382,7 +52781,7 @@ var DefaultGitConfigOperations = class {
         `Configuration scope "${scope}" is not allowed by launch policy`
       );
     const path5 = this.props.configStore.pathFor(scope);
-    const absolutePath = isAbsolute3(path5) ? path5 : resolve6(this.props.cwd, path5);
+    const absolutePath = isAbsolute3(path5) ? path5 : resolve7(this.props.cwd, path5);
     this.rejectDanglingSymlinks(absolutePath);
     let existingPath = existsSync7(absolutePath) ? absolutePath : dirname11(absolutePath);
     while (!existsSync7(existingPath)) {
@@ -52394,7 +52793,7 @@ var DefaultGitConfigOperations = class {
       existingPath = parent;
     }
     const resolvedExistingPath = realpathSync3(existingPath);
-    const target = existsSync7(absolutePath) ? resolvedExistingPath : resolve6(resolvedExistingPath, relative2(existingPath, absolutePath));
+    const target = existsSync7(absolutePath) ? resolvedExistingPath : resolve7(resolvedExistingPath, relative2(existingPath, absolutePath));
     if (!this.allowedRoots.some((root) => {
       const rel = relative2(root, target);
       return rel === "" || !rel.startsWith("..") && !isAbsolute3(rel);
@@ -52408,7 +52807,7 @@ var DefaultGitConfigOperations = class {
     const root = parse6(path5).root;
     let current = root;
     for (const part of path5.slice(root.length).split(sep4).filter(Boolean)) {
-      current = join10(current, part);
+      current = join11(current, part);
       try {
         if (!lstatSync2(current).isSymbolicLink()) continue;
       } catch {
@@ -52507,11 +52906,11 @@ var FlightRulesPropsSchema = external_exports.object({
 
 // src/operations/local-discovery-operations.ts
 import { readdirSync as readdirSync2 } from "node:fs";
-import { resolve as resolve8 } from "node:path";
+import { resolve as resolve9 } from "node:path";
 
 // src/tasks/qa-instructions/qa-instructions.ts
 import { existsSync as existsSync8, readFileSync as readFileSync9, statSync as statSync3 } from "node:fs";
-import { dirname as dirname12, join as join11, resolve as resolve7 } from "node:path";
+import { dirname as dirname12, join as join12, resolve as resolve8 } from "node:path";
 var atxHeading = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 var fenceRun = /^ {0,3}(`{3,}|~{3,})/;
 var legacyHint = 'Legacy QA recipe in use. Move its content into a QA.md at the repo root (or a "QA" section of AGENTS.md); see docs/qa-instructions.md.';
@@ -52567,26 +52966,26 @@ var QaInstructionsFinder = class {
   }
   /** The start directory and each parent up to the repository root; only the start when no root is found. */
   levels(from) {
-    const absolute = resolve7(from);
+    const absolute = resolve8(from);
     const start = this.fs.isFile(absolute) ? dirname12(absolute) : absolute;
     const levels = [];
     let current = start;
     for (; ; ) {
       levels.push(current);
-      if (this.fs.exists(join11(current, ".git"))) return levels;
+      if (this.fs.exists(join12(current, ".git"))) return levels;
       const parent = dirname12(current);
       if (parent === current) return [start];
       current = parent;
     }
   }
   sourceAt(dir) {
-    const agentsMd = join11(dir, "AGENTS.md");
+    const agentsMd = join12(dir, "AGENTS.md");
     if (this.fs.isFile(agentsMd)) {
       const section3 = this.extractQaSection(this.fs.readFile(agentsMd));
       if (section3 !== void 0)
         return { path: agentsMd, kind: "agents-md-section", dir, content: section3 };
     }
-    return this.fileSource(join11(dir, "QA.md"), "qa-md", dir) ?? this.fileSource(join11(dir, ".agents", "QA.md"), "agents-dir-qa-md", dir);
+    return this.fileSource(join12(dir, "QA.md"), "qa-md", dir) ?? this.fileSource(join12(dir, ".agents", "QA.md"), "agents-dir-qa-md", dir);
   }
   fileSource(path5, kind, dir) {
     if (!this.fs.isFile(path5)) return void 0;
@@ -52819,7 +53218,7 @@ var DefaultLocalDiscoveryOperations = class {
         "qaRecipe is set to a blank value \u2014 remove the key and move the recipe into a QA.md (see docs/qa-instructions.md)"
       );
     return (this.props.getQaFinder?.() ?? new QaInstructionsFinder()).discover({
-      from: input2.from === void 0 ? this.props.cwd : resolve8(this.props.cwd, input2.from),
+      from: input2.from === void 0 ? this.props.cwd : resolve9(this.props.cwd, input2.from),
       ...config2 === void 0 ? {} : { legacyRecipePath: getQaRecipePath(config2, this.props.getConfigPath()) }
     });
   }
@@ -52962,7 +53361,7 @@ var RepositoryPathsError = class extends Error {
 // src/code-review/review-policy.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
 import { readFileSync as readFileSync10, realpathSync as realpathSync4 } from "node:fs";
-import { dirname as dirname13, join as join12, relative as relative3 } from "node:path";
+import { dirname as dirname13, join as join13, relative as relative3 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var ReviewPolicyPropsSchema = external_exports.strictObject({
   home: external_exports.string().min(1).optional(),
@@ -52981,14 +53380,14 @@ var FileReviewPolicy = class {
   env;
   constructor(props = {}) {
     const parsed = ReviewPolicyPropsSchema.parse(props);
-    this.home = parsed.home ?? join12(dirname13(fileURLToPath3(import.meta.url)), "..");
+    this.home = parsed.home ?? join13(dirname13(fileURLToPath3(import.meta.url)), "..");
     this.env = props.env ?? process.env;
   }
   load(input2 = {}) {
     const { paths } = LoadPolicyPropsSchema.parse(input2);
-    const docs = realpathSync4(join12(this.home, "docs"));
+    const docs = realpathSync4(join13(this.home, "docs"));
     const read = (id) => {
-      const path5 = realpathSync4(join12(docs, `${id}.md`));
+      const path5 = realpathSync4(join13(docs, `${id}.md`));
       if (relative3(docs, path5).startsWith(".."))
         throw new ReviewPolicyError("review policy path leaves the installed docs directory");
       return readFileSync10(path5, "utf8");
@@ -53570,7 +53969,7 @@ var DefaultReviewOperations = class {
 
 // src/operations/tracker-entity-operations.ts
 import { existsSync as existsSync10, realpathSync as realpathSync7, statSync as statSync6 } from "node:fs";
-import { isAbsolute as isAbsolute7, relative as relative5, resolve as resolve11 } from "node:path";
+import { isAbsolute as isAbsolute7, relative as relative5, resolve as resolve12 } from "node:path";
 
 // src/tasks/evidence/evidence.ts
 import { realpathSync as realpathSync5 } from "node:fs";
@@ -53878,6 +54277,17 @@ Fix each section listed above, then retry. Run \`flight-rules doc ${result.forma
   }
 };
 var bodyValidationGuard = new StandardsBodyValidationGuard();
+
+// src/operations/tracker-entity-errors.ts
+var TicketKindConflictError = class extends Error {
+  name = "TicketKindConflictError";
+};
+var TicketRepositoryConflictError = class extends Error {
+  name = "TicketRepositoryConflictError";
+};
+var TicketEditEmptyError = class extends Error {
+  name = "TicketEditEmptyError";
+};
 
 // src/tasks/portable-context/portable-context.ts
 var tokenStart = String.raw`(?:^|(?<=[\s(\[<{"'\x60=,:;|]))`;
@@ -54265,7 +54675,11 @@ var CrossEpicEdgeFinder = class {
 
 // src/tasks/dependency-planner/dependency-planner.ts
 var DependencyPlannerService = class {
-  statuses = new TicketStatusClassifier();
+  statuses;
+  /** Takes the configured status names, so a custom verification status unblocks dependents. */
+  constructor(props = {}) {
+    this.statuses = new TicketStatusClassifier(props);
+  }
   plan(tickets) {
     const byId = new Map(tickets.map((t) => [t.id, t]));
     const isOpen = (t) => this.statuses.isOpen(t.status);
@@ -54296,7 +54710,7 @@ var DependencyPlannerService = class {
     const maxWave = scheduled.reduce((max, t) => Math.max(max, waveOf.get(t.id) ?? 0), -1);
     const waves = Array.from(
       { length: maxWave + 1 },
-      (_, i) => scheduled.filter((t) => waveOf.get(t.id) === i)
+      (_, i) => scheduled.filter((t) => waveOf.get(t.id) === i).map((t) => ({ ...t, repository: t.repository ?? null }))
     );
     return { waves, cycles };
   }
@@ -54305,17 +54719,20 @@ var DependencyPlannerService = class {
 // src/tasks/review-plan/review-plan.ts
 var maxSimplePrCount = 4;
 var ReviewRouteClassifier = class {
-  classify(blocked, defaultBranch) {
+  classify(blocked, defaultBranch, defaultBranchByTicket = {}) {
     const reasons = [];
     const pullRequests = blocked.flatMap((entry) => entry.pr === null ? [] : [entry.pr]);
+    const stackedPullRequests = blocked.flatMap((entry) => {
+      const expected = defaultBranchByTicket[entry.ticketId] ?? defaultBranch;
+      return entry.pr === null || entry.pr.baseRefName === expected ? [] : [{ base: entry.pr.baseRefName, expected }];
+    });
     const waveCount = new Set(blocked.map((entry) => entry.wave)).size;
     if (waveCount > 1) {
       reasons.push(`spans more than one wave (${waveCount} waves)`);
     }
-    const stacked = pullRequests.filter((pr) => pr.baseRefName !== defaultBranch);
-    if (stacked.length > 0) {
-      const bases = [...new Set(stacked.map((pr) => pr.baseRefName))].join(", ");
-      reasons.push(`stacked base: a PR targets ${bases} instead of ${defaultBranch}`);
+    if (stackedPullRequests.length > 0) {
+      const stacked = [...new Set(stackedPullRequests.map(({ base, expected }) => `${base} (expected ${expected})`))].join(", ");
+      reasons.push(`stacked base: a PR targets ${stacked}`);
     }
     if (pullRequests.length > maxSimplePrCount) {
       reasons.push(`more than ${maxSimplePrCount} PRs (${pullRequests.length} PRs)`);
@@ -54360,7 +54777,7 @@ var ReviewPlanService = class {
         unblocksOnMerge: this.unblockedOnMerge(input2.plan, blocked)
       };
     }
-    const decision = this.classifier.classify(blocked, input2.defaultBranch);
+    const decision = this.classifier.classify(blocked, input2.defaultBranch, input2.defaultBranchByTicket);
     return {
       route: decision.route,
       reasons: decision.reasons,
@@ -54379,6 +54796,140 @@ var ReviewPlanService = class {
   }
 };
 
+// src/tasks/review-plan/review-plan-errors.ts
+var PullRequestHostUnavailableError = class extends Error {
+  name = "PullRequestHostUnavailableError";
+};
+
+// src/pr/pull-request-host/pull-request-host-selector.ts
+var PropsSchema4 = external_exports.object({
+  getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional(),
+  repository: external_exports.string().optional().describe("The `repo` from config, which `getPrHost` is bound to.")
+});
+var PullRequestHostSelector = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema4.parse(props);
+  }
+  /** The host for the repository, or undefined when none is configured for it; the caller names the failure. */
+  select(repository) {
+    const { getPrHost, getPrHostFor } = this.props;
+    if (repository !== null && getPrHostFor !== void 0) return getPrHostFor(repository);
+    const launchRepository = repository === null || repository.toLowerCase() === this.props.repository?.toLowerCase();
+    return launchRepository ? getPrHost?.() : void 0;
+  }
+};
+
+// src/tasks/mission-status/mission-repository-placement.ts
+var PropsSchema5 = external_exports.object({
+  repository: external_exports.string().optional().describe("The `repo` from config: where a ticket that names no repository belongs unless the mission is mixed."),
+  tickets: external_exports.array(external_exports.object({ repository: external_exports.string().nullable().optional() })).describe("Every ticket of the mission; only the repository each names counts.")
+});
+var MissionRepositoryPlacement = class {
+  mixed;
+  spellings = /* @__PURE__ */ new Map();
+  fallback;
+  constructor(props) {
+    const { repository, tickets } = PropsSchema5.parse(props);
+    const configured = repository === void 0 ? null : repository.toLowerCase();
+    if (repository !== void 0) this.spellings.set(repository.toLowerCase(), repository);
+    for (const { repository: named } of tickets) {
+      if (named != null && !this.spellings.has(named.toLowerCase())) this.spellings.set(named.toLowerCase(), named);
+    }
+    this.mixed = tickets.some(({ repository: named }) => named != null && named.toLowerCase() !== configured);
+    this.fallback = this.mixed || repository === void 0 ? null : repository;
+  }
+  /** The repository, in its first-seen spelling, a ticket naming `repository` belongs to; null when none is known. */
+  place(repository) {
+    if (repository == null) return this.fallback;
+    return this.spellings.get(repository.toLowerCase()) ?? null;
+  }
+  /** True for a ticket that names no repository in a mixed mission, which is never placed. */
+  isUnset(repository) {
+    return repository == null && this.mixed;
+  }
+};
+
+// src/tasks/review-plan/review-plan-pull-request-reader.ts
+var PropsSchema6 = external_exports.object({
+  getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional(),
+  repository: external_exports.string().optional().describe("The `repo` from config, which a ticket naming no repository belongs to.")
+});
+var ReviewPlanPullRequestReader = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema6.parse(props);
+  }
+  async read(tickets, ids) {
+    const { groups, warnings } = this.groupByRepository(tickets, ids);
+    const hosts = this.hostSelector();
+    const reads = await Promise.all(groups.map((group) => this.readGroup(group, hosts)));
+    for (const read of reads) {
+      if (read.error !== null) warnings.push(`pull requests of ${read.group.repository ?? "the launch repository"} could not be read; its tickets are planned as having no open pull request: ${read.error}`);
+    }
+    return this.assemble(reads, warnings);
+  }
+  groupByRepository(tickets, ids) {
+    const placement = new MissionRepositoryPlacement({ ...this.configured(), tickets: tickets.map(({ repository }) => ({ repository })) });
+    const repositoryOf = new Map(tickets.map((ticket) => [ticket.id, ticket.repository ?? null]));
+    const groups = /* @__PURE__ */ new Map();
+    const warnings = [];
+    for (const id of ids) {
+      const named = repositoryOf.get(id) ?? null;
+      if (placement.isUnset(named)) {
+        warnings.push(`${id}: in review with no repository while other tickets name different repositories; its repository is unset, so its pull request was not read`);
+        continue;
+      }
+      const repository = placement.place(named);
+      const key = repository?.toLowerCase() ?? "";
+      const group = groups.get(key) ?? { key, repository, ids: [] };
+      group.ids.push(id);
+      groups.set(key, group);
+    }
+    if (groups.size === 0) {
+      const configured = this.props.repository;
+      const key = configured?.toLowerCase() ?? "";
+      groups.set(key, { key, repository: configured === void 0 ? null : placement.place(configured), ids: [] });
+    }
+    return { groups: [...groups.values()], warnings };
+  }
+  hostSelector() {
+    const { getPrHost, getPrHostFor } = this.props;
+    return new PullRequestHostSelector({
+      ...getPrHost === void 0 ? {} : { getPrHost },
+      ...getPrHostFor === void 0 ? {} : { getPrHostFor },
+      ...this.configured()
+    });
+  }
+  configured() {
+    return this.props.repository === void 0 ? {} : { repository: this.props.repository };
+  }
+  async readGroup(group, hosts) {
+    try {
+      const host = hosts.select(group.repository);
+      if (host === void 0) throw new PullRequestHostUnavailableError("pull request host is unavailable for review planning");
+      const pullRequests = group.ids.length > 0 ? await host.listOpenPullRequestsForTickets(group.ids) : [];
+      return { group, pullRequests, defaultBranch: await host.defaultBranch(), error: null };
+    } catch (error62) {
+      return { group, pullRequests: [], defaultBranch: null, error: error62 instanceof Error ? error62.message : String(error62) };
+    }
+  }
+  assemble(reads, warnings) {
+    const succeeded = reads.filter((read) => read.defaultBranch !== null);
+    const configuredKey = this.props.repository?.toLowerCase() ?? "";
+    const primary = succeeded.find((read) => read.group.key === configuredKey) ?? [...succeeded].sort((a, b) => a.group.key < b.group.key ? -1 : 1)[0];
+    if (primary === void 0) throw new PullRequestHostUnavailableError(`no pull request host could be read for review planning: ${warnings.join("; ")}`);
+    return {
+      pullRequests: reads.flatMap((read) => read.pullRequests),
+      defaultBranch: primary.defaultBranch,
+      defaultBranchByTicket: Object.fromEntries(succeeded.flatMap((read) => read.group.ids.map((id) => [id, read.defaultBranch]))),
+      warnings
+    };
+  }
+};
+
 // src/operations/tracker-dependency-plan.schema.ts
 var edgeResult = external_exports.object({
   ticket: external_exports.string(),
@@ -54391,6 +54942,7 @@ var planTicket = external_exports.object({
   id: external_exports.string(),
   status: external_exports.string(),
   blockedBy: external_exports.array(external_exports.string()),
+  repository: external_exports.string().nullable(),
   epicId: external_exports.string().optional()
 });
 var dependencyPlan = external_exports.object({
@@ -54401,73 +54953,6 @@ var TrackerDependencyPlanSchema = dependencyPlan.extend({
   crossEpicEdges: external_exports.array(edgeResult),
   warnings: external_exports.array(external_exports.string())
 });
-
-// src/pr/merge-policy/merge-policy-evaluator.ts
-var humanCodes = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
-var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
-var MergePolicyEvaluator = class {
-  evaluate(policy, signals) {
-    const reasons = [];
-    const block = (code2, detail, human = humanCodes.has(code2)) => {
-      reasons.push({ code: code2, detail, clearedBy: human ? "human" : "agent" });
-    };
-    if (policy.mode === "never") block("policy-never", 'the repository merge policy mode is "never"');
-    if (signals.state !== "open") block("not-open", `pull request is ${signals.state}`);
-    if (signals.isDraft) block("draft", "pull request is a draft");
-    const holds = new Set(policy.holdLabels.map((label) => label.toLowerCase()));
-    const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
-    if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
-    const verdict = signals.reviewerVerdict;
-    if (verdict === null) {
-      block("no-reviewer-verdict", "no reviewer verdict marker found");
-    } else {
-      if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
-      if (verdict.outcome !== "APPROVED") {
-        block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
-      }
-    }
-    const pending = signals.checks.filter((check2) => check2.status !== "completed");
-    if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check2) => check2.name).join(", ")}`);
-    const failed = signals.checks.filter(
-      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.isReviewerCheck(check2.name, policy.reviewer))
-    );
-    if (failed.length > 0) {
-      block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
-    }
-    if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
-    const outdated = Math.min(signals.outdatedThreads, signals.unresolvedThreads);
-    const current = signals.unresolvedThreads - outdated;
-    if (current > 0) block("unresolved-threads", `${current} unresolved review thread(s)`);
-    if (outdated > 0) {
-      block("outdated-threads", `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`);
-    }
-    if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
-    if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
-      block("merge-state-unknown", "GitHub has not computed the merge state yet");
-    }
-    const state = signals.mergeStateStatus;
-    if (state === "BEHIND") block("behind", "branch is behind its base");
-    if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
-    if (state === "UNSTABLE" && failed.length === 0) block("checks-failed", "merge state is UNSTABLE");
-    if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
-    if (state === "BLOCKED") {
-      const explained = reasons.some((reason) => reason.clearedBy === "agent");
-      block("merge-state-blocked", "branch protection blocks the merge", !explained);
-    }
-    if (reasons.length > 0) return { status: "blocked", reasons };
-    return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
-  }
-  /**
-   * The policy names the reviewer by login, not by check, so a skipped check is treated as the reviewer's own when
-   * its name mentions "review" or the reviewer login; a skipped review job must never pass for a review.
-   */
-  isReviewerCheck(name, reviewer) {
-    const lower = name.toLowerCase();
-    if (lower.includes("review")) return true;
-    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
-    return login !== void 0 && login !== "" && lower.includes(login);
-  }
-};
 
 // src/pr/merge-policy/repository-merge-policy-source.ts
 import { execFile as execFile8 } from "node:child_process";
@@ -54493,6 +54978,7 @@ var MergeBlockerCodeSchema = external_exports.enum([
   "no-reviewer-verdict",
   "verdict-not-approved",
   "verdict-stale",
+  "reviewer-usage-limit",
   "checks-pending",
   "checks-failed",
   "checks-truncated",
@@ -54538,7 +55024,7 @@ var ExecMergePolicyGit = class {
     return (await run2("git", ["remote", "get-url", "origin"], { cwd })).stdout.trim();
   }
 };
-var PropsSchema3 = external_exports.object({
+var PropsSchema7 = external_exports.object({
   cwd: external_exports.string().min(1),
   defaultBranch: external_exports.string().min(1),
   git: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new ExecMergePolicyGit())
@@ -54546,7 +55032,7 @@ var PropsSchema3 = external_exports.object({
 var RepositoryMergePolicySource = class {
   props;
   constructor(props) {
-    this.props = PropsSchema3.parse(props);
+    this.props = PropsSchema7.parse(props);
   }
   async originRepository() {
     let url2;
@@ -54555,8 +55041,8 @@ var RepositoryMergePolicySource = class {
     } catch {
       return null;
     }
-    const match = /^(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url2) ?? /^(?:[^@/\s]+@)?([^/:\s]+):([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url2);
-    return match ? `${match[1]}/${match[2]}/${match[3]}`.toLowerCase() : null;
+    const remote = GitRemoteUrlSchema.safeParse(url2);
+    return remote.success ? `${remote.data.host}/${remote.data.owner}/${remote.data.name}` : null;
   }
   async read(options = {}) {
     const { cwd, defaultBranch, git } = this.props;
@@ -54597,6 +55083,13 @@ var RepositoryMergePolicySource = class {
   }
 };
 
+// src/tasks/mission-status/merge-decision-key.ts
+var MergeDecisionKey = class {
+  static of(repository, number4) {
+    return `${repository ?? ""}#${number4}`;
+  }
+};
+
 // src/tasks/mission-status/mission-status.schema.ts
 var missionActions = ["start", "merge", "remediate", "close", "wait", "human", "none"];
 var missionAgentActions = ["start", "merge", "remediate", "close"];
@@ -54608,6 +55101,7 @@ var missionWarningLimit = 50;
 var missionWarningLength = 500;
 var missionCycleLimit = 50;
 var missionMaxTicketsInFlightDefault = 3;
+var missionRepositoryLimit = 100;
 var missionWaveLimit = 1e3;
 var MissionActionSchema = external_exports.enum(missionActions);
 var MissionReasonCodeSchema = external_exports.enum([
@@ -54621,7 +55115,10 @@ var MissionReasonCodeSchema = external_exports.enum([
   "epic-not-in-flight",
   "waiting-on-blocker",
   "merged-pending-close",
-  "wip-limit"
+  "wip-limit",
+  "repository-unset",
+  "repository-no-clone",
+  "repository-ambiguous-clone"
 ]);
 var TicketIdSchema = external_exports.string().min(1).max(64);
 var missionTrustedLoginLimit = 50;
@@ -54631,7 +55128,8 @@ var missionSettleReasonLength = 500;
 var MissionGoAheadSchema = external_exports.object({
   givenAt: external_exports.string().min(1).max(64).describe("When `mission start` recorded the go-ahead, as an ISO 8601 UTC time."),
   trustedLogins: external_exports.array(external_exports.string().min(1).max(100)).max(missionTrustedLoginLimit).describe("Review logins whose threads remediation may fix."),
-  baseBranch: external_exports.string().min(1).max(256).nullable().describe("The branch every ticket branches from; null when none was given."),
+  baseBranch: external_exports.string().min(1).max(256).nullable().describe("The branch every repository branches from unless `bases` names its own; null when none was given."),
+  bases: external_exports.record(external_exports.string().min(1).max(256), external_exports.string().min(1).max(256)).default({}).describe("The branch to start from in each repository, keyed by `owner/repo`; a repository not listed uses `baseBranch`, or its default branch when that is null."),
   subset: external_exports.array(TicketIdSchema).min(1).max(missionSubsetLimit).nullable().describe("The tickets the go-ahead covers; null means the whole scope.")
 });
 var MissionSettledItemSchema = external_exports.object({
@@ -54646,9 +55144,12 @@ var MissionItemSchema = external_exports.object({
     id: TicketIdSchema,
     title: external_exports.string().min(1).max(500),
     status: external_exports.enum(["todo", "in-progress", "in-review", "done"]).describe("Normalized across trackers."),
-    epicId: TicketIdSchema
+    epicId: TicketIdSchema,
+    repository: external_exports.string().nullable().describe("Repository (owner/repo) the ticket belongs in; null when unset or malformed.")
   }),
   wave: external_exports.number().int().min(0).max(missionWaveLimit).describe("Never negative: a done ticket is wave 0; a ticket in or behind a dependency cycle is one past the last planned wave."),
+  repository: external_exports.string().nullable().describe("The repository the ticket was resolved to: its own `repository`, else config `repo` when no ticket in the mission names a different one. Null when unresolved."),
+  clonePath: external_exports.string().nullable().describe("The local clone that repository is read from; null when there is none or more than one."),
   action: MissionActionSchema,
   pr: external_exports.object({
     number: external_exports.number().int().min(1).max(2147483647),
@@ -54660,6 +55161,13 @@ var MissionItemSchema = external_exports.object({
   }).nullable().describe("Null when no pull request matches the ticket. With several matches, an open one beats a merged one, then the highest number wins."),
   reasons: external_exports.array(external_exports.object({ code: MissionReasonCodeSchema, detail: external_exports.string().max(missionDetailLimit) })).min(1).max(missionReasonLimit),
   excludedBy: external_exports.enum(["settled", "subset"]).nullable().describe("Why `next` leaves the item out: a holding settled entry, or a ticket outside the go-ahead subset. Null when it counts.")
+});
+var MissionRepositorySchema = external_exports.object({
+  repository: external_exports.string().min(1).max(200),
+  clonePath: external_exports.string().nullable().describe("The clone read from; null when the repository has none or several."),
+  signals: external_exports.enum(["available", "unconfigured", "failed", "unread"]).describe("`unread` when no pull request read was attempted because the repository has no single clone."),
+  policyMode: MergePolicySchema.shape.mode.nullable().describe("Merge policy mode read from the clone; null when unread."),
+  warning: external_exports.string().max(missionWarningLength).nullable().describe("Why the pull request or policy read degraded; null when it did not.")
 });
 var bucket = external_exports.array(MissionItemSchema).max(missionBucketLimit);
 var MissionCrossEpicEdgeSchema = TrackerDependencyPlanSchema.shape.crossEpicEdges.element.extend({
@@ -54699,6 +55207,7 @@ var MissionStatusSchema = external_exports.object({
   done: bucket,
   cycles: external_exports.array(external_exports.array(TicketIdSchema).max(missionBucketLimit)).max(missionCycleLimit).describe("One sorted id list per strongly connected component of the blocked-by graph among open tickets, ordered by first id."),
   crossEpicEdges: external_exports.array(MissionCrossEpicEdgeSchema).max(missionBucketLimit),
+  repositories: external_exports.array(MissionRepositorySchema).max(missionRepositoryLimit).describe("One entry per repository the open tickets resolved to, sorted by name, with where its pull requests and merge policy were read from."),
   warnings: external_exports.array(external_exports.string().max(missionWarningLength)).max(missionWarningLimit),
   run: MissionRunViewSchema.nullable().describe("The stored go-ahead and settled items of a started mission in this checkout; null when none is stored.")
 });
@@ -54720,7 +55229,7 @@ var remediableCodes = /* @__PURE__ */ new Set([
   "checks-failed",
   "draft"
 ]);
-var humanCodes2 = /* @__PURE__ */ new Set(["checks-truncated"]);
+var humanCodes = /* @__PURE__ */ new Set(["checks-truncated"]);
 var bucketOf = {
   start: "startable",
   merge: "mergeable",
@@ -54749,11 +55258,13 @@ var MissionClassifier = class {
     const items = input2.tickets.map((ticket) => {
       const status = statusOf.get(ticket.id) ?? "todo";
       const wave = status === "done" ? 0 : Math.min(waveOf.get(ticket.id) ?? cycleWave, missionWaveLimit);
-      const pr = this.pickPullRequest(ticket.id, input2.prs, warnings);
+      const pr = this.pickPullRequest(ticket, input2.prs, warnings);
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input: input2, inScope, isOpen, epicInFlight });
       return {
-        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId },
+        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
+        repository: ticket.resolvedRepository,
+        clonePath: ticket.repositoryProblem === null && ticket.clonePaths.length === 1 ? ticket.clonePaths[0] ?? null : null,
         action,
         pr: pr === null ? null : { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft, headSha: pr.headSha, baseRefName: pr.baseRefName },
         reasons: reasons.slice(0, missionReasonLimit).map((reason) => ({ code: reason.code, detail: this.fit(reason.detail, missionDetailLimit, reason.code) })),
@@ -54805,6 +55316,7 @@ var MissionClassifier = class {
       ...grouped,
       cycles: limitedCycles,
       crossEpicEdges: edges,
+      repositories: this.limitRepositories(input2.repositories ?? [], warnings),
       warnings: this.limitWarnings([...warnings, ...input2.plan.warnings]),
       run: run4
     });
@@ -54815,8 +55327,8 @@ var MissionClassifier = class {
    */
   truncate(bucket3) {
     const counted = new Set(new MissionNextItemSelector().select({ mergeable: bucket3, inFlight: [], startable: [] }));
-    const rank = (item) => counted.has(item) ? 0 : item.excludedBy === null ? 1 : 2;
-    const preferred = [0, 1, 2].flatMap((level) => bucket3.filter((item) => rank(item) === level));
+    const rank2 = (item) => counted.has(item) ? 0 : item.excludedBy === null ? 1 : 2;
+    const preferred = [0, 1, 2].flatMap((level) => bucket3.filter((item) => rank2(item) === level));
     const kept = new Set(preferred.slice(0, missionBucketLimit));
     return bucket3.filter((item) => kept.has(item));
   }
@@ -54833,11 +55345,11 @@ var MissionClassifier = class {
     }).length;
     const slots = Math.max(0, cap - inFlight);
     const settledStarts = new Set((storedRun?.settled ?? []).filter((entry) => entry.action === "start" && entry.headSha === null).map((entry) => entry.ticket));
-    const rank = (item) => {
+    const rank2 = (item) => {
       if (settledStarts.has(item.ticket.id)) return 2;
       return subset === null || subset.has(item.ticket.id) ? 0 : 1;
     };
-    const starts = items.filter((item) => item.action === "start").sort((a, b) => rank(a) - rank(b) || a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id));
+    const starts = items.filter((item) => item.action === "start").sort((a, b) => rank2(a) - rank2(b) || a.wave - b.wave || this.compareIds(a.ticket.id, b.ticket.id));
     for (const item of starts.slice(slots)) {
       item.action = "none";
       item.reasons = [{ code: "wip-limit", detail: `${inFlight} tickets in flight; maxTicketsInFlight is ${cap}` }];
@@ -54859,8 +55371,10 @@ var MissionClassifier = class {
   decide(context) {
     const { ticket, status, wave, pr, input: input2 } = context;
     if (status === "done") return { action: "none", reasons: [{ code: "ticket-done", detail: "ticket is done" }] };
-    const signalsMissing = (input2.prSignals ?? "available") !== "available";
-    if (status === "todo" && pr === null && input2.prSignals === "failed") {
+    if (ticket.repositoryProblem !== null) return { action: "human", reasons: [this.repositoryReason(ticket)] };
+    const signals = this.signalsState(ticket, input2);
+    const signalsMissing = signals !== "available";
+    if (status === "todo" && pr === null && signals === "failed") {
       return { action: "wait", reasons: [{ code: "merge-state-unknown", detail: "pull request signals could not be read, so an existing pull request cannot be ruled out" }] };
     }
     if (status === "todo" && pr === null) {
@@ -54882,7 +55396,7 @@ var MissionClassifier = class {
       return { action: "wait", reasons: [{ code: "no-open-pr", detail: "ticket is in progress and has no open pull request" }] };
     }
     if (pr.state === "merged") return { action: "close", reasons: [{ code: "merged-pending-close", detail: `pull request #${pr.number} is merged; ticket is still open` }] };
-    const decision = input2.decisions[pr.number];
+    const decision = input2.decisions[MergeDecisionKey.of(ticket.resolvedRepository, pr.number)];
     if (decision === void 0) return { action: "wait", reasons: [{ code: "merge-state-unknown", detail: `no merge decision supplied for #${pr.number}` }] };
     if (decision.status === "ready") return { action: "merge", reasons: [{ code: "policy-ready", detail: `#${pr.number} is ready to merge at ${decision.headSha}` }] };
     const reasons = decision.reasons.map((reason) => ({ code: reason.code, detail: reason.detail }));
@@ -54890,15 +55404,29 @@ var MissionClassifier = class {
   }
   /** Any human-cleared reason means a person decides; else any fixable reason means remediate; else waiting will clear it. */
   actionFor(reasons) {
-    if (reasons.some((reason) => reason.clearedBy === "human" || humanCodes2.has(reason.code))) return "human";
+    if (reasons.some((reason) => reason.clearedBy === "human" || humanCodes.has(reason.code))) return "human";
     const fixable = reasons.some(
       (reason) => remediableCodes.has(reason.code) && (reason.code !== "verdict-not-approved" || reason.detail.includes("CHANGES_NEEDED"))
     );
     return fixable ? "remediate" : "wait";
   }
-  /** An open pull request beats a merged one, then the highest number wins; closed ones never count. */
-  pickPullRequest(ticketId2, prs, warnings) {
-    const matches = prs.filter((pr) => pr.ticket === ticketId2 && pr.state !== "closed");
+  signalsState(ticket, input2) {
+    if (ticket.resolvedRepository === null) return input2.prSignals ?? "available";
+    return input2.prSignalsByRepository?.[ticket.resolvedRepository] ?? "available";
+  }
+  repositoryReason(ticket) {
+    const repository = ticket.resolvedRepository ?? ticket.repository ?? "unknown";
+    if (ticket.repositoryProblem === "unset") {
+      return { code: "repository-unset", detail: "ticket names no repository, and other tickets in the mission name different repositories" };
+    }
+    if (ticket.repositoryProblem === "no-clone") return { code: "repository-no-clone", detail: `no local clone of ${repository} was found` };
+    const reason = ticket.cloneReason === null ? "" : ` (${ticket.cloneReason})`;
+    return { code: "repository-ambiguous-clone", detail: `${repository} has no single local clone: ${ticket.clonePaths.join(", ")}${reason}` };
+  }
+  /** An open pull request beats a merged one, then the highest number wins; closed ones never count. Only a pull request from the ticket's own repository matches. */
+  pickPullRequest(ticket, prs, warnings) {
+    const ticketId2 = ticket.id;
+    const matches = prs.filter((pr) => pr.ticket === ticketId2 && pr.repository === ticket.resolvedRepository && pr.state !== "closed");
     const best = [...matches].sort((a, b) => Number(b.state === "open") - Number(a.state === "open") || b.number - a.number)[0];
     if (best === void 0) return null;
     if (matches.length > 1) warnings.push(`ticket ${ticketId2} matches ${matches.length} pull requests; using #${best.number}`);
@@ -54973,6 +55501,10 @@ var MissionClassifier = class {
     const trimmed = text6.trim() === "" ? fallback : text6;
     return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}\u2026`;
   }
+  limitRepositories(repositories, warnings) {
+    if (repositories.length > missionRepositoryLimit) warnings.push(`${repositories.length} repositories found; only the first ${missionRepositoryLimit} are listed`);
+    return repositories.slice(0, missionRepositoryLimit).map((entry) => ({ ...entry, warning: entry.warning === null ? null : this.fit(entry.warning, missionWarningLength, entry.repository) }));
+  }
   limitWarnings(warnings) {
     const fitted = warnings.map((warning) => this.fit(warning, missionWarningLength, "warning"));
     if (fitted.length <= missionWarningLimit) return fitted;
@@ -54980,34 +55512,264 @@ var MissionClassifier = class {
   }
 };
 
+// src/tasks/mission-status/mission-repository-resolver.ts
+var PropsSchema8 = external_exports.object({
+  repository: external_exports.string().optional().describe("The `repo` from config: where a ticket that names no repository belongs unless the mission is mixed."),
+  cwd: external_exports.string().min(1).describe("The launch directory, which is the clone of the configured `repo` when its `origin` says so."),
+  getCloneLocator: external_exports.custom((value) => typeof value === "function").optional(),
+  getOriginRepository: external_exports.custom((value) => typeof value === "function").describe("The lowercased `host/owner/name` the clone at `cwd` has as its `origin`, or null when it has none.")
+});
+var MissionRepositoryResolver = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema8.parse(props);
+  }
+  async resolve(tickets, isOpen) {
+    const placement = new MissionRepositoryPlacement({ ...this.props.repository === void 0 ? {} : { repository: this.props.repository }, tickets });
+    const configured = this.props.repository === void 0 ? null : this.props.repository.toLowerCase();
+    const mixed = placement.mixed;
+    const warnings = [];
+    const placed = tickets.map((ticket) => ({ ticket, resolved: placement.place(ticket.repository) }));
+    const readable = new Set(placed.flatMap(({ ticket, resolved }) => resolved !== null && isOpen(ticket) ? [resolved] : []));
+    const locations = /* @__PURE__ */ new Map();
+    await Promise.all(
+      [...readable].map(async (repository) => {
+        locations.set(repository, await this.locate(repository, configured, warnings));
+      })
+    );
+    return {
+      tickets: placed.map(({ ticket, resolved }) => this.resolveTicket(ticket, resolved, isOpen(ticket), mixed, locations)),
+      repositories: [...locations.entries()].map(([repository, location]) => ({ repository, location })).sort((a, b) => a.repository < b.repository ? -1 : 1),
+      warnings
+    };
+  }
+  async locate(repository, configured, warnings) {
+    if (repository.toLowerCase() === configured && await this.launchIsClone(repository)) return { repository, status: "found", paths: [this.props.cwd] };
+    const locator = this.props.getCloneLocator;
+    if (locator === void 0) return { repository, status: "missing", paths: [] };
+    try {
+      return await locator().locate(repository);
+    } catch (error62) {
+      warnings.push(`could not look for a clone of ${repository}: ${error62 instanceof Error ? error62.message : String(error62)}`);
+      return { repository, status: "missing", paths: [] };
+    }
+  }
+  async launchIsClone(repository) {
+    const origin = await this.props.getOriginRepository(this.props.cwd).catch(() => null);
+    return origin !== null && origin.split("/").slice(1).join("/") === repository.toLowerCase();
+  }
+  resolveTicket(ticket, resolved, open2, mixed, locations) {
+    const location = resolved === null || !open2 ? void 0 : locations.get(resolved);
+    const clonePaths = location?.status === "found" || location?.status === "ambiguous" ? location.paths : [];
+    let repositoryProblem = null;
+    if (open2 && ticket.repository === null && mixed) repositoryProblem = "unset";
+    else if (location?.status === "missing") repositoryProblem = "no-clone";
+    else if (location?.status === "ambiguous") repositoryProblem = "ambiguous-clone";
+    const cloneReason = location?.status === "ambiguous" ? location.reason ?? null : null;
+    return { ...ticket, resolvedRepository: resolved, repositoryProblem, clonePaths, cloneReason };
+  }
+};
+
+// src/pr/merge-policy/merge-policy-evaluator.ts
+var humanCodes2 = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
+var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
+var MergePolicyEvaluator = class {
+  reviewerChecks = new ReviewerCheckMatcher();
+  evaluate(policy, signals) {
+    const reasons = [];
+    const block = (code2, detail, human = humanCodes2.has(code2)) => {
+      reasons.push({ code: code2, detail, clearedBy: human ? "human" : "agent" });
+    };
+    if (policy.mode === "never") block("policy-never", 'the repository merge policy mode is "never"');
+    if (signals.state !== "open") block("not-open", `pull request is ${signals.state}`);
+    if (signals.isDraft) block("draft", "pull request is a draft");
+    const holds = new Set(policy.holdLabels.map((label) => label.toLowerCase()));
+    const held = signals.labels.filter((label) => holds.has(label.toLowerCase()));
+    if (held.length > 0) block("hold-label", `hold label present: ${held.join(", ")}`);
+    const verdict = signals.reviewerVerdict;
+    const usageLimit = verdict !== null && verdict.sha === signals.headSha && verdict.outcome === "INCOMPLETE" ? signals.reviewerUsageLimit : null;
+    if (verdict === null) {
+      block("no-reviewer-verdict", "no reviewer verdict marker found");
+    } else {
+      if (verdict.sha !== signals.headSha) block("verdict-stale", `verdict is for ${verdict.sha}, head is ${signals.headSha}`);
+      if (usageLimit !== null) {
+        block("reviewer-usage-limit", `the reviewer hit its usage limit; ${this.describeReset(usageLimit)}`);
+      } else if (verdict.outcome !== "APPROVED") {
+        block("verdict-not-approved", `reviewer outcome is ${verdict.outcome}`, verdict.outcome === "ESCALATE");
+      }
+    }
+    const pending = signals.checks.filter((check2) => check2.status !== "completed");
+    if (pending.length > 0) block("checks-pending", `checks not finished: ${pending.map((check2) => check2.name).join(", ")}`);
+    const unsuccessful = signals.checks.filter(
+      (check2) => check2.status === "completed" && (check2.conclusion === null || !passingConclusions.has(check2.conclusion) || check2.conclusion === "skipped" && this.reviewerChecks.matches(check2.name, policy.reviewer))
+    );
+    const limitFailures = usageLimit === null ? [] : unsuccessful.filter((check2) => this.reviewerChecks.matchesReviewerRun(check2.name, policy.reviewer));
+    const failed = unsuccessful.filter((check2) => !limitFailures.includes(check2));
+    if (failed.length > 0) {
+      block("checks-failed", `checks did not succeed: ${failed.map((check2) => `${check2.name} (${check2.conclusion})`).join(", ")}`);
+    }
+    if (signals.checksTruncated) block("checks-truncated", "the head commit has more checks than were read");
+    const outdated = Math.min(signals.outdatedThreads, signals.unresolvedThreads);
+    const current = signals.unresolvedThreads - outdated;
+    if (current > 0) block("unresolved-threads", `${current} unresolved review thread(s)`);
+    if (outdated > 0) {
+      block("outdated-threads", `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`);
+    }
+    if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
+    if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
+      block("merge-state-unknown", "GitHub has not computed the merge state yet");
+    }
+    const state = signals.mergeStateStatus;
+    if (state === "BEHIND") block("behind", "branch is behind its base");
+    if (state === "DIRTY" && signals.mergeable !== "CONFLICTING") block("conflicting", "merge state is DIRTY");
+    if (state === "UNSTABLE" && failed.length === 0 && limitFailures.length === 0) block("checks-failed", "merge state is UNSTABLE");
+    if (state === "DRAFT" && !signals.isDraft) block("draft", "merge state is DRAFT");
+    if (state === "BLOCKED") {
+      const explained = reasons.some((reason) => reason.clearedBy === "agent");
+      block("merge-state-blocked", "branch protection blocks the merge", !explained);
+    }
+    if (reasons.length > 0) return { status: "blocked", reasons };
+    return { status: "ready", headSha: signals.headSha, method: policy.method, deleteBranch: policy.deleteBranch };
+  }
+  describeReset(usageLimit) {
+    const reset = usageLimit.resetsAt ?? usageLimit.resetText;
+    return reset === null ? "reset time unknown" : `resets ${reset}`;
+  }
+};
+
+// src/tasks/mission-status/mission-status-errors.ts
+var PullRequestHostNotConfiguredError = class extends Error {
+  name = "PullRequestHostNotConfiguredError";
+};
+
+// src/tasks/mission-status/repository-pull-request-reader.ts
+var PropsSchema9 = external_exports.object({
+  getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function"),
+  repository: external_exports.string().optional().describe("The `repo` from config, which `getPrHost` is bound to.")
+});
+var RepositoryPullRequestReader = class {
+  props;
+  evaluator = new MergePolicyEvaluator();
+  hosts;
+  constructor(props) {
+    this.props = PropsSchema9.parse(props);
+    this.hosts = new PullRequestHostSelector({
+      ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+      ...this.props.repository === void 0 ? {} : { repository: this.props.repository }
+    });
+  }
+  async read(request2) {
+    const { repository, clonePath, ticketIds } = request2;
+    let host;
+    try {
+      const selected = this.hosts.select(repository);
+      if (selected === void 0) throw new PullRequestHostNotConfiguredError("no pull request host is configured");
+      host = selected;
+    } catch (error62) {
+      return this.unavailable(request2, this.describe(error62), "unconfigured");
+    }
+    try {
+      const defaultBranch = await host.defaultBranch();
+      const source = this.props.getMergePolicySource(clonePath, defaultBranch);
+      const loaded = await this.pinToRepository(source, repository, await source.read());
+      const signals = await host.pullRequestSignalsForTickets(ticketIds, { reviewer: loaded.policy.reviewer });
+      const prs = signals.map((pr) => ({ ...pr, repository }));
+      const warning = loaded.warning === null ? null : this.prefixWithRepository(repository, loaded.warning);
+      return {
+        prs,
+        decisions: this.decide(repository, loaded, prs),
+        state: "available",
+        summary: this.summary(repository, clonePath, "available", loaded.policy.mode, warning),
+        warnings: warning === null ? [] : [warning]
+      };
+    } catch (error62) {
+      return this.unavailable(request2, this.describe(error62), "failed");
+    }
+  }
+  async pinToRepository(source, repository, loaded) {
+    if (repository === null) return loaded;
+    const origin = await source.originRepository();
+    const originName = origin === null ? null : origin.split("/").slice(1).join("/");
+    if (originName === repository.toLowerCase()) return loaded;
+    return {
+      policy: MergePolicySchema.parse({ v: 1 }),
+      warning: `the origin remote (${origin ?? "unknown"}) is not ${repository}; merging is disabled`
+    };
+  }
+  decide(repository, loaded, prs) {
+    const decisions = {};
+    for (const pr of prs) {
+      if (pr.state === "open") decisions[MergeDecisionKey.of(repository, pr.number)] = this.evaluator.evaluate(loaded.policy, pr);
+    }
+    return decisions;
+  }
+  unavailable(request2, reason, state) {
+    const warning = request2.repository === null ? `PR signals were unavailable: ${reason}` : `PR signals were unavailable for ${request2.repository}: ${reason}`;
+    return {
+      prs: [],
+      decisions: {},
+      state,
+      summary: this.summary(request2.repository, request2.clonePath, state, null, warning),
+      warnings: [warning]
+    };
+  }
+  summary(repository, clonePath, signals, policyMode, warning) {
+    if (repository === null) return null;
+    return { repository, clonePath, signals, policyMode, warning };
+  }
+  prefixWithRepository(repository, warning) {
+    return repository === null ? warning : `${repository}: ${warning}`;
+  }
+  describe(error62) {
+    return error62 instanceof Error ? error62.message : String(error62);
+  }
+};
+
 // src/tasks/mission-status/mission-status-reader.ts
-var PropsSchema4 = external_exports.object({
+var PropsSchema10 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional().describe("A pull request host for one `owner/repo`; without it only the configured `repo` and tickets with no repository are read, through `getPrHost`."),
+  getCloneLocator: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").default(() => (cwd, defaultBranch) => new RepositoryMergePolicySource({ cwd, defaultBranch })),
   getConfig: external_exports.custom((value) => typeof value === "function").optional(),
   cwd: external_exports.string().min(1)
 });
 var TrackerMissionStatusReader = class {
   props;
   constructor(props) {
-    this.props = PropsSchema4.parse(props);
+    this.props = PropsSchema10.parse(props);
   }
   async read(scope) {
     const config2 = this.props.getConfig?.() ?? {};
     const statuses = new TicketStatusClassifier(config2);
-    const openIds = scope.tickets.filter((ticket) => statuses.classify(ticket.status) !== "done").map((ticket) => ticket.id);
+    const isOpen = (ticket) => statuses.classify(ticket.status) !== "done";
     const externalBlockerStatus = await this.externalBlockerStatus(scope, statuses);
-    const readout = await this.readPullRequests(openIds);
+    const resolved = await new MissionRepositoryResolver({
+      ...config2.repo === void 0 ? {} : { repository: config2.repo },
+      cwd: this.props.cwd,
+      getOriginRepository: (cwd) => this.props.getMergePolicySource(cwd, "HEAD").originRepository(),
+      ...this.props.getCloneLocator === void 0 ? {} : { getCloneLocator: this.props.getCloneLocator }
+    }).resolve(scope.tickets, isOpen);
+    const readouts = await this.readRepositories(config2.repo, resolved.tickets.filter(isOpen), resolved);
     const classifier = new MissionClassifier(config2);
     return classifier.classify({
       scope: { kind: scope.kind, id: scope.id, title: scope.title },
       epicOrder: scope.epicOrder,
-      plan: { ...scope.plan, warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...readout.warnings] },
-      tickets: scope.tickets,
+      plan: {
+        ...scope.plan,
+        warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...resolved.warnings, ...readouts.flatMap((readout) => readout.warnings)]
+      },
+      tickets: resolved.tickets,
       externalBlockerStatus: externalBlockerStatus.statuses,
-      prs: readout.prs,
-      decisions: readout.decisions,
-      prSignals: readout.prSignals,
+      prs: readouts.flatMap((readout) => readout.prs),
+      decisions: Object.assign({}, ...readouts.map((readout) => readout.decisions)),
+      prSignalsByRepository: this.signalsByRepository(readouts),
+      prSignals: readouts.find((readout) => readout.summary === null)?.state ?? "available",
+      repositories: this.summaries(resolved.repositories, readouts),
       run: scope.run ?? null,
       maxTicketsInFlight: config2.maxTicketsInFlight
     });
@@ -55030,59 +55792,95 @@ var TrackerMissionStatusReader = class {
     );
     return { statuses: result, warnings };
   }
-  async readPullRequests(openIds) {
-    const unavailable = (reason, prSignals) => ({
-      prs: [],
-      decisions: {},
-      prSignals,
-      warnings: [`PR signals were unavailable: ${reason}`]
+  async readRepositories(configuredRepository, openTickets, resolved) {
+    const reader = new RepositoryPullRequestReader({
+      ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+      getMergePolicySource: this.props.getMergePolicySource,
+      ...configuredRepository === void 0 ? {} : { repository: configuredRepository }
     });
-    let host;
-    try {
-      if (this.props.getPrHost === void 0) return unavailable("no pull request host is configured", "unconfigured");
-      host = this.props.getPrHost();
-    } catch (error62) {
-      return unavailable(this.describe(error62), "unconfigured");
-    }
-    if (openIds.length === 0) return { prs: [], decisions: {}, prSignals: "available", warnings: [] };
-    try {
-      const defaultBranch = await host.defaultBranch();
-      const loaded = await new RepositoryMergePolicySource({ cwd: this.props.cwd, defaultBranch }).read();
-      const prs = await host.pullRequestSignalsForTickets(openIds, { reviewer: loaded.policy.reviewer });
-      return {
-        prs,
-        decisions: this.decide(loaded.policy, prs),
-        prSignals: "available",
-        warnings: loaded.warning === null ? [] : [loaded.warning]
-      };
-    } catch (error62) {
-      return unavailable(this.describe(error62), "failed");
-    }
+    const unresolvedIds = openTickets.filter((ticket) => ticket.resolvedRepository === null && ticket.repositoryProblem === null).map((ticket) => ticket.id);
+    const requests = resolved.repositories.filter(({ location }) => location.status === "found").map(({ repository, location }) => ({
+      repository,
+      clonePath: location.paths[0] ?? this.props.cwd,
+      ticketIds: openTickets.filter((ticket) => ticket.resolvedRepository === repository).map((ticket) => ticket.id)
+    }));
+    if (unresolvedIds.length > 0) requests.push({ repository: null, clonePath: this.props.cwd, ticketIds: unresolvedIds });
+    return Promise.all(requests.map((request2) => reader.read(request2)));
   }
-  decide(policy, prs) {
-    const evaluator = new MergePolicyEvaluator();
-    const decisions = {};
-    for (const pr of prs) {
-      if (pr.state === "open") decisions[pr.number] = evaluator.evaluate(policy, pr);
+  signalsByRepository(readouts) {
+    const states = {};
+    for (const readout of readouts) {
+      if (readout.summary !== null) states[readout.summary.repository] = readout.state;
     }
-    return decisions;
+    return states;
+  }
+  summaries(repositories, readouts) {
+    const read = new Map(readouts.flatMap((readout) => readout.summary === null ? [] : [[readout.summary.repository, readout.summary]]));
+    return repositories.map(({ repository, location }) => {
+      const summary = read.get(repository);
+      if (summary !== void 0) return summary;
+      const reason = location.reason === void 0 ? "" : ` (${location.reason})`;
+      const warning = location.status === "missing" ? `no local clone of ${repository} was found` : `${repository} has no single local clone: ${location.paths.join(", ")}${reason}`;
+      return { repository, clonePath: null, signals: "unread", policyMode: null, warning };
+    });
   }
   describe(error62) {
     return error62 instanceof Error ? error62.message : String(error62);
   }
 };
 
+// src/hooks/mission-marker/launch-tracker-identity.ts
+var LaunchTrackerIdentity = class {
+  resolve(launchDir) {
+    try {
+      return createFlightRules({ cwd: launchDir }).trackerIdentity();
+    } catch {
+      return void 0;
+    }
+  }
+};
+
 // src/tasks/mission-run/mission-run-store.ts
 import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync12, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { homedir as homedir7 } from "node:os";
+import { join as join16 } from "node:path";
+
+// src/shared/flight-rules-home/flight-rules-home.ts
 import { homedir as homedir5 } from "node:os";
 import { join as join14 } from "node:path";
+var FlightRulesHomePropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
+  home: external_exports.string().default(() => homedir5())
+});
+var FlightRulesHome = class {
+  env;
+  home;
+  constructor(props = {}) {
+    const parsed = FlightRulesHomePropsSchema.parse(props);
+    this.env = parsed.env;
+    this.home = parsed.home;
+  }
+  root() {
+    const override = this.env["FLIGHT_RULES_HOME"];
+    return override !== void 0 && override !== "" ? override : join14(this.home, ".flight-rules");
+  }
+  path(...parts) {
+    return join14(this.root(), ...parts);
+  }
+};
+
+// src/tasks/mission-run/mission-run-error.ts
+var MissionRunError = class extends Error {
+  name = "MissionRunError";
+};
 
 // src/hooks/subagent-status/subagent-status.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { closeSync, mkdirSync as mkdirSync5, openSync, readFileSync as readFileSync11, readSync, readdirSync as readdirSync3, renameSync, rmSync, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
-import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join13, resolve as resolve9 } from "node:path";
+import { homedir as homedir6 } from "node:os";
+import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join15, resolve as resolve10 } from "node:path";
 
 // src/shared/ticket-key-extractor.ts
 var TicketKeySchema = external_exports.string().transform((value) => value.trim().toUpperCase()).pipe(external_exports.string().regex(/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$/));
@@ -55196,15 +55994,15 @@ var SubagentStatusRecorder = class {
   readBranch;
   constructor(props = {}) {
     this.env = props.env ?? process.env;
-    this.home = props.home ?? homedir4();
+    this.home = props.home ?? homedir6();
     this.now = props.now ?? Date.now;
     this.extractor = props.extractor ?? new TicketKeyExtractor();
     this.readBranch = props.readBranch ?? ((cwd) => new GitHeadReader().branch(cwd));
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join13(this.home, ".local", "state");
-    return join13(base, "flight-rules", "agents");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join15(this.home, ".local", "state");
+    return join15(base, "flight-rules", "agents");
   }
   /** Routes a hook payload by its `hook_event_name`. */
   handle(harness, payload) {
@@ -55239,7 +56037,7 @@ var SubagentStatusRecorder = class {
     const records = [];
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const record2 = this.readPath(join13(this.folder(), name));
+      const record2 = this.readPath(join15(this.folder(), name));
       if (record2 !== void 0) records.push(record2);
     }
     return records;
@@ -55247,7 +56045,7 @@ var SubagentStatusRecorder = class {
   prune() {
     const cutoff = this.now() - subagentStatusMaxAgeMs;
     for (const name of this.entries()) {
-      const path5 = join13(this.folder(), name);
+      const path5 = join15(this.folder(), name);
       if (this.isRecordName(name)) {
         if (!this.expired(path5, cutoff)) continue;
         for (const marker of this.markers(path5)) rmSync(marker, { force: true });
@@ -55291,7 +56089,7 @@ var SubagentStatusRecorder = class {
     const at = this.timestamp();
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const path5 = join13(this.folder(), name);
+      const path5 = join15(this.folder(), name);
       const record2 = this.readPath(path5);
       if (record2 === void 0 || record2.harness !== harness || record2.session_id !== session || record2.status !== "working") continue;
       this.commit(path5, { ...record2, ...this.end(path5, "done", at), updated_at: at });
@@ -55334,7 +56132,7 @@ var SubagentStatusRecorder = class {
     }
   }
   markerPath(path5, status) {
-    return join13(dirname14(path5), `.${basename4(path5)}.${status}`);
+    return join15(dirname14(path5), `.${basename4(path5)}.${status}`);
   }
   markers(path5) {
     return [this.markerPath(path5, "done"), this.markerPath(path5, "error")];
@@ -55408,7 +56206,7 @@ var SubagentStatusRecorder = class {
     const dir = this.claudeSubagentsDir(input2);
     if (dir === void 0) return void 0;
     try {
-      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync11(join13(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
+      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync11(join15(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -55416,7 +56214,7 @@ var SubagentStatusRecorder = class {
   }
   firstPrompt(input2, agent) {
     const dir = this.claudeSubagentsDir(input2);
-    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join13(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
+    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join15(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
     if (path5 === void 0 || path5 === null) return void 0;
     const head = this.readHead(path5);
     if (head === void 0) return void 0;
@@ -55436,10 +56234,10 @@ var SubagentStatusRecorder = class {
     if (input2.agent_transcript_path !== void 0 && input2.agent_transcript_path !== null) return dirname14(input2.agent_transcript_path);
     const transcript = input2.transcript_path;
     if (transcript === void 0 || transcript === null || !transcript.endsWith(".jsonl")) return void 0;
-    return join13(transcript.slice(0, -".jsonl".length), "subagents");
+    return join15(transcript.slice(0, -".jsonl".length), "subagents");
   }
   pathFor(harness, session, agent) {
-    return join13(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
+    return join15(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
   }
   readPath(path5) {
     try {
@@ -55452,7 +56250,7 @@ var SubagentStatusRecorder = class {
   write(path5, record2) {
     const folder = this.folder();
     mkdirSync5(folder, { recursive: true, mode: 448 });
-    const temp = join13(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
+    const temp = join15(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
     try {
       writeFileSync5(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
       renameSync(temp, path5);
@@ -55510,9 +56308,9 @@ var SubagentStatusRecorder = class {
 };
 var GitHeadReader = class {
   branch(cwd) {
-    let dir = resolve9(cwd);
+    let dir = resolve10(cwd);
     for (; ; ) {
-      const dotGit = join13(dir, ".git");
+      const dotGit = join15(dir, ".git");
       const isDirectory = this.isDirectory(dotGit);
       if (isDirectory !== void 0) return this.headBranch(dir, dotGit, isDirectory);
       const parent = dirname14(dir);
@@ -55530,9 +56328,9 @@ var GitHeadReader = class {
   headBranch(dir, dotGit, isDirectory) {
     try {
       const pointer = isDirectory ? void 0 : /^gitdir:\s*(.+)$/m.exec(readFileSync11(dotGit, "utf-8"))?.[1]?.trim();
-      const gitDir = isDirectory ? dotGit : pointer !== void 0 ? resolve9(dir, pointer) : void 0;
+      const gitDir = isDirectory ? dotGit : pointer !== void 0 ? resolve10(dir, pointer) : void 0;
       if (gitDir === void 0) return void 0;
-      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync11(join13(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
+      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync11(join15(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
     } catch {
       return void 0;
     }
@@ -55542,13 +56340,20 @@ var GitHeadReader = class {
 // src/hooks/mission-marker/mission-marker.schema.ts
 var MissionScopeSchema = external_exports.enum(["epic", "initiative"]);
 var MissionIdSchema = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+var MissionRepositorySchema2 = external_exports.object({
+  repository: RepositorySlugSchema,
+  mainCheckout: external_exports.string().min(1)
+});
 var MissionMarkerSchema = external_exports.looseObject({
   v: external_exports.literal(1),
   harness: SubagentHarnessSchema,
   sessionId: external_exports.string().min(1),
   scope: MissionScopeSchema,
   id: MissionIdSchema,
-  repositoryRoot: external_exports.string().min(1),
+  repositoryRoot: external_exports.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
+  launchDir: external_exports.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
+  trackerIdentity: external_exports.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
+  repositories: external_exports.array(MissionRepositorySchema2).optional().describe("Every repository the mission has created a worktree in, recorded by `worktree add --mission`; the guard and the sweep cover each."),
   startedAt: external_exports.string(),
   consecutiveBlocks: external_exports.number().int().nonnegative(),
   lastFingerprint: external_exports.string().nullable()
@@ -55559,42 +56364,66 @@ var MissionMarkerPatchSchema = MissionMarkerSchema.pick({
 }).partial();
 
 // src/tasks/mission-run/mission-run.schema.ts
-var MissionRunSchema = external_exports.object({
-  v: external_exports.literal(1),
-  repositoryRoot: external_exports.string().min(1),
+var runFields = {
   scope: MissionScopeSchema,
   id: MissionIdSchema,
   goAhead: MissionGoAheadSchema,
   settled: external_exports.array(MissionSettledItemSchema).max(missionSettledLimit)
+};
+var MissionRunSchema = external_exports.object({
+  v: external_exports.literal(2),
+  trackerIdentity: external_exports.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
+  repositories: external_exports.array(MissionRepositorySchema2).optional().describe("Every repository the mission has created a worktree in; `mission stop` sweeps each."),
+  ...runFields
+});
+var LegacyMissionRunSchema = external_exports.object({
+  v: external_exports.literal(1),
+  repositoryRoot: external_exports.string().min(1),
+  ...runFields
 });
 
 // src/tasks/mission-run/mission-run-store.ts
 var MissionRunStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir5())
+  home: external_exports.string().default(() => homedir7()),
+  flightRulesHome: external_exports.instanceof(FlightRulesHome).optional(),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => () => void 0)
 });
 var MissionRunStore = class {
   env;
   home;
+  flightRulesHome;
+  trackerIdentity;
   constructor(props = {}) {
     const parsed = MissionRunStorePropsSchema.parse(props);
     this.env = parsed.env;
     this.home = parsed.home;
+    this.flightRulesHome = parsed.flightRulesHome ?? new FlightRulesHome({ env: props.env, home: props.home });
+    this.trackerIdentity = parsed.trackerIdentity;
   }
   folder() {
-    const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join14(this.home, ".local", "state");
-    return join14(base, "flight-rules", "missions", "runs");
+    return this.flightRulesHome.path("missions", "runs");
   }
-  read(key) {
+  /** `legacyRoot` is the main checkout the caller is in, where a run stored under the earlier key is looked for first. */
+  read(key, legacyRoot) {
     const run4 = this.readFile(this.pathFor(key));
-    return run4 !== void 0 && run4.repositoryRoot === key.repositoryRoot && run4.scope === key.scope && run4.id === key.id ? run4 : void 0;
+    if (run4 !== void 0 && run4.trackerIdentity === key.trackerIdentity && run4.scope === key.scope && run4.id === key.id) return run4;
+    return this.adoptLegacy(key, legacyRoot);
+  }
+  /** Like `read`, but a run that cannot be told apart from another, such as two legacy runs for one scope, reads as absent. */
+  readIfUnambiguous(key, legacyRoot) {
+    try {
+      return this.read(key, legacyRoot);
+    } catch (error62) {
+      if (error62 instanceof MissionRunError) return void 0;
+      throw error62;
+    }
   }
   write(run4) {
     const valid = MissionRunSchema.parse(run4);
     const folder = this.folder();
     mkdirSync6(folder, { recursive: true, mode: 448 });
-    const temp = join14(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
+    const temp = join16(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
     try {
       writeFileSync6(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
       renameSync2(temp, this.pathFor(valid));
@@ -55603,8 +56432,58 @@ var MissionRunStore = class {
       throw error62;
     }
   }
-  remove(key) {
+  /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
+  remove(key, legacyRoot) {
     rmSync2(this.pathFor(key), { force: true });
+    if (legacyRoot === void 0) return;
+    for (const folder of this.folders()) rmSync2(join16(folder, this.legacyFileName(legacyRoot, key)), { force: true });
+  }
+  folders() {
+    return [this.folder(), this.legacyFolder()];
+  }
+  legacyFolder() {
+    const stateHome = this.env["XDG_STATE_HOME"];
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join16(this.home, ".local", "state");
+    return join16(base, "flight-rules", "missions", "runs");
+  }
+  adoptLegacy(key, legacyRoot) {
+    const matches = this.legacyMatches(key, legacyRoot);
+    const roots = [...new Set(matches.map((match2) => match2.run.repositoryRoot))];
+    if (roots.length > 1) {
+      throw new MissionRunError(
+        `${key.scope} ${key.id} has a stored go-ahead in more than one checkout (${roots.join(", ")}); stop it in the ones that are not wanted with \`flight-rules mission stop ${key.scope} ${key.id}\` run from that checkout`
+      );
+    }
+    const match = matches[0];
+    if (match === void 0) return void 0;
+    const { scope, id, goAhead, settled } = match.run;
+    const adopted = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled };
+    this.write(adopted);
+    for (const file2 of matches.map((entry) => entry.file)) rmSync2(file2, { force: true });
+    return adopted;
+  }
+  legacyMatches(key, legacyRoot) {
+    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join16(folder, this.legacyFileName(legacyRoot, key)));
+    const hintedMatches = this.matching(hinted, key);
+    if (hintedMatches.length > 0) return hintedMatches;
+    return this.matching(this.folders().flatMap((folder) => this.filesIn(folder)), key);
+  }
+  matching(files, key) {
+    return files.flatMap((file2) => {
+      const run4 = this.readLegacyFile(file2);
+      return run4 !== void 0 && run4.scope === key.scope && run4.id === key.id && this.sameTracker(run4.repositoryRoot, key) ? [{ file: file2, run: run4 }] : [];
+    });
+  }
+  sameTracker(repositoryRoot, key) {
+    const identity = this.trackerIdentity(repositoryRoot);
+    return identity === void 0 || identity === key.trackerIdentity;
+  }
+  filesIn(folder) {
+    try {
+      return readdirSync4(folder).filter((name) => name.endsWith(".json")).map((name) => join16(folder, name));
+    } catch {
+      return [];
+    }
   }
   readFile(file2) {
     try {
@@ -55614,9 +56493,23 @@ var MissionRunStore = class {
       return void 0;
     }
   }
+  readLegacyFile(file2) {
+    try {
+      const parsed = LegacyMissionRunSchema.safeParse(JSON.parse(readFileSync12(file2, "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
+  }
   pathFor(key) {
-    const digest = createHash3("sha256").update(JSON.stringify([key.repositoryRoot, key.scope, key.id])).digest("hex");
-    return join14(this.folder(), `${digest.slice(0, 32)}.json`);
+    return join16(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
+  }
+  legacyFileName(repositoryRoot, key) {
+    return this.fileName([repositoryRoot, key.scope, key.id]);
+  }
+  fileName(parts) {
+    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
+    return `${digest.slice(0, 32)}.json`;
   }
 };
 
@@ -55656,11 +56549,15 @@ var GitRepositoryRootFinder = class {
 var propsSchema2 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional().describe("A pull request host for one owner/repo, so each ticket's pull requests are read from the repository it belongs to."),
+  getCloneLocator: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional(),
   getConfig: external_exports.custom(
     (value) => typeof value === "function"
   ).optional(),
+  getTrackerIdentity: external_exports.custom((value) => typeof value === "function").optional().describe("The tracker identity a mission run is keyed by; without it `mission-status` reports no stored run."),
   cwd: external_exports.string().min(1).default(() => process.cwd()),
-  missionRuns: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  missionRuns: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder())
 });
 var sectionNames = [
@@ -55903,11 +56800,16 @@ var DefaultTrackerReadOperations = class {
   }
   async missionStatus(input2) {
     const { plan, crossEpicEdges, warnings, ...loaded } = await this.loadScope(input2);
-    const repositoryRoot = this.props.repositoryRoots.findMain(this.props.cwd);
-    const run4 = repositoryRoot === void 0 ? void 0 : this.props.missionRuns.read({ repositoryRoot, scope: input2.scope, id: input2.id });
+    const run4 = this.props.getTrackerIdentity === void 0 ? void 0 : this.props.missionRuns.read(
+      { trackerIdentity: this.props.getTrackerIdentity(), scope: input2.scope, id: input2.id },
+      this.props.repositoryRoots.findMain(this.props.cwd)
+    );
     return new TrackerMissionStatusReader({
       getTracker: this.props.getTracker,
       ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+      ...this.props.getCloneLocator === void 0 ? {} : { getCloneLocator: this.props.getCloneLocator },
+      ...this.props.getMergePolicySource === void 0 ? {} : { getMergePolicySource: this.props.getMergePolicySource },
       ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
       cwd: this.props.cwd
     }).read({ ...loaded, kind: input2.scope, plan: { waves: plan.waves, crossEpicEdges, warnings }, run: run4 ?? null });
@@ -55915,11 +56817,12 @@ var DefaultTrackerReadOperations = class {
   async loadScope(input2) {
     const tracker = this.props.getTracker();
     const scoped = input2.scope === "epic" ? await this.loadEpicScope(tracker, input2.id) : await this.loadInitiativeScope(tracker, input2.id);
-    const plan = new DependencyPlannerService().plan(
+    const plan = new DependencyPlannerService(this.statusNames()).plan(
       scoped.tickets.map((ticket) => ({
         id: ticket.id,
         status: ticket.status,
         blockedBy: ticket.blockedBy,
+        repository: ticket.repository,
         ...input2.scope === "initiative" ? { epicId: ticket.epicId } : {}
       }))
     );
@@ -55951,6 +56854,7 @@ var DefaultTrackerReadOperations = class {
         title: ticket.title,
         status: ticket.status,
         epicId: epic.id,
+        repository: ticket.repository,
         blockedBy: ticket.blockedBy
       }))
     );
@@ -55969,47 +56873,184 @@ var DefaultTrackerReadOperations = class {
   async reviewPlan(input2) {
     const tracker = this.props.getTracker();
     const tickets = input2.epics.flatMap((epic) => epic.childIssues);
-    const plan = new DependencyPlannerService().plan(this.plannerTickets(tickets));
+    const plan = new DependencyPlannerService(this.statusNames()).plan(this.plannerTickets(tickets));
     const { inReviewStatus } = this.props.getConfig?.() ?? {};
     const service = new ReviewPlanService();
     const ids = service.inReviewTicketIds(plan, inReviewStatus);
-    const host = this.props.getPrHost?.();
-    if (host === void 0)
-      throw new PullRequestHostUnavailableError(
-        "pull request host is unavailable for review planning"
-      );
-    const pullRequests = ids.length > 0 ? await host.listOpenPullRequestsForTickets(ids) : [];
-    const defaultBranch = await host.defaultBranch();
-    const result = service.build({ plan, tickets, pullRequests, defaultBranch, inReviewStatus });
+    const config2 = this.props.getConfig?.() ?? {};
+    const reads = await this.readOpenPullRequests(tickets, ids, config2.repo);
+    const result = service.build({
+      plan,
+      tickets,
+      pullRequests: reads.pullRequests,
+      defaultBranch: reads.defaultBranch,
+      defaultBranchByTicket: reads.defaultBranchByTicket,
+      inReviewStatus
+    });
     const edges = new CrossEpicEdgeFinder(tracker);
     const crossEpicEdges = await edges.find(input2.epics);
     return {
       ...input2.epic === void 0 ? {} : { epic: { id: input2.epic.id, title: input2.epic.title } },
       ...input2.initiative === void 0 ? {} : { initiative: input2.initiative },
-      defaultBranch,
+      defaultBranch: reads.defaultBranch,
       ...result,
       crossEpicEdges,
-      warnings: edges.warnings(crossEpicEdges),
+      warnings: [...reads.warnings, ...edges.warnings(crossEpicEdges)],
       cycles: plan.cycles
     };
+  }
+  readOpenPullRequests(tickets, ids, configuredRepository) {
+    return new ReviewPlanPullRequestReader({
+      ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+      ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+      ...configuredRepository === void 0 ? {} : { repository: configuredRepository }
+    }).read(tickets, ids);
   }
   plannerTickets(tickets) {
     return tickets.map((ticket) => ({
       id: ticket.id,
       status: ticket.status,
-      blockedBy: ticket.blockedBy
+      blockedBy: ticket.blockedBy,
+      repository: ticket.repository
     }));
   }
-};
-var PullRequestHostUnavailableError = class extends Error {
-  name = "PullRequestHostUnavailableError";
+  statusNames() {
+    const { inProgressStatus, inReviewStatus, verificationStatus, doneStatus } = this.props.getConfig?.() ?? {};
+    return { inProgressStatus, inReviewStatus, verificationStatus, doneStatus };
+  }
 };
 
 // src/operations/ticket-lifecycle-operations.ts
 import { existsSync as existsSync9, realpathSync as realpathSync6, statSync as statSync5 } from "node:fs";
-import { isAbsolute as isAbsolute6, relative as relative4, resolve as resolve10 } from "node:path";
+import { isAbsolute as isAbsolute6, relative as relative4, resolve as resolve11 } from "node:path";
+
+// src/tasks/ticket-lifecycle/ticket-lifecycle-advancer.ts
 var propsSchema3 = external_exports.object({
+  tracker: external_exports.custom(
+    (value) => typeof value === "object" && value !== null
+  ),
+  inProgressStatus: external_exports.string().min(1).optional(),
+  inReviewStatus: external_exports.string().min(1).optional(),
+  verificationStatus: external_exports.string().min(1).optional(),
+  doneStatus: external_exports.string().min(1).optional()
+});
+var rank = { todo: 0, "in-progress": 1, "in-review": 2, verification: 3, done: 4 };
+var maxMoves = 3;
+var TrackerTicketLifecycleAdvancer = class _TrackerTicketLifecycleAdvancer {
+  props;
+  statuses;
+  constructor(props) {
+    this.props = propsSchema3.parse(props);
+    this.statuses = new TicketStatusClassifier({
+      inProgressStatus: this.props.inProgressStatus,
+      inReviewStatus: this.props.inReviewStatus,
+      verificationStatus: this.props.verificationStatus,
+      doneStatus: this.props.doneStatus
+    });
+  }
+  async advance(id, event) {
+    const moved = [];
+    let from = null;
+    const result = (outcome, reason) => ({
+      id,
+      event,
+      outcome: outcome === "unchanged" && moved.length > 0 ? "moved" : outcome,
+      from,
+      moved,
+      reason
+    });
+    const target = this.targetStep(event);
+    const floor = Math.min(rank[target.stage], rank.verification);
+    if (target.stage !== "done" && target.status === void 0) return result("failed", `${this.configKey(target.stage)} is not configured`);
+    for (let attempt = 0; attempt <= maxMoves; attempt += 1) {
+      let status;
+      try {
+        status = await this.props.tracker.getTicketStatus(id);
+      } catch (error62) {
+        return result("failed", `could not read the ticket's status: ${_TrackerTicketLifecycleAdvancer.describe(error62)}`);
+      }
+      from ??= status;
+      if (!this.statuses.isRecognized(status)) return result("failed", `status "${status}" is not one flight-rules knows, so it will not guess where the ticket belongs; move it by hand`);
+      const current = rank[this.statuses.stage(status)];
+      if (current >= floor) return result("unchanged", moved.length > 0 ? null : `already at or past ${current >= rank.verification ? "verification" : target.stage}`);
+      if (attempt === maxMoves) break;
+      let available;
+      try {
+        available = await this.props.tracker.listTransitions(id);
+      } catch (error62) {
+        return result("failed", `could not list transitions: ${_TrackerTicketLifecycleAdvancer.describe(error62)}`);
+      }
+      const next = this.nextStatus(target, current, available);
+      if (next === void 0) return result("failed", `no transition from "${status}" reaches ${target.stage} (available: ${available.join(", ") || "none"})`);
+      try {
+        const latest = await this.props.tracker.getTicketStatus(id);
+        if (latest !== status) continue;
+        await this.props.tracker.transitionTicket(id, next);
+      } catch (error62) {
+        return result("failed", `could not move to "${next}": ${_TrackerTicketLifecycleAdvancer.describe(error62)}`);
+      }
+      moved.push(next);
+    }
+    return result("failed", `still short of ${target.stage} after ${maxMoves} moves`);
+  }
+  /** The target when the workflow offers it, else the furthest configured status in between that it offers, else the configured target to try directly. */
+  nextStatus(target, current, available) {
+    const offered = (status) => status === void 0 ? void 0 : available.find((candidate) => this.statuses.normalize(candidate) === this.statuses.normalize(status));
+    const targetStatus = target.status ?? this.props.doneStatus ?? available.find((status) => this.statuses.stage(status) === "done");
+    const direct = offered(targetStatus);
+    if (direct !== void 0) return direct;
+    const between = [
+      { stage: "in-progress", status: this.props.inProgressStatus },
+      { stage: "in-review", status: this.props.inReviewStatus }
+    ];
+    const intermediate = between.filter((step) => rank[step.stage] > current && rank[step.stage] < rank[target.stage]).map((step) => offered(step.status)).filter((status) => status !== void 0).pop();
+    return intermediate ?? targetStatus;
+  }
+  targetStep(event) {
+    if (event === "started") return { stage: "in-progress", status: this.props.inProgressStatus };
+    if (event === "pr-opened") return { stage: "in-review", status: this.props.inReviewStatus };
+    return this.props.verificationStatus === void 0 ? { stage: "done", status: this.props.doneStatus } : { stage: "verification", status: this.props.verificationStatus };
+  }
+  configKey(stage) {
+    if (stage === "in-progress") return "inProgressStatus";
+    if (stage === "in-review") return "inReviewStatus";
+    return "verificationStatus";
+  }
+  static fromConfig(tracker, config2) {
+    return new _TrackerTicketLifecycleAdvancer({
+      tracker,
+      inProgressStatus: config2.inProgressStatus,
+      inReviewStatus: config2.inReviewStatus,
+      verificationStatus: config2.verificationStatus,
+      doneStatus: config2.doneStatus
+    });
+  }
+  /** The failed result for an advancer that threw, so callers that guard a call build it the same way. */
+  static failed(id, event, error62) {
+    return { id, event, outcome: "failed", from: null, moved: [], reason: _TrackerTicketLifecycleAdvancer.describe(error62) };
+  }
+  static describe(error62) {
+    return error62 instanceof Error ? error62.message : String(error62);
+  }
+};
+
+// src/tasks/ticket-lifecycle/ticket-lifecycle.schema.ts
+var TicketLifecycleEventSchema = external_exports.enum(["started", "pr-opened", "merged"]);
+var TicketAdvanceResultSchema = external_exports.object({
+  id: external_exports.string(),
+  event: TicketLifecycleEventSchema,
+  outcome: external_exports.enum(["moved", "unchanged", "failed"]),
+  from: external_exports.string().nullable().describe("The status read before any move; null when it could not be read."),
+  moved: external_exports.array(external_exports.string()).describe("Statuses the ticket was moved through, in order."),
+  reason: external_exports.string().nullable().describe("Why nothing moved, or why a move failed.")
+});
+
+// src/operations/ticket-lifecycle-operations.ts
+var propsSchema4 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
+  getConfig: external_exports.custom(
+    (value) => typeof value === "function"
+  ).optional(),
   cwd: external_exports.string().min(1),
   trustedRoots: external_exports.array(external_exports.string().min(1)).default([])
 });
@@ -56017,6 +57058,7 @@ var idSchema = external_exports.string().min(1);
 var blockInput = external_exports.object({ ticketId: idSchema, blockerId: idSchema, reason: external_exports.string().optional() }).strict();
 var ticketPairInput = external_exports.object({ ticketId: idSchema, blockerId: idSchema }).strict();
 var statusInput = external_exports.object({ id: idSchema, status: external_exports.string().min(1) }).strict();
+var advanceInput = external_exports.object({ id: idSchema, event: TicketLifecycleEventSchema }).strict();
 var commentInput = external_exports.object({
   id: idSchema,
   body: external_exports.string(),
@@ -56071,7 +57113,7 @@ var DefaultTicketLifecycleOperations = class {
   props;
   roots;
   constructor(props) {
-    this.props = propsSchema3.parse(props);
+    this.props = propsSchema4.parse(props);
     const roots = this.props.trustedRoots.length === 0 ? [this.props.cwd] : this.props.trustedRoots;
     this.roots = [...new Set(roots.map((root) => realpathSync6(root)))];
   }
@@ -56103,6 +57145,15 @@ var DefaultTicketLifecycleOperations = class {
         statusInput,
         statusResult,
         (input2) => this.transition(input2)
+      ),
+      this.descriptor(
+        "ticket-advance",
+        "Move a ticket forward to the configured status for a lifecycle event, never backward.",
+        ["write", "network"],
+        ["ticket", "advance"],
+        advanceInput,
+        TicketAdvanceResultSchema,
+        (input2) => this.advance(input2)
       ),
       this.descriptor(
         "ticket-comment",
@@ -56185,6 +57236,18 @@ var DefaultTicketLifecycleOperations = class {
   async transition(input2) {
     await this.props.getTracker().transitionTicket(input2.id, input2.status);
     return input2;
+  }
+  async advance(input2) {
+    const result = await TrackerTicketLifecycleAdvancer.fromConfig(
+      this.props.getTracker(),
+      this.props.getConfig?.() ?? {}
+    ).advance(input2.id, input2.event);
+    if (result.outcome !== "failed") return result;
+    return {
+      status: "partial",
+      data: result,
+      error: { name: "TicketAdvanceFailed", message: result.reason ?? "ticket advance failed" }
+    };
   }
   async comment(input2) {
     const tracker = this.props.getTracker();
@@ -56283,7 +57346,7 @@ var DefaultTicketLifecycleOperations = class {
     }
   }
   trustedFilePath(path5) {
-    const absolute = isAbsolute6(path5) ? path5 : resolve10(this.props.cwd, path5);
+    const absolute = isAbsolute6(path5) ? path5 : resolve11(this.props.cwd, path5);
     if (!existsSync9(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
     const realPath = realpathSync6(absolute);
     const stat2 = statSync5(realPath);
@@ -56323,11 +57386,14 @@ var updateInitiativeInput = UpdateInitiativeInputSchema.extend({
 var createTicketInput = external_exports.object({
   ...CreateTicketInputSchema.shape,
   labels: labelsSchema,
+  kindInferred: external_exports.never().optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false)
 }).strict();
 var updateTicketInput = external_exports.object({
   ...UpdateTicketInputSchema.shape,
+  body: external_exports.string().optional(),
+  repository: RepositorySlugSchema.optional(),
   labels: labelListSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false),
@@ -56347,7 +57413,8 @@ var linkInput = external_exports.object({ epicId: entityId, initiativeId: entity
 var partialTicketEdit = external_exports.object({
   id: entityId,
   attachments: external_exports.array(AttachmentSchema),
-  body: external_exports.string()
+  body: external_exports.string().optional(),
+  completedSteps: external_exports.array(external_exports.enum(["body-updated", "repository-updated"])).optional().describe("Writes that landed before the failure.")
 });
 var ticketEditResult = external_exports.union([TicketSchema, partialTicketEdit]);
 var partialTicketCreate = external_exports.object({ id: entityId, title: external_exports.string() });
@@ -56358,12 +57425,16 @@ var partialEntityWrite = external_exports.object({
   body: external_exports.string().optional()
 });
 var partialTddCreate = external_exports.object({ id: entityId, epicId: entityId, body: external_exports.string() });
-var propsSchema4 = external_exports.object({
+var propsSchema5 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: external_exports.custom((value) => typeof value === "function").optional(),
+  getCloneLocator: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional(),
   getConfig: external_exports.custom(
     (value) => typeof value === "function"
   ).optional(),
+  getTrackerIdentity: external_exports.custom((value) => typeof value === "function").optional(),
   cwd: external_exports.string().min(1),
   trustedRoots: external_exports.array(external_exports.string().min(1)).default([])
 });
@@ -56371,7 +57442,7 @@ var DefaultTrackerEntityOperations = class {
   props;
   roots;
   constructor(props) {
-    this.props = propsSchema4.parse(props);
+    this.props = propsSchema5.parse(props);
     const roots = this.props.trustedRoots.length === 0 ? [this.props.cwd] : this.props.trustedRoots;
     this.roots = [...new Set(roots.map((root) => realpathSync7(root)))];
   }
@@ -56380,11 +57451,16 @@ var DefaultTrackerEntityOperations = class {
       ...new DefaultTrackerReadOperations({
         getTracker: this.props.getTracker,
         ...this.props.getPrHost === void 0 ? {} : { getPrHost: this.props.getPrHost },
+        ...this.props.getPrHostFor === void 0 ? {} : { getPrHostFor: this.props.getPrHostFor },
+        ...this.props.getCloneLocator === void 0 ? {} : { getCloneLocator: this.props.getCloneLocator },
+        ...this.props.getMergePolicySource === void 0 ? {} : { getMergePolicySource: this.props.getMergePolicySource },
         ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
+        ...this.props.getTrackerIdentity === void 0 ? {} : { getTrackerIdentity: this.props.getTrackerIdentity },
         cwd: this.props.cwd
       }).operations(),
       ...new DefaultTicketLifecycleOperations({
         getTracker: this.props.getTracker,
+        ...this.props.getConfig === void 0 ? {} : { getConfig: this.props.getConfig },
         cwd: this.props.cwd,
         trustedRoots: this.props.trustedRoots
       }).operations(),
@@ -56568,10 +57644,63 @@ var DefaultTrackerEntityOperations = class {
       };
     }
   }
+  /** A malformed block yields no metadata because body validation reports it separately. */
+  llmContextMetadata(body) {
+    try {
+      return new BodyMetadataService().parse(body);
+    } catch {
+      return {};
+    }
+  }
+  assertRepositoryAgrees(input2, blockRepository) {
+    const sources = [
+      { name: "repository", value: input2.repository },
+      { name: "metadata.repository", value: input2.metadata?.repository },
+      { name: "the body's LLM Context repository", value: blockRepository }
+    ].filter((source) => source.value !== void 0);
+    const [first, ...rest] = sources;
+    const disagreeing = rest.find((source) => source.value !== first?.value);
+    if (first === void 0 || disagreeing === void 0) return;
+    throw new TicketRepositoryConflictError(
+      `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`
+    );
+  }
   async createTicket(input2) {
     this.assertPortable(input2.body, input2.allowLocalPaths);
-    this.assertBodyFormat(input2.body, input2.skipBodyValidation, this.ticketBodyFormat(input2.body, input2.metadata));
-    const fields2 = CreateTicketInputSchema.parse(input2);
+    const blockContext = this.llmContextMetadata(input2.body);
+    const blockKind = blockContext.kind;
+    this.assertRepositoryAgrees(input2, blockContext.repository);
+    if (input2.metadata?.repository !== void 0) RepositorySlugSchema.parse(input2.metadata.repository);
+    if (blockContext.repository !== void 0) RepositorySlugSchema.parse(blockContext.repository);
+    if (input2.kind !== void 0 && input2.metadata?.kind !== void 0 && input2.metadata.kind !== input2.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input2.kind}" conflicts with metadata.kind "${input2.metadata.kind}"`
+      );
+    }
+    if (input2.kind !== void 0 && blockKind !== void 0 && blockKind !== input2.kind) {
+      throw new TicketKindConflictError(
+        `kind "${input2.kind}" conflicts with the body's LLM Context kind "${blockKind}"`
+      );
+    }
+    if (input2.metadata?.kind !== void 0 && blockKind !== void 0 && input2.metadata.kind !== blockKind) {
+      throw new TicketKindConflictError(
+        `metadata.kind "${input2.metadata.kind}" conflicts with the body's LLM Context kind "${blockKind}"`
+      );
+    }
+    const headingKind = bodyFormatDetector.detect({ body: input2.body, metadata: {} }) === "bug-report" ? "bug" : void 0;
+    const kind = input2.kind ?? input2.metadata?.kind ?? blockKind ?? headingKind;
+    const metadata = kind === void 0 ? input2.metadata : { ...input2.metadata, kind };
+    this.assertBodyFormat(
+      input2.body,
+      input2.skipBodyValidation,
+      this.ticketBodyFormat({ body: input2.body, metadata: metadata ?? {} })
+    );
+    const fields2 = CreateTicketInputSchema.parse({
+      ...input2,
+      ...kind === void 0 ? {} : { kind },
+      ...kind !== void 0 && input2.kind === void 0 ? { kindInferred: true } : {},
+      ...metadata === void 0 ? {} : { metadata }
+    });
     try {
       return await this.props.getTracker().createTicket(fields2);
     } catch (error62) {
@@ -56584,7 +57713,67 @@ var DefaultTrackerEntityOperations = class {
     }
   }
   async editTicket(id, input2) {
-    this.assertBodyFormat(input2.body, input2.skipBodyValidation, this.ticketBodyFormat(input2.body));
+    if (input2.body === void 0 && input2.repository === void 0) {
+      throw new TicketEditEmptyError("one of body or repository is required");
+    }
+    if (input2.body === void 0) {
+      if (input2.title !== void 0 || input2.labels !== void 0 || input2.attach.length > 0) {
+        throw new TicketEditEmptyError("title, labels and attach require a body");
+      }
+      const tracker2 = this.props.getTracker();
+      await tracker2.updateTicketMetadata(id, { repository: input2.repository });
+      try {
+        return await tracker2.getTicket(id);
+      } catch (error62) {
+        return this.partialTicketEditResult({ id, attachments: [], completedSteps: ["repository-updated"] }, error62);
+      }
+    }
+    const blockRepository = this.llmContextMetadata(input2.body).repository;
+    this.assertRepositoryAgrees({ repository: input2.repository }, blockRepository);
+    if (blockRepository !== void 0) RepositorySlugSchema.parse(blockRepository);
+    const written = await this.editTicketBody(id, { ...input2, body: input2.body });
+    if ("partial" in written) return written.partial;
+    if (input2.repository === void 0) return written.ticket;
+    const tracker = this.props.getTracker();
+    const bodyWritten = { id, attachments: written.attachments, body: input2.body };
+    try {
+      await tracker.updateTicketMetadata(id, { repository: input2.repository });
+    } catch (error62) {
+      return this.partialTicketEditResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error62);
+    }
+    try {
+      return await tracker.getTicket(id);
+    } catch (error62) {
+      return this.partialTicketEditResult(
+        { ...bodyWritten, completedSteps: ["body-updated", "repository-updated"] },
+        error62
+      );
+    }
+  }
+  partialTicketEditResult(data, error62) {
+    return {
+      status: "partial",
+      data,
+      error: {
+        name: error62 instanceof Error ? error62.name : "Error",
+        message: error62 instanceof Error ? error62.message : String(error62)
+      }
+    };
+  }
+  async editTicketBody(id, input2) {
+    if (!input2.skipBodyValidation) {
+      const stored = await this.props.getTracker().getTicketFormatSignals(id);
+      const isBug = stored.issueType.toLowerCase() === "bug";
+      this.assertBodyFormat(
+        input2.body,
+        false,
+        this.ticketBodyFormat({
+          body: input2.body,
+          metadata: stored.metadata,
+          ...isBug ? { issueType: stored.issueType } : {}
+        })
+      );
+    }
     const specs = input2.attach;
     const safeSpecs = specs.map((spec) => {
       const parsed = AttachmentSpecSchema.parse(spec);
@@ -56610,32 +57799,19 @@ var DefaultTrackerEntityOperations = class {
           if (error62 instanceof EvidenceUploadFailure) throw error62.cause;
           throw error62;
         }
-        return {
-          status: "partial",
-          data: { id, attachments: error62.attachments, body: input2.body },
-          error: {
-            name: error62.cause instanceof Error ? error62.cause.name : "Error",
-            message: error62.cause instanceof Error ? error62.cause.message : String(error62.cause)
-          }
-        };
+        return { partial: this.partialTicketEditResult({ id, attachments: error62.attachments, body: input2.body }, error62.cause) };
       }
     } else {
       this.assertPortable(body, input2.allowLocalPaths);
     }
     try {
       const fields2 = UpdateTicketInputSchema.parse(input2);
-      return await tracker.updateTicketDescription(id, { ...fields2, body });
+      const ticket = await tracker.updateTicketDescription(id, { ...fields2, body });
+      return { ticket, attachments };
     } catch (error62) {
       if (attachments.length === 0 && !TaskTrackerPartialWriteError.isPartialWrite(error62))
         throw error62;
-      return {
-        status: "partial",
-        data: { id, attachments, body },
-        error: {
-          name: error62 instanceof Error ? error62.name : "Error",
-          message: error62 instanceof Error ? error62.message : String(error62)
-        }
-      };
+      return { partial: this.partialTicketEditResult({ id, attachments, body }, error62) };
     }
   }
   async createTdd(input2) {
@@ -56761,9 +57937,12 @@ var DefaultTrackerEntityOperations = class {
       }
     };
   }
-  /** Epics and initiatives are layered bodies; a ticket is a bug report when its metadata says so or its body opens with `## Symptom`. */
-  ticketBodyFormat(body, metadata = {}) {
-    return bodyFormatDetector.detect({ body, metadata });
+  /**
+   * Epics and initiatives are layered bodies; a ticket's format follows its metadata kind,
+   * then a Bug issue type, then a leading `## Symptom`.
+   */
+  ticketBodyFormat(signals) {
+    return bodyFormatDetector.detect(signals);
   }
   assertBodyFormat(body, skipBodyValidation = false, format = "layered-body") {
     bodyValidationGuard.assertValid(body, { format, skipBodyValidation });
@@ -56772,7 +57951,7 @@ var DefaultTrackerEntityOperations = class {
     portableContextGuard.assertPortable(body, { allowLocalPaths });
   }
   trustedFilePath(path5) {
-    const absolute = isAbsolute7(path5) ? path5 : resolve11(this.props.cwd, path5);
+    const absolute = isAbsolute7(path5) ? path5 : resolve12(this.props.cwd, path5);
     if (!existsSync10(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
     const realPath = realpathSync7(absolute);
     const stat2 = statSync6(realPath);
@@ -56796,13 +57975,14 @@ var DefaultFlightRules = class {
   hostSettings;
   explicitHost;
   configWritePolicy;
+  locator;
   untrackedRoot;
   constructor(props = {}) {
     const parsed = FlightRulesPropsSchema.parse({
       ...props,
       env: props.env === void 0 ? void 0 : { ...props.env }
     });
-    this.cwd = resolve12(parsed.cwd ?? process.cwd());
+    this.cwd = resolve13(parsed.cwd ?? process.cwd());
     this.env = props.env ?? process.env;
     this.launchEnv = { ...props.env ?? process.env };
     this.gitEnv = { ...props.env ?? process.env };
@@ -56841,6 +58021,19 @@ var DefaultFlightRules = class {
   mainCheckout() {
     this.untrackedRoot ??= { value: new WorktreeLocator().mainCheckoutFor(this.cwd) };
     return this.untrackedRoot.value;
+  }
+  cloneLocator() {
+    if (this.locator === void 0) {
+      const { repositoryRoots, repositories } = external_exports.object({
+        repositoryRoots: ConfigSchema.shape.repositoryRoots,
+        repositories: ConfigSchema.shape.repositories
+      }).parse(this.configStore().inspect().values);
+      this.locator = new DirectoryScanCloneLocator({
+        ...repositoryRoots === void 0 ? {} : { roots: repositoryRoots },
+        ...repositories === void 0 ? {} : { repositories }
+      });
+    }
+    return this.locator;
   }
   evidence() {
     return new EvidenceLocation({ cwd: this.cwd, mainCheckout: this.mainCheckout() });
@@ -56888,12 +58081,26 @@ var DefaultFlightRules = class {
       ...config2.confluenceSpaceKey !== void 0 ? { confluenceSpaceKey: config2.confluenceSpaceKey } : {}
     });
   }
-  prHost(overrideTracker) {
+  trackerIdentity(overrideTracker) {
     const config2 = this.config(overrideTracker);
-    if (config2.repo === void 0) {
+    if (config2.tracker === "github") {
+      if (config2.repo === void 0) throw new Error("repo is required when tracker is github");
+      return `github:${config2.repo.toLowerCase()}`;
+    }
+    const host = new EnvLoader().load(this.env).jiraHost ?? config2.jiraHost;
+    if (host === void 0) throw new Error("JIRA_HOST environment variable or jiraHost config is required");
+    return `jira:${host.toLowerCase()}`;
+  }
+  prHost(overrideTracker, overrideRepository) {
+    const config2 = this.config(overrideTracker);
+    if (overrideRepository !== void 0 && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
+      throw new Error(`Invalid --repository "${overrideRepository}" \u2014 expected "owner/repo"`);
+    }
+    const repo = overrideRepository ?? config2.repo;
+    if (repo === void 0) {
       throw new Error("repo (owner/repo) is required in config to create pull requests");
     }
-    return new GhPullRequestHost({ repo: config2.repo, cwd: this.cwd, env: this.launchEnv });
+    return new GhPullRequestHost({ repo, cwd: this.cwd, env: this.launchEnv });
   }
   git() {
     return new NodeGitExecutor({ cwd: this.cwd, env: this.gitEnv });
@@ -56942,7 +58149,10 @@ var DefaultFlightRules = class {
     return new DefaultTrackerEntityOperations({
       getTracker: () => this.tracker(),
       getPrHost: () => this.prHost(),
+      getPrHostFor: (repository) => this.prHost(void 0, repository),
+      getCloneLocator: () => this.cloneLocator(),
       getConfig: () => this.config(),
+      getTrackerIdentity: () => this.trackerIdentity(),
       cwd: this.cwd
     });
   }
@@ -57344,41 +58554,38 @@ var RegistryCommandOperationClient = class {
 // src/hooks/mission-marker/mission-marker-store.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { mkdirSync as mkdirSync7, readFileSync as readFileSync14, renameSync as renameSync3, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
-import { homedir as homedir6 } from "node:os";
-import { join as join15 } from "node:path";
+import { homedir as homedir8 } from "node:os";
+import { join as join17 } from "node:path";
 var MissionMarkerStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir6())
+  home: external_exports.string().default(() => homedir8()),
+  flightRulesHome: external_exports.instanceof(FlightRulesHome).optional()
 });
 var MissionMarkerStore = class {
   env;
   home;
+  flightRulesHome;
   constructor(props = {}) {
     const parsed = MissionMarkerStorePropsSchema.parse(props);
     this.env = parsed.env;
     this.home = parsed.home;
+    this.flightRulesHome = parsed.flightRulesHome ?? new FlightRulesHome({ env: props.env, home: props.home });
   }
   folder() {
-    const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join15(this.home, ".local", "state");
-    return join15(base, "flight-rules", "missions");
+    return this.flightRulesHome.path("missions", "markers");
   }
   read(harness, sessionId) {
-    try {
-      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync14(this.pathFor(harness, sessionId), "utf-8")));
-      return parsed.success ? parsed.data : void 0;
-    } catch {
-      return void 0;
-    }
+    return this.readFile(this.pathFor(harness, sessionId)) ?? this.readFile(this.legacyPathFor(harness, sessionId));
   }
   write(marker) {
     const valid = MissionMarkerSchema.parse(marker);
     const folder = this.folder();
     mkdirSync7(folder, { recursive: true, mode: 448 });
-    const temp = join15(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
+    const temp = join17(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
     try {
       writeFileSync7(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
       renameSync3(temp, this.pathFor(valid.harness, valid.sessionId));
+      rmSync3(this.legacyPathFor(valid.harness, valid.sessionId), { force: true });
     } catch (error62) {
       rmSync3(temp, { force: true });
       throw error62;
@@ -57399,9 +58606,29 @@ var MissionMarkerStore = class {
   }
   remove(harness, sessionId) {
     rmSync3(this.pathFor(harness, sessionId), { force: true });
+    rmSync3(this.legacyPathFor(harness, sessionId), { force: true });
+  }
+  legacyFolder() {
+    const stateHome = this.env["XDG_STATE_HOME"];
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join17(this.home, ".local", "state");
+    return join17(base, "flight-rules", "missions");
+  }
+  readFile(file2) {
+    try {
+      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync14(file2, "utf-8")));
+      return parsed.success ? parsed.data : void 0;
+    } catch {
+      return void 0;
+    }
   }
   pathFor(harness, sessionId) {
-    return join15(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`);
+    return join17(this.folder(), this.fileName(harness, sessionId));
+  }
+  legacyPathFor(harness, sessionId) {
+    return join17(this.legacyFolder(), this.fileName(harness, sessionId));
+  }
+  fileName(harness, sessionId) {
+    return `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`;
   }
 };
 
@@ -57427,20 +58654,34 @@ var EnvHostSession = class {
 };
 var hostSession = new EnvHostSession();
 
+// src/tasks/mission-run/mission-sweep-targets.ts
+var MissionSweepTargets = class {
+  static of(launchRoot, ...recorded) {
+    const targets = [];
+    const add = (mainCheckout, repository) => {
+      if (targets.some((target) => target.mainCheckout === mainCheckout)) return;
+      targets.push({ mainCheckout, ...repository === void 0 ? {} : { repository } });
+    };
+    for (const entry of recorded.flatMap((entries) => entries ?? [])) add(entry.mainCheckout, entry.repository);
+    if (launchRoot !== void 0) add(launchRoot);
+    return targets;
+  }
+};
+
 // src/git/repository-lease/repository-lease-store.ts
 import { createHash as createHash4, randomBytes as randomBytes5 } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync4, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync8, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join17 } from "node:path";
+import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync8, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join19 } from "node:path";
 
 // src/git/common-dir-reader/git-common-dir-reader.ts
 import { readFileSync as readFileSync15, statSync as statSync7 } from "node:fs";
-import { dirname as dirname15, isAbsolute as isAbsolute8, join as join16, resolve as resolve13 } from "node:path";
+import { dirname as dirname15, isAbsolute as isAbsolute8, join as join18, resolve as resolve14 } from "node:path";
 var GitCommonDirReader = class {
   find(cwd) {
     if (!isAbsolute8(cwd)) return void 0;
-    let directory = resolve13(cwd);
+    let directory = resolve14(cwd);
     for (; ; ) {
-      const dotGit = join16(directory, ".git");
+      const dotGit = join18(directory, ".git");
       const kind = this.kindOf(dotGit);
       if (kind !== void 0) return kind === "directory" ? dotGit : this.fromPointer(directory, dotGit);
       const parent = dirname15(directory);
@@ -57459,16 +58700,16 @@ var GitCommonDirReader = class {
     try {
       const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync15(dotGit, "utf-8"))?.[1]?.trim();
       if (pointer === void 0) return void 0;
-      const gitDir = resolve13(directory, pointer);
+      const gitDir = resolve14(directory, pointer);
       const common = this.readCommonDir(gitDir);
-      return common === void 0 ? gitDir : resolve13(gitDir, common);
+      return common === void 0 ? gitDir : resolve14(gitDir, common);
     } catch {
       return void 0;
     }
   }
   readCommonDir(gitDir) {
     try {
-      const text6 = readFileSync15(join16(gitDir, "commondir"), "utf-8").trim();
+      const text6 = readFileSync15(join18(gitDir, "commondir"), "utf-8").trim();
       return text6 === "" ? void 0 : text6;
     } catch {
       return void 0;
@@ -57496,13 +58737,19 @@ var LeaseHolderSchema = external_exports.object({
   host: external_exports.string().min(1).max(255)
 });
 var LeaseKeySchema = external_exports.discriminatedUnion("kind", [
-  external_exports.object({ kind: external_exports.literal("scope"), scope: MissionScopeSchema, id: MissionIdSchema }),
+  external_exports.object({
+    kind: external_exports.literal("scope"),
+    trackerIdentity: external_exports.string().min(1).optional().describe("The tracker the mission reads; a scope lease without one is the earlier kind, kept in the repository's git common directory"),
+    scope: MissionScopeSchema,
+    id: MissionIdSchema
+  }),
   external_exports.object({ kind: external_exports.literal("checkout") })
 ]);
 var timestamp = external_exports.iso.datetime().describe("UTC instant, ISO 8601");
 var RepositoryLeaseSchema = external_exports.object({
   v: external_exports.literal(1),
   kind: external_exports.enum(["scope", "checkout"]),
+  trackerIdentity: external_exports.string().min(1).optional(),
   scope: MissionScopeSchema.optional(),
   id: MissionIdSchema.optional(),
   holder: LeaseHolderSchema,
@@ -57514,66 +58761,85 @@ var RepositoryLeaseSchema = external_exports.object({
 // src/git/repository-lease/repository-lease-store.ts
 var RepositoryLeaseStorePropsSchema = external_exports.object({
   commonDirs: external_exports.instanceof(GitCommonDirReader).default(() => new GitCommonDirReader()),
+  flightRulesHome: external_exports.instanceof(FlightRulesHome).default(() => new FlightRulesHome()),
   guardStaleMs: external_exports.number().int().positive().default(1e4),
   guardAttempts: external_exports.number().int().positive().default(100),
   guardPauseMs: external_exports.number().int().positive().default(20)
 });
 var RepositoryLeaseStore = class {
   commonDirs;
+  flightRulesHome;
   guardStaleMs;
   guardAttempts;
   guardPauseMs;
   constructor(props = {}) {
     const parsed = RepositoryLeaseStorePropsSchema.parse(props);
     this.commonDirs = parsed.commonDirs;
+    this.flightRulesHome = parsed.flightRulesHome;
     this.guardStaleMs = parsed.guardStaleMs;
     this.guardAttempts = parsed.guardAttempts;
     this.guardPauseMs = parsed.guardPauseMs;
   }
   /** Takes the lease when it is free, expired or already the holder's; otherwise returns the live lease that holds it. */
   acquire(cwd, key, holder, ttlMs) {
+    const earlier = this.earlierLease(cwd, key);
+    if (earlier !== void 0 && this.isLive(earlier.lease) && !this.isHeldBy(earlier.lease, holder)) return { acquired: false, lease: earlier.lease };
     const file2 = this.fileFor(cwd, key);
     for (let attempt = 0; attempt < this.guardAttempts; attempt += 1) {
       const created = this.create(file2, this.fresh(key, holder, ttlMs));
-      if (created !== void 0) return { acquired: true, lease: created };
-      const claimed = this.underGuard(file2, () => this.claim(file2, key, holder, ttlMs));
-      if (claimed !== void 0) return claimed;
+      const taken = created !== void 0 ? { acquired: true, lease: created } : this.underGuard(file2, () => this.claim(file2, key, holder, ttlMs));
+      if (taken === void 0) continue;
+      if (taken.acquired && earlier !== void 0) rmSync4(earlier.file, { force: true });
+      return taken;
     }
     throw new RepositoryLeaseBusyError(`another session is changing the lease at ${file2}; try again`);
   }
   /** Extends a lease the holder still has, even a lapsed one nobody has taken; returns undefined when it is gone or another session's. */
   renew(cwd, key, holder, ttlMs) {
-    const file2 = this.fileFor(cwd, key);
-    return this.underGuard(file2, () => {
-      const existing = this.parse(this.readText(file2));
-      if (existing === void 0 || !this.isHeldBy(existing, holder)) return void 0;
-      const renewed = this.renewed(existing, ttlMs);
-      this.replace(file2, renewed);
-      return renewed;
-    });
+    for (const file2 of this.filesFor(cwd, key)) {
+      const renewed = this.underGuard(file2, () => {
+        const existing = this.parse(this.readText(file2));
+        if (existing === void 0 || !this.isHeldBy(existing, holder)) return void 0;
+        const renewed2 = this.renewed(existing, ttlMs);
+        this.replace(file2, renewed2);
+        return renewed2;
+      });
+      if (renewed !== void 0) return renewed;
+    }
+    return void 0;
   }
-  /** Removes the lease when the holder owns it; a lease held by anyone else is left alone. */
+  /** Removes the lease, and the earlier one in the git common directory, when the holder owns it; a lease held by anyone else is left alone. */
   release(cwd, key, holder) {
-    const file2 = this.fileFor(cwd, key);
-    return this.underGuard(file2, () => {
-      const existing = this.parse(this.readText(file2));
-      if (existing === void 0 || !this.isHeldBy(existing, holder)) return false;
-      rmSync4(file2, { force: true });
-      return true;
-    });
+    let released = false;
+    for (const file2 of this.filesFor(cwd, key)) {
+      const removed = this.underGuard(file2, () => {
+        const existing = this.parse(this.readText(file2));
+        if (existing === void 0 || !this.isHeldBy(existing, holder)) return false;
+        rmSync4(file2, { force: true });
+        return true;
+      });
+      released = released || removed;
+    }
+    return released;
   }
+  /** The lease for the key, preferring a live one when the earlier location also holds one. */
   read(cwd, key) {
-    return this.parse(this.readText(this.fileFor(cwd, key)));
-  }
-  /** Every scope lease file in the repository, without creating the lease folder; a repository with none costs one failed directory read. */
-  listScopes(cwd) {
-    const commonDir = this.commonDirs.find(cwd);
-    if (commonDir === void 0) return [];
-    const folder = join17(commonDir, "flight-rules", "leases");
-    return this.scopeFileNames(folder).flatMap((name) => {
-      const lease = this.parse(this.readText(join17(folder, name)));
-      return lease === void 0 || lease.kind !== "scope" ? [] : [lease];
+    const found = this.filesFor(cwd, key).flatMap((file2) => {
+      const lease = this.parse(this.readText(file2));
+      return lease === void 0 ? [] : [lease];
     });
+    return found.find((lease) => this.isLive(lease)) ?? found[0];
+  }
+  /** Every scope lease in the flight-rules home and in the repository `cwd` is in, without creating a folder; none costs two failed directory reads. */
+  listScopes(cwd) {
+    const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
+    const folders = [this.homeFolder(), ...commonDir === void 0 ? [] : [join19(commonDir, "flight-rules", "leases")]];
+    return folders.flatMap(
+      (folder) => this.scopeFileNames(folder).flatMap((name) => {
+        const lease = this.parse(this.readText(join19(folder, name)));
+        return lease === void 0 || lease.kind !== "scope" ? [] : [lease];
+      })
+    );
   }
   isLive(lease) {
     const remaining = Date.parse(lease.expiresAt) - Date.now();
@@ -57584,7 +58850,7 @@ var RepositoryLeaseStore = class {
   }
   scopeFileNames(folder) {
     try {
-      return readdirSync4(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
+      return readdirSync5(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
     } catch {
       return [];
     }
@@ -57629,7 +58895,7 @@ var RepositoryLeaseStore = class {
     return RepositoryLeaseSchema.parse({
       v: 1,
       kind: key.kind,
-      ...key.kind === "scope" ? { scope: key.scope, id: key.id } : {},
+      ...key.kind === "scope" ? { ...key.trackerIdentity === void 0 ? {} : { trackerIdentity: key.trackerIdentity }, scope: key.scope, id: key.id } : {},
       holder,
       acquiredAt: instant,
       renewedAt: instant,
@@ -57707,16 +58973,44 @@ var RepositoryLeaseStore = class {
   tempPath(file2) {
     return `${file2}.${randomBytes5(6).toString("hex")}.tmp`;
   }
+  homeFolder() {
+    return this.flightRulesHome.path("leases");
+  }
   fileFor(cwd, key) {
-    const commonDir = this.commonDirs.find(cwd);
-    if (commonDir === void 0) throw new RepositoryLeaseLocationError(`${cwd} is not inside a git repository, so there is nowhere to keep a lease`);
-    const folder = join17(commonDir, "flight-rules", "leases");
+    const valid = LeaseKeySchema.parse(key);
+    if (valid.kind === "scope" && valid.trackerIdentity !== void 0) {
+      mkdirSync8(this.homeFolder(), { recursive: true });
+      return join19(this.homeFolder(), this.homeNameFor(valid.trackerIdentity, valid.scope, valid.id));
+    }
+    const folder = this.commonDirFolder(cwd);
+    if (folder === void 0) throw new RepositoryLeaseLocationError(`${cwd ?? "no directory"} is not inside a git repository, so there is nowhere to keep a lease`);
     mkdirSync8(folder, { recursive: true });
-    return join17(folder, this.nameFor(LeaseKeySchema.parse(key)));
+    return join19(folder, this.nameFor(valid));
+  }
+  commonDirFolder(cwd) {
+    const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
+    return commonDir === void 0 ? void 0 : join19(commonDir, "flight-rules", "leases");
+  }
+  earlierLease(cwd, key) {
+    const file2 = this.earlierFile(cwd, key);
+    const lease = file2 === void 0 ? void 0 : this.parse(this.readText(file2));
+    return file2 === void 0 || lease === void 0 ? void 0 : { file: file2, lease };
+  }
+  earlierFile(cwd, key) {
+    if (key.kind !== "scope" || key.trackerIdentity === void 0) return void 0;
+    const folder = this.commonDirFolder(cwd);
+    return folder === void 0 ? void 0 : join19(folder, this.nameFor({ kind: "scope", scope: key.scope, id: key.id }));
+  }
+  filesFor(cwd, key) {
+    const earlier = this.earlierFile(cwd, key);
+    return [this.fileFor(cwd, key), ...earlier !== void 0 && this.readText(earlier) !== void 0 ? [earlier] : []];
   }
   nameFor(key) {
     if (key.kind === "checkout") return "checkout.json";
     return `scope-${createHash4("sha256").update(JSON.stringify([key.scope, key.id])).digest("hex").slice(0, 32)}.json`;
+  }
+  homeNameFor(trackerIdentity, scope, id) {
+    return `scope-${createHash4("sha256").update(JSON.stringify([trackerIdentity, scope, id])).digest("hex").slice(0, 32)}.json`;
   }
 };
 
@@ -57753,7 +59047,7 @@ var SessionLeaseHolders = class {
 import { execFileSync as execFileSync5 } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync as existsSync11, mkdirSync as mkdirSync9, readFileSync as readFileSync17, renameSync as renameSync5, rmSync as rmSync5, statSync as statSync9, writeFileSync as writeFileSync9 } from "node:fs";
-import { dirname as dirname16, join as join18, relative as relative6, resolve as resolve14 } from "node:path";
+import { dirname as dirname16, join as join20, relative as relative6, resolve as resolve15 } from "node:path";
 
 // src/git/worktree-registry/worktree-registry.schema.ts
 var maxRegisteredWorktrees = 200;
@@ -57827,7 +59121,7 @@ var GitDirWorktreeRegistry = class {
   }
   list() {
     const mainCheckout = this.mainCheckout();
-    return this.readStored().map((stored) => WorktreeRecordSchema.parse({ ...stored, path: resolve14(mainCheckout, stored.path) }));
+    return this.readStored().map((stored) => WorktreeRecordSchema.parse({ ...stored, path: resolve15(mainCheckout, stored.path) }));
   }
   find(ticket) {
     return this.list().find((record2) => record2.ticket === ticket);
@@ -57858,7 +59152,7 @@ var GitDirWorktreeRegistry = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join18(commonDir, "flight-rules", "worktrees.json");
+      return join20(commonDir, "flight-rules", "worktrees.json");
     } catch (cause) {
       throw new WorktreeRegistryRepositoryError({ cwd: this.cwd, cause });
     }
@@ -57952,13 +59246,13 @@ var GitDirWorktreeRegistry = class {
 
 // src/git/worktree-sweeper/registry-worktree-sweeper.ts
 import { existsSync as existsSync12, realpathSync as realpathSync8 } from "node:fs";
-import { relative as relative7, resolve as resolve15, isAbsolute as isAbsolute10 } from "node:path";
+import { relative as relative7, resolve as resolve16, isAbsolute as isAbsolute10 } from "node:path";
 
 // src/hooks/session-presence/session-presence-store.ts
 import { randomBytes as randomBytes6 } from "node:crypto";
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync18, readdirSync as readdirSync5, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
-import { homedir as homedir7 } from "node:os";
-import { isAbsolute as isAbsolute9, join as join19 } from "node:path";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync18, readdirSync as readdirSync6, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
+import { homedir as homedir9 } from "node:os";
+import { isAbsolute as isAbsolute9, join as join21 } from "node:path";
 var sessionPresenceWindowMs = 30 * 6e4;
 var sessionPresenceTouchIntervalMs = 3e4;
 var maxAgeMs = 24 * 60 * 6e4;
@@ -57978,7 +59272,7 @@ var ToolCallPayloadSchema = external_exports.looseObject({
 });
 var SessionPresenceStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir7()),
+  home: external_exports.string().default(() => homedir9()),
   now: external_exports.custom((value) => typeof value === "function").default(() => Date.now)
 });
 var SessionPresenceStore = class {
@@ -57993,8 +59287,8 @@ var SessionPresenceStore = class {
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join19(this.home, ".local", "state");
-    return join19(base, "flight-rules", "sessions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join21(this.home, ".local", "state");
+    return join21(base, "flight-rules", "sessions");
   }
   handle(harness, payload) {
     try {
@@ -58028,7 +59322,7 @@ var SessionPresenceStore = class {
     const record2 = { v: 1, ...entry, updatedAt: new Date(this.now()).toISOString() };
     const folder = this.folder();
     mkdirSync10(folder, { recursive: true, mode: 448 });
-    const temp = join19(folder, `.${randomBytes6(6).toString("hex")}.tmp`);
+    const temp = join21(folder, `.${randomBytes6(6).toString("hex")}.tmp`);
     try {
       writeFileSync10(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
       renameSync6(temp, path5);
@@ -58039,7 +59333,7 @@ var SessionPresenceStore = class {
   }
   forget(harness, sessionId) {
     for (const name of this.names()) {
-      const path5 = join19(this.folder(), name);
+      const path5 = join21(this.folder(), name);
       const record2 = this.readPath(path5);
       if (record2 !== void 0 && record2.harness === harness && record2.sessionId === sessionId) rmSync6(path5, { force: true });
     }
@@ -58047,26 +59341,26 @@ var SessionPresenceStore = class {
   prune() {
     const cutoff = this.now() - maxAgeMs;
     for (const name of this.names()) {
-      const path5 = join19(this.folder(), name);
+      const path5 = join21(this.folder(), name);
       const record2 = this.readPath(path5);
       if (record2 === void 0 || Date.parse(record2.updatedAt) < cutoff) rmSync6(path5, { force: true });
     }
   }
   records() {
     return this.names().flatMap((name) => {
-      const record2 = this.readPath(join19(this.folder(), name));
+      const record2 = this.readPath(join21(this.folder(), name));
       return record2 === void 0 ? [] : [record2];
     });
   }
   names() {
     try {
-      return readdirSync5(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
+      return readdirSync6(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
     } catch {
       return [];
     }
   }
   pathFor(harness, sessionId, agentId) {
-    return join19(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}-${agentId ?? "main"}`)}.json`);
+    return join21(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}-${agentId ?? "main"}`)}.json`);
   }
   readPath(path5) {
     try {
@@ -58089,6 +59383,7 @@ var RegistryWorktreeSweeperPropsSchema = external_exports.object({
   repositoryRoot: external_exports.string().min(1).describe("The main checkout; leases and the registry are kept in its git dir"),
   registry: external_exports.custom((value) => typeof value === "object" && value !== null),
   leases: external_exports.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
+  trackerIdentity: external_exports.string().min(1).optional().describe("The tracker the swept mission reads; without it, a live lease on the scope and id held for any tracker keeps the worktrees"),
   commitMessages: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new DefaultCommitMessageBuilder({ binPath: process.argv[1] ?? "" })),
   occupiedDirectories: external_exports.array(external_exports.string()).default(() => [process.cwd()]).describe("Directories the caller is working in; a worktree containing one is never removed"),
   sessions: external_exports.instanceof(SessionPresenceStore).default(() => new SessionPresenceStore()).describe("Where other live sessions on this host record their directories; a worktree containing one is never removed")
@@ -58097,6 +59392,7 @@ var RegistryWorktreeSweeper = class {
   repositoryRoot;
   registry;
   leases;
+  trackerIdentity;
   commitMessages;
   occupiedDirectories;
   sessions;
@@ -58106,6 +59402,7 @@ var RegistryWorktreeSweeper = class {
     this.repositoryRoot = parsed.repositoryRoot;
     this.registry = parsed.registry;
     this.leases = parsed.leases;
+    this.trackerIdentity = parsed.trackerIdentity;
     this.commitMessages = parsed.commitMessages;
     this.occupiedDirectories = parsed.occupiedDirectories;
     this.sessions = parsed.sessions;
@@ -58201,11 +59498,14 @@ var RegistryWorktreeSweeper = class {
   liveLease(record2) {
     const scope = MissionScopeSchema.safeParse(record2.missionScope);
     if (!scope.success || record2.missionId === void 0) return void 0;
-    const lease = this.leases.read(this.repositoryRoot, { kind: "scope", scope: scope.data, id: record2.missionId });
-    return lease !== void 0 && this.leases.isLive(lease) ? lease : void 0;
+    if (this.trackerIdentity !== void 0) {
+      const lease = this.leases.read(this.repositoryRoot, { kind: "scope", trackerIdentity: this.trackerIdentity, scope: scope.data, id: record2.missionId });
+      return lease !== void 0 && this.leases.isLive(lease) ? lease : void 0;
+    }
+    return this.leases.listScopes(this.repositoryRoot).find((lease) => lease.scope === scope.data && lease.id === record2.missionId && this.leases.isLive(lease));
   }
   isInside(worktree, directory) {
-    const real = (path5) => existsSync12(path5) ? realpathSync8(path5) : resolve15(path5);
+    const real = (path5) => existsSync12(path5) ? realpathSync8(path5) : resolve16(path5);
     const offset = relative7(real(worktree), real(directory));
     return offset === "" || !offset.startsWith("..") && !isAbsolute10(offset);
   }
@@ -58218,12 +59518,11 @@ var InvalidMissionIdError = class extends Error {
 var MissionCycleError = class extends Error {
   name = "MissionCycleError";
 };
-var MissionRunError = class extends Error {
-  name = "MissionRunError";
-};
 var MissionCommandLocalPropsSchema = external_exports.object({
-  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => () => createFlightRules().trackerIdentity()).describe("The tracker a mission is keyed by, `github:owner/repo` or `jira:<host>`"),
+  directoryTrackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => (directory) => new LaunchTrackerIdentity().resolve(directory)).describe("The tracker a directory reads, used to key the mission of a marker written before markers recorded their tracker"),
   markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   leases: external_exports.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   session: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
@@ -58235,6 +59534,7 @@ var missingSessionIdMessage = "no session id; run this from a Claude Code or Cod
 var noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 var LoginSchema = external_exports.string().regex(/^\S{1,100}$/);
 var TicketIdSchema2 = external_exports.string().regex(/^\S{1,64}$/);
+var BaseSpecSchema = external_exports.string().regex(/^[^/\s=]+\/[^/\s=]+=\S{1,256}$/);
 function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), registry2, localProps = {}) {
   const local = MissionCommandLocalPropsSchema.parse(localProps);
   const mission = new Command("mission").description("read a mission's status, record its go-ahead and settled items, and mark its start and end for this session");
@@ -58248,10 +59548,24 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     if (!parsed.success) throw new InvalidMissionIdError(`Invalid mission id "${id}": use letters, digits, ".", "_" and "-"`);
     return parsed.data;
   };
-  const runKey = (scope, id) => {
-    const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
-    if (repositoryRoot === void 0) throw new MissionRunError("a mission runs inside a git checkout; run this from the repository");
-    return { repositoryRoot, scope, id };
+  const runKey = (scope, id) => ({ trackerIdentity: local.trackerIdentity(), scope, id });
+  const launchRepository = () => local.repositoryRoots.findMain(local.cwd());
+  const parseBases = (values) => {
+    const bases = {};
+    const bare = [];
+    for (const value of values.map((entry) => entry.trim())) {
+      if (!BaseSpecSchema.safeParse(value).success) {
+        if (value.includes("=")) throw new MissionRunError(`invalid --base "${value}": use \`owner/repo=branch\` for a repository's own base, or a bare branch name`);
+        bare.push(value);
+        continue;
+      }
+      const separator = value.indexOf("=");
+      bases[value.slice(0, separator).toLowerCase()] = value.slice(separator + 1);
+    }
+    if (bare.length > 1) throw new MissionRunError(`give at most one --base without a repository, and \`owner/repo=branch\` for each repository with its own: got ${bare.join(", ")}`);
+    const [baseBranch] = bare;
+    if (baseBranch !== void 0 && (baseBranch === "" || baseBranch.length > 256)) throw new MissionRunError("--base must be 1 to 256 characters");
+    return { baseBranch: baseBranch ?? null, bases };
   };
   const findItem = (status, ticket) => {
     const buckets = [status.startable, status.inFlight, status.mergeable, status.awaitingHuman, status.blocked, status.done];
@@ -58266,7 +59580,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     if (list2.length > limit) throw new MissionRunError(`at most ${limit} values for ${label}`);
     return list2;
   };
-  const scopeLease = (key) => ({ kind: "scope", scope: key.scope, id: key.id });
+  const scopeLease = (key) => ({ kind: "scope", trackerIdentity: key.trackerIdentity, scope: key.scope, id: key.id });
   const sessionHolder = (flag) => {
     const session = local.session.resolve({ flag, env: { ...local.env } });
     if (session === void 0) return void 0;
@@ -58289,12 +59603,13 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
   const leaseReport = (lease2) => ({ lease: { ...lease2.holder, expiresAt: lease2.expiresAt } });
   const stopHolder = (flag) => sessionHolder(flag) ?? holders.fromEnvironment(local.env).holder;
   const releaseScopeLease = (key, holder) => local.leases.release(local.cwd(), scopeLease(key), holder);
-  const sweepWorktrees = async (key, holder) => {
+  const sweepRepository = async (key, repositoryRoot, holder) => {
     try {
       const sweeper = new RegistryWorktreeSweeper({
-        repositoryRoot: key.repositoryRoot,
-        registry: new GitDirWorktreeRegistry({ cwd: key.repositoryRoot }),
+        repositoryRoot,
+        registry: new GitDirWorktreeRegistry({ cwd: repositoryRoot }),
         leases: local.leases,
+        trackerIdentity: key.trackerIdentity,
         occupiedDirectories: [local.cwd()]
       });
       const sweep = await sweeper.sweep({ mission: { scope: key.scope, id: key.id } }, holder);
@@ -58303,14 +59618,24 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       return { sweepError: error62 instanceof Error ? error62.message : String(error62) };
     }
   };
+  const sweepWorktrees = async (key, targets, holder) => {
+    if (targets.length === 0) return {};
+    const [only] = targets;
+    if (targets.length === 1 && only !== void 0) return sweepRepository(key, only.mainCheckout, holder);
+    const sweeps = [];
+    for (const target of targets) {
+      sweeps.push({ mainCheckout: target.mainCheckout, ...target.repository === void 0 ? {} : { repository: target.repository }, ...await sweepRepository(key, target.mainCheckout, holder) });
+    }
+    return { sweeps };
+  };
   const storedRun = (key) => {
-    const run4 = local.runs.read(key);
+    const run4 = local.runs.read(key, launchRepository());
     if (run4 === void 0) {
-      throw new MissionRunError(`no go-ahead is stored for ${key.scope} ${key.id} in this checkout; ask for one and run \`flight-rules mission start ${key.scope} ${key.id}\``);
+      throw new MissionRunError(`no go-ahead is stored for ${key.scope} ${key.id}; ask for one and run \`flight-rules mission start ${key.scope} ${key.id}\``);
     }
     return run4;
   };
-  mission.command("status").description("print the next action for every ticket of an epic or an initiative, and the run stored for it in this checkout, as JSON").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").exitOverride().action(async (scope, id) => {
+  mission.command("status").description("print the next action for every ticket of an epic or an initiative, and the run stored for it, as JSON").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").exitOverride().action(async (scope, id) => {
     const status = await operations.invoke("mission-status", { scope, id }, MissionStatusSchema);
     for (const warning of status.warnings) process.stderr.write(warning + "\n");
     process.stdout.write(JSON.stringify(status) + "\n");
@@ -58318,11 +59643,13 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       throw new MissionCycleError(`dependency cycle detected among tickets: ${status.cycles.map((cycle) => cycle.join(", ")).join("; ")}`);
     }
   });
-  mission.command("start").description("record the go-ahead for a mission over an epic or an initiative in this checkout, or resume the stored one, and announce it to this session").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])).option("--base <branch>", "the branch every ticket branches from").option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").option("--resume", "read back the go-ahead already stored for this scope in this checkout instead of recording a new one").exitOverride().action((scope, id, opts) => {
+  mission.command("start").description("record the go-ahead for a mission over an epic or an initiative, or resume the stored one, and announce it to this session").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").addOption(new Option("--trust <login>", "a review login whose threads remediation may fix; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])).addOption(
+    new Option("--base <branch>", "the branch every repository branches from, or `owner/repo=branch` for one repository's own; repeat for more").argParser((value, previous3) => [...previous3, value]).default([])
+  ).option("--subset <ids>", "comma-separated ticket ids the go-ahead covers; omit for the whole scope").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").option("--resume", "read back the go-ahead already stored for this scope instead of recording a new one").exitOverride().action((scope, id, opts) => {
     const key = runKey(scope, missionId(id));
     const holder = requireSessionHolder(opts.session);
     if (opts.resume === true) {
-      if (opts.trust.length > 0 || opts.base !== void 0 || opts.subset !== void 0) {
+      if (opts.trust.length > 0 || opts.base.length > 0 || opts.subset !== void 0) {
         throw new MissionRunError("--resume reuses the stored go-ahead; it takes no --trust, --base or --subset");
       }
       const run5 = storedRun(key);
@@ -58330,13 +59657,15 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
       process.stdout.write(JSON.stringify({ mission: "resumed", scope, id: key.id, goAhead: run5.goAhead, settled: run5.settled, ...leaseReport(acquired2) }) + "\n");
       return;
     }
+    const previous3 = local.runs.readIfUnambiguous(key, launchRepository());
     const run4 = {
-      v: 1,
+      v: 2,
       ...key,
+      ...previous3?.repositories === void 0 ? {} : { repositories: previous3.repositories },
       goAhead: {
         givenAt: timestamp2(),
         trustedLogins: parseList(opts.trust, LoginSchema, missionTrustedLoginLimit, "--trust login"),
-        baseBranch: opts.base ?? null,
+        ...parseBases(opts.base),
         subset: opts.subset === void 0 ? null : parseList(opts.subset.split(","), TicketIdSchema2, missionSubsetLimit, "--subset ticket id", true)
       },
       settled: []
@@ -58367,15 +59696,17 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     local.runs.write({ ...run4, settled });
     process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
   });
-  mission.command("stop").description("end the mission: remove the run stored for the scope in this checkout, or the run this session started when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action(async (scope, id, opts) => {
+  mission.command("stop").description("end the mission: remove the run stored for the scope, or the run this session started when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action(async (scope, id, opts) => {
     const holder = stopHolder(opts.session);
     if (scope !== void 0 && id === void 0) throw new MissionRunError("give both the scope and its id, or neither");
     if (scope !== void 0 && id !== void 0) {
       const key = runKey(scope, missionId(id));
-      const cleared2 = local.runs.read(key) === void 0 ? [] : [{ scope, id: key.id }];
-      local.runs.remove(key);
+      const repositoryRoot = launchRepository();
+      const run4 = local.runs.read(key, repositoryRoot);
+      const cleared2 = run4 === void 0 ? [] : [{ scope, id: key.id }];
+      local.runs.remove(key, repositoryRoot);
       releaseScopeLease(key, holder);
-      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2, ...await sweepWorktrees(key, holder) }) + "\n");
+      process.stdout.write(JSON.stringify({ mission: "stopped", cleared: cleared2, ...await sweepWorktrees(key, MissionSweepTargets.of(repositoryRoot, run4?.repositories), holder) }) + "\n");
       return;
     }
     const session = local.session.resolve({ flag: opts.session, env: { ...local.env } });
@@ -58385,27 +59716,29 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     }
     const harness = session.host === "codex" ? "codex" : "claude-code";
     const marker = local.markers.read(harness, session.sessionId);
-    const repositoryRoot = local.repositoryRoots.findMain(local.cwd());
-    const ownsRun = marker !== void 0 && repositoryRoot !== void 0 && marker.repositoryRoot === repositoryRoot;
     let sweep = {};
-    if (ownsRun) {
-      const key = { repositoryRoot, scope: marker.scope, id: marker.id };
-      local.runs.remove(key);
+    if (marker !== void 0) {
+      const markerDirectory = marker.launchDir ?? marker.repositoryRoot;
+      const markerTracker = markerDirectory === void 0 ? void 0 : local.directoryTrackerIdentity(markerDirectory);
+      const key = { trackerIdentity: marker.trackerIdentity ?? markerTracker ?? local.trackerIdentity(), scope: marker.scope, id: marker.id };
+      const repositoryRoot = marker.repositoryRoot ?? launchRepository();
+      const run4 = local.runs.readIfUnambiguous(key, repositoryRoot);
+      local.runs.remove(key, repositoryRoot);
       releaseScopeLease(key, holder);
-      sweep = await sweepWorktrees(key, holder);
+      sweep = await sweepWorktrees(key, MissionSweepTargets.of(repositoryRoot, marker.repositories, run4?.repositories), holder);
     }
-    const cleared = ownsRun ? [{ scope: marker.scope, id: marker.id }] : [];
+    const cleared = marker === void 0 ? [] : [{ scope: marker.scope, id: marker.id }];
     process.stdout.write(JSON.stringify({ mission: "stopped", cleared, ...sweep }) + "\n");
   });
   const lease = mission.command("lease").description("take or release a scope's lease for this session without starting a mission run or arming the session's mission marker");
   lease.command("acquire").description("take the scope's lease for this session, or renew it when this session already holds it; refused while another live session holds it").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action((scope, id, opts) => {
-    const key = { scope, id: missionId(id) };
+    const key = runKey(scope, missionId(id));
     const holder = requireSessionHolder(opts.session);
     const acquired = acquireScopeLease(key, holder);
     process.stdout.write(JSON.stringify({ action: "acquired", scope, id: key.id, ...leaseReport(acquired) }) + "\n");
   });
   lease.command("release").description("release the scope's lease when this session holds it; a lease another session holds is left alone").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action((scope, id, opts) => {
-    const key = { scope, id: missionId(id) };
+    const key = runKey(scope, missionId(id));
     const holder = requireSessionHolder(opts.session);
     const released = releaseScopeLease(key, holder);
     process.stdout.write(JSON.stringify({ action: released ? "released" : "not held", scope, id: key.id }) + "\n");
@@ -58415,7 +59748,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
 
 // src/session-mailbox/commands/ask/command.ts
 import { readFileSync as readFileSync21 } from "node:fs";
-import { homedir as homedir8 } from "node:os";
+import { homedir as homedir10 } from "node:os";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/mailbox-errors.js
 var MailboxPathError = class extends Error {
@@ -58431,7 +59764,7 @@ var readerLeaseSchema = external_exports.object({
 });
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
-import { readdirSync as readdirSync6, readFileSync as readFileSync19 } from "node:fs";
+import { readdirSync as readdirSync7, readFileSync as readFileSync19 } from "node:fs";
 import path4 from "node:path";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
@@ -58551,7 +59884,7 @@ var ReaderLeases = class _ReaderLeases {
     const directory = SessionMailbox.readersDirectory(root);
     let names;
     try {
-      names = readdirSync6(directory);
+      names = readdirSync7(directory);
     } catch {
       return false;
     }
@@ -59141,12 +60474,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 // src/session-mailbox/mailbox-files/mailbox-files.ts
 import { randomBytes as randomBytes7 } from "node:crypto";
 import { existsSync as existsSync13, mkdirSync as mkdirSync11, readFileSync as readFileSync20, renameSync as renameSync7, rmSync as rmSync7, statSync as statSync10, writeFileSync as writeFileSync11 } from "node:fs";
-import { dirname as dirname17, join as join20 } from "node:path";
+import { dirname as dirname17, join as join22 } from "node:path";
 var AtomicMailboxFiles = class {
   write(path5, contents) {
     const folder = dirname17(path5);
     mkdirSync11(folder, { recursive: true, mode: 448 });
-    const temp = join20(folder, `.${randomBytes7(6).toString("hex")}.tmp`);
+    const temp = join22(folder, `.${randomBytes7(6).toString("hex")}.tmp`);
     try {
       writeFileSync11(temp, contents, { mode: 384 });
       renameSync7(temp, path5);
@@ -59235,7 +60568,7 @@ var answerWaiter = new PollingAnswerWaiter();
 
 // src/session-mailbox/artifact-index/artifact-index.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { join as join21 } from "node:path";
+import { join as join23 } from "node:path";
 
 // src/session-mailbox/errors.ts
 var ExitCodeError = class extends Error {
@@ -59358,7 +60691,7 @@ var FileArtifactIndex = class {
     }
   }
   file(target) {
-    return join21(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
+    return join23(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
   }
   read(target) {
     const file2 = this.file(target);
@@ -59467,7 +60800,7 @@ var AskOptionsSchema = external_exports.object({
 var AskCommandPropsSchema = external_exports.object({
   getHost: external_exports.custom((value) => typeof value === "function").describe("The services' host resolver, which names the harness on the envelope"),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir8()),
+  home: external_exports.string().default(() => homedir10()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   route: external_exports.custom().default(() => new LeaseMailboxRoute()),
   sender: external_exports.custom().default(() => new MailboxQuestionSender()),
@@ -59556,8 +60889,8 @@ var AskCommandFile = class {
 };
 
 // src/session-mailbox/commands/show/command.ts
-import { resolve as resolve16 } from "node:path";
-import { homedir as homedir9 } from "node:os";
+import { resolve as resolve17 } from "node:path";
+import { homedir as homedir11 } from "node:os";
 
 // src/session-mailbox/artifact-file-kinds/artifact-file-kinds.ts
 import { extname as extname2 } from "node:path";
@@ -59662,7 +60995,7 @@ var ShowOptionsSchema = external_exports.object({
 });
 var ShowCommandPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir9()),
+  home: external_exports.string().default(() => homedir11()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   route: external_exports.custom().default(() => new LeaseMailboxRoute()),
   publisher: external_exports.custom().default(() => new MailboxArtifactPublisher()),
@@ -59682,7 +61015,7 @@ function createShowCommand(props = {}) {
     const root = SessionMailbox.root(env, home);
     const decision = route.decide({ sessionId, root, now: /* @__PURE__ */ new Date() });
     if (decision.route === "host") {
-      process.stdout.write(JSON.stringify({ route: "host", reason: decision.reason, path: resolve16(options.file) }) + "\n");
+      process.stdout.write(JSON.stringify({ route: "host", reason: decision.reason, path: resolve17(options.file) }) + "\n");
       return;
     }
     const published = publisher.publish({
@@ -59698,11 +61031,11 @@ function createShowCommand(props = {}) {
 }
 
 // src/session-mailbox/commands/comments/command.ts
-import { homedir as homedir10 } from "node:os";
+import { homedir as homedir12 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
-import { readdirSync as readdirSync7 } from "node:fs";
-import { basename as basename5, join as join22 } from "node:path";
+import { readdirSync as readdirSync8 } from "node:fs";
+import { basename as basename5, join as join24 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1)
@@ -59730,7 +61063,7 @@ var MailboxCommentInbox = class {
     const comments = [];
     const skipped = [];
     for (const name of this.commentFileNames(mailbox.inboxDirectory)) {
-      const path5 = join22(mailbox.inboxDirectory, name);
+      const path5 = join24(mailbox.inboxDirectory, name);
       const raw = this.files.read(path5);
       if (raw === void 0) continue;
       const envelope = CommentFileSchema.safeParse(raw);
@@ -59752,7 +61085,7 @@ var MailboxCommentInbox = class {
   }
   commentFileNames(inboxDirectory) {
     try {
-      return readdirSync7(inboxDirectory).filter((name) => commentFileName.test(name));
+      return readdirSync8(inboxDirectory).filter((name) => commentFileName.test(name));
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw error62;
@@ -59767,7 +61100,7 @@ var CommentsOptionsSchema = external_exports.object({
 });
 var CommentsCommandPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir10()),
+  home: external_exports.string().default(() => homedir12()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   inbox: external_exports.custom().default(() => new MailboxCommentInbox())
 });
@@ -60040,7 +61373,12 @@ function createTicketCommand(getTracker, registry2) {
       })
     )
   });
-  ticket.command("create").exitOverride().requiredOption("--title <title>", "ticket title").option("--body <body>", "ticket body (or use --body-file)").option("--body-file <path>", "read the ticket body from a file").option("--epic-id <id>", "parent epic id; omit to create a standalone ticket").option("--labels <labels>", "comma-separated labels").option("--assignee <user>", "assignee login").option(
+  ticket.command("create").exitOverride().requiredOption("--title <title>", "ticket title").option("--body <body>", "ticket body (or use --body-file)").option("--body-file <path>", "read the ticket body from a file").option("--epic-id <id>", "parent epic id; omit to create a standalone ticket").option("--labels <labels>", "comma-separated labels").option("--assignee <user>", "assignee login").addOption(
+    new Option(
+      "--kind <kind>",
+      "ticket kind: bug creates a Bug-typed ticket validated as a bug report (see docs/bug-report-format.md); story is the layered-body default"
+    ).choices(["bug", "story"])
+  ).option("--repository <owner/repo>", "repository the ticket's work belongs in").option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -60056,6 +61394,8 @@ function createTicketCommand(getTracker, registry2) {
         labels: opts.labels !== void 0 ? opts.labels.split(",") : [],
         ...opts.epicId !== void 0 ? { epicId: opts.epicId } : {},
         ...opts.assignee !== void 0 ? { assignee: opts.assignee } : {},
+        ...opts.kind !== void 0 ? { kind: opts.kind } : {},
+        ...opts.repository !== void 0 ? { repository: opts.repository } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
       },
@@ -60063,19 +61403,23 @@ function createTicketCommand(getTracker, registry2) {
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
-  ticket.command("edit").exitOverride().argument("<id>", "ticket id").option("--body <body>", "new ticket body (or use --body-file)").option("--body-file <path>", "read the new ticket body from a file").option("--title <title>", "new ticket title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).option(
+  ticket.command("edit").exitOverride().argument("<id>", "ticket id").option("--body <body>", "new ticket body (or use --body-file)").option("--body-file <path>", "read the new ticket body from a file").option("--title <title>", "new ticket title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option("--repository <owner/repo>", "set the repository the ticket's work belongs in").option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
     "--skip-body-validation",
     "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)"
   ).action(async (id, opts) => {
-    const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+    const hasBody = opts.body !== void 0 || opts.bodyFile !== void 0;
+    if (!hasBody && opts.repository === void 0) {
+      throw new Error("one of --body, --body-file or --repository is required");
+    }
     const result = await operations.invoke(
       "ticket-edit",
       {
         id,
-        body,
+        ...hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {},
+        ...opts.repository !== void 0 ? { repository: opts.repository } : {},
         ...opts.title !== void 0 ? { title: opts.title } : {},
         ...opts.labels !== void 0 ? { labels: opts.labels.split(",") } : {},
         attach: opts.attach,
@@ -60116,6 +61460,19 @@ function createTicketCommand(getTracker, registry2) {
   ticket.command("status").exitOverride().argument("<id>", "ticket id to transition").requiredOption("--to <status>", 'target status, e.g. "In Progress" or "In Review"').action(async (id, opts) => {
     const result = await operations.invoke("ticket-status", { id, status: opts.to }, external_exports.unknown());
     process.stdout.write(JSON.stringify(result) + "\n");
+  });
+  ticket.command("advance").exitOverride().argument("<id>", "ticket id to move forward").addOption(
+    new Option("--event <event>", "lifecycle event that happened").choices(["started", "pr-opened", "merged"]).makeOptionMandatory()
+  ).action(async (id, opts) => {
+    try {
+      const result = await operations.invoke("ticket-advance", { id, event: opts.event }, external_exports.unknown());
+      process.stdout.write(JSON.stringify(result) + "\n");
+    } catch (error62) {
+      if (error62 instanceof OperationCliError && error62.partialData !== void 0) {
+        process.stdout.write(JSON.stringify(error62.partialData) + "\n");
+      }
+      throw error62;
+    }
   });
   ticket.command("transitions").exitOverride().argument("<id>", "ticket id").action(async (id) => {
     const result = await operations.invoke("ticket-transitions", { id }, external_exports.unknown());
@@ -60227,7 +61584,7 @@ import { text as text5 } from "node:stream/consumers";
 import { readFileSync as readFileSync24 } from "node:fs";
 
 // src/shared/shell-git-argv/git-argv.ts
-import { isAbsolute as isAbsolute11, resolve as resolve17 } from "node:path";
+import { isAbsolute as isAbsolute11, resolve as resolve18 } from "node:path";
 var optionsWithValue = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
 var assignmentToken = /^[A-Za-z_][A-Za-z0-9_]*=/;
 var gitProgram = /(^|\/)git$/;
@@ -60275,7 +61632,7 @@ var GitArgv = class _GitArgv {
   resolveMessagePath(value) {
     if (isAbsolute11(value)) return value;
     if (this.dir === void 0) return void 0;
-    return resolve17(this.dir, value);
+    return resolve18(this.dir, value);
   }
   messageFlagAt(arg, next, start) {
     const long = /^--(message|file)(?:=([\s\S]*))?$/.exec(arg);
@@ -60327,7 +61684,7 @@ var GitArgv = class _GitArgv {
   static applyDirectory(base, value, unresolved) {
     if (value === void 0 || unresolved) return void 0;
     if (isAbsolute11(value)) return value;
-    return base === void 0 ? void 0 : resolve17(base, value);
+    return base === void 0 ? void 0 : resolve18(base, value);
   }
 };
 
@@ -60578,6 +61935,24 @@ var ShellCommandParser = class _ShellCommandParser {
   }
 };
 
+// src/shared/shell-git-argv/shell-directory.ts
+import { isAbsolute as isAbsolute12, resolve as resolve19 } from "node:path";
+var ShellDirectory = class {
+  /**
+   * The directory after `segment` when it is a `cd` or `pushd`, wrapped so an
+   * unknown directory (`cd -`, a home path, an unresolved variable, or a move
+   * from an unknown directory) reads as `{ dir: undefined }`; undefined when
+   * the segment is neither.
+   */
+  static after(segment, dir) {
+    const [program2, target] = segment.tokens;
+    if (program2 !== "cd" && program2 !== "pushd") return void 0;
+    if (target === void 0 || segment.unresolved[1] === true || target === "-" || target.startsWith("~")) return { dir: void 0 };
+    if (isAbsolute12(target)) return { dir: target };
+    return { dir: dir === void 0 ? void 0 : resolve19(dir, target) };
+  }
+};
+
 // src/hooks/commit-guard/commit-guard.ts
 var PreToolUseInputSchema = external_exports.looseObject({
   tool_name: external_exports.string().optional(),
@@ -60604,9 +61979,9 @@ var CommitGuard = class {
     if (input2.tool_name !== "Bash") return void 0;
     const command = input2.tool_input?.command;
     if (command === void 0) return void 0;
-    if (!this.commitsWithMessage(command, input2.cwd)) return void 0;
-    const dir = this.env["CLAUDE_PROJECT_DIR"] ?? input2.cwd;
-    if (dir === void 0 || !this.configured(dir)) return void 0;
+    const fallback = this.env["CLAUDE_PROJECT_DIR"] ?? input2.cwd;
+    const directories = this.authoringCommitDirectories(command, input2.cwd).map((dir) => dir === void 0 || dir === input2.cwd ? fallback : dir);
+    if (!directories.some((dir) => dir !== void 0 && this.configured(dir))) return void 0;
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -60632,11 +62007,30 @@ var CommitGuard = class {
    * and is not hand-written.
    */
   commitsWithMessage(command, cwd) {
-    if (new RegExp(`(^|[\\s;&|(])(export\\s+)?${bypassVariable}=1\\b`).test(command)) return false;
+    return this.authoringCommitDirectories(command, cwd).length > 0;
+  }
+  /**
+   * The directory each hand-written-message commit in the command runs in,
+   * following `cd`, `pushd` and `git -C`; undefined for one whose directory
+   * cannot be known. A directory equal to `cwd` is the one the command started in.
+   */
+  authoringCommitDirectories(command, cwd) {
+    if (new RegExp(`(^|[\\s;&|(])(export\\s+)?${bypassVariable}=1\\b`).test(command)) return [];
     try {
-      return ShellCommandParser.parse(command, this.env).some((segment) => this.isAuthoringCommit(segment, cwd));
+      const directories = [];
+      let dir = cwd;
+      for (const segment of ShellCommandParser.parse(command, this.env)) {
+        const moved = ShellDirectory.after(segment, dir);
+        if (moved !== void 0) {
+          dir = moved.dir;
+          continue;
+        }
+        const argv = this.authoringCommit(segment, dir);
+        if (argv !== void 0) directories.push(argv.dir);
+      }
+      return directories;
     } catch {
-      return false;
+      return [];
     }
   }
   configured(dir) {
@@ -60646,12 +62040,12 @@ var CommitGuard = class {
       return false;
     }
   }
-  isAuthoringCommit(segment, cwd) {
+  authoringCommit(segment, cwd) {
     const argv = GitArgv.from(segment, cwd);
-    if (argv?.subcommand !== "commit") return false;
-    if (argv.args.includes("--no-edit")) return false;
+    if (argv?.subcommand !== "commit") return void 0;
+    if (argv.args.includes("--no-edit")) return void 0;
     const messageFile = argv.messageFile();
-    return messageFile === void 0 || !this.isCliMessage(messageFile);
+    return messageFile === void 0 || !this.isCliMessage(messageFile) ? argv : void 0;
   }
   isCliMessage(file2) {
     if (!file2.resolved) return false;
@@ -60665,12 +62059,12 @@ var CommitGuard = class {
 
 // src/hooks/main-checkout-guard/main-checkout-guard.ts
 import { realpathSync as realpathSync9 } from "node:fs";
-import { isAbsolute as isAbsolute12, resolve as resolve19 } from "node:path";
+import { resolve as resolve21 } from "node:path";
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync6 } from "node:child_process";
 import { mkdirSync as mkdirSync12, readFileSync as readFileSync25, rmSync as rmSync8, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname18, join as join23 } from "node:path";
+import { dirname as dirname18, join as join25 } from "node:path";
 
 // src/git/force-grant/force-grant-errors.ts
 var ForceGrantRepositoryError = class extends Error {
@@ -60708,7 +62102,7 @@ var GitDirForceGrantStore = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join23(commonDir, "flight-rules", "force-grant.json");
+      return join25(commonDir, "flight-rules", "force-grant.json");
     } catch (cause) {
       throw new ForceGrantRepositoryError({ cwd: this.cwd, cause });
     }
@@ -60748,7 +62142,7 @@ var flightRulesProgram = /(^|\/)flight-rules$/;
 var flightRulesScript = /(^|\/)flight-rules(\.mjs|\.js)?$/;
 var shellProgram = /(^|\/)(bash|sh|zsh|dash|ksh)$/;
 var maxUnwrapDepth = 3;
-var globalOptionsWithValue = /* @__PURE__ */ new Set(["--tracker"]);
+var globalOptionsWithValue = /* @__PURE__ */ new Set(["--tracker", "--repository"]);
 var prefixValueOptions = {
   env: /* @__PURE__ */ new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]),
   sudo: /* @__PURE__ */ new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group", "--host", "--prompt"]),
@@ -60896,12 +62290,12 @@ var ForceGate = class {
 
 // src/hooks/main-checkout-guard/dot-git-main-checkout-detector.ts
 import { readFileSync as readFileSync26, statSync as statSync11 } from "node:fs";
-import { dirname as dirname19, join as join24, resolve as resolve18 } from "node:path";
+import { dirname as dirname19, join as join26, resolve as resolve20 } from "node:path";
 var DotGitMainCheckoutDetector = class {
   mainCheckoutOf(dir) {
-    let current = resolve18(dir);
+    let current = resolve20(dir);
     for (; ; ) {
-      const kind = this.kindOf(join24(current, ".git"));
+      const kind = this.kindOf(join26(current, ".git"));
       if (kind === "directory") return current;
       if (kind === "file") return void 0;
       const parent = dirname19(current);
@@ -60969,7 +62363,7 @@ var MainCheckoutGuard = class {
     let dir = cwd;
     for (const segment of ShellCommandParser.parse(command, this.env)) {
       const tokens = this.withoutPrefixes(segment);
-      const moved = this.moveDirectory(tokens, dir);
+      const moved = ShellDirectory.after(tokens, dir);
       if (moved !== void 0) {
         dir = moved.dir;
         continue;
@@ -60977,9 +62371,12 @@ var MainCheckoutGuard = class {
       const blocked = this.blockedCommand(segment, tokens, dir);
       if (blocked === void 0) continue;
       const root = this.detector.mainCheckoutOf(blocked.dir);
-      if (root !== void 0 && this.sameDirectory(root, marker.repositoryRoot)) return this.deny(blocked.label, root);
+      if (root !== void 0 && this.guardedCheckouts(marker).some((checkout) => this.sameDirectory(root, checkout))) return this.deny(blocked.label, root);
     }
     return void 0;
+  }
+  guardedCheckouts(marker) {
+    return [...marker.repositoryRoot === void 0 ? [] : [marker.repositoryRoot], ...(marker.repositories ?? []).map((entry) => entry.mainCheckout)];
   }
   sameDirectory(left, right) {
     return this.realPath(left) === this.realPath(right);
@@ -60988,7 +62385,7 @@ var MainCheckoutGuard = class {
     try {
       return realpathSync9(path5);
     } catch {
-      return resolve19(path5);
+      return resolve21(path5);
     }
   }
   withoutPrefixes(segment) {
@@ -61016,13 +62413,6 @@ var MainCheckoutGuard = class {
       else break;
     }
     return index2;
-  }
-  moveDirectory(segment, dir) {
-    const [program2, target] = segment.tokens;
-    if (program2 !== "cd" && program2 !== "pushd") return void 0;
-    if (target === void 0 || segment.unresolved[1] === true || target === "-" || target.startsWith("~")) return { dir: void 0 };
-    if (isAbsolute12(target)) return { dir: target };
-    return { dir: dir === void 0 ? void 0 : resolve19(dir, target) };
   }
   blockedCommand(original, segment, dir) {
     const git = GitArgv.from(segment, dir);
@@ -61286,9 +62676,10 @@ var exitCodeInText = /exit(?:ed with)? code:?\s*(-?\d+)/i;
 var MissionMarkerHookPropsSchema = external_exports.object({
   store: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
   repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
-  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   leases: external_exports.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
-  holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders())
+  holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => (launchDir) => new LaunchTrackerIdentity().resolve(launchDir))
 });
 var MissionMarkerHook = class {
   store;
@@ -61296,6 +62687,7 @@ var MissionMarkerHook = class {
   runs;
   leases;
   holders;
+  trackerIdentity;
   detector = new MissionCommandDetector();
   constructor(props = {}) {
     const parsed = MissionMarkerHookPropsSchema.parse(props);
@@ -61304,6 +62696,7 @@ var MissionMarkerHook = class {
     this.runs = parsed.runs;
     this.leases = parsed.leases;
     this.holders = parsed.holders;
+    this.trackerIdentity = parsed.trackerIdentity;
   }
   handle(harness, payload) {
     try {
@@ -61325,30 +62718,66 @@ var MissionMarkerHook = class {
     for (const command of commands) this.applyCommand(harness, input2.session_id, input2.cwd, command);
   }
   applyCommand(harness, sessionId, cwd, command) {
-    const repositoryRoot = cwd === void 0 || !isAbsolute13(cwd) ? void 0 : this.repositoryRoots.findMain(cwd);
+    const launchDir = cwd === void 0 || !isAbsolute13(cwd) ? void 0 : cwd;
     if (command.kind === "stop") {
-      const marker = this.store.read(harness, sessionId);
-      if (marker === void 0) return;
-      const target = command.target;
-      const otherMission = target !== void 0 && (target.scope !== marker.scope || target.id !== marker.id || repositoryRoot !== marker.repositoryRoot);
-      if (otherMission) return;
-      this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
-      this.store.remove(harness, sessionId);
-      this.leases.release(marker.repositoryRoot, { kind: "scope", scope: marker.scope, id: marker.id }, this.holders.forSession(harness, sessionId));
+      this.applyStop(harness, sessionId, launchDir, command);
       return;
     }
-    if (repositoryRoot === void 0) return;
+    if (launchDir === void 0) return;
+    const repositoryRoot = this.repositoryRoots.findMain(launchDir);
+    const trackerIdentity = this.trackerIdentity(launchDir);
+    const repositories = this.recordedRepositories(harness, sessionId, command, trackerIdentity, repositoryRoot);
     this.store.write({
       v: 1,
       harness,
       sessionId,
       scope: command.scope,
       id: command.id,
-      repositoryRoot,
+      launchDir,
+      ...repositoryRoot === void 0 ? {} : { repositoryRoot },
+      ...trackerIdentity === void 0 ? {} : { trackerIdentity },
+      ...repositories.length === 0 ? {} : { repositories },
       startedAt: (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
       consecutiveBlocks: 0,
       lastFingerprint: null
     });
+  }
+  /** The repositories already recorded for this scope and id: the stored run's, then the session's existing marker's, each once. */
+  recordedRepositories(harness, sessionId, command, trackerIdentity, repositoryRoot) {
+    const run4 = trackerIdentity === void 0 ? void 0 : this.runs.readIfUnambiguous({ trackerIdentity, scope: command.scope, id: command.id }, repositoryRoot);
+    const marker = this.store.read(harness, sessionId);
+    const sameMission = marker !== void 0 && marker.scope === command.scope && marker.id === command.id;
+    const merged = [];
+    for (const entry of [...run4?.repositories ?? [], ...sameMission ? marker.repositories ?? [] : []]) {
+      if (!merged.some((known) => known.repository === entry.repository && known.mainCheckout === entry.mainCheckout)) merged.push(entry);
+    }
+    return merged;
+  }
+  applyStop(harness, sessionId, launchDir, command) {
+    const marker = this.store.read(harness, sessionId);
+    if (marker === void 0) return;
+    const target = command.target;
+    const here = launchDir === void 0 ? void 0 : this.trackerIdentity(launchDir);
+    const trackerIdentity = marker.trackerIdentity ?? this.markerDirectoryIdentity(marker);
+    const otherTracker = trackerIdentity !== void 0 && here !== void 0 && here !== trackerIdentity;
+    if (target !== void 0 && (target.scope !== marker.scope || target.id !== marker.id || otherTracker))
+      return;
+    if (trackerIdentity !== void 0) {
+      this.runs.remove(
+        { trackerIdentity, scope: marker.scope, id: marker.id },
+        marker.repositoryRoot
+      );
+      this.leases.release(
+        marker.repositoryRoot ?? marker.launchDir,
+        { kind: "scope", trackerIdentity, scope: marker.scope, id: marker.id },
+        this.holders.forSession(harness, sessionId)
+      );
+    }
+    this.store.remove(harness, sessionId);
+  }
+  markerDirectoryIdentity(marker) {
+    const directory = marker.launchDir ?? marker.repositoryRoot;
+    return directory === void 0 ? void 0 : this.trackerIdentity(directory);
   }
   failed(response) {
     if (typeof response === "string") return this.failedText(response);
@@ -61407,11 +62836,12 @@ var StopPayloadSchema = external_exports.looseObject({
 });
 var MissionStopHookPropsSchema = external_exports.object({
   markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
-  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
   leases: external_exports.instanceof(RepositoryLeaseStore).default(() => new RepositoryLeaseStore()),
   holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
   status: external_exports.custom((value) => typeof value === "function"),
   startSweep: external_exports.custom((value) => typeof value === "function").default(() => (scope, id, repositoryRoot) => new DetachedWorktreeSweepStarter().start(scope, id, repositoryRoot)),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => (launchDir) => new LaunchTrackerIdentity().resolve(launchDir)),
   deadlineMs: external_exports.number().int().positive().default(2e4),
   maxConsecutiveBlocks: external_exports.number().int().positive().default(3),
   listedItemLimit: external_exports.number().int().positive().default(5)
@@ -61427,6 +62857,7 @@ var MissionStopHook = class {
   holders;
   status;
   startSweep;
+  trackerIdentity;
   deadlineMs;
   maxConsecutiveBlocks;
   listedItemLimit;
@@ -61438,6 +62869,7 @@ var MissionStopHook = class {
     this.holders = parsed.holders;
     this.status = parsed.status;
     this.startSweep = parsed.startSweep;
+    this.trackerIdentity = parsed.trackerIdentity;
     this.deadlineMs = parsed.deadlineMs;
     this.maxConsecutiveBlocks = parsed.maxConsecutiveBlocks;
     this.listedItemLimit = parsed.listedItemLimit;
@@ -61455,12 +62887,25 @@ var MissionStopHook = class {
     const sessionId = parsed.data.session_id;
     const marker = this.markers.read(harness, sessionId);
     if (marker === void 0) return void 0;
-    const status = await this.statusWithinDeadline(marker);
+    const launchDir = marker.launchDir ?? marker.repositoryRoot;
+    if (launchDir === void 0) return void 0;
+    const status = await this.statusWithinDeadline(marker, launchDir);
     if (status.complete) {
-      this.runs.remove({ repositoryRoot: marker.repositoryRoot, scope: marker.scope, id: marker.id });
+      const trackerIdentity = marker.trackerIdentity ?? this.trackerIdentity(launchDir);
+      const runRepositories = trackerIdentity === void 0 ? void 0 : this.runs.readIfUnambiguous({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.repositories;
+      if (trackerIdentity !== void 0) {
+        this.runs.remove(
+          { trackerIdentity, scope: marker.scope, id: marker.id },
+          marker.repositoryRoot
+        );
+        this.leases.release(
+          marker.repositoryRoot ?? launchDir,
+          { kind: "scope", trackerIdentity, scope: marker.scope, id: marker.id },
+          this.holders.forSession(harness, sessionId)
+        );
+      }
       this.markers.remove(harness, sessionId);
-      this.leases.release(marker.repositoryRoot, { kind: "scope", scope: marker.scope, id: marker.id }, this.holders.forSession(harness, sessionId));
-      this.startSweep(marker.scope, marker.id, marker.repositoryRoot);
+      for (const target of MissionSweepTargets.of(marker.repositoryRoot, marker.repositories, runRepositories)) this.startSweep(marker.scope, marker.id, target.mainCheckout);
       return void 0;
     }
     const items = this.nextItems(status);
@@ -61481,13 +62926,13 @@ var MissionStopHook = class {
     if (marker.consecutiveBlocks === 0 && marker.lastFingerprint === null) return;
     this.markers.update(harness, marker.sessionId, { consecutiveBlocks: 0, lastFingerprint: null });
   }
-  async statusWithinDeadline(marker) {
+  async statusWithinDeadline(marker, launchDir) {
     let timer;
     const deadline = new Promise((_resolve, reject) => {
       timer = setTimeout(() => reject(new MissionStatusDeadlineError(`mission status exceeded ${this.deadlineMs} ms`)), this.deadlineMs);
     });
     try {
-      return await Promise.race([this.status(marker.scope, marker.id, marker.repositoryRoot), deadline]);
+      return await Promise.race([this.status(marker.scope, marker.id, launchDir), deadline]);
     } finally {
       clearTimeout(timer);
     }
@@ -61518,6 +62963,8 @@ var OperationMissionStatusReader = class {
     const operations = new DefaultTrackerReadOperations({
       getTracker: () => flightRules.tracker(),
       getPrHost: () => flightRules.prHost(),
+      getPrHostFor: (repository) => flightRules.prHost(void 0, repository),
+      getCloneLocator: () => flightRules.cloneLocator(),
       getConfig: () => flightRules.config(),
       cwd
     });
@@ -61559,13 +63006,13 @@ var MissionLeaseHeartbeat = class {
     if (!parsed.success) return;
     const sessionId = parsed.data.session_id;
     const marker = this.markers.read(harness, sessionId);
-    const cwd = marker?.repositoryRoot ?? parsed.data.cwd;
-    if (cwd === void 0) return;
+    const cwd = marker?.repositoryRoot ?? marker?.launchDir ?? parsed.data.cwd;
     const holder = this.holders.forSession(harness, sessionId);
     for (const lease of this.leases.listScopes(cwd)) {
       if (lease.scope === void 0 || lease.id === void 0 || !this.leases.isHeldBy(lease, holder)) continue;
       if (Date.now() - Date.parse(lease.renewedAt) < scopeLeaseHeartbeatIntervalMs) continue;
-      this.leases.renew(cwd, { kind: "scope", scope: lease.scope, id: lease.id }, holder, scopeLeaseTtlMs);
+      const identity = lease.trackerIdentity === void 0 ? {} : { trackerIdentity: lease.trackerIdentity };
+      this.leases.renew(cwd, { kind: "scope", ...identity, scope: lease.scope, id: lease.id }, holder, scopeLeaseTtlMs);
     }
   }
 };
@@ -61602,7 +63049,7 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
     }
   });
   hook2.command("mission-marker").description(
-    "PostToolUse(shell): record which session started a mission, from `flight-rules mission start` and `mission stop`, under $XDG_STATE_HOME/flight-rules/missions; Claude Code and Codex; local only, no output, never blocks"
+    "PostToolUse(shell): record which session started a mission, from `flight-rules mission start` and `mission stop`, under the flight-rules home (~/.flight-rules/missions/markers, or $FLIGHT_RULES_HOME); Claude Code and Codex; local only, no output, never blocks"
   ).option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code").exitOverride().action(async (opts) => {
     try {
       const harness = SubagentHarnessSchema.safeParse(opts.harness);
@@ -61637,12 +63084,12 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
 
 // src/git/commands/worktree/command.ts
 import { existsSync as existsSync15 } from "node:fs";
-import { join as join26, resolve as resolve20 } from "node:path";
+import { join as join28, resolve as resolve22 } from "node:path";
 
 // src/git/package-installer/lockfile-package-installer.ts
 import { execFile as execFile9 } from "node:child_process";
 import { existsSync as existsSync14, readFileSync as readFileSync27 } from "node:fs";
-import { join as join25 } from "node:path";
+import { join as join27 } from "node:path";
 import { promisify as promisify9 } from "node:util";
 
 // src/git/package-installer/package-installer-errors.ts
@@ -61683,7 +63130,7 @@ var LockfilePackageInstaller = class {
     this.timeoutMs = parsed.timeoutMs;
   }
   async install(directory) {
-    const present = lockfiles.filter((lockfile) => existsSync14(join25(directory, lockfile.file)));
+    const present = lockfiles.filter((lockfile) => existsSync14(join27(directory, lockfile.file)));
     if (present.length === 0) return "skipped";
     const declared = this.declaredManager(directory);
     const chosen = present.find((lockfile) => lockfile.manager === declared?.manager) ?? present[0];
@@ -61698,7 +63145,7 @@ var LockfilePackageInstaller = class {
   }
   declaredManager(directory) {
     try {
-      const { packageManager } = PackageJsonSchema.parse(JSON.parse(readFileSync27(join25(directory, "package.json"), "utf8")));
+      const { packageManager } = PackageJsonSchema.parse(JSON.parse(readFileSync27(join27(directory, "package.json"), "utf8")));
       const [name, version2] = (packageManager ?? "").split("@");
       const manager = ManagerSchema.safeParse(name);
       if (!manager.success || version2 === void 0 || version2 === "") return void 0;
@@ -61714,7 +63161,99 @@ var LockfilePackageInstaller = class {
   }
   isYarnBerry(directory, declaredVersion) {
     if (declaredVersion !== void 0) return !declaredVersion.startsWith("1.");
-    return readFileSync27(join25(directory, "yarn.lock"), "utf8").includes("__metadata:");
+    return readFileSync27(join27(directory, "yarn.lock"), "utf8").includes("__metadata:");
+  }
+};
+
+// src/git/commands/worktree/mission-repository-recorder.ts
+import { execFile as execFile10 } from "node:child_process";
+import { promisify as promisify10 } from "node:util";
+var execFileAsync = promisify10(execFile10);
+var MissionRepositoryRecorderPropsSchema = external_exports.object({
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
+  markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  session: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").describe("The tracker the mission is keyed by; when it cannot be resolved the run is left alone")
+});
+var MissionRepositoryRecorder = class {
+  runs;
+  markers;
+  session;
+  env;
+  trackerIdentity;
+  constructor(props) {
+    const parsed = MissionRepositoryRecorderPropsSchema.parse(props);
+    this.runs = parsed.runs;
+    this.markers = parsed.markers;
+    this.session = parsed.session;
+    this.env = parsed.env;
+    this.trackerIdentity = parsed.trackerIdentity;
+  }
+  async record(mission, mainCheckout) {
+    try {
+      const repository = await this.repositoryOf(mainCheckout);
+      if (repository === void 0) {
+        this.warn(mainCheckout, "its origin remote is missing or not a recognised repository URL");
+        return;
+      }
+      this.recordOnRun(mission, { repository, mainCheckout });
+      this.recordOnMarker(mission, { repository, mainCheckout });
+    } catch (error62) {
+      this.warn(mainCheckout, error62 instanceof Error ? error62.message : String(error62));
+    }
+  }
+  warn(mainCheckout, reason) {
+    process.stderr.write(`warning: ${mainCheckout} was not recorded on the mission: ${reason.split("\n")[0]?.trim() ?? reason}
+`);
+  }
+  recordOnRun(mission, entry) {
+    const trackerIdentity = this.currentMarker(mission)?.trackerIdentity ?? this.trackerIdentity();
+    if (trackerIdentity === void 0) return;
+    const key = { trackerIdentity, ...mission };
+    this.persist(
+      entry,
+      () => this.runs.readIfUnambiguous(key, entry.mainCheckout),
+      (run4) => this.runs.write(run4)
+    );
+  }
+  recordOnMarker(mission, entry) {
+    this.persist(
+      entry,
+      () => this.currentMarker(mission),
+      (marker) => this.markers.write(marker)
+    );
+  }
+  /** The calling session's marker, when it belongs to this mission. */
+  currentMarker(mission) {
+    const session = this.session.resolve({ env: this.env });
+    if (session === void 0) return void 0;
+    const marker = this.markers.read(session.host === "codex" ? "codex" : "claude-code", session.sessionId);
+    return marker !== void 0 && marker.scope === mission.scope && marker.id === mission.id ? marker : void 0;
+  }
+  /**
+   * Re-reads the record just before writing so a concurrent entry is merged
+   * rather than overwritten, then checks the entry persisted and tries once more if it did not.
+   */
+  persist(entry, read, write) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const current = read();
+      if (current === void 0) return;
+      const repositories = this.withNewRepository(current.repositories, entry);
+      if (repositories === void 0) return;
+      write({ ...current, repositories });
+      if (this.withNewRepository(read()?.repositories, entry) === void 0) return;
+    }
+  }
+  /** The list with `entry` appended, or undefined when the repository is already on it. */
+  withNewRepository(current, entry) {
+    const existing = current ?? [];
+    return existing.some((candidate) => candidate.repository === entry.repository && candidate.mainCheckout === entry.mainCheckout) ? void 0 : [...existing, entry];
+  }
+  async repositoryOf(mainCheckout) {
+    const { stdout } = await execFileAsync("git", ["config", "--get", "remote.origin.url"], { cwd: mainCheckout });
+    const remote = GitRemoteUrlSchema.safeParse(stdout);
+    return remote.success ? `${remote.data.owner}/${remote.data.name}` : void 0;
   }
 };
 
@@ -61756,7 +63295,12 @@ var WorktreeCommandLocalPropsSchema = external_exports.object({
   cwd: external_exports.custom((value) => typeof value === "function").default(() => () => process.cwd()),
   now: external_exports.custom((value) => typeof value === "function").default(() => () => /* @__PURE__ */ new Date()),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders())
+  holders: external_exports.instanceof(SessionLeaseHolders).default(() => new SessionLeaseHolders()),
+  runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
+  markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
+  session: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => new EnvHostSession()),
+  trackerIdentity: external_exports.custom((value) => typeof value === "function").optional().describe("The tracker the swept mission reads; a mission's live lease is matched on it, and when it cannot be resolved a live lease for the same scope and id under any tracker keeps the worktrees."),
+  getAdvancer: external_exports.custom((value) => typeof value === "function").optional().describe("Moves the ticket to in progress once its worktree exists; without it the ticket stays where it is.")
 });
 function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
   const local = WorktreeCommandLocalPropsSchema.parse(localProps);
@@ -61764,6 +63308,18 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
   const gitIn = (cwd) => new NodeGitExecutor({ cwd });
   const registryIn = (cwd) => new GitDirWorktreeRegistry({ cwd });
   const worktree = new Command("worktree").description("give each ticket its own git worktree, created from the mission base, with dependencies installed");
+  const startTicket = async (ticket, advance) => {
+    if (!advance || local.getAdvancer === void 0) return {};
+    let result;
+    try {
+      result = await local.getAdvancer().advance(ticket, "started");
+    } catch (error62) {
+      result = TrackerTicketLifecycleAdvancer.failed(ticket, "started", error62);
+    }
+    if (result.outcome === "failed") process.stderr.write(`warning: ticket ${ticket} did not move to in progress: ${result.reason ?? "unknown error"}
+`);
+    return { ticketStatus: result };
+  };
   const mainCheckout = () => {
     const root = repositoryRoots.findMain(local.cwd());
     if (root === void 0) throw new WorktreeRepositoryError("worktrees belong to a git checkout; run this from the repository");
@@ -61782,8 +63338,24 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     if (!parsed.success || extra.length > 0) throw new WorktreeMissionError(values);
     return parsed.data;
   };
-  const sweeperIn = (main) => new RegistryWorktreeSweeper({ repositoryRoot: main, registry: registryIn(main), occupiedDirectories: [local.cwd()] });
-  worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").option("--type <type>", "semantic type of the branch; required unless --branch is given").option("--scope <scope>", "scope of the branch, usually the ticket id; required unless --branch is given").option("--description <slug>", "branch description slug").option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it").action(async (ticketArgument, opts) => {
+  const trackerIdentity = () => {
+    try {
+      return local.trackerIdentity?.();
+    } catch {
+      return void 0;
+    }
+  };
+  const recorder = new MissionRepositoryRecorder({ runs: local.runs, markers: local.markers, session: local.session, env: { ...local.env }, trackerIdentity });
+  const sweeperIn = (main) => {
+    const identity = trackerIdentity();
+    return new RegistryWorktreeSweeper({
+      repositoryRoot: main,
+      registry: registryIn(main),
+      occupiedDirectories: [local.cwd()],
+      ...identity === void 0 ? {} : { trackerIdentity: identity }
+    });
+  };
+  worktree.command("add").description("create the ticket's worktree from origin/<base>, record it and install its dependencies; prints one JSON line").argument("<ticket>", "ticket id; names the worktree directory").option("--type <type>", "semantic type of the branch; required unless --branch is given").option("--scope <scope>", "scope of the branch, usually the ticket id; required unless --branch is given").option("--description <slug>", "branch description slug").option("--branch <name>", "check out this existing branch, local or on origin, instead of naming one from --type and --scope; cannot be combined with them").requiredOption("--base <base>", "branch the work starts from; fetched from origin, never checked out").option("--mission <values...>", "the mission scope and id the worktree is created for, so `worktree sweep --mission` finds it; the repository is recorded on the mission so `mission stop` and the guards cover it").option("--no-advance", "leave the ticket's tracker status alone instead of moving it to in progress").action(async (ticketArgument, opts) => {
     const ticket = WorktreeTicketSchema.parse(ticketArgument);
     const naming = [opts.type, opts.scope, opts.description];
     if (opts.branch !== void 0 && naming.some((value) => value !== void 0)) {
@@ -61796,11 +63368,14 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     const registry2 = registryIn(main);
     const existing = registry2.find(ticket);
     if (existing !== void 0 && existsSync15(existing.path)) {
-      process.stdout.write(JSON.stringify({ worktree: "existing", ...describe3(existing) }) + "\n");
+      const existingMission = parseMission(opts.mission);
+      if (existingMission !== void 0) await recorder.record(existingMission, main);
+      const advanced2 = await startTicket(ticket, opts.advance);
+      process.stdout.write(JSON.stringify({ worktree: "existing", ...describe3(existing), ...advanced2 }) + "\n");
       return;
     }
-    const root = resolve20(main, getConfig().worktreeRoot ?? defaultWorktreeRoot2);
-    const path5 = join26(root, ticket);
+    const root = resolve22(main, getConfig().worktreeRoot ?? defaultWorktreeRoot2);
+    const path5 = join28(root, ticket);
     const git = gitIn(main);
     let branch;
     let createWorktree;
@@ -61822,12 +63397,14 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     await createWorktree();
     const mission = parseMission(opts.mission);
     registry2.record({ ticket, path: path5, branch, base: opts.base, createdAt: local.now().toISOString(), ...mission === void 0 ? {} : { missionScope: mission.scope, missionId: mission.id } });
+    if (mission !== void 0) await recorder.record(mission, main);
     if (!await git.isIgnored(path5)) {
       process.stderr.write(`warning: ${root} is not gitignored; add it to .gitignore so worktrees do not show up as untracked files
 `);
     }
     const install = await local.installer.install(path5);
-    process.stdout.write(JSON.stringify({ worktree: "added", ticket, path: path5, branch, base: opts.base, install }) + "\n");
+    const advanced = await startTicket(ticket, opts.advance);
+    process.stdout.write(JSON.stringify({ worktree: "added", ticket, path: path5, branch, base: opts.base, install, ...advanced }) + "\n");
   });
   worktree.command("list").description("print the worktrees recorded for this repository, and whether each directory still exists, as one JSON line").action(() => {
     const worktrees = registryIn(mainCheckout()).list().map((record2) => ({ ...record2, exists: existsSync15(record2.path) }));
@@ -61909,7 +63486,7 @@ var NodeGitPassthrough = class {
 // src/git/raw-git-invocation/raw-git-invocation.ts
 import { mkdtempSync, readFileSync as readFileSync28, rmSync as rmSync9, writeFileSync as writeFileSync13 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join27 } from "node:path";
+import { join as join29 } from "node:path";
 
 // src/git/raw-git-invocation/raw-git-errors.ts
 var RawGitMessageFileError = class extends Error {
@@ -62017,8 +63594,8 @@ var RawGitInvocation = class {
 ${this.trailer()}
 ` : `${stripped}
 `;
-    this.tempDirectory ??= mkdtempSync(join27(tmpdir2(), "flight-rules-raw-"));
-    const target = join27(this.tempDirectory, `message-${this.copyCount++}.txt`);
+    this.tempDirectory ??= mkdtempSync(join29(tmpdir2(), "flight-rules-raw-"));
+    const target = join29(this.tempDirectory, `message-${this.copyCount++}.txt`);
     writeFileSync13(target, text6);
     return target;
   }
@@ -62281,7 +63858,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
 // src/git/commands/message/command.ts
 import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync30, writeFileSync as writeFileSync14 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join28 } from "node:path";
+import { join as join30 } from "node:path";
 function createCommitMessageCommand(registry2) {
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   return new Command("commit-message").description(
@@ -62307,7 +63884,7 @@ function createCommitMessageCommand(registry2) {
       },
       external_exports.object({ message: external_exports.string() })
     );
-    const path5 = opts.out ?? join28(mkdtempSync2(join28(tmpdir3(), "flight-rules-commit-")), "message.txt");
+    const path5 = opts.out ?? join30(mkdtempSync2(join30(tmpdir3(), "flight-rules-commit-")), "message.txt");
     writeFileSync14(path5, `${message}
 `);
     process.stdout.write(JSON.stringify({ path: path5, message }) + "\n");
@@ -62350,20 +63927,21 @@ var DecimalIntegerParser = class {
 var decimalIntegers = new DecimalIntegerParser();
 
 // src/pr/commands/pr/command.ts
-var propsSchema5 = external_exports.strictObject({
+var propsSchema6 = external_exports.strictObject({
   registry: external_exports.custom(
     (value) => typeof value === "object" && value !== null && "invoke" in value
   )
 });
 var warningSchema = external_exports.object({ warning: external_exports.string() });
+var ticketWarningSchema = external_exports.object({ ticketWarning: external_exports.string() });
 var CommanderPrCommand = class {
   registry;
   constructor(props) {
-    this.registry = propsSchema5.parse(props).registry;
+    this.registry = propsSchema6.parse(props).registry;
   }
   create() {
     const pr = new Command("pr");
-    pr.command("create").exitOverride().requiredOption("--type <type>", "conventional commit type").requiredOption("--scope <scope>", "conventional commit scope").requiredOption("--description <description>", "PR title description").requiredOption("--why <why>", 'the "Why Was It Changed" prose section').requiredOption("--what <what>", 'a "What Was Changed" bullet (repeatable, 1-5)', collect, []).requiredOption("--base <base>", "base branch to merge into").requiredOption("--head <head>", "head branch to merge from").option("--ots <markdown>", 'the "OTS Materials" block (raw markdown/JSON)').option("--ticket-id <id>", "tracker ticket id").option("--ticket-url <url>", "tracker ticket url").option("--closes <issue>", "issue the PR closes on merge, as <number>, #<number> or <owner>/<repo>#<number> (repeatable)", collect, []).option("--reviewer <reviewer>", "reviewer to request (repeatable)", collect, []).option("--label <label>", "label to apply (repeatable)", collect, []).option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).action(async (opts, command) => {
+    pr.command("create").exitOverride().requiredOption("--type <type>", "conventional commit type").requiredOption("--scope <scope>", "conventional commit scope").requiredOption("--description <description>", "PR title description").requiredOption("--why <why>", 'the "Why Was It Changed" prose section').requiredOption("--what <what>", 'a "What Was Changed" bullet (repeatable, 1-5)', collect, []).requiredOption("--base <base>", "base branch to merge into").requiredOption("--head <head>", "head branch to merge from").option("--ots <markdown>", 'the "OTS Materials" block (raw markdown/JSON)').option("--ticket-id <id>", "tracker ticket id; the ticket moves to in review once the PR opens").option("--ticket-url <url>", "tracker ticket url").option("--closes <issue>", "issue the PR closes on merge, as <number>, #<number> or <owner>/<repo>#<number> (repeatable)", collect, []).option("--reviewer <reviewer>", "reviewer to request (repeatable)", collect, []).option("--label <label>", "label to apply (repeatable)", collect, []).option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).action(async (opts, command) => {
       await this.invokeAndPrint("pr-create", {
         type: opts.type,
         scope: opts.scope,
@@ -62402,11 +63980,14 @@ var CommanderPrCommand = class {
     pr.command("request-review").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--reviewer <login>", "reviewer to request (repeatable, required)", collect, []).action(async (number4, opts, command) => {
       await this.invokeAndPrint("pr-request-review", { number: number4, reviewer: opts.reviewer }, command);
     });
+    pr.command("rerun-review").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
+      await this.invokeAndPrint("pr-rerun-review", { number: number4 }, command);
+    });
     pr.command("merge-status").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
       await this.invokeAndPrint("pr-merge-status", { number: number4 }, command);
     });
-    pr.command("merge").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
-      await this.invokeAndPrint("pr-merge", { number: number4 }, command);
+    pr.command("merge").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--ticket-id <id>", "tracker ticket to move to verification or done once the PR merges").action(async (number4, opts, command) => {
+      await this.invokeAndPrint("pr-merge", { number: number4, ...opts.ticketId === void 0 ? {} : { ticketId: opts.ticketId } }, command);
     });
     return pr;
   }
@@ -62430,6 +64011,9 @@ var CommanderPrCommand = class {
 `);
     const warning = warningSchema.safeParse(envelope.data);
     if (warning.success) process.stderr.write(`warning: ${warning.data.warning}
+`);
+    const ticketWarning = ticketWarningSchema.safeParse(envelope.data);
+    if (ticketWarning.success) process.stderr.write(`warning: ${ticketWarning.data.ticketWarning}
 `);
     if (envelope.status === "partial") {
       throw new OperationCliError({
@@ -62719,6 +64303,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["ticket block", "ticket-block"],
       ["ticket unblock", "ticket-unblock"],
       ["ticket status", "ticket-status"],
+      ["ticket advance", "ticket-advance"],
       ["ticket comment", "ticket-comment"],
       ["ticket label", "ticket-label"],
       ["users get", "users-get"],
@@ -62745,6 +64330,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["git checkout", "git-checkout"],
       ["git push", "git-push"],
       ["git merge", "git-merge"],
+      ["repository locate", "repository-locate"],
       ["commit-message", "commit-message"],
       ["branch-name", "branch-name"],
       ["check", "check"],
@@ -62761,6 +64347,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr threads", "pr-threads"],
       ["pr thread-reply", "pr-thread-reply"],
       ["pr request-review", "pr-request-review"],
+      ["pr rerun-review", "pr-rerun-review"],
       ["pr merge-status", "pr-merge-status"],
       ["pr merge", "pr-merge"]
     ].map(([path5, operationId]) => ({
@@ -67202,14 +68789,14 @@ function inputRequiredRoundsExceededMessage(method, maxRounds) {
   return `Multi-round-trip request '${method}' still required input after ${maxRounds} rounds (inputRequired.maxRounds)`;
 }
 function sleep2(ms, signal) {
-  return new Promise((resolve24, reject) => {
+  return new Promise((resolve26, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof SdkError ? signal.reason : new SdkError(SdkErrorCode.RequestTimeout, String(signal.reason)));
       return;
     }
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
-      resolve24();
+      resolve26();
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
@@ -68008,7 +69595,7 @@ var Protocol = class {
     const flowStartedAt = Date.now();
     let onAbort;
     let cleanupMessageId;
-    return new Promise((resolve24, reject) => {
+    return new Promise((resolve26, reject) => {
       const earlyReject = (error62) => {
         reject(error62);
       };
@@ -68077,7 +69664,7 @@ var Protocol = class {
         }
         if (decoded.kind === "invalid") return reject(decoded.error);
         if (decoded.kind === "input_required") {
-          if (options?.allowInputRequired === true) return resolve24(manualInputRequiredValue(decoded));
+          if (options?.allowInputRequired === true) return resolve26(manualInputRequiredValue(decoded));
           const flow3 = {
             codec: codec2,
             request: request2,
@@ -68089,11 +69676,11 @@ var Protocol = class {
               params
             }, resultSchema, legOptions)
           };
-          return resolve24(this._resolveNonCompleteResult(decoded, flow3));
+          return resolve26(this._resolveNonCompleteResult(decoded, flow3));
         }
         const result = decoded.result;
         validateStandardSchema(resultSchema, result).then((parseResult) => {
-          if (parseResult.success) resolve24(parseResult.data);
+          if (parseResult.success) resolve26(parseResult.data);
           else reject(new SdkError(SdkErrorCode.InvalidResult, `Invalid result for ${request2.method}: ${parseResult.error}`));
         }, reject);
       });
@@ -71009,7 +72596,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
     ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref);
     const schOrFunc = root.refs[ref];
     if (schOrFunc) return schOrFunc;
-    let _sch = resolve24.call(this, root, ref);
+    let _sch = resolve26.call(this, root, ref);
     if (_sch === void 0) {
       const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
       const { schemaId } = this.opts;
@@ -71035,7 +72622,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
   function sameSchemaEnv(s1, s2) {
     return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
   }
-  function resolve24(root, ref) {
+  function resolve26(root, ref) {
     let sch;
     while (typeof (sch = this.refs[ref]) == "string") ref = sch;
     return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
@@ -71485,7 +73072,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     else if (typeof uri === "object") uri = parse8(serialize(uri, options), options);
     return uri;
   }
-  function resolve24(baseURI, relativeURI, options) {
+  function resolve26(baseURI, relativeURI, options) {
     const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
     const resolved = resolveComponent(parse8(baseURI, schemelessOptions), parse8(relativeURI, schemelessOptions), schemelessOptions, true);
     schemelessOptions.skipEscape = true;
@@ -71659,7 +73246,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   const fastUri = {
     SCHEMES,
     normalize,
-    resolve: resolve24,
+    resolve: resolve26,
     resolveComponent,
     equal,
     serialize,
@@ -73158,8 +74745,8 @@ var require_additionalProperties = /* @__PURE__ */ __commonJSMin(((exports) => {
       function isAdditional(key) {
         let definedProp;
         if (props.length > 8) {
-          const propsSchema7 = (0, util_1.schemaRefOrVal)(it, parentSchema.properties, "properties");
-          definedProp = (0, code_1.isOwnProperty)(gen, propsSchema7, key);
+          const propsSchema8 = (0, util_1.schemaRefOrVal)(it, parentSchema.properties, "properties");
+          definedProp = (0, code_1.isOwnProperty)(gen, propsSchema8, key);
         } else if (props.length) definedProp = (0, codegen_1.or)(...props.map((p) => (0, codegen_1._)`${key} === ${p}`));
         else definedProp = codegen_1.nil;
         if (patProps.length) definedProp = (0, codegen_1.or)(definedProp, ...patProps.map((p) => (0, codegen_1._)`${(0, code_1.usePattern)(cxt, p)}.test(${key})`));
@@ -77121,7 +78708,7 @@ var StdioServerTransport = class {
   }
   send(message) {
     if (this._closed) return Promise.reject(/* @__PURE__ */ new Error("StdioServerTransport is closed"));
-    return new Promise((resolve24, reject) => {
+    return new Promise((resolve26, reject) => {
       const json2 = serializeMessage(message);
       let settled = false;
       const onError = (error62) => {
@@ -77136,14 +78723,14 @@ var StdioServerTransport = class {
         settled = true;
         this._stdout.off("error", onError);
         this._stdout.off("drain", onDrain);
-        resolve24();
+        resolve26();
       };
       this._stdout.once("error", onError);
       if (this._stdout.write(json2)) {
         if (settled) return;
         settled = true;
         this._stdout.off("error", onError);
-        resolve24();
+        resolve26();
       } else if (!settled) this._stdout.once("drain", onDrain);
     });
   }
@@ -77197,14 +78784,14 @@ var StdioConnectionChannel = class {
   */
   async whenRequestsAnswered(timeoutMs) {
     if (this._closed || this._pendingRequests.size === 0) return true;
-    return await new Promise((resolve24) => {
+    return await new Promise((resolve26) => {
       const waiter = () => {
         clearTimeout(timer);
-        resolve24(true);
+        resolve26(true);
       };
       const timer = setTimeout(() => {
         this._drainWaiters = this._drainWaiters.filter((pending) => pending !== waiter);
-        resolve24(false);
+        resolve26(false);
       }, timeoutMs);
       this._drainWaiters.push(waiter);
     });
@@ -77547,18 +79134,51 @@ function toError(value) {
 
 // src/mcp/mcp-server.ts
 import { existsSync as existsSync17, readFileSync as readFileSync33, realpathSync as realpathSync12, statSync as statSync14 } from "node:fs";
-import { dirname as dirname21, isAbsolute as isAbsolute16, relative as relative10, resolve as resolve23, sep as sep6 } from "node:path";
+import { dirname as dirname21, isAbsolute as isAbsolute16, relative as relative10, resolve as resolve25, sep as sep6 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 
+// src/git/clone-locator/clone-locator.schema.ts
+var CloneLocationSchema = external_exports.object({
+  repository: external_exports.string().describe("The owner/repo that was looked up"),
+  status: external_exports.enum(["found", "missing", "ambiguous"]).describe("found: exactly one clone; missing: none; ambiguous: several clones, or a configured path that is not a clone of the repository"),
+  paths: external_exports.array(external_exports.string()).describe("Absolute paths of the matching clones, or the configured path that did not match"),
+  reason: external_exports.string().optional().describe("Why a configured path was not trusted")
+});
+
+// src/operations/repository-operations.ts
+var RepositoryLocateInputSchema = external_exports.object({ repository: RepositorySlugSchema }).strict();
+var PropsSchema11 = external_exports.object({
+  getCloneLocator: external_exports.custom((value) => typeof value === "function")
+});
+var DefaultRepositoryOperations = class {
+  props;
+  constructor(props) {
+    this.props = PropsSchema11.parse(props);
+  }
+  operations() {
+    const locate = {
+      id: "repository-locate",
+      description: "Find the local main checkout of an owner/repo: found, missing, or ambiguous with the matching paths.",
+      effects: ["read"],
+      cli: { path: ["repository", "locate"], aliases: [] },
+      inputSchema: RepositoryLocateInputSchema,
+      outputSchema: CloneLocationSchema,
+      handler: (input2) => this.props.getCloneLocator().locate(input2.repository)
+    };
+    return [locate];
+  }
+};
+
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync10, statSync as statSync12 } from "node:fs";
-import { isAbsolute as isAbsolute14, relative as relative8, resolve as resolve21 } from "node:path";
-var propsSchema6 = external_exports.strictObject({
+import { isAbsolute as isAbsolute14, relative as relative8, resolve as resolve23 } from "node:path";
+var propsSchema7 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
   getHost: external_exports.custom((value) => typeof value === "function"),
-  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional()
+  getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional(),
+  getAdvancer: external_exports.custom((value) => typeof value === "function").optional().describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is.")
 });
 var createInput = external_exports.strictObject({
   type: SemanticTypeSchema,
@@ -77634,7 +79254,8 @@ var pullRequestThreadsSchema = external_exports.strictObject({
   }),
   threads: external_exports.array(reviewThreadSchema)
 });
-var mergeInput = external_exports.strictObject({ number: external_exports.number().int().positive() });
+var mergeStatusInput = external_exports.strictObject({ number: external_exports.number().int().positive() });
+var mergeInput = mergeStatusInput.extend({ ticketId: external_exports.string().min(1).optional() });
 var mergePolicySummarySchema = external_exports.strictObject({
   mode: external_exports.enum(["never", "when-ready"]),
   method: external_exports.enum(["squash", "merge", "rebase"]),
@@ -77647,9 +79268,16 @@ var mergeStatusSchema = external_exports.strictObject({
   warning: external_exports.string().nullable().describe("Set when the policy file could not be trusted and merging fell back to disabled.")
 });
 var mergeResultSchema = mergeStatusSchema.extend({
-  result: external_exports.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged.")
+  result: external_exports.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged."),
+  ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move, present when a ticket id was given and the PR merged."),
+  ticketWarning: external_exports.string().optional().describe("Set when the PR merged but the linked ticket did not move.")
 });
-var createdSchema = external_exports.object({ number: external_exports.number().int().positive(), url: external_exports.string().url() });
+var createdSchema = external_exports.object({
+  number: external_exports.number().int().positive(),
+  url: external_exports.string().url(),
+  ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move to in review, present when a ticket id was given."),
+  warning: external_exports.string().optional()
+});
 var commentResultSchema = external_exports.object({ url: external_exports.string() });
 var openPullRequestSchema = external_exports.object({
   ticket: external_exports.string(),
@@ -77658,6 +79286,13 @@ var openPullRequestSchema = external_exports.object({
   headRefName: external_exports.string(),
   baseRefName: external_exports.string(),
   title: external_exports.string()
+});
+var rerunReviewResultSchema = external_exports.object({
+  number: external_exports.number().int().positive(),
+  headSha: external_exports.string(),
+  runId: external_exports.number().int().positive(),
+  checkName: external_exports.string(),
+  attempt: external_exports.number().int().positive()
 });
 var reviewerResultSchema = external_exports.object({
   number: external_exports.number().int().positive(),
@@ -77675,14 +79310,16 @@ var DefaultPrOperations = class {
   getHost;
   getMergePolicySource;
   evaluator = new MergePolicyEvaluator();
+  getAdvancer;
   constructor(props) {
-    const parsed = propsSchema6.parse(props);
-    this.cwd = resolve21(parsed.cwd);
+    const parsed = propsSchema7.parse(props);
+    this.cwd = resolve23(parsed.cwd);
     this.launchRoot = realpathSync10(this.cwd);
     const launchStat = statSync12(this.launchRoot);
     this.launchDevice = launchStat.dev;
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
+    this.getAdvancer = parsed.getAdvancer;
     this.getMergePolicySource = parsed.getMergePolicySource ?? ((defaultBranch) => new RepositoryMergePolicySource({ cwd: this.cwd, defaultBranch }));
   }
   operations() {
@@ -77705,7 +79342,15 @@ var DefaultPrOperations = class {
           labels: input2.label
         });
         this.validateAttachments(input2.attach);
-        return this.getHost().createPullRequest(template, { attach: input2.attach });
+        const created = await this.getHost().createPullRequest(template, { attach: input2.attach });
+        if (input2.ticketId === void 0) return created;
+        const ticket = await this.advanceTicket(input2.ticketId, "pr-opened");
+        if (ticket === void 0) return created;
+        return {
+          ...created,
+          ticket,
+          ...ticket.outcome === "failed" ? { warning: `PR opened but ticket ${input2.ticketId} did not move to in review: ${ticket.reason ?? "unknown error"}` } : {}
+        };
       }),
       this.descriptor("pr-comment", "Post a comment on a pull request.", effects, ["pr", "comment"], commentInput2, commentResultSchema, (input2) => {
         this.validateAttachments(input2.attach);
@@ -77740,7 +79385,12 @@ var DefaultPrOperations = class {
         }
         return result;
       }),
-      this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeInput, mergeStatusSchema, async (input2) => {
+      this.descriptor("pr-rerun-review", "Re-run the reviewer's workflow run on a pull request's head commit.", effects, ["pr", "rerun-review"], mergeStatusInput, rerunReviewResultSchema, async (input2) => {
+        const defaultBranch = await this.getHost().defaultBranch();
+        const { policy } = await this.getMergePolicySource(defaultBranch).read({ refresh: false });
+        return this.getHost().rerunReview(input2.number, { reviewer: policy.reviewer });
+      }),
+      this.descriptor("pr-merge-status", "Print the merge policy decision for a pull request without merging.", ["read", "network", "process"], ["pr", "merge-status"], mergeStatusInput, mergeStatusSchema, async (input2) => {
         const { decision, ...status } = await this.evaluate(input2.number, false);
         return { number: input2.number, decision, ...status };
       }),
@@ -77763,9 +79413,25 @@ var DefaultPrOperations = class {
           expectedHeadOid: decision.headSha,
           deleteBranch: decision.deleteBranch
         });
-        return { ...base, result };
+        if (result !== "merged" || input2.ticketId === void 0) return { ...base, result };
+        const ticket = await this.advanceTicket(input2.ticketId, "merged");
+        if (ticket === void 0) return { ...base, result };
+        return {
+          ...base,
+          result,
+          ticket,
+          ...ticket.outcome === "failed" ? { ticketWarning: `PR merged but ticket ${input2.ticketId} did not move: ${ticket.reason ?? "unknown error"}` } : {}
+        };
       })
     ];
+  }
+  async advanceTicket(id, event) {
+    if (this.getAdvancer === void 0) return void 0;
+    try {
+      return await this.getAdvancer().advance(id, event);
+    } catch (error62) {
+      return TrackerTicketLifecycleAdvancer.failed(id, event, error62);
+    }
   }
   async evaluate(number4, refresh) {
     const host = this.getHost();
@@ -77801,7 +79467,7 @@ var DefaultPrOperations = class {
       if (pathname.length === 0 || split >= 0 && spec.slice(split + 1).length === 0) {
         throw new PullRequestAttachmentPathError(`Invalid attachment spec: ${spec}`);
       }
-      const candidate = isAbsolute14(pathname) ? pathname : resolve21(this.cwd, pathname);
+      const candidate = isAbsolute14(pathname) ? pathname : resolve23(this.cwd, pathname);
       let canonical;
       try {
         canonical = realpathSync10(candidate);
@@ -77830,13 +79496,13 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync16, readFileSync as readFileSync32, readdirSync as readdirSync9, realpathSync as realpathSync11, statSync as statSync13 } from "node:fs";
-import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join30, relative as relative9, resolve as resolve22, sep as sep5 } from "node:path";
+import { existsSync as existsSync16, readFileSync as readFileSync32, readdirSync as readdirSync10, realpathSync as realpathSync11, statSync as statSync13 } from "node:fs";
+import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join32, relative as relative9, resolve as resolve24, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync31, readdirSync as readdirSync8 } from "node:fs";
-import { basename as basename6, join as join29 } from "node:path";
+import { readFileSync as readFileSync31, readdirSync as readdirSync9 } from "node:fs";
+import { basename as basename6, join as join31 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 var import_yaml6 = __toESM(require_dist(), 1);
@@ -77873,8 +79539,8 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync8(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync31(join29(directory, entry.name), "utf8");
+    const agents = readdirSync9(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+      const markdown = readFileSync31(join31(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename6(entry.name, ".md") || body.trim() === "") {
@@ -77884,7 +79550,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync31(join29(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync31(join31(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -77926,12 +79592,12 @@ var ModulePackageHomeLocator = class {
     const override = parsed.env["FLIGHT_RULES_HOME"]?.trim();
     if (override) return override;
     const moduleDirectory = dirname20(fileURLToPath4(parsed.moduleUrl));
-    if (basename7(moduleDirectory) === "sdk") return resolve22(moduleDirectory, "../..");
+    if (basename7(moduleDirectory) === "sdk") return resolve24(moduleDirectory, "../..");
     const bindingParent = dirname20(moduleDirectory);
     if (basename7(bindingParent) === "sdk" && basename7(dirname20(bindingParent)) === "src") {
-      return resolve22(moduleDirectory, "../../..");
+      return resolve24(moduleDirectory, "../../..");
     }
-    return resolve22(moduleDirectory, "..");
+    return resolve24(moduleDirectory, "..");
   }
 };
 var packageHomeLocator = new ModulePackageHomeLocator();
@@ -77948,18 +79614,18 @@ var FileInstructionCatalog = class {
       "agents",
       "resources/agents"
     ]);
-    this.safePath(join30(this.agentDir, "variants.json"), this.agentDir);
+    this.safePath(join32(this.agentDir, "variants.json"), this.agentDir);
     this.agents = new Map(
       new FileAgentRegistry().load(this.agentDir).map((agent) => [agent.frontmatter.name, agent])
     );
   }
   listSkills() {
-    return readdirSync9(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join30(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync10(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join32(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
     if (!parsed.success) throw new UnsafeInstructionPathError(`Invalid skill name: ${name}`);
-    const path5 = join30(this.skillDir, parsed.data, "SKILL.md");
+    const path5 = join32(this.skillDir, parsed.data, "SKILL.md");
     return {
       name: parsed.data,
       path: this.safePath(path5, this.skillDir),
@@ -77984,7 +79650,7 @@ var FileInstructionCatalog = class {
     }
     const installationRoot = realpathSync11(home);
     for (const candidate of candidates) {
-      const path5 = resolve22(installationRoot, candidate);
+      const path5 = resolve24(installationRoot, candidate);
       if (!existsSync16(path5) || !statSync13(path5).isDirectory()) continue;
       const realPath = realpathSync11(path5);
       const relativePath = relative9(installationRoot, realPath);
@@ -78051,7 +79717,7 @@ var LaunchBoundQaFileSystem = class {
     return readFileSync33(path5, "utf8");
   }
   isInsideLaunch(path5) {
-    const absolute = resolve23(path5);
+    const absolute = resolve25(path5);
     let existing = absolute;
     while (!existsSync17(existing)) {
       const parent = dirname21(existing);
@@ -78224,10 +79890,17 @@ var FlightRulesMcpServer = class {
       ...new DefaultTrackerEntityOperations({
         getTracker: () => core.tracker(),
         getPrHost: () => core.prHost(),
+        getPrHostFor: (repository) => core.prHost(void 0, repository),
+        getCloneLocator: () => core.cloneLocator(),
         getConfig: () => core.config(),
         cwd
       }).operations(),
-      ...new DefaultPrOperations({ cwd, getHost: () => core.prHost() }).operations(),
+      ...new DefaultRepositoryOperations({ getCloneLocator: () => core.cloneLocator() }).operations(),
+      ...new DefaultPrOperations({
+        cwd,
+        getHost: () => core.prHost(),
+        getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(core.tracker(), core.config())
+      }).operations(),
       ...core.gitConfigOperations({ scopes: this.props.allowedConfigScopes, roots: [cwd] }).operations(),
       ...core.reviewOperations({
         cwd,
@@ -78257,7 +79930,7 @@ var FlightRulesMcpServer = class {
     if (!parsedInput.success) return;
     const from = parsedInput.data.from;
     if (typeof from !== "string") return;
-    const candidate = isAbsolute16(from) ? from : resolve23(this.cwd, from);
+    const candidate = isAbsolute16(from) ? from : resolve25(this.cwd, from);
     if (!existsSync17(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
     const realPath = realpathSync12(candidate);
     const relativePath = relative10(this.cwd, realPath);
@@ -78322,21 +79995,41 @@ function createMcpCommand() {
   });
 }
 
+// src/git/commands/repository/command.ts
+function createRepositoryCommand(registry2) {
+  const operations = new RegistryCommandOperationClient({ registry: registry2 });
+  const repository = new Command("repository").exitOverride();
+  repository.command("locate").description(
+    "print where owner/repo is cloned locally as JSON: status found, missing or ambiguous, with the matching paths"
+  ).argument("<repository>", "the repository as owner/repo").exitOverride().action(async (name) => {
+    const location = await operations.invoke("repository-locate", { repository: name }, CloneLocationSchema);
+    process.stdout.write(`${JSON.stringify(location)}
+`);
+  });
+  return repository;
+}
+
 // src/cli/cli.ts
 function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => createFlightRules().configPath(), services = createFlightRules()) {
   const launchCwd = process.cwd();
   const program2 = new Command("flight-rules");
   program2.version(appVersion);
   program2.exitOverride();
+  program2.enablePositionalOptions();
   program2.option("--tracker <tracker>", "override the configured tracker for this run");
+  program2.option("--repository <owner/repo>", "select the pull request host repository for this run");
   let overrideTracker;
+  let overrideRepository;
   program2.hook("preAction", () => {
     const value = program2.opts()["tracker"];
     overrideTracker = typeof value === "string" ? value : void 0;
+    const repository = program2.opts()["repository"];
+    overrideRepository = typeof repository === "string" ? repository : void 0;
   });
   const tracker = () => getTracker(overrideTracker);
   const config2 = () => getConfig(overrideTracker);
-  const prHost = () => getPrHost(overrideTracker);
+  const prHost = () => getPrHost(overrideTracker, overrideRepository);
+  const trackerIdentity = () => services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd }).trackerIdentity(overrideTracker);
   program2.addCommand(createAgentsCommand(() => services.installation()));
   program2.addCommand(createHookCommand());
   const docOperation = new DocOperation({ getResolver: () => services.docs() });
@@ -78352,6 +80045,8 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
     getTracker: tracker,
     getConfigPath
   });
+  let cloneLocator;
+  const locateClones = () => cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator();
   const operationRegistry = new MapOperationRegistry({
     operations: [
       docOperation,
@@ -78367,10 +80062,20 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
       ...new DefaultTrackerEntityOperations({
         getTracker: tracker,
         getPrHost: prHost,
+        getPrHostFor: (repository) => getPrHost(overrideTracker, repository),
+        getCloneLocator: locateClones,
         getConfig: config2,
+        getTrackerIdentity: trackerIdentity,
         cwd: launchCwd
       }).operations(),
-      ...new DefaultPrOperations({ cwd: launchCwd, getHost: prHost }).operations()
+      ...new DefaultRepositoryOperations({
+        getCloneLocator: locateClones
+      }).operations(),
+      ...new DefaultPrOperations({
+        cwd: launchCwd,
+        getHost: prHost,
+        getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2())
+      }).operations()
     ],
     policy: new LaunchOperationAccessPolicy({
       allowedEffects: ["read", "write", "process", "network"]
@@ -78385,13 +80090,14 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   );
   program2.addCommand(createShowCommand());
   program2.addCommand(createCommentsCommand());
-  program2.addCommand(createMissionCommand(tracker, prHost, config2, operationRegistry));
+  program2.addCommand(createMissionCommand(tracker, prHost, config2, operationRegistry, { trackerIdentity }));
   program2.addCommand(createInitiativeCommand(tracker, prHost, config2, operationRegistry));
   program2.addCommand(createTicketCommand(tracker, operationRegistry));
   program2.addCommand(createTddCommand(tracker, operationRegistry));
   program2.addCommand(createUsersCommand(tracker, operationRegistry));
   program2.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
-  program2.addCommand(createWorktreeCommand(config2));
+  program2.addCommand(createWorktreeCommand(config2, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2()), trackerIdentity }));
+  program2.addCommand(createRepositoryCommand(operationRegistry));
   program2.addCommand(createCommitMessageCommand(operationRegistry));
   program2.addCommand(createBranchNameCommand(operationRegistry));
   new CommanderLocalDiscoveryCli({
@@ -78424,7 +80130,7 @@ async function run3(argv, flightRules = createFlightRules()) {
   await buildProgram(
     (override) => flightRules.tracker(override),
     (override) => flightRules.config(override),
-    (override) => flightRules.prHost(override),
+    (override, repository) => flightRules.prHost(override, repository),
     () => flightRules.configPath(),
     flightRules
   ).parseAsync(argv, {

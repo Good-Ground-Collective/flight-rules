@@ -14,9 +14,9 @@ The snapshot, policy and queue APIs below describe programmatic adapters that ow
 
 ## Caller context and optional SDK runtime evidence
 
-`RunContext` carries `runId`, `taskId`, `cwd`, `repositoryRoot`, `baseRef` and the originating `skill`. `CallerContext` adds the implementation `attempt`, starting at one. Use a unique run ID per execution. `repositoryRoot` identifies the active checkout, including a linked worktree; `cwd` must be an absolute path lexically inside it. `baseRef` is the caller's fixed comparison base (prefer a resolved commit). These fields identify a run; path validation does not resolve symlinks or establish filesystem access.
+`RunContext` carries `runId`, `taskId`, `cwd`, `repositoryRoot`, `baseRef` and the originating `skill`. `CallerContext` adds the implementation `attempt`, starting at one. Use a unique run ID per execution. `repositoryRoot` identifies the active checkout, including a linked worktree; `cwd` must be an absolute path lexically inside it. `baseRef` is the caller's fixed comparison base (prefer a resolved commit). A mission can span repositories, so each ticket's run carries its own repository's worktree as `repositoryRoot` and that repository's base as `baseRef`; the ticket subagent brief also names the ticket's `owner/repo` and the clone root it was cut from. These fields identify a run; path validation does not resolve symlinks or establish filesystem access.
 
-Carry the exact context through dispatch and outcome. Do not reset the attempt on sibling-skill invocation, substitute the main checkout, change the base, or reuse a report from another task. Host-native identifiers may be recorded separately by the adapter; they do not replace the shared dispatch identity.
+Carry the exact context through dispatch and outcome. Do not reset the attempt on sibling-skill invocation, substitute the main checkout (of any repository), change the base, or reuse a report from another task. Host-native identifiers may be recorded separately by the adapter; they do not replace the shared dispatch identity.
 
 When using `RegistryOrchestrationPolicy`, a programmatic adapter supplies a `RuntimeSnapshot` scoped to the exact context and selected agent:
 
@@ -100,7 +100,13 @@ Unattended invocations set `allowHumanQuestions: false`. They receive `QUESTIONS
 
 The loop uses the existing implementation and verifier report shapes. Verifier receipts must quote every original criterion exactly once, in its original order; instruct the verifier to quote instead of paraphrasing. The `verified` flag must agree with itemized verdicts. A run's criteria and original implementation brief remain fixed; resolving ambiguity or changing requirements starts a distinct run with a new ID and an explicit caller decision, never an automatic retry reset.
 
-The verifier always uses `code-verifier`. Its input contains only the original criteria and the union of changed paths from this and prior attempts (`filesChanged: [{ path }]`). It never receives the implementer's summary, rationale, claimed test results or change descriptions. The verifier discovers evidence itself. On retry, only the previous verifier's FAIL items are added to the full implementation brief as `verifierFailures`, preserving text and evidence verbatim. That input key is reserved for validated history.
+The verifier always uses `code-verifier`. Its input contains only the original criteria,
+any `[gate:<name>]` criteria after them, and the union of changed paths from this and
+prior attempts (`filesChanged: [{ path }]`). It never receives the implementer's summary,
+rationale, claimed test results or change descriptions. The verifier discovers evidence
+itself. On retry, only the previous verifier's FAIL items are added to the full
+implementation brief as `verifierFailures`, preserving text and evidence verbatim. That
+input key is reserved for validated history.
 
 These receipts bind decisions to supplied history; they do not cryptographically prove execution or prevent a caller from inventing a new run. The adapter must retain authentic receipts and enforce stopped-run decisions. Schema validity alone is not completion evidence.
 
@@ -110,9 +116,24 @@ After the initial verified PR is opened, `execute-work` invokes autonomous revie
 
 Triage returns `fix` with a verification criterion, `ignore` with evidence, or `needs_input` with a question also in `openQuestions`. Any question stops remediation under the normal invocation question policy. Triage is read-only, does not count as a verifier FAIL, and cannot close another reviewer's findings. Before remediation starts, caller-supplied answers go to a fresh triage dispatch at the same head with the same complete finding set; retain both receipts and validate the new result instead of overriding the old disposition. A changed head needs a fresh review; answering a question does not reset any spent implementation attempts.
 
-For accepted fixes, the caller creates one linked follow-up run with a new run ID and empty history. Its immutable criteria are the original ordered ticket criteria followed by `[review:<id>] <criterion>` for every accepted fix in triage order. The implementation brief carries the full ticket and accepted findings, source references, resolution conditions and triage evidence. `VerifiedImplementationLoop` then runs unchanged: criteria/path-only independent verification, standard attempts 1/2, escalated attempt 3 after two FAILs, and all criteria PASS before publication. Its `verifierFailures` remain derived solely from paired receipts, not from triage. The original completed run stays immutable; no fourth attempt or further automatic remediation run is allowed.
+For accepted fixes, the caller creates one linked follow-up run with a new run ID and
+empty history. Its immutable criteria are the original ordered ticket criteria, then the
+`[gate:<name>]` criteria, followed by `[review:<id>] <criterion>` for every accepted fix
+in triage order. The implementation brief carries the full ticket and accepted findings,
+source references, resolution conditions and triage evidence. `VerifiedImplementationLoop`
+then runs unchanged: criteria/path-only independent verification, standard attempts 1/2,
+escalated attempt 3 after two FAILs, and all criteria PASS before publication. Its
+`verifierFailures` remain derived solely from paired receipts, not from triage. The
+original completed run stays immutable; no fourth attempt or further automatic remediation
+run is allowed.
 
-Native parents follow the same protocol. Remediation verification receives the original and accepted review criteria, never the implementation claims or triage verdicts. Keep the original acceptance criteria distinct in the caller's mapping; do not edit the ticket's contract. Only verified changes are pushed to the existing PR. Replies to external reviewers may cite those changes and verification evidence, but private findings, summaries, state markers and outcomes are never posted. Unresolved work returns to the caller with the PR unchanged by unverified edits.
+Native parents follow the same protocol. Remediation verification receives the original,
+gate and accepted review criteria, never the implementation claims or triage verdicts.
+Keep the original acceptance criteria distinct in the caller's mapping; do not edit the
+ticket's contract. Only verified changes are pushed to the existing PR. Replies to
+external reviewers may cite those changes and verification evidence, but private findings,
+summaries, state markers and outcomes are never posted. Unresolved work returns to the
+caller with the PR unchanged by unverified edits.
 
 ## Failure handling
 

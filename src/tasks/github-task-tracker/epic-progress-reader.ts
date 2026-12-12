@@ -27,6 +27,7 @@ const epicQuery = `
     repository(owner: $owner, name: $name) {
       issue(number: $number) {
         title
+        state
         subIssues(first: ${subIssuePageSize}, after: $after) {
           pageInfo { hasNextPage endCursor }
           nodes {
@@ -80,6 +81,7 @@ export interface EpicProgressTicket {
 
 export interface EpicProgressSnapshot {
   title: string;
+  state: string;
   tickets: EpicProgressTicket[];
 }
 
@@ -131,7 +133,7 @@ export class GraphqlEpicProgressReader implements EpicProgressReader {
       }
 
       const { hasNextPage, endCursor } = issue.subIssues.pageInfo;
-      if (!hasNextPage || endCursor === null) return { title: issue.title, tickets };
+      if (!hasNextPage || endCursor === null) return { title: issue.title, state: issue.state, tickets };
       after = endCursor;
     }
   }

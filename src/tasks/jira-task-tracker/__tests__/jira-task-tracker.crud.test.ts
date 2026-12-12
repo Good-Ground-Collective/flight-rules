@@ -59,6 +59,7 @@ const createMeta = {
   issueTypes: [
     { id: "10000", name: "Epic" },
     { id: "10001", name: "Story" },
+    { id: "10002", name: "Bug" },
   ],
 };
 const blocksLinkTypes = {
@@ -166,6 +167,111 @@ describe("JiraTaskTracker.createTicket", () => {
     expect(body.fields["parent"]).toEqual({ key: "PROJ-1" });
     expect(body.fields["assignee"]).toEqual({ accountId: "acct-1" });
     expect(body.fields["labels"]).toEqual(["backend"]);
+  });
+
+  it("stores the repository in the description's LLM Context block", async () => {
+    request.mockImplementation((method: string, path: string) => {
+      if (path.startsWith("/issue/createmeta")) return Promise.resolve(createMeta);
+      if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+      if (method === "POST" && path === "/issue")
+        return Promise.resolve({ id: "id-PROJ-2", key: "PROJ-2" });
+      if (method === "GET" && path === "/issue/PROJ-2")
+        return Promise.resolve(
+          issue("PROJ-2", { description: descriptionWith("b", { repository: "acme/widget" }) }),
+        );
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    const ticket = await makeTracker().createTicket({
+      title: "A ticket",
+      body: "b",
+      labels: [],
+      repository: "acme/widget",
+    });
+
+    expect(JSON.stringify(postCallBody().fields["description"])).toContain("repository: acme/widget");
+    expect(ticket.repository).toBe("acme/widget");
+  });
+
+  it("creates a Bug-typed issue for kind bug", async () => {
+    request.mockImplementation((method: string, path: string) => {
+      if (path.startsWith("/issue/createmeta")) return Promise.resolve(createMeta);
+      if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+      if (method === "POST" && path === "/issue")
+        return Promise.resolve({ id: "id-PROJ-4", key: "PROJ-4" });
+      if (method === "GET" && path === "/issue/PROJ-4")
+        return Promise.resolve(issue("PROJ-4", { summary: "Crash", issuetype: "Bug" }));
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    await makeTracker().createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" });
+
+    expect(postCallBody().fields["issuetype"]).toEqual({ name: "Bug" });
+  });
+
+  describe("on a project without a Bug type", () => {
+    const noBugMeta = {
+      issueTypes: [
+        { id: "10000", name: "Epic" },
+        { id: "10001", name: "Story" },
+      ],
+    };
+    const mockNoBug = () =>
+      request.mockImplementation((method: string, path: string) => {
+        if (path.startsWith("/issue/createmeta")) return Promise.resolve(noBugMeta);
+        if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+        if (method === "POST" && path === "/issue")
+          return Promise.resolve({ id: "id-PROJ-4", key: "PROJ-4" });
+        if (method === "GET" && path === "/issue/PROJ-4")
+          return Promise.resolve(issue("PROJ-4", { summary: "Crash", issuetype: "Story" }));
+        throw new Error(`unexpected ${method} ${path}`);
+      });
+
+    it("creates a Story with metadata kind bug when the bug kind was inferred", async () => {
+      mockNoBug();
+
+      await makeTracker().createTicket({
+        title: "Crash",
+        body: "b",
+        labels: [],
+        kind: "bug",
+        kindInferred: true,
+        metadata: { kind: "bug" },
+      });
+
+      expect(postCallBody().fields["issuetype"]).toEqual({ name: "Story" });
+      const description = postCallBody().fields["description"] as AdfDocNode;
+      expect(jiraAdfMetadataService.parse(description)).toEqual({ kind: "bug" });
+    });
+
+    it("still fails for an explicit kind bug", async () => {
+      mockNoBug();
+
+      await expect(
+        makeTracker().createTicket({ title: "Crash", body: "b", labels: [], kind: "bug" }),
+      ).rejects.toThrow('Issue type "Bug" is not available');
+    });
+  });
+
+  it("reads issue type and metadata with a narrow issue read", async () => {
+    request.mockImplementation((method: string, path: string) => {
+      if (method === "GET" && path === "/issue/PROJ-5")
+        return Promise.resolve(
+          issue("PROJ-5", {
+            issuetype: "Bug",
+            description: descriptionWith("body", { kind: "bug" }),
+          }),
+        );
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    await expect(makeTracker().getTicketFormatSignals("PROJ-5")).resolves.toEqual({
+      issueType: "Bug",
+      metadata: { kind: "bug" },
+    });
+    expect(request).toHaveBeenCalledWith("GET", "/issue/PROJ-5", undefined, {
+      fields: "issuetype,description",
+    });
   });
 
   it("omits parent entirely when no epicId is given", async () => {
@@ -544,6 +650,26 @@ describe("JiraTaskTracker.getTicket", () => {
     expect(ticket.assignee).toBe("acct-7");
     expect(ticket.blockedBy).toEqual(["PROJ-8"]);
     expect(ticket.blocking).toEqual(["PROJ-9"]);
+  });
+
+  it.each([
+    ["a stored repository", { repository: "acme/widget" }, "acme/widget"],
+    ["a malformed stored repository", { repository: "not a slug" }, null],
+    ["a numeric stored repository", { repository: 5 }, null],
+    ["a list stored repository", { repository: ["acme/widget"] }, null],
+    ["a map stored repository", { repository: { name: "acme/widget" } }, null],
+    ["no stored repository", { tddId: 5 }, null],
+  ])("reads %s as the ticket's repository", async (_name, metadata, expected) => {
+    request.mockImplementation((method: string, path: string) => {
+      if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+      if (method === "GET" && path === "/issue/PROJ-2")
+        return Promise.resolve(issue("PROJ-2", { description: descriptionWith("the body", metadata) }));
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    const ticket = await makeTracker().getTicket("PROJ-2");
+
+    expect(ticket.repository).toBe(expected);
   });
 
   it("maps attachments, reporter accountId, and issue type name, and requests the extra fields", async () => {

@@ -1,4 +1,4 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
 import { resolveBody } from "../resolve-body.js";
 import { collect } from "../../../shared/collect.js";
@@ -7,6 +7,7 @@ import { RegistryCommandOperationClient } from "../../../operations/command-oper
 import { DefaultTrackerEntityOperations } from "../../../operations/tracker-entity-operations.js";
 import {
   LaunchOperationAccessPolicy,
+  OperationCliError,
   type OperationRegistry,
 } from "../../../operations/operation-registry.js";
 
@@ -17,11 +18,14 @@ type CreateTicketOptions = {
   epicId?: string;
   labels?: string;
   assignee?: string;
+  kind?: "bug" | "story";
+  repository?: string;
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
 };
 
 type EditTicketOptions = {
+  repository?: string;
   body?: string;
   bodyFile?: string;
   title?: string;
@@ -55,6 +59,13 @@ export function createTicketCommand(
     .option("--epic-id <id>", "parent epic id; omit to create a standalone ticket")
     .option("--labels <labels>", "comma-separated labels")
     .option("--assignee <user>", "assignee login")
+    .addOption(
+      new Option(
+        "--kind <kind>",
+        "ticket kind: bug creates a Bug-typed ticket validated as a bug report (see docs/bug-report-format.md); story is the layered-body default",
+      ).choices(["bug", "story"]),
+    )
+    .option("--repository <owner/repo>", "repository the ticket's work belongs in")
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -73,6 +84,8 @@ export function createTicketCommand(
           labels: opts.labels !== undefined ? opts.labels.split(",") : [],
           ...(opts.epicId !== undefined ? { epicId: opts.epicId } : {}),
           ...(opts.assignee !== undefined ? { assignee: opts.assignee } : {}),
+          ...(opts.kind !== undefined ? { kind: opts.kind } : {}),
+          ...(opts.repository !== undefined ? { repository: opts.repository } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
           skipBodyValidation: opts.skipBodyValidation ?? false,
         },
@@ -89,6 +102,7 @@ export function createTicketCommand(
     .option("--body-file <path>", "read the new ticket body from a file")
     .option("--title <title>", "new ticket title (unchanged if omitted)")
     .option("--labels <labels>", "comma-separated labels replacing existing free-form labels")
+    .option("--repository <owner/repo>", "set the repository the ticket's work belongs in")
     .option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, [])
     .option(
       "--allow-local-paths",
@@ -99,12 +113,16 @@ export function createTicketCommand(
       "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
     )
     .action(async (id: string, opts: EditTicketOptions) => {
-      const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+      const hasBody = opts.body !== undefined || opts.bodyFile !== undefined;
+      if (!hasBody && opts.repository === undefined) {
+        throw new Error("one of --body, --body-file or --repository is required");
+      }
       const result = await operations.invoke(
         "ticket-edit",
         {
           id,
-          body,
+          ...(hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {}),
+          ...(opts.repository !== undefined ? { repository: opts.repository } : {}),
           ...(opts.title !== undefined ? { title: opts.title } : {}),
           ...(opts.labels !== undefined ? { labels: opts.labels.split(",") } : {}),
           attach: opts.attach,
@@ -169,6 +187,27 @@ export function createTicketCommand(
     .action(async (id: string, opts: { to: string }) => {
       const result = await operations.invoke("ticket-status", { id, status: opts.to }, z.unknown());
       process.stdout.write(JSON.stringify(result) + "\n");
+    });
+
+  ticket
+    .command("advance")
+    .exitOverride()
+    .argument("<id>", "ticket id to move forward")
+    .addOption(
+      new Option("--event <event>", "lifecycle event that happened")
+        .choices(["started", "pr-opened", "merged"])
+        .makeOptionMandatory(),
+    )
+    .action(async (id: string, opts: { event: string }) => {
+      try {
+        const result = await operations.invoke("ticket-advance", { id, event: opts.event }, z.unknown());
+        process.stdout.write(JSON.stringify(result) + "\n");
+      } catch (error) {
+        if (error instanceof OperationCliError && error.partialData !== undefined) {
+          process.stdout.write(JSON.stringify(error.partialData) + "\n");
+        }
+        throw error;
+      }
     });
 
   ticket
