@@ -10,7 +10,7 @@ import { MissionRunStore } from "../../../tasks/mission-run/mission-run-store.js
 import { FlightRulesHome } from "../../../shared/flight-rules-home/flight-rules-home.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 import { SessionLeaseHolders } from "../../../git/repository-lease/session-lease-holders.js";
-import type { MissionAction, MissionItem, MissionStatus } from "../../../tasks/mission-status/mission-status.schema.js";
+import type { MissionAction, MissionItem, MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 import { MissionStopHook, type MissionStatusFunction, type StartSweepFunction } from "../mission-stop-hook.js";
 
 const directories: string[] = [];
@@ -30,9 +30,9 @@ const item = (id: string, action: MissionAction): MissionItem => ({
   excludedBy: null,
 });
 
-type Buckets = Partial<Pick<MissionStatus, "startable" | "inFlight" | "mergeable" | "awaitingHuman" | "blocked">>;
+type Buckets = Partial<Pick<MissionSnapshot, "startable" | "inFlight" | "mergeable" | "awaitingHuman" | "blocked">>;
 
-const status = (buckets: Buckets, complete = false): MissionStatus => {
+const status = (buckets: Buckets, complete = false): MissionSnapshot => {
   const full = { startable: [], inFlight: [], mergeable: [], awaitingHuman: [], blocked: [], ...buckets };
   const agentActions = new Set([...full.startable, ...full.inFlight, ...full.mergeable].map((entry) => entry.action));
   const next = (["start", "merge", "remediate", "close"] as const).filter((action) => agentActions.has(action));
@@ -246,7 +246,7 @@ describe("MissionStopHook", () => {
   });
 
   it("leaves holding settled items and tickets outside the subset out of the block", async () => {
-    const excluded = (first: MissionItem["excludedBy"], second: MissionItem["excludedBy"]): MissionStatus =>
+    const excluded = (first: MissionItem["excludedBy"], second: MissionItem["excludedBy"]): MissionSnapshot =>
       status({ mergeable: [{ ...item("7", "merge"), excludedBy: first }], startable: [{ ...item("8", "start"), excludedBy: second }] });
 
     const held = setup(() => Promise.resolve(excluded("settled", null)));
@@ -290,7 +290,7 @@ describe("MissionStopHook", () => {
   });
 
   it("allows when status exceeds the deadline", async () => {
-    const { hook } = setup(() => new Promise<MissionStatus>(() => undefined));
+    const { hook } = setup(() => new Promise<MissionSnapshot>(() => undefined));
     expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
   });
 

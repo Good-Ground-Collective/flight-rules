@@ -3,15 +3,19 @@ import { z } from "zod";
 import type { PullRequestHost } from "../../../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../../../shared/config.js";
 import {
-  MissionActionSchema,
-  MissionStatusSchema,
+  missionActionSchema,
+  missionBaseLimit,
+  missionIdLimit,
+  missionRepositoryEntryLength,
+  missionSnapshotSchema,
   missionSettledLimit,
   missionSettleReasonLength,
   missionSubsetLimit,
+  missionTrustedLoginLength,
   missionTrustedLoginLimit,
   type MissionItem,
-  type MissionStatus,
-} from "../../mission-status/mission-status.schema.js";
+  type MissionSnapshot,
+} from "@good-ground-collective/agentic-communication-standards";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
 import { DefaultTrackerReadOperations } from "../../../operations/tracker-read-operations.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
@@ -66,8 +70,8 @@ export type MissionCommandLocalProps = z.input<typeof MissionCommandLocalPropsSc
 export const missingSessionIdMessage = "no session id; run this from a Claude Code or Codex session, or pass `--session <id>`";
 const noSessionReason = "no session id; pass <scope> <id> to stop a specific mission";
 
-const LoginSchema = z.string().regex(/^\S{1,100}$/);
-const TicketIdSchema = z.string().regex(/^\S{1,64}$/);
+const LoginSchema = z.string().min(1).max(missionTrustedLoginLength).regex(/^\S+$/);
+const TicketIdSchema = z.string().min(1).max(missionIdLimit).regex(/^\S+$/);
 
 const BaseSpecSchema = z.string().regex(/^[^/\s=]+\/[^/\s=]+=\S{1,256}$/);
 
@@ -131,14 +135,18 @@ export function createMissionCommand(
         continue;
       }
       const separator = value.indexOf("=");
+      if (separator > missionRepositoryEntryLength) throw new MissionRunError(`invalid --base "${value}": the repository is at most ${missionRepositoryEntryLength} characters`);
       bases[value.slice(0, separator).toLowerCase()] = value.slice(separator + 1);
     }
+
+    if (Object.keys(bases).length > missionBaseLimit) throw new MissionRunError(`give --base for at most ${missionBaseLimit} repositories: got ${Object.keys(bases).length}`);
     if (bare.length > 1) throw new MissionRunError(`give at most one --base without a repository, and \`owner/repo=branch\` for each repository with its own: got ${bare.join(", ")}`);
+
     const [baseBranch] = bare;
     if (baseBranch !== undefined && (baseBranch === "" || baseBranch.length > 256)) throw new MissionRunError("--base must be 1 to 256 characters");
     return { baseBranch: baseBranch ?? null, bases };
   };
-  const findItem = (status: MissionStatus, ticket: string): MissionItem | undefined => {
+  const findItem = (status: MissionSnapshot, ticket: string): MissionItem | undefined => {
     const buckets = [status.startable, status.inFlight, status.mergeable, status.awaitingHuman, status.blocked, status.done];
     return buckets.flat().find((item) => item.ticket.id === ticket);
   };
@@ -215,7 +223,7 @@ export function createMissionCommand(
     .argument("<id>", "the epic or initiative id")
     .exitOverride()
     .action(async (scope: string, id: string) => {
-      const status = await operations.invoke("mission-status", { scope, id }, MissionStatusSchema);
+      const status = await operations.invoke("mission-status", { scope, id }, missionSnapshotSchema);
       for (const warning of status.warnings) process.stderr.write(warning + "\n");
       process.stdout.write(JSON.stringify(status) + "\n");
       if (status.cycles.length > 0) {
@@ -276,7 +284,7 @@ export function createMissionCommand(
     .argument("<id>", "the epic or initiative id")
     .argument("<ticket>", "the ticket id")
     .requiredOption("--reason <text>", `why the item is settled, at most ${missionSettleReasonLength} characters`)
-    .addOption(new Option("--action <action>", "the action that was attempted; the settle fails if the ticket now reports another").choices(MissionActionSchema.options))
+    .addOption(new Option("--action <action>", "the action that was attempted; the settle fails if the ticket now reports another").choices(missionActionSchema.options))
     .option("--head <sha>", "the pull request head that was attempted, or `none`; the settle fails if the ticket now reports another")
     .exitOverride()
     .action(async (scope: MissionScope, id: string, ticket: string, opts: { reason: string; action?: string; head?: string }) => {
@@ -287,7 +295,7 @@ export function createMissionCommand(
       }
       storedRun(key);
 
-      const status = await operations.invoke("mission-status", { scope, id: key.id }, MissionStatusSchema);
+      const status = await operations.invoke("mission-status", { scope, id: key.id }, missionSnapshotSchema);
       const item = findItem(status, ticket);
       if (item === undefined) throw new MissionRunError(`ticket ${ticket} is not listed in ${scope} ${key.id}`);
       const head = item.pr?.headSha ?? null;

@@ -7,7 +7,7 @@ import type { MissionRun } from '../mission-run/mission-run.schema.js'
 import { TicketStatusClassifier } from '../ticket-status/ticket-status-classifier.js'
 import { MissionClassifier, type MissionClassifierInput, type MissionTicket, type PullRequestSignalsState } from './mission-classifier.js'
 import { MissionRepositoryResolver, type MissionScopeTicket, type ResolvedMission, type ResolvedRepository } from './mission-repository-resolver.js'
-import type { MissionRepository, MissionStatus } from './mission-status.schema.js'
+import type { MissionRepository, MissionSnapshot } from '@good-ground-collective/agentic-communication-standards'
 import { RepositoryPullRequestReader, type RepositoryReadRequest, type RepositoryReadout } from './repository-pull-request-reader.js'
 
 const PropsSchema = z.object({
@@ -51,7 +51,7 @@ export interface MissionScope {
 }
 
 export interface MissionStatusReader {
-  read(scope: MissionScope): Promise<MissionStatus>
+  read(scope: MissionScope): Promise<MissionSnapshot>
 }
 
 /**
@@ -67,7 +67,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
     this.props = PropsSchema.parse(props)
   }
 
-  async read(scope: MissionScope): Promise<MissionStatus> {
+  async read(scope: MissionScope): Promise<MissionSnapshot> {
     const config = this.props.getConfig?.() ?? {}
     const statuses = new TicketStatusClassifier(config)
     const isOpen = (ticket: MissionScopeTicket): boolean => statuses.classify(ticket.status) !== 'done'

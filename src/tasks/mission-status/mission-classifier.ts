@@ -5,29 +5,31 @@ import type { DependencyPlan } from '../dependency-planner/dependency-planner.js
 import type { MissionRun } from '../mission-run/mission-run.schema.js'
 import { MergeDecisionKey } from './merge-decision-key.js'
 import { MissionNextItemSelector } from './mission-next-items.js'
+import { missionMaxTicketsInFlightDefault } from './mission-in-flight-default.js'
 import {
-  MissionStatusSchema,
+  missionSnapshotSchema,
   missionBucketLimit,
   missionCycleLimit,
-  MissionCrossEpicEdgeSchema,
+  missionCrossEpicEdgeSchema,
   missionBuckets,
   type MissionRunView,
   missionDetailLimit,
-  missionMaxTicketsInFlightDefault,
   missionReasonLimit,
+  missionJustificationLength,
+  missionTitleLimit,
   missionWarningLength,
   missionWarningLimit,
   missionWaveLimit,
   type MissionAction,
   type MissionItem,
   type MissionRepository,
-  type MissionStatus,
+  type MissionSnapshot,
   missionRepositoryLimit,
-} from './mission-status.schema.js'
+} from '@good-ground-collective/agentic-communication-standards'
 
 type MissionBucket = (typeof missionBuckets)[number]
 type MissionReason = MissionItem['reasons'][number]
-type CrossEpicEdge = MissionStatus['crossEpicEdges'][number]
+type CrossEpicEdge = MissionSnapshot['crossEpicEdges'][number]
 
 export interface MissionTicket {
   id: string
@@ -115,7 +117,7 @@ export class MissionClassifier {
     this.statuses = new TicketStatusClassifier(props)
   }
 
-  classify(input: MissionClassifierInput): MissionStatus {
+  classify(input: MissionClassifierInput): MissionSnapshot {
     const warnings: string[] = []
     const statusOf = new Map(input.tickets.map((ticket) => [ticket.id, this.statuses.classify(ticket.status)]))
     const inScope = new Set(input.tickets.map((ticket) => ticket.id))
@@ -135,7 +137,7 @@ export class MissionClassifier {
       const pr = this.pickPullRequest(ticket, input.prs, warnings)
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input, inScope, isOpen, epicInFlight })
       return {
-        ticket: { id: ticket.id, title: this.fit(ticket.title, 500, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
+        ticket: { id: ticket.id, title: this.fit(ticket.title, missionTitleLimit, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
         repository: ticket.resolvedRepository,
         clonePath: ticket.repositoryProblem === null && ticket.clonePaths.length === 1 ? (ticket.clonePaths[0] ?? null) : null,
@@ -172,11 +174,11 @@ export class MissionClassifier {
       }
     }
 
-    const validEdges = input.plan.crossEpicEdges.filter((edge) => MissionCrossEpicEdgeSchema.safeParse({ ...edge, justification: null }).success)
+    const validEdges = input.plan.crossEpicEdges.filter((edge) => missionCrossEpicEdgeSchema.safeParse({ ...edge, justification: null }).success)
     if (validEdges.length < input.plan.crossEpicEdges.length) {
       warnings.push(`${input.plan.crossEpicEdges.length - validEdges.length} cross-epic edges have an empty or over-long id and are not listed`)
     }
-    const edges = validEdges.slice(0, missionBucketLimit).map((edge) => ({ ...edge, justification: edge.justification === null ? null : edge.justification.slice(0, 1000) }))
+    const edges = validEdges.slice(0, missionBucketLimit).map((edge) => ({ ...edge, justification: edge.justification === null ? null : edge.justification.slice(0, missionJustificationLength) }))
     if (validEdges.length > edges.length) warnings.push(`${validEdges.length} cross-epic edges found; only the first ${missionBucketLimit} are listed`)
     const limitedCycles = cycles.slice(0, missionCycleLimit).map((cycle) => {
       if (cycle.length > missionBucketLimit) warnings.push(`a dependency cycle has ${cycle.length} tickets; only the first ${missionBucketLimit} are listed`)
@@ -184,9 +186,9 @@ export class MissionClassifier {
     })
     if (cycles.length > limitedCycles.length) warnings.push(`${cycles.length} dependency cycles found; only the first ${missionCycleLimit} are listed`)
 
-    return MissionStatusSchema.parse({
+    return missionSnapshotSchema.parse({
       v: 1,
-      scope: { kind: input.scope.kind, id: input.scope.id, title: this.fit(input.scope.title, 500, input.scope.id) },
+      scope: { kind: input.scope.kind, id: input.scope.id, title: this.fit(input.scope.title, missionTitleLimit, input.scope.id) },
       epicInFlight,
       complete: items.every((item) => item.ticket.status === 'done'),
       next,

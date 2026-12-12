@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { missionIdLimit, missionTrustedLoginLength } from "@good-ground-collective/agentic-communication-standards";
 import { NodeGitExecutor } from "../../../../git/git-executor/git-executor.js";
 import { GitDirWorktreeRegistry } from "../../../../git/worktree-registry/git-dir-worktree-registry.js";
 import { MissionRunError, createMissionCommand, missingSessionIdMessage } from "../command.js";
@@ -16,7 +17,7 @@ import { RepositoryLeaseStore } from "../../../../git/repository-lease/repositor
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionClassifier, type MissionClassifierInput, type MissionPullRequest, type MissionTicket } from "../../../mission-status/mission-classifier.js";
-import { MissionStatusSchema, type MissionStatus } from "../../../mission-status/mission-status.schema.js";
+import { missionBaseLimit, missionRepositoryEntryLength, missionSnapshotSchema, type MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 
 const unused = (): never => {
   throw new Error("not used by these commands");
@@ -74,7 +75,7 @@ const setup = () => {
     { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", repository: null, blockedBy: [], resolvedRepository: null, repositoryProblem: null, clonePaths: [], cloneReason: null },
     { id: "354", title: "Ready to start", status: "todo", epicId: "352", repository: null, blockedBy: [], resolvedRepository: null, repositoryProblem: null, clonePaths: [], cloneReason: null },
   ];
-  const status = (scope: "epic" | "initiative", id: string): MissionStatus => {
+  const status = (scope: "epic" | "initiative", id: string): MissionSnapshot => {
     const input: MissionClassifierInput = {
       scope: { kind: scope, id, title: "Epic" },
       epicOrder: ["352"],
@@ -95,7 +96,7 @@ const setup = () => {
         effects: ["read"],
         cli: { path: ["mission", "status"], aliases: [] },
         inputSchema: z.object({ scope: z.enum(["epic", "initiative"]), id: z.string() }),
-        outputSchema: MissionStatusSchema,
+        outputSchema: missionSnapshotSchema,
         handler: ({ scope, id }: { scope: "epic" | "initiative"; id: string }) => status(scope, id),
       },
     ],
@@ -377,6 +378,23 @@ describe("createMissionCommand", () => {
     expect(runs.read({ trackerIdentity: world.tracker, scope: "epic", id: "352" })).toBeUndefined();
   });
 
+  it("rejects a --base repository longer than the standard allows and more repositories than it allows", async () => {
+    const { run, runs, world } = setup();
+    const repositoryOfLength = (length: number): string => `${"o".repeat(100)}/${"r".repeat(length - 101)}`;
+    const tooLong = `${repositoryOfLength(missionRepositoryEntryLength + 1)}=main`;
+    await expect(run(["start", "epic", "352", "--base", tooLong])).rejects.toThrow(`the repository is at most ${missionRepositoryEntryLength} characters`);
+
+    const tooMany = Array.from({ length: missionBaseLimit + 1 }, (_, index) => ["--base", `acme/repo-${index}=main`]).flat();
+    await expect(run(["start", "epic", "352", ...tooMany])).rejects.toThrow(`give --base for at most ${missionBaseLimit} repositories: got ${missionBaseLimit + 1}`);
+    expect(runs.read({ trackerIdentity: world.tracker, scope: "epic", id: "352" })).toBeUndefined();
+  });
+
+  it("accepts a --base repository exactly at the standards limit", async () => {
+    const { run } = setup();
+    const atLimit = `${"o".repeat(100)}/${"r".repeat(missionRepositoryEntryLength - 101)}=main`;
+    await expect(run(["start", "epic", "352", "--base", atLimit])).resolves.toBeDefined();
+  });
+
   it("rejects two bare --base values and a --base on --resume", async () => {
     const { run } = setup();
     await expect(run(["start", "epic", "352", "--base", "main", "--base", "develop"])).rejects.toThrow(/at most one --base/);
@@ -421,6 +439,20 @@ describe("createMissionCommand", () => {
     const { run } = setup();
     await expect(run(["start", "epic", "352", "--subset", " , "])).rejects.toThrow(/list is empty/);
     await expect(run(["start", "epic", "352", "--trust", "two words"])).rejects.toThrow(/invalid --trust login/);
+  });
+
+  it("bounds --subset ticket ids by the standards id limit", async () => {
+    const { run } = setup();
+    await expect(run(["start", "epic", "352", "--subset", "x".repeat(missionIdLimit + 1)])).rejects.toThrow(/invalid --subset ticket id/);
+    const started = await run(["start", "epic", "352", "--trust", "reviewer", "--subset", "x".repeat(missionIdLimit)]);
+    expect(started["mission"]).toBe("started");
+  });
+
+  it("bounds --trust logins by the standards login length", async () => {
+    const { run } = setup();
+    await expect(run(["start", "epic", "352", "--trust", "x".repeat(missionTrustedLoginLength + 1)])).rejects.toThrow(/invalid --trust login/);
+    const started = await run(["start", "epic", "352", "--trust", "x".repeat(missionTrustedLoginLength)]);
+    expect(started["mission"]).toBe("started");
   });
 
   it("rejects an unknown scope, a missing id and an invalid id", async () => {
