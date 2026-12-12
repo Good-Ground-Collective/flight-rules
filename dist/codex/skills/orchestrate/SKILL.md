@@ -357,8 +357,26 @@ counts as a `human` item.
 
 Work the items in this order on each pass, because merging first unblocks the most work:
 
-1. **`close`**: the PR merged but the ticket has not moved past in review, usually because
-   a person, the merge queue or auto-merge merged it. Run:
+1. **`close`**: when the item's reason is `epic-complete`, every ticket of the epic is done and
+   the item's ticket id is the epic. Close it:
+
+   ```bash
+   flight-rules epic close <id>
+   ```
+
+   When the reason is `closed-with-stale-status`, the ticket is already closed but its status
+   label still reads in progress or in review. Pick the done status from the ticket's workflow,
+   such as `Done`, `Closed` or `Resolved`:
+
+   ```bash
+   flight-rules ticket transitions <id>
+   flight-rules ticket status <id> --to <done status>
+   ```
+
+   If no transition reaches a done status, or the call fails, settle the item.
+
+   When the reason is `merged-pending-close`, the PR merged but the ticket has not moved past
+   in review, usually because a person, the merge queue or auto-merge merged it. Run:
 
    ```bash
    flight-rules ticket advance <id> --event merged

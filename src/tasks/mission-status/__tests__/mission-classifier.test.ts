@@ -167,7 +167,7 @@ describe('MissionClassifier closes', () => {
 
   it('keeps an epic close in a subset mission that covers one of its tickets', () => {
     const tickets = [ticket('1', 'closed'), ticket('2', 'closed')]
-    const stored: MissionRun = { v: 1, repositoryRoot: '/repo', scope: 'epic', id: 'E1', goAhead: { givenAt: '2026-12-10T00:00:00Z', trustedLogins: [], baseBranch: null, subset: ['1'] }, settled: [] }
+    const stored: MissionRun = { v: 2, trackerIdentity: 'github:acme/widgets', scope: 'epic', id: 'E1', goAhead: { givenAt: '2026-12-10T00:00:00Z', trustedLogins: [], baseBranch: null, bases: {}, subset: ['1'] }, settled: [] }
     const status = run(tickets, [], { epics: epic(), run: stored })
     expect(status.inFlight[0]?.excludedBy).toBeNull()
     expect(status.next).toEqual(['close'])
@@ -190,11 +190,11 @@ describe('MissionClassifier closes', () => {
 
   const closeSettled = (id: string, headSha: string | null = null) => [{ ticket: id, action: 'close' as const, headSha, reason: 'close given up', settledAt: '2026-12-07T11:00:00Z' }]
   const storedRun = (subset: string[] | null, settled: MissionRun['settled']): MissionRun => ({
-    v: 1,
-    repositoryRoot: '/repo',
+    v: 2,
+    trackerIdentity: 'github:acme/widgets',
     scope: 'epic',
     id: 'E1',
-    goAhead: { givenAt: '2026-12-10T00:00:00Z', trustedLogins: [], baseBranch: null, subset },
+    goAhead: { givenAt: '2026-12-10T00:00:00Z', trustedLogins: [], baseBranch: null, bases: {}, subset },
     settled,
   })
 

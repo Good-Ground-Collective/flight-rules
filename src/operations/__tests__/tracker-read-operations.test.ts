@@ -6,7 +6,7 @@ import type {
   Initiative,
   Ticket,
 } from "../../tasks/task-tracker/task-tracker.js";
-import type { MissionStatus } from "../../tasks/mission-status/mission-status.schema.js";
+import type { MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../operation-registry.js";
 import { DefaultTrackerReadOperations, PullRequestHostUnavailableError } from "../tracker-read-operations.js";
 
@@ -223,15 +223,15 @@ describe("tracker read operations", () => {
   });
 
   describe("mission status close items", () => {
-    const status = async (tickets: Ticket[]): Promise<MissionStatus> => {
+    const status = async (tickets: Ticket[]): Promise<MissionSnapshot> => {
       const result = await makeRegistry(makeTracker([epic("E-1", tickets)])).invoke(
         "mission-status",
         { scope: "epic", id: "E-1" },
       );
       if (result.status !== "success") throw new Error("mission-status failed");
-      return result.data as MissionStatus;
+      return result.data as MissionSnapshot;
     };
-    const closeItemsOf = (data: MissionStatus) =>
+    const closeItemsOf = (data: MissionSnapshot) =>
       [...data.inFlight, ...data.done, ...data.startable, ...data.blocked].filter(
         (item) => item.action === "close",
       );

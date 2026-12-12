@@ -230,8 +230,10 @@ export class MissionClassifier {
         return this.statuses.classify(epic.status) !== 'done' && tickets.length > 0 && tickets.every((ticket) => this.statuses.classify(ticket.status) === 'done')
       })
       .map((epic) => ({
-        ticket: { id: epic.id, title: this.fit(epic.title, 500, epic.id), status: this.statuses.classify(epic.status), epicId: epic.id },
+        ticket: { id: epic.id, title: this.fit(epic.title, missionTitleLimit, epic.id), status: this.statuses.classify(epic.status), epicId: epic.id, repository: null },
         wave: 0,
+        repository: null,
+        clonePath: null,
         action: 'close',
         pr: null,
         reasons: [{ code: 'epic-complete', detail: `every ticket of epic ${epic.id} is done; the epic is still open` }],
