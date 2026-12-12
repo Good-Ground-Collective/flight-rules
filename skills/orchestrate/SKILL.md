@@ -373,7 +373,11 @@ Work the items in this order on each pass, because merging first unblocks the mo
    flight-rules ticket status <id> --to <done status>
    ```
 
-   If no transition reaches a done status, or the call fails, settle the item.
+   On GitHub, `transitions` lists only the status labels the repo already has. If none is a done
+   status, run `flight-rules ticket status <id> --to closed`, which creates and sets
+   `status:closed`. Settle the item only if that call fails.
+
+   On Jira, if no transition reaches a done status, or the call fails, settle the item.
 
    When the reason is `merged-pending-close`, the PR merged but the ticket has not moved past
    in review, usually because a person, the merge queue or auto-merge merged it. Run:
