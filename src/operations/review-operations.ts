@@ -74,11 +74,13 @@ const renderInput = z.strictObject({
   records: z.array(FindingRecordSchema),
   outcome: z.string(),
   problems: z.array(z.string()),
+  notes: z.array(z.string()).default([]),
 });
 const renderOutput = z.object({
   headSha: z.string(),
   outcome: z.string(),
   problems: z.array(z.string()),
+  notes: z.array(z.string()),
   findings: z.array(
     z.object({
       id: z.string(),
@@ -95,6 +97,7 @@ const planOutput = z.object({
   informational: z.array(StoredFindingSchema),
   outcome: z.enum(["APPROVED", "CHANGES_NEEDED", "ESCALATE", "INCOMPLETE"]),
   problems: z.array(z.string()),
+  notes: z.array(z.string()),
 });
 
 export interface ReviewOperations {
@@ -157,13 +160,14 @@ export class DefaultReviewOperations implements ReviewOperations {
         ["review", "render"],
         renderInput,
         renderOutput,
-        ({ review, records, outcome, problems }) => {
+        ({ review, records, outcome, problems, notes }) => {
           const parsedReview = reviewContract.parse(review);
           const codec = new JsonReviewCodec();
           return {
             headSha: parsedReview.head_sha,
             outcome,
             problems,
+            notes,
             findings: records.map((record) => ({
               id: record.finding.id,
               status: record.status,

@@ -23,6 +23,8 @@ export interface ReviewPlan {
   informational: StoredFinding[];
   outcome: ReviewOutcome;
   problems: string[];
+  /** Limitations that do not make the review incomplete: evidence dropped from a closed finding, or a finding kept open because none of its evidence verified. A verifier error is a problem, not a note. */
+  notes: string[];
 }
 export interface ReviewPlannerProps {
   verifier: ReviewVerifier;
@@ -53,6 +55,7 @@ export class EvidenceReviewPlanner implements ReviewPlanner {
     }
 
     const problems: string[] = [];
+    const notes: string[] = [];
     const updates = new Map(review.prior_findings.map((entry) => [entry.id, entry]));
     const retained: FindingRecord[] = [];
     for (const record of records) {
@@ -66,23 +69,43 @@ export class EvidenceReviewPlanner implements ReviewPlanner {
         retained.push(record);
         continue;
       }
-      const evidence = entry.evidence ?? [];
-      let valid = true;
-      for (const reference of evidence) {
-        try {
-          if (!(await this.verifier.verify(reference, headSha))) valid = false;
-        } catch {
-          valid = false;
-        }
-      }
+      const declared = entry.evidence ?? [];
+      const { verified: verifiedEvidence, errored } = await this.verifiedReferences(
+        declared,
+        headSha,
+      );
+
       const changed =
         entry.status !== "still_open" ||
         entry.updated_finding !== undefined ||
         entry.decision !== undefined;
-      if (!valid && changed) {
-        problems.push(`evidence could not be validated for ${entry.id}`);
-        retained.push(record);
-        continue;
+
+      let evidence = declared;
+      if (verifiedEvidence.length < declared.length && changed) {
+        const lenient =
+          (entry.status === "resolved" ||
+            (entry.status === "withdrawn" && entry.withdrawal_basis !== "dismissed")) &&
+          entry.decision === undefined;
+        if (!lenient) {
+          problems.push(`evidence could not be validated for ${entry.id}`);
+          retained.push(record);
+          continue;
+        }
+        if (errored) {
+          problems.push(`evidence verification failed for ${entry.id}`);
+          retained.push(record);
+          continue;
+        }
+        if (verifiedEvidence.length === 0) {
+          notes.push(`evidence for ${entry.id} could not be validated; kept open`);
+          retained.push(record);
+          continue;
+        }
+        const dropped = declared.filter((reference) => !verifiedEvidence.includes(reference));
+        notes.push(
+          `dropped unverifiable evidence for ${entry.id}: ${dropped.map((reference) => JSON.stringify(reference)).join(", ")}`,
+        );
+        evidence = verifiedEvidence;
       }
 
       let authorized = false;
@@ -154,7 +177,24 @@ export class EvidenceReviewPlanner implements ReviewPlanner {
       );
     }
     const outcome = this.outcome(review, retained, problems);
-    return { review, records: retained, informational, outcome, problems };
+    return { review, records: retained, informational, outcome, problems, notes };
+  }
+
+  /** Verifies each reference on its own; a thrown verifier error is reported as `errored`, distinct from a reference that did not verify. */
+  private async verifiedReferences(
+    declared: ReviewEvidence[],
+    headSha: string,
+  ): Promise<{ verified: ReviewEvidence[]; errored: boolean }> {
+    const verified: ReviewEvidence[] = [];
+    let errored = false;
+    for (const reference of declared) {
+      try {
+        if (await this.verifier.verify(reference, headSha)) verified.push(reference);
+      } catch {
+        errored = true;
+      }
+    }
+    return { verified, errored };
   }
 
   private newId(ids: Set<string>): string {

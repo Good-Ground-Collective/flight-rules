@@ -67,6 +67,7 @@ export class CommanderReviewCommand implements ReviewCommandAdapter {
             records: z.array(z.json()),
             outcome: z.string(),
             problems: z.array(z.string()),
+            notes: z.array(z.string()).default([]),
           })
           .parse(JSON.parse(readFileSync(file, "utf8")));
         const result = await this.invoke("review-render", {
@@ -74,6 +75,7 @@ export class CommanderReviewCommand implements ReviewCommandAdapter {
           records: plan.records,
           outcome: plan.outcome,
           problems: plan.problems,
+          notes: plan.notes,
         });
         process.stdout.write(JSON.stringify(result) + "\n");
       });
