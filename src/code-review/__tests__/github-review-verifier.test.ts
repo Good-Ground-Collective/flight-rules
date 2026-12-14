@@ -14,7 +14,8 @@ const finding = ActionableFindingSchema.parse({
   subject: "Allow support writes?",
   discussion: "This expands access.",
   details: "Choose approve or decline; remove access if declined.",
-  resolved_when: "An eligible human answers and the implementation is verified.",
+  resolved_when:
+    "An eligible human answers and the implementation is verified.",
   decision_owner: "policy",
   decision_options: [
     { id: "approve", description: "Permit writes." },
@@ -56,28 +57,50 @@ describe("GitHub provenance and decision authority", () => {
   it("accepts an independent repository writer and rejects bots or the author", async () => {
     const answer = { comment_id: 10, author_id: 20, option_id: "decline" };
     expect(await verifier().authorize(answer, finding)).toBe(true);
-    expect(await verifier(api(), { prAuthorId: 20 }).authorize(answer, finding)).toBe(false);
+    expect(
+      await verifier(api(), { prAuthorId: 20 }).authorize(answer, finding),
+    ).toBe(false);
     const bot = api({
-      "/repos/org/repo/issues/comments/10": { ...comment, user: { ...comment.user, type: "Bot" } },
+      "/repos/org/repo/issues/comments/10": {
+        ...comment,
+        user: { ...comment.user, type: "Bot" },
+      },
     });
     expect(await verifier(bot).authorize(answer, finding)).toBe(false);
   });
   it("requires an explicit mapping when configured and does not fall back from a mapped role", async () => {
     const answer = { comment_id: 10, author_id: 20, option_id: "decline" };
-    expect(await verifier(api(), { requireMapping: true }).authorize(answer, finding)).toBe(false);
     expect(
-      await verifier(api(), { owners: { policy: ["someone-else"] } }).authorize(answer, finding),
+      await verifier(api(), { requireMapping: true }).authorize(
+        answer,
+        finding,
+      ),
     ).toBe(false);
     expect(
-      await verifier(api(), { owners: { policy: ["OWNER"] } }).authorize(answer, finding),
+      await verifier(api(), { owners: { policy: ["someone-else"] } }).authorize(
+        answer,
+        finding,
+      ),
+    ).toBe(false);
+    expect(
+      await verifier(api(), { owners: { policy: ["OWNER"] } }).authorize(
+        answer,
+        finding,
+      ),
     ).toBe(true);
   });
   it("rejects invalid options, spoofed authors and references to another PR", async () => {
     expect(
-      await verifier().authorize({ comment_id: 10, author_id: 20, option_id: "invented" }, finding),
+      await verifier().authorize(
+        { comment_id: 10, author_id: 20, option_id: "invented" },
+        finding,
+      ),
     ).toBe(false);
     expect(
-      await verifier().authorize({ comment_id: 10, author_id: 21, option_id: "decline" }, finding),
+      await verifier().authorize(
+        { comment_id: 10, author_id: 21, option_id: "decline" },
+        finding,
+      ),
     ).toBe(false);
     const otherPr = api({
       "/repos/org/repo/issues/comments/10": {
@@ -147,7 +170,8 @@ describe("GitHub provenance and decision authority", () => {
       encoding: "base64",
       content: Buffer.from(text).toString("base64"),
     });
-    const contents = (ref: string) => `/repos/org/repo/contents/src/auth.ts?ref=${ref}`;
+    const contents = (ref: string) =>
+      `/repos/org/repo/contents/src/auth.ts?ref=${ref}`;
     const code = (sha: string, line = 3) =>
       ({ kind: "code", commit_sha: sha, path: "src/auth.ts", line }) as const;
     const client = (status: string, atFix = file("a\nb\nc")) =>
@@ -161,23 +185,44 @@ describe("GitHub provenance and decision authority", () => {
     expect(await verifier(ancestor).verify(code(fix), head)).toBe(true);
     expect(ancestor.get).toHaveBeenCalledWith(contents(fix));
     expect(ancestor.get).toHaveBeenCalledWith(contents(head));
-    expect(await verifier(client("ahead")).verify(code(fix, 4), head)).toBe(false);
-    expect(await verifier(client("ahead", file("a\nb"))).verify(code(fix), head)).toBe(false);
-    expect(await verifier(client("ahead", file("a\nb\n"))).verify(code(fix), head)).toBe(false);
-    expect(await verifier(client("ahead", file(""))).verify(code(fix, 1), head)).toBe(false);
-    expect(await verifier(client("ahead", file("a\n\n\n"))).verify(code(fix), head)).toBe(true);
+    expect(await verifier(client("ahead")).verify(code(fix, 4), head)).toBe(
+      false,
+    );
+    expect(
+      await verifier(client("ahead", file("a\nb"))).verify(code(fix), head),
+    ).toBe(false);
+    expect(
+      await verifier(client("ahead", file("a\nb\n"))).verify(code(fix), head),
+    ).toBe(false);
+    expect(
+      await verifier(client("ahead", file(""))).verify(code(fix, 1), head),
+    ).toBe(false);
+    expect(
+      await verifier(client("ahead", file("a\n\n\n"))).verify(code(fix), head),
+    ).toBe(true);
     for (const status of ["diverged", "behind"]) {
       const unrelated = client(status);
       expect(await verifier(unrelated).verify(code(fix), head)).toBe(false);
-      expect(unrelated.get).not.toHaveBeenCalledWith(expect.stringContaining("/contents/"));
-      expect(await verifier(unrelated).verify({ kind: "commit", sha: fix }, head)).toBe(false);
+      expect(unrelated.get).not.toHaveBeenCalledWith(
+        expect.stringContaining("/contents/"),
+      );
+      expect(
+        await verifier(unrelated).verify({ kind: "commit", sha: fix }, head),
+      ).toBe(false);
     }
-    expect(await verifier(client("ahead")).verify({ kind: "commit", sha: fix }, head)).toBe(true);
+    expect(
+      await verifier(client("ahead")).verify(
+        { kind: "commit", sha: fix },
+        head,
+      ),
+    ).toBe(true);
 
     const atHead = client("identical");
     expect(await verifier(atHead).verify(code(head), head)).toBe(true);
     expect(await verifier(atHead).verify(code(head, 4), head)).toBe(false);
-    expect(atHead.get).not.toHaveBeenCalledWith(expect.stringContaining("/compare/"));
+    expect(atHead.get).not.toHaveBeenCalledWith(
+      expect.stringContaining("/compare/"),
+    );
     expect(atHead.get).not.toHaveBeenCalledWith(contents(fix));
     const terminated = api({ [contents(head)]: file("a\nb\n") });
     expect(await verifier(terminated).verify(code(head, 2), head)).toBe(true);
@@ -202,13 +247,25 @@ describe("GitHub provenance and decision authority", () => {
   });
   it("checks resolver identity and PR provenance; local executor evidence is rejected by this adapter", async () => {
     expect(
-      await verifier().dismissal({ kind: "thread_resolution", thread_id: "thread", author_id: 20 }),
+      await verifier().dismissal({
+        kind: "thread_resolution",
+        thread_id: "thread",
+        author_id: 20,
+      }),
     ).toBe(true);
     expect(
-      await verifier().dismissal({ kind: "thread_resolution", thread_id: "thread", author_id: 30 }),
+      await verifier().dismissal({
+        kind: "thread_resolution",
+        thread_id: "thread",
+        author_id: 30,
+      }),
     ).toBe(false);
     expect(
-      await verifier().dismissal({ kind: "thread_resolution", thread_id: "thread", author_id: 21 }),
+      await verifier().dismissal({
+        kind: "thread_resolution",
+        thread_id: "thread",
+        author_id: 21,
+      }),
     ).toBe(false);
     expect(
       await verifier().verify(
@@ -222,5 +279,67 @@ describe("GitHub provenance and decision authority", () => {
         head,
       ),
     ).toBe(false);
+  });
+  describe("lookup failures", () => {
+    const failing = (match: string, error: Error) => ({
+      ...api(),
+      get: vi.fn(async (path: string) => {
+        if (path.includes(match)) throw error;
+        return comment;
+      }),
+    });
+    const serverError = () =>
+      Object.assign(new Error("gh: Server Error (HTTP 502)"), { status: 502 });
+    const ghNotFound = () =>
+      Object.assign(new Error("Command failed: gh api ..."), {
+        stderr: "gh: Not Found (HTTP 404)",
+      });
+    const ghEvidence = {
+      kind: "github_comment",
+      comment_id: 10,
+      url: "",
+    } as const;
+    const prUrl = "https://github.com/org/repo/pull/1#issuecomment-10";
+
+    it("rejects when github_comment evidence hits a server error", async () => {
+      await expect(
+        verifier(failing("/issues/comments/10", serverError())).verify(
+          { ...ghEvidence, url: prUrl },
+          head,
+        ),
+      ).rejects.toThrow("HTTP 502");
+    });
+    it("treats a 404 on github_comment evidence as unverified", async () => {
+      expect(
+        await verifier(failing("/issues/comments/10", ghNotFound())).verify(
+          { ...ghEvidence, url: prUrl },
+          head,
+        ),
+      ).toBe(false);
+    });
+    it("treats a stderr-only 404 on a check run as unverified", async () => {
+      expect(
+        await verifier(failing("/check-runs/", ghNotFound())).verify(
+          { kind: "check_run", check_run_id: 5, commit_sha: head },
+          head,
+        ),
+      ).toBe(false);
+    });
+    it("rejects when a compare lookup hits a server error", async () => {
+      await expect(
+        verifier(failing("/compare/", serverError())).verify(
+          { kind: "commit", sha: "b".repeat(40) },
+          head,
+        ),
+      ).rejects.toThrow("HTTP 502");
+    });
+    it("treats a 404 on code evidence contents as unverified", async () => {
+      expect(
+        await verifier(failing("/contents/", ghNotFound())).verify(
+          { kind: "code", commit_sha: head, path: "src/a.ts", line: 1 },
+          head,
+        ),
+      ).toBe(false);
+    });
   });
 });

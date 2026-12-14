@@ -2,7 +2,11 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { ReviewVerifier } from "./review-planner.js";
-import type { ActionableFinding, DecisionAnswer, ReviewEvidence } from "./review.schema.js";
+import type {
+  ActionableFinding,
+  DecisionAnswer,
+  ReviewEvidence,
+} from "./review.schema.js";
 
 const GhReviewGitHubApiPropsSchema = z.strictObject({
   cwd: z.string().min(1).optional(),
@@ -16,7 +20,10 @@ const GhReviewGitHubApiPropsSchema = z.strictObject({
 
 export interface ReviewGitHubApi {
   get(path: string): Promise<unknown>;
-  graphql(query: string, variables: Record<string, string | number>): Promise<unknown>;
+  graphql(
+    query: string,
+    variables: Record<string, string | number>,
+  ): Promise<unknown>;
 }
 export class GhReviewGitHubApi implements ReviewGitHubApi {
   private readonly cwd: string;
@@ -31,7 +38,10 @@ export class GhReviewGitHubApi implements ReviewGitHubApi {
   async get(path: string): Promise<unknown> {
     return this.run(["api", path]);
   }
-  async graphql(query: string, variables: Record<string, string | number>): Promise<unknown> {
+  async graphql(
+    query: string,
+    variables: Record<string, string | number>,
+  ): Promise<unknown> {
     return this.run([
       "api",
       "graphql",
@@ -59,10 +69,16 @@ const GitHubReviewVerifierPropsSchema = z.strictObject({
   owners: z.record(z.string(), z.array(z.string().min(1))).default({}),
   requireMapping: z.boolean().default(false),
 });
-export type GitHubReviewVerifierProps = z.input<typeof GitHubReviewVerifierPropsSchema> & {
+export type GitHubReviewVerifierProps = z.input<
+  typeof GitHubReviewVerifierPropsSchema
+> & {
   api?: ReviewGitHubApi;
 };
-const UserSchema = z.looseObject({ id: z.number(), login: z.string(), type: z.string() });
+const UserSchema = z.looseObject({
+  id: z.number(),
+  login: z.string(),
+  type: z.string(),
+});
 const CommentSchema = z.looseObject({
   id: z.number(),
   user: UserSchema,
@@ -79,7 +95,8 @@ const NotFoundErrorSchema = z
   })
   .transform(
     (error) =>
-      error.status === 404 || /\bHTTP 404\b/.test(`${error.stderr ?? ""}\n${error.message ?? ""}`),
+      error.status === 404 ||
+      /\bHTTP 404\b/.test(`${error.stderr ?? ""}\n${error.message ?? ""}`),
   );
 
 /** Checks GitHub artifact provenance and authority; the reviewer still judges the answer's meaning. */
@@ -104,7 +121,9 @@ export class GitHubReviewVerifier implements ReviewVerifier {
     if (evidence.kind === "commit") return this.reaches(evidence.sha, headSha);
     if (evidence.kind === "check_run") {
       if (evidence.commit_sha !== headSha) return false;
-      const raw = await this.found(`/repos/${this.props.repo}/check-runs/${evidence.check_run_id}`);
+      const raw = await this.getIfExists(
+        `/repos/${this.props.repo}/check-runs/${evidence.check_run_id}`,
+      );
       if (raw === undefined) return false;
       const check = z
         .looseObject({
@@ -114,18 +133,27 @@ export class GitHubReviewVerifier implements ReviewVerifier {
         })
         .parse(raw);
       return (
-        check.head_sha === headSha && check.status === "completed" && check.conclusion === "success"
+        check.head_sha === headSha &&
+        check.status === "completed" &&
+        check.conclusion === "success"
       );
     }
     if (!(await this.reaches(evidence.commit_sha, headSha))) return false;
     return (
       (evidence.commit_sha === headSha ||
-        (await this.hasLine(evidence.path, evidence.line, evidence.commit_sha))) &&
+        (await this.hasLine(
+          evidence.path,
+          evidence.line,
+          evidence.commit_sha,
+        ))) &&
       (await this.hasLine(evidence.path, evidence.line, headSha))
     );
   }
 
-  async authorize(answer: DecisionAnswer, finding: ActionableFinding): Promise<boolean> {
+  async authorize(
+    answer: DecisionAnswer,
+    finding: ActionableFinding,
+  ): Promise<boolean> {
     if (
       finding.type !== "decide" ||
       !finding.decision_options.some((option) => option.id === answer.option_id)
@@ -141,8 +169,11 @@ export class GitHubReviewVerifier implements ReviewVerifier {
       return false;
     const owners = this.props.owners[finding.decision_owner];
     if (owners !== undefined)
-      return owners.some((login) => login.toLowerCase() === comment.user.login.toLowerCase());
-    if (this.props.requireMapping || comment.user.id === this.props.prAuthorId) return false;
+      return owners.some(
+        (login) => login.toLowerCase() === comment.user.login.toLowerCase(),
+      );
+    if (this.props.requireMapping || comment.user.id === this.props.prAuthorId)
+      return false;
     const permission = z
       .looseObject({ permission: z.string() })
       .parse(
@@ -154,7 +185,10 @@ export class GitHubReviewVerifier implements ReviewVerifier {
   }
 
   async dismissal(evidence: ReviewEvidence): Promise<boolean> {
-    if (evidence.kind !== "thread_resolution" || evidence.author_id === this.props.prAuthorId)
+    if (
+      evidence.kind !== "thread_resolution" ||
+      evidence.author_id === this.props.prAuthorId
+    )
       return false;
     const result = z
       .looseObject({
@@ -186,36 +220,48 @@ export class GitHubReviewVerifier implements ReviewVerifier {
       thread.resolvedBy?.actorType === "User" &&
       thread.resolvedBy.databaseId === evidence.author_id &&
       thread.pullRequest.number === this.props.prNumber &&
-      thread.pullRequest.repository.nameWithOwner.toLowerCase() === this.props.repo.toLowerCase()
+      thread.pullRequest.repository.nameWithOwner.toLowerCase() ===
+        this.props.repo.toLowerCase()
     );
   }
 
   /** True when `sha` is the head or an ancestor of it, so the head contains that commit. */
   private async reaches(sha: string, headSha: string): Promise<boolean> {
     if (sha === headSha) return true;
-    const raw = await this.found(`/repos/${this.props.repo}/compare/${sha}...${headSha}`);
+    const raw = await this.getIfExists(
+      `/repos/${this.props.repo}/compare/${sha}...${headSha}`,
+    );
     if (raw === undefined) return false;
     const comparison = z.looseObject({ status: z.string() }).parse(raw);
     return ["ahead", "identical"].includes(comparison.status);
   }
 
   /** True when `ref` has `path` as a file with at least `line` lines. */
-  private async hasLine(path: string, line: number, ref: string): Promise<boolean> {
-    const raw = await this.found(
+  private async hasLine(
+    path: string,
+    line: number,
+    ref: string,
+  ): Promise<boolean> {
+    const raw = await this.getIfExists(
       `/repos/${this.props.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`,
     );
     if (raw === undefined) return false;
     const file = z
-      .looseObject({ type: z.string(), encoding: z.string(), content: z.string() })
+      .looseObject({
+        type: z.string(),
+        encoding: z.string(),
+        content: z.string(),
+      })
       .parse(raw);
     if (file.type !== "file" || file.encoding !== "base64") return false;
     const text = Buffer.from(file.content, "base64").toString("utf8");
-    const lines = text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+    const lines =
+      text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
     return line <= lines;
   }
 
   /** GETs `path`, returning undefined when GitHub reports it does not exist; any other failure still throws. */
-  private async found(path: string): Promise<unknown> {
+  private async getIfExists(path: string): Promise<unknown> {
     try {
       return await this.api.get(path);
     } catch (error) {
@@ -243,20 +289,22 @@ export class GitHubReviewVerifier implements ReviewVerifier {
         ? ["issues/comments"]
         : ["issues/comments", "pulls/comments"];
     for (const endpoint of endpoints) {
-      try {
-        const comment = CommentSchema.parse(
-          await this.api.get(`/repos/${this.props.repo}/${endpoint}/${id}`),
-        );
-        const expected = `https://api.github.com/repos/${this.props.repo.toLowerCase()}`;
-        if (
-          comment.id === id &&
-          (comment.issue_url?.toLowerCase() === `${expected}/issues/${this.props.prNumber}` ||
-            comment.pull_request_url?.toLowerCase() === `${expected}/pulls/${this.props.prNumber}`)
-        )
-          return comment;
-      } catch {
-        continue;
-      }
+      const raw = await this.getIfExists(
+        `/repos/${this.props.repo}/${endpoint}/${id}`,
+      );
+      if (raw === undefined) continue;
+      const parsed = CommentSchema.safeParse(raw);
+      if (!parsed.success) continue;
+      const comment = parsed.data;
+      const expected = `https://api.github.com/repos/${this.props.repo.toLowerCase()}`;
+      if (
+        comment.id === id &&
+        (comment.issue_url?.toLowerCase() ===
+          `${expected}/issues/${this.props.prNumber}` ||
+          comment.pull_request_url?.toLowerCase() ===
+            `${expected}/pulls/${this.props.prNumber}`)
+      )
+        return comment;
     }
     return undefined;
   }
