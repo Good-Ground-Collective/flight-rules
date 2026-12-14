@@ -71,6 +71,17 @@ const CommentSchema = z.looseObject({
   body: z.string(),
 });
 
+const NotFoundErrorSchema = z
+  .looseObject({
+    status: z.number().optional(),
+    message: z.string().optional(),
+    stderr: z.string().optional(),
+  })
+  .transform(
+    (error) =>
+      error.status === 404 || /\bHTTP 404\b/.test(`${error.stderr ?? ""}\n${error.message ?? ""}`),
+  );
+
 /** Checks GitHub artifact provenance and authority; the reviewer still judges the answer's meaning. */
 export class GitHubReviewVerifier implements ReviewVerifier {
   private readonly props: z.output<typeof GitHubReviewVerifierPropsSchema>;
@@ -93,13 +104,15 @@ export class GitHubReviewVerifier implements ReviewVerifier {
     if (evidence.kind === "commit") return this.reaches(evidence.sha, headSha);
     if (evidence.kind === "check_run") {
       if (evidence.commit_sha !== headSha) return false;
+      const raw = await this.found(`/repos/${this.props.repo}/check-runs/${evidence.check_run_id}`);
+      if (raw === undefined) return false;
       const check = z
         .looseObject({
           head_sha: z.string(),
           status: z.string(),
           conclusion: z.string().nullable(),
         })
-        .parse(await this.api.get(`/repos/${this.props.repo}/check-runs/${evidence.check_run_id}`));
+        .parse(raw);
       return (
         check.head_sha === headSha && check.status === "completed" && check.conclusion === "success"
       );
@@ -180,25 +193,35 @@ export class GitHubReviewVerifier implements ReviewVerifier {
   /** True when `sha` is the head or an ancestor of it, so the head contains that commit. */
   private async reaches(sha: string, headSha: string): Promise<boolean> {
     if (sha === headSha) return true;
-    const comparison = z
-      .looseObject({ status: z.string() })
-      .parse(await this.api.get(`/repos/${this.props.repo}/compare/${sha}...${headSha}`));
+    const raw = await this.found(`/repos/${this.props.repo}/compare/${sha}...${headSha}`);
+    if (raw === undefined) return false;
+    const comparison = z.looseObject({ status: z.string() }).parse(raw);
     return ["ahead", "identical"].includes(comparison.status);
   }
 
   /** True when `ref` has `path` as a file with at least `line` lines. */
   private async hasLine(path: string, line: number, ref: string): Promise<boolean> {
+    const raw = await this.found(
+      `/repos/${this.props.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`,
+    );
+    if (raw === undefined) return false;
     const file = z
       .looseObject({ type: z.string(), encoding: z.string(), content: z.string() })
-      .parse(
-        await this.api.get(
-          `/repos/${this.props.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`,
-        ),
-      );
+      .parse(raw);
     if (file.type !== "file" || file.encoding !== "base64") return false;
     const text = Buffer.from(file.content, "base64").toString("utf8");
     const lines = text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
     return line <= lines;
+  }
+
+  /** GETs `path`, returning undefined when GitHub reports it does not exist; any other failure still throws. */
+  private async found(path: string): Promise<unknown> {
+    try {
+      return await this.api.get(path);
+    } catch (error) {
+      if (NotFoundErrorSchema.safeParse(error).data === true) return undefined;
+      throw error;
+    }
   }
 
   private async comment(

@@ -88,6 +88,8 @@ class TestReviewGitHubApi implements ReviewGitHubApi {
         issue_url: "https://api.github.com/repos/owner/repo/issues/1",
         body: "Decline this permission change.",
       };
+    if (path.endsWith("/check-runs/992") || path.includes("/compare/"))
+      throw Object.assign(new Error("gh: Not Found (HTTP 404)"), { status: 404 });
     return {};
   });
   readonly graphql = vi.fn(async () => ({}));
@@ -752,13 +754,21 @@ describe("review Commander and operation parity", () => {
   });
 
   it.each([
-    { name: "first review", records: [], transitions: [], outcome: "APPROVED", status: undefined },
+    {
+      name: "first review",
+      records: [],
+      transitions: [],
+      outcome: "APPROVED",
+      status: undefined,
+      notes: [],
+    },
     {
       name: "omitted blocker",
       records: [makeRecord()],
       transitions: [],
       outcome: "INCOMPLETE",
       status: "open",
+      notes: [],
     },
     {
       name: "verified current-head check",
@@ -773,6 +783,7 @@ describe("review Commander and operation parity", () => {
       ],
       outcome: "APPROVED",
       status: "resolved",
+      notes: [],
     },
     {
       name: "stale check evidence",
@@ -787,6 +798,7 @@ describe("review Commander and operation parity", () => {
       ],
       outcome: "CHANGES_NEEDED",
       status: "open",
+      notes: [expect.stringContaining("kept open")],
     },
     {
       name: "missing GitHub check",
@@ -801,10 +813,11 @@ describe("review Commander and operation parity", () => {
       ],
       outcome: "CHANGES_NEEDED",
       status: "open",
+      notes: [expect.stringContaining("kept open")],
     },
   ])(
     "plans $name identically through JSON files and object inputs",
-    async ({ name, records, transitions, outcome, status }) => {
+    async ({ records, transitions, outcome, status, notes }) => {
       const api = createGitHubApi();
       const input = {
         number: 1,
@@ -822,16 +835,16 @@ describe("review Commander and operation parity", () => {
         "--records-file",
         jsonFile(records),
       ]);
-      expect(result).toMatchObject({ outcome, records: status === undefined ? [] : [{ status }] });
+      expect(result).toMatchObject({
+        outcome,
+        notes,
+        records: status === undefined ? [] : [{ status }],
+      });
       expect(api.get).toHaveBeenCalledWith("/repos/owner/repo/pulls/1");
       if (outcome === "INCOMPLETE")
         expect(result).toMatchObject({ problems: [expect.any(String)], records: [makeRecord()] });
-      if (name === "stale check evidence" || name === "missing GitHub check")
-        expect(result).toMatchObject({
-          problems: [],
-          notes: [expect.stringContaining("kept open")],
-          records: [makeRecord()],
-        });
+      if (outcome === "CHANGES_NEEDED")
+        expect(result).toMatchObject({ problems: [], records: [makeRecord()] });
     },
   );
 

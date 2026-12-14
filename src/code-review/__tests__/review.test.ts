@@ -180,6 +180,20 @@ describe("iterative lifecycle", () => {
       thread_id: "t-1",
       author_id: 7,
     };
+    const decide = record({
+      type: "decide",
+      decision_owner: "policy owner",
+      decision_options: [
+        { id: "approve", description: "Allow access." },
+        { id: "decline", description: "Keep read-only." },
+      ],
+    });
+    const answer = { comment_id: 10, author_id: 20, option_id: "decline" };
+    const comment: ReviewEvidence = {
+      kind: "github_comment",
+      comment_id: 10,
+      url: "https://github.com/owner/repo/pull/1#issuecomment-10",
+    };
     const prior = (
       overrides: Record<string, unknown>,
       outcome: Review["outcome"] = "CHANGES_NEEDED",
@@ -245,24 +259,10 @@ describe("iterative lifecycle", () => {
       });
       expect(updated.problems).toEqual(["evidence could not be validated for f-0000000001"]);
       expect(updated.outcome).toBe("INCOMPLETE");
-      const decide = record({
-        type: "decide",
-        decision_owner: "policy owner",
-        decision_options: [
-          { id: "approve", description: "Allow access." },
-          { id: "decline", description: "Keep read-only." },
-        ],
-      });
-      const answer = { comment_id: 10, author_id: 20, option_id: "decline" };
-      const comment: ReviewEvidence = {
-        kind: "github_comment",
-        comment_id: 10,
-        url: "https://github.com/owner/repo/pull/1#issuecomment-10",
-      };
       const decided = await planner([], [`${decide.finding.id}:${JSON.stringify(answer)}`]).plan({
         review: prior({
           status: "still_open",
-          evidence: [{ ...comment, comment_id: 10 }],
+          evidence: [comment],
           decision: answer,
           updated_finding: record().finding,
         }),
@@ -273,20 +273,6 @@ describe("iterative lifecycle", () => {
       expect(decided.outcome).toBe("INCOMPLETE");
     });
     it("treats mixed evidence on a resolved or withdrawn transition with a decision as a problem", async () => {
-      const decide = record({
-        type: "decide",
-        decision_owner: "policy owner",
-        decision_options: [
-          { id: "approve", description: "Allow access." },
-          { id: "decline", description: "Keep read-only." },
-        ],
-      });
-      const comment: ReviewEvidence = {
-        kind: "github_comment",
-        comment_id: 10,
-        url: "https://github.com/owner/repo/pull/1#issuecomment-10",
-      };
-      const answer = { comment_id: 10, author_id: 20, option_id: "decline" };
       for (const extra of [
         { status: "resolved" },
         { status: "withdrawn", withdrawal_basis: "incorrect" },
@@ -304,6 +290,49 @@ describe("iterative lifecycle", () => {
           headSha: head,
         });
         expect(result.problems).toEqual(["evidence could not be validated for f-0000000001"]);
+        expect(result.records[0]?.status).toBe("open");
+        expect(result.outcome).toBe("INCOMPLETE");
+      }
+    });
+    it("drops only the unverifiable reference when withdrawing as incorrect", async () => {
+      const result = await planner([code]).plan({
+        review: prior(
+          {
+            status: "withdrawn",
+            withdrawal_basis: "incorrect",
+            evidence: [code, thread],
+          },
+          "APPROVED",
+        ),
+        records: [record()],
+        headSha: head,
+      });
+      expect(result.records[0]).toMatchObject({ status: "withdrawn", evidence: [code] });
+      expect(result.problems).toEqual([]);
+      expect(result.notes).toHaveLength(1);
+      expect(result.notes[0]).toContain("thread_resolution");
+    });
+    it("treats a verifier error as a problem, not a note, so the review is INCOMPLETE", async () => {
+      const throwing = new EvidenceReviewPlanner({
+        verifier: {
+          verify: async () => {
+            throw new Error("GitHub unavailable");
+          },
+          authorize: async () => false,
+          dismissal: async () => false,
+        },
+      });
+      for (const extra of [
+        { status: "resolved" },
+        { status: "withdrawn", withdrawal_basis: "incorrect" },
+      ]) {
+        const result = await throwing.plan({
+          review: prior({ ...extra, evidence: [code] }),
+          records: [record()],
+          headSha: head,
+        });
+        expect(result.problems).toEqual(["evidence verification failed for f-0000000001"]);
+        expect(result.notes).toEqual([]);
         expect(result.records[0]?.status).toBe("open");
         expect(result.outcome).toBe("INCOMPLETE");
       }

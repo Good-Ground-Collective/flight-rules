@@ -62,6 +62,11 @@ const codec = new JsonReviewCodec();
 // Persist codec.state(index) before resolving threads or submitting approval.
 ```
 
+`plan.problems` make the outcome INCOMPLETE. `plan.notes` record limitations
+that do not, such as evidence dropped from a closed finding or a finding kept
+open because none of its evidence verified (a verifier error is a problem, not a
+note). Show the notes in the review summary comment.
+
 `reviewContract.parse` performs full variant validation, normalization and
 cross-field checks. A transport schema accepts a wider shape and cannot
 authorize writes. The generated full JSON Schema validates structural variants;
@@ -94,7 +99,10 @@ the findings contract.
 ```js
 import { ReviewEnsemble } from "@good-ground-collective/flight-rules/review";
 
-const { review, trace } = ReviewEnsemble.merge({ lenses: [security, design], primary: 0 });
+const { review, trace } = ReviewEnsemble.merge({
+  lenses: [security, design],
+  primary: 0,
+});
 const key = ReviewEnsemble.key(review.findings[0]);
 const {
   review: verified,
@@ -274,12 +282,20 @@ is built from at least one run. An issue's `start_line`, when present, must not 
 `line`; a file-level issue (`line: 0`) has no `start_line`.
 
 ```ts
-import { EvalCaseSchema, ReviewEvalScorer } from "@good-ground-collective/flight-rules/review/eval";
+import {
+  EvalCaseSchema,
+  ReviewEvalScorer,
+} from "@good-ground-collective/flight-rules/review/eval";
 
 const scorer = new ReviewEvalScorer({ judge: myJudge });
 const scores = [];
 for (const review of repeats) {
-  scores.push(await scorer.score(EvalCaseSchema.parse(raw), review, { cost_usd, duration_ms }));
+  scores.push(
+    await scorer.score(EvalCaseSchema.parse(raw), review, {
+      cost_usd,
+      duration_ms,
+    }),
+  );
 }
 const report = scorer.aggregate(scores);
 ```
