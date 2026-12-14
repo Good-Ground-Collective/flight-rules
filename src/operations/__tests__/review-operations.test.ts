@@ -490,9 +490,10 @@ describe("shared review operations", () => {
     ).resolves.toMatchObject({
       status: "success",
       data: {
-        outcome: "INCOMPLETE",
+        outcome: "CHANGES_NEEDED",
         records: [{ status: "open" }],
-        problems: [expect.stringContaining("evidence could not be validated")],
+        problems: [],
+        notes: [expect.stringContaining("evidence for f-0000000001 could not be validated")],
       },
     });
 
@@ -784,7 +785,7 @@ describe("review Commander and operation parity", () => {
           evidence: [{ kind: "check_run", check_run_id: 991, commit_sha: "b".repeat(40) }],
         },
       ],
-      outcome: "INCOMPLETE",
+      outcome: "CHANGES_NEEDED",
       status: "open",
     },
     {
@@ -798,12 +799,12 @@ describe("review Commander and operation parity", () => {
           evidence: [{ kind: "check_run", check_run_id: 992, commit_sha: head }],
         },
       ],
-      outcome: "INCOMPLETE",
+      outcome: "CHANGES_NEEDED",
       status: "open",
     },
   ])(
     "plans $name identically through JSON files and object inputs",
-    async ({ records, transitions, outcome, status }) => {
+    async ({ name, records, transitions, outcome, status }) => {
       const api = createGitHubApi();
       const input = {
         number: 1,
@@ -825,6 +826,12 @@ describe("review Commander and operation parity", () => {
       expect(api.get).toHaveBeenCalledWith("/repos/owner/repo/pulls/1");
       if (outcome === "INCOMPLETE")
         expect(result).toMatchObject({ problems: [expect.any(String)], records: [makeRecord()] });
+      if (name === "stale check evidence" || name === "missing GitHub check")
+        expect(result).toMatchObject({
+          problems: [],
+          notes: [expect.stringContaining("kept open")],
+          records: [makeRecord()],
+        });
     },
   );
 
