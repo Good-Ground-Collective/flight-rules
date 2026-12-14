@@ -272,6 +272,42 @@ describe("iterative lifecycle", () => {
       expect(decided.problems).toEqual(["evidence could not be validated for f-0000000001"]);
       expect(decided.outcome).toBe("INCOMPLETE");
     });
+    it("treats mixed evidence on a resolved or withdrawn transition with a decision as a problem", async () => {
+      const decide = record({
+        type: "decide",
+        decision_owner: "policy owner",
+        decision_options: [
+          { id: "approve", description: "Allow access." },
+          { id: "decline", description: "Keep read-only." },
+        ],
+      });
+      const comment: ReviewEvidence = {
+        kind: "github_comment",
+        comment_id: 10,
+        url: "https://github.com/owner/repo/pull/1#issuecomment-10",
+      };
+      const answer = { comment_id: 10, author_id: 20, option_id: "decline" };
+      for (const extra of [
+        { status: "resolved" },
+        { status: "withdrawn", withdrawal_basis: "incorrect" },
+      ]) {
+        const result = await planner(
+          [comment],
+          [`${decide.finding.id}:${JSON.stringify(answer)}`],
+        ).plan({
+          review: prior({
+            ...extra,
+            evidence: [comment, thread],
+            decision: answer,
+          }),
+          records: [decide],
+          headSha: head,
+        });
+        expect(result.problems).toEqual(["evidence could not be validated for f-0000000001"]);
+        expect(result.records[0]?.status).toBe("open");
+        expect(result.outcome).toBe("INCOMPLETE");
+      }
+    });
     it("still reports problems for dismissals of blockers and for omitted findings", async () => {
       const dismissed = await planner([thread], [], [thread]).plan({
         review: prior({
