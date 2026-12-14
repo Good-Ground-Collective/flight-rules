@@ -39,6 +39,8 @@ export declare class GitHubReviewVerifier implements ReviewVerifier {
     private reaches;
     /** True when `ref` has `path` as a file with at least `line` lines. */
     private hasLine;
+    /** GETs `path`, returning undefined when GitHub reports it does not exist; any other failure still throws. */
+    private getIfExists;
     private comment;
 }
 export {};

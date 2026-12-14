@@ -11,6 +11,8 @@ export interface ReviewPlan {
     informational: StoredFinding[];
     outcome: ReviewOutcome;
     problems: string[];
+    /** Limitations that do not make the review incomplete: evidence dropped from a closed finding, or a finding kept open because none of its evidence verified. A verifier error is a problem, not a note. */
+    notes: string[];
 }
 export interface ReviewPlannerProps {
     verifier: ReviewVerifier;
@@ -31,6 +33,8 @@ export declare class EvidenceReviewPlanner implements ReviewPlanner {
         records: unknown[];
         headSha: string;
     }): Promise<ReviewPlan>;
+    /** Verifies each reference on its own; a thrown verifier error is reported as `errored`, distinct from a reference that did not verify. */
+    private verifiedReferences;
     private newId;
     private outcome;
 }
