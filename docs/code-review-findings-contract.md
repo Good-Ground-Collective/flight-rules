@@ -14,7 +14,7 @@
 | **Poster**            | Turns the review object into GitHub artifacts: inline threads, a summary comment, labels, and approve or dismiss. It validates evidence references, enforces authority and lifecycle rules, and computes the outcome (§5, §6). The local skill and the action each have one. |
 | **Remediation agent** | Works through open findings: tlp-actions `claude-comment-addressing`, or flight-rules `execute-work` remediation. It follows §8.                                                                                                                                             |
 
-- **flight-rules owns the canonical schema** (§7) and this document. The action consumes a pinned version.
+- **The standards own the format.** The review object's schema (§7), its transport form and their types are defined in `@good-ground-collective/agentic-communication-standards` (`codeReview` and `codeReviewTransport`). A change to the format is made and released there first; flight-rules then takes the new release. flight-rules keeps no copy of the schema, and it validates every review it writes against the standards schema. This document keeps the rules the format cannot express: lifecycle, authority and normalization. The action consumes a pinned version.
 - **Consumers may add extension fields** under their own key (§7.3). They never redefine core fields.
 - **The complexity grade is action policy, not contract.** tlp-actions owns the risk rubric, the complexity labels, the approval gate and the Tier 1 safety net, under `extensions.github_action`. flight-rules owns finding quality. Findings determine the core outcome; the grade may further restrict approval through a separately reported consumer gate (§7.3).
 
@@ -286,7 +286,7 @@ The full reviewer-output schema and the persisted-marker schema share finding de
 
 ### 7.2 Canonical JSON Schema
 
-The canonical schema lives in flight-rules (proposed path: `contracts/code-review/review.v1.schema.json`) and is distributed through a pinned export from the existing `@good-ground-collective/flight-rules` package. The package also ships the matching policy/context loader; the action must not maintain a second schema or prompt copy.
+The canonical schema lives in the standards package. The `@good-ground-collective/flight-rules` package republishes it, generated from the standards definitions at build time, as `contracts/code-review/review.v1.schema.json` and `review.v1.transport.schema.json`, through its `./review/schema` and `./review/transport-schema` exports. The package also ships the matching policy/context loader; the action must not maintain a second schema or prompt copy.
 
 - Every object sets `additionalProperties: false`, except the `extensions` object.
 - Use separate actionable and informational variants, with the required/forbidden fields in §3.2. Validate transitions and evidence references as well as the top-level object.
@@ -461,7 +461,7 @@ The poster checks authority against the original `decide` and its options before
 
 ## 11. Consumer implementation boundaries
 
-The package exports the canonical validator, full JSON Schema, a model-facing transport schema, review method/context loader, evidence planner and record codec. Full validation always precedes writes. If a transport schema accepts a wider shape, both forms come from the same canonical definitions and are pinned together; the wider shape cannot weaken the full validator or lifecycle checks. Consumer adapters verify transport compatibility against their selected model.
+The package exports the canonical validator, full JSON Schema, a model-facing transport schema, review method/context loader, evidence planner and record codec. Full validation always precedes writes. If a transport schema accepts a wider shape, both forms come from the same standards definitions and are pinned together; the wider shape cannot weaken the full validator or lifecycle checks. Consumer adapters verify transport compatibility against their selected model.
 
 The poster validates GitHub comments, commits, code, check runs and resolver identity against GitHub. The reviewer judges semantic sufficiency, including whether an authorized reply actually selects the option and whether documentation resolves a concern. Consumer adapters own semantic duplicate detection, artifact provenance/recovery, persistence and retry serialization, body chunking and summary shortening. Approval is the last write after complete persisted state and current required CI.
 
