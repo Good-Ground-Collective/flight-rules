@@ -107,6 +107,51 @@ describe("SubagentStatusRecorder", () => {
     expect(readdirSync(folder)).toEqual([]);
   });
 
+  it("maps every wire key to the camelCase key the standards parse it to, in both directions", () => {
+    const { recorder, folder, work } = setup();
+    recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" });
+    const path = join(folder, "claude-code-session-1-agent-a.json");
+    const wireKeys = Object.keys(standards.subagentStatus.schema.in.shape);
+    const stored = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+    const wire = Object.fromEntries(wireKeys.map((key) => [key, stored[key]]));
+    const parsedKeys = Object.keys(standards.subagentStatus.schema.parse(wire));
+    expect(parsedKeys).toHaveLength(wireKeys.length);
+    writeFileSync(path, JSON.stringify(wire, null, 2) + "\n");
+
+    const record = recorder.read("claude-code", "session-1", "agent-a");
+    recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStop" });
+
+    const written = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+    expect(Object.keys(written).sort()).toEqual([...wireKeys].sort());
+    expect(Object.keys(record ?? {}).sort()).toEqual([...parsedKeys].sort());
+    wireKeys.forEach((wireKey, index) => {
+      expect(record, wireKey).toHaveProperty([parsedKeys[index] as string], wire[wireKey]);
+    });
+    expect(standards.validateSubagentStatus(written).ok).toBe(true);
+  });
+
+  it("still prunes a stale record when the transition throws", () => {
+    const { recorder, clock, folder, work } = setup();
+    recorder.handle("claude-code", { ...base(work, { agent_id: "stale" }), hook_event_name: "SubagentStop" });
+    clock.now = start + subagentStatusMaxAgeMs + 60_000;
+    vi.mocked(standards.validateSubagentStatus).mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+
+    expect(() => recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" })).not.toThrow();
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("never throws when the prune does", () => {
+    const { recorder, folder, work } = setup();
+    const unremovable = join(folder, "unremovable.json");
+    mkdirSync(unremovable, { recursive: true });
+    const old = (start - subagentStatusMaxAgeMs - 60_000) / 1000;
+    utimesSync(unremovable, old, old);
+
+    expect(() => recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" })).not.toThrow();
+  });
+
   it("keeps an unknown field and the key order of a record it rewrites", () => {
     const { recorder, folder, work } = setup();
     mkdirSync(folder, { recursive: true });

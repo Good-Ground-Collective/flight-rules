@@ -2,9 +2,10 @@ import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { subagentHarnesses, subagentStatus, validateSubagentStatus, type SubagentStatus } from "@good-ground-collective/agentic-communication-standards";
+import { subagentHarnesses, validateSubagentStatus, type SubagentStatus } from "@good-ground-collective/agentic-communication-standards";
 import { z } from "zod";
 import { TicketKeyExtractor } from "../../shared/ticket-key-extractor.js";
+import { SubagentStatusWireRecord } from "./subagent-status-wire-record.js";
 
 export const SubagentHarnessSchema = z.enum(subagentHarnesses);
 export type SubagentHarness = z.infer<typeof SubagentHarnessSchema>;
@@ -13,42 +14,10 @@ export type SubagentRunState = SubagentStatus["status"];
 
 /**
  * The record in memory is the standards' own type, which names its keys in
- * camelCase. The file on disk keeps the wire keys (snake_case); `WireRecord`
+ * camelCase. The file on disk keeps the wire keys (snake_case); `SubagentStatusWireRecord`
  * is the one place that maps between the two.
  */
 export type SubagentStatusRecord = SubagentStatus;
-
-const wireKeys: string[] = Object.keys(subagentStatus.schema.in.shape);
-const wireToCamel: ReadonlyMap<string, string> = new Map(wireKeys.map((key) => [key, key.replace(/_([a-z0-9])/g, (_match, letter: string) => letter.toUpperCase())]));
-const camelToWire: ReadonlyMap<string, string> = new Map([...wireToCamel].map(([wire, camel]) => [camel, wire]));
-
-/**
- * Maps a record between its camelCase form in memory and the wire form on
- * disk, so the rest of the recorder never sees a snake_case key. The wire keys
- * come from the standards' schema shape; each is renamed in place, so key order
- * and every unknown field survive a read and rewrite. Only an unknown wire key
- * spelled like a known key's camelCase form is lost, because the standards'
- * own parse drops it.
- */
-class WireRecord {
-  static toWire(record: SubagentStatusRecord): Record<string, unknown> {
-    return Object.fromEntries(Object.entries(record).map(([key, value]) => [camelToWire.get(key) ?? key, value]));
-  }
-
-  /**
-   * The standards' parse puts the known keys first, so the file's own key
-   * order is taken from the raw JSON and the values from the parsed record.
-   */
-  static fromWire(raw: unknown, parsed: SubagentStatusRecord): SubagentStatusRecord {
-    if (typeof raw !== "object" || raw === null) return parsed;
-    const order = Object.keys(raw).flatMap((key) => {
-      const known = wireToCamel.get(key);
-      if (known !== undefined) return [known];
-      return camelToWire.has(key) ? [] : [key];
-    });
-    return { ...Object.fromEntries(order.map((key) => [key, undefined])), ...parsed };
-  }
-}
 
 /** Finished records, and working records nothing has refreshed, are deleted after a day. */
 export const subagentStatusMaxAgeMs = 24 * 60 * 60_000;
@@ -402,7 +371,7 @@ export class SubagentStatusRecorder {
     try {
       const raw: unknown = JSON.parse(readFileSync(path, "utf-8"));
       const validation = validateSubagentStatus(raw);
-      return validation.ok ? WireRecord.fromWire(raw, validation.value) : undefined;
+      return validation.ok ? SubagentStatusWireRecord.fromWire(raw, validation.value) : undefined;
     } catch {
       return undefined;
     }
@@ -410,7 +379,7 @@ export class SubagentStatusRecorder {
 
   /** Writes the record in its wire form, or returns false when the standards reject it, so one bad record costs only its own write. */
   private write(path: string, record: SubagentStatusRecord): boolean {
-    const wire = WireRecord.toWire(record);
+    const wire = SubagentStatusWireRecord.toWire(record);
     if (!this.followsStandards(wire)) return false;
 
     const folder = this.folder();
