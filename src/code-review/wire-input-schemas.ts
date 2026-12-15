@@ -5,6 +5,21 @@ export interface WireInputSchemas {
   of<Schema extends z.ZodType>(schema: Schema): z.ZodType<z.input<Schema>, z.input<Schema>>;
 }
 
+/** Definition keys that hold another schema, so a schema carrying one may contain a pipe. */
+const wrapperDefinitionKeys = [
+  "innerType",
+  "element",
+  "options",
+  "shape",
+  "left",
+  "right",
+  "keyType",
+  "valueType",
+  "items",
+  "in",
+  "out",
+];
+
 /**
  * The standards publish each contract as a Zod pipe whose input is the wire shape and whose output renames
  * keys to camelCase. Stored markers and the review a reviewer writes stay on the wire shape, so this
@@ -40,7 +55,34 @@ export class ZodWireInputSchemas implements WireInputSchemas {
         innerType: this.rebuild(schema.unwrap()),
       });
     }
+    this.assertWithoutPipe(schema);
     return schema;
+  }
+
+  /** A wrapper this class does not rebuild could hide a pipe, so one that holds a pipe is refused, not passed through. */
+  private assertWithoutPipe(schema: z.core.$ZodType): void {
+    if (!this.containsPipe(schema)) return;
+    throw new Error(
+      `Cannot read the wire input of a ${schema._zod.def.type} schema: it holds a pipe that rebuild() does not handle`,
+    );
+  }
+
+  private containsPipe(schema: z.core.$ZodType, seen = new Set<z.core.$ZodType>()): boolean {
+    if (schema instanceof z.ZodPipe) return true;
+    if (seen.has(schema)) return false;
+    seen.add(schema);
+    const def: Record<string, unknown> = { ...schema._zod.def };
+    const resolved = schema instanceof z.ZodLazy ? [schema.unwrap()] : [];
+    return wrapperDefinitionKeys
+      .flatMap((key) => {
+        const held = def[key];
+        if (Array.isArray(held)) return held;
+        return key === "shape" && typeof held === "object" && held !== null
+          ? Object.values(held)
+          : [held];
+      })
+      .concat(resolved)
+      .some((child) => child instanceof z.core.$ZodType && this.containsPipe(child, seen));
   }
 
   private rebuildShape(shape: Record<string, z.core.$ZodType>): Record<string, z.core.$ZodType> {
