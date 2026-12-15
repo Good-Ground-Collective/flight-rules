@@ -2,13 +2,7 @@ import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import type {
-  subagentStatus} from "@good-ground-collective/agentic-communication-standards";
-import {
-  subagentHarnesses,
-  validateSubagentStatus,
-  type SubagentStatus,
-} from "@good-ground-collective/agentic-communication-standards";
+import { subagentHarnesses, validateSubagentStatus, type SubagentStatus, type subagentStatus } from "@good-ground-collective/agentic-communication-standards";
 import { z } from "zod";
 import { TicketKeyExtractor } from "../../shared/ticket-key-extractor.js";
 

@@ -2,8 +2,14 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as standards from "@good-ground-collective/agentic-communication-standards";
 import { createHookCommand } from "../../commands/hook/command.js";
 import { GitHeadReader, SubagentFileNameSchema, SubagentStatusRecorder, subagentStatusMaxAgeMs } from "../subagent-status.js";
+
+vi.mock("@good-ground-collective/agentic-communication-standards", async (importOriginal) => {
+  const original = await importOriginal<typeof standards>();
+  return { ...original, validateSubagentStatus: vi.fn(original.validateSubagentStatus) };
+});
 
 const directories: string[] = [];
 const temporary = (): string => {
@@ -70,6 +76,19 @@ describe("SubagentStatusRecorder", () => {
       updated_at: "2026-11-03T14:00:00Z",
       ended_at: null,
     });
+  });
+
+  it("rejects a record the standards refuse and leaves no file behind", () => {
+    const { recorder, folder, work } = setup();
+    vi.mocked(standards.validateSubagentStatus).mockReturnValueOnce({
+      ok: false,
+      problems: [{ path: "status", message: "is not a known state" }],
+    } as ReturnType<typeof standards.validateSubagentStatus>);
+
+    expect(() => recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" })).toThrow(
+      /^Sub-agent status does not follow the standards: status is not a known state/,
+    );
+    expect(() => readdirSync(folder)).toThrow();
   });
 
   it("reads the description and ticket from Claude Code's sub-agent sidecar", () => {
