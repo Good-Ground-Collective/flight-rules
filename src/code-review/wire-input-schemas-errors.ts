@@ -3,7 +3,7 @@ export class UnsupportedWireSchemaError extends Error {
 
   constructor(type: string) {
     super(
-      `Cannot read the wire input of a ${type} schema: it holds a pipe that rebuild() does not handle`,
+      `Cannot read the wire input of this ${type} schema: it holds a pipe that rebuild() does not handle`,
     );
   }
 }

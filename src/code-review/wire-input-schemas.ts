@@ -35,6 +35,10 @@ export class ZodWireInputSchemas implements WireInputSchemas {
     return this.rebuild(schema) as z.ZodType<z.input<Schema>, z.input<Schema>>;
   }
 
+  /**
+   * Replaces every pipe with its input. A wrapper it does not rebuild is refused if it holds a pipe,
+   * rather than passed through with the pipe inside.
+   */
   private rebuild(schema: z.core.$ZodType): z.core.$ZodType {
     if (schema instanceof z.ZodPipe) {
       return this.rebuild(schema.in);
@@ -71,7 +75,6 @@ export class ZodWireInputSchemas implements WireInputSchemas {
       });
     }
 
-    // A wrapper this class does not rebuild could hide a pipe, so one that holds a pipe is refused, not passed through.
     if (this.containsPipe(schema)) {
       throw new UnsupportedWireSchemaError(schema._zod.def.type);
     }
