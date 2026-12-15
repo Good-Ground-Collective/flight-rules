@@ -370,6 +370,22 @@ describe("local discovery operations", () => {
           status: "success",
         });
       }
+      writeFileSync(
+        join(root, "manifest.json"),
+        JSON.stringify({
+          version: 1,
+          ticket: "FRT-8",
+          instructions: [join(root, "QA.md")],
+          capturedAt: "2026-09-10T03:00:00+00:00",
+          items: [],
+        }),
+      );
+      await expect(
+        program.parseAsync(["qa", "validate-evidence", root], { from: "user" }),
+      ).rejects.toThrow(/capturedAt/);
+      const invalid = await expected.invoke("qa-validate-evidence", { path: root });
+      expect(invalid.status).not.toBe("success");
+      expect(JSON.stringify(invalid)).toContain("EvidenceManifestInvalidError");
       await program.parseAsync(["config", "set", "repo", "acme/cli", "--scope", "local"], {
         from: "user",
       });

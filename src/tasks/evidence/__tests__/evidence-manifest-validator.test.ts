@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EvidenceManifestFile } from "../evidence-manifest-validator.js";
+import { FileEvidenceManifestValidator } from "../evidence-manifest-validator.js";
 import { EvidenceManifestInvalidError } from "../evidence-manifest-invalid-error.js";
 
 const manifest = {
@@ -25,31 +25,31 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("EvidenceManifestFile", () => {
+describe("FileEvidenceManifestValidator", () => {
   it("accepts a manifest in a directory and returns it unchanged", () => {
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
-    expect(new EvidenceManifestFile().validate(dir)).toEqual({ path: join(dir, "manifest.json"), manifest });
+    expect(new FileEvidenceManifestValidator().validate(dir)).toEqual({ path: join(dir, "manifest.json"), manifest });
   });
 
   it("accepts a path to the manifest file", () => {
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
-    expect(new EvidenceManifestFile().validate(join(dir, "manifest.json")).manifest).toEqual(manifest);
+    expect(new FileEvidenceManifestValidator().validate(join(dir, "manifest.json")).manifest).toEqual(manifest);
   });
 
   it("names the field that fails the contract", () => {
     writeFileSync(join(dir, "manifest.json"), JSON.stringify({ ...manifest, capturedAt: "2026-09-10T03:00:00+00:00" }));
-    expect(() => new EvidenceManifestFile().validate(dir)).toThrow(/capturedAt/);
+    expect(() => new FileEvidenceManifestValidator().validate(dir)).toThrow(/capturedAt/);
   });
 
   it("rejects a missing or malformed manifest", () => {
-    expect(() => new EvidenceManifestFile().validate(dir)).toThrow(EvidenceManifestInvalidError);
+    expect(() => new FileEvidenceManifestValidator().validate(dir)).toThrow(EvidenceManifestInvalidError);
     writeFileSync(join(dir, "manifest.json"), "{nope");
-    expect(() => new EvidenceManifestFile().validate(dir)).toThrow(/not valid JSON/);
+    expect(() => new FileEvidenceManifestValidator().validate(dir)).toThrow(/not valid JSON/);
   });
 
   function failure(location: string): EvidenceManifestInvalidError {
     try {
-      new EvidenceManifestFile().validate(location);
+      new FileEvidenceManifestValidator().validate(location);
     } catch (error) {
       if (error instanceof EvidenceManifestInvalidError) return error;
       throw error;
@@ -60,6 +60,12 @@ describe("EvidenceManifestFile", () => {
   it("reports a missing path as not existing and keeps the cause", () => {
     const error = failure(join(dir, "absent"));
     expect(error.message).toMatch(/does not exist/);
+    expect(error.cause).toBeInstanceOf(Error);
+  });
+
+  it("reports an unreadable manifest that does not exist as not existing and keeps the cause", () => {
+    const error = failure(dir);
+    expect(error.message).toMatch(/manifest\.json does not exist/);
     expect(error.cause).toBeInstanceOf(Error);
   });
 

@@ -113,7 +113,7 @@ Write `<evidence-dir>/manifest.json` to the standards' evidence manifest contrac
 
 Do not list `frame-2s.png`, `auth.json`, `qa.env`, `plan.md`, or `take.sh`.
 
-Then run `flight-rules qa validate-evidence <evidence-dir>`. When it exits non-zero, fix the manifest it names and run it again once; a second failure ends the run with `No visual evidence:` and the printed reason. Do not edit the manifest to anything but what the standards contract allows.
+Then run `flight-rules qa validate-evidence <evidence-dir>`. When it exits non-zero, fix the manifest it names and run it again once; a second failure ends the run with `No visual evidence:` and the printed reason. Fix the manifest only so it matches the standards contract; never change it any other way just to make validation pass.
 
 ### 8. Report
 

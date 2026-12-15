@@ -7,7 +7,7 @@ import {
 import { EvidenceManifestInvalidError } from "./evidence-manifest-invalid-error.js";
 
 /** Checks a `manifest.json` against the evidence manifest contract owned by the standards package, leaving the file untouched. */
-export class EvidenceManifestFile {
+export class FileEvidenceManifestValidator {
   /** Reads the manifest at a path, or at `manifest.json` inside a directory, and returns it when it follows the contract. */
   validate(location: string): { path: string; manifest: EvidenceManifest } {
     const path = this.manifestPath(location);
@@ -25,11 +25,14 @@ export class EvidenceManifestFile {
     try {
       return statSync(location).isDirectory() ? join(location, "manifest.json") : location;
     } catch (error) {
-      const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
-      throw new EvidenceManifestInvalidError(`${location} ${missing ? "does not exist" : "cannot be accessed"}`, {
+      throw new EvidenceManifestInvalidError(`${location} ${this.isMissing(error) ? "does not exist" : "cannot be accessed"}`, {
         cause: error,
       });
     }
+  }
+
+  private isMissing(error: unknown): boolean {
+    return error instanceof Error && "code" in error && error.code === "ENOENT";
   }
 
   private parse(path: string): unknown {
@@ -37,7 +40,9 @@ export class EvidenceManifestFile {
     try {
       text = readFileSync(path, "utf8");
     } catch (error) {
-      throw new EvidenceManifestInvalidError(`${path} cannot be read`, { cause: error });
+      throw new EvidenceManifestInvalidError(`${path} ${this.isMissing(error) ? "does not exist" : "cannot be read"}`, {
+        cause: error,
+      });
     }
     try {
       return JSON.parse(text);

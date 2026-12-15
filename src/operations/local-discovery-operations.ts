@@ -7,7 +7,7 @@ import type { ConfigStore } from "../shared/config-store.js";
 import type { CharterCatalog } from "../bundled-docs/charter-catalog/charter-catalog.js";
 import type { RepositoryPaths } from "../bundled-docs/charter-catalog/repository-paths.js";
 import type { EvidenceLocation } from "../tasks/evidence/evidence-location.js";
-import { EvidenceManifestFile } from "../tasks/evidence/evidence-manifest-validator.js";
+import { FileEvidenceManifestValidator } from "../tasks/evidence/evidence-manifest-validator.js";
 import {
   QaInstructionsFinder,
   type QaInstructions,
@@ -304,7 +304,7 @@ export class DefaultLocalDiscoveryOperations implements LocalDiscoveryOperations
   }
 
   private validateEvidence(input: { path: string }): z.infer<typeof EvidenceManifestValidationOutputSchema> {
-    const { path, manifest } = new EvidenceManifestFile().validate(resolve(this.props.cwd, input.path));
+    const { path, manifest } = new FileEvidenceManifestValidator().validate(resolve(this.props.cwd, input.path));
     return { path, ticket: manifest.ticket, items: manifest.items.length };
   }
 
