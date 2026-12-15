@@ -334,6 +334,16 @@ describe("local discovery operations", () => {
         data: { found: false, sources: [] },
       });
       writeFileSync(join(root, "QA.md"), "Fixture QA notes.");
+      writeFileSync(
+        join(root, "manifest.json"),
+        JSON.stringify({
+          version: 1,
+          ticket: "FRT-8",
+          instructions: [join(root, "QA.md")],
+          capturedAt: "2026-09-10T03:00:00Z",
+          items: [],
+        }),
+      );
 
       const charter = await expected.invoke("charter", { paths: ["sample.ts"] });
       await program.parseAsync(["charter", "sample.ts", "--path"], { from: "user" });
@@ -347,6 +357,7 @@ describe("local discovery operations", () => {
         [["rfc", "next-id"], "rfc-next-id", {}],
         [["qa", "instructions"], "qa-instructions", {}],
         [["qa", "evidence-dir", "FRT-8"], "qa-evidence-dir", { ticket: "FRT-8" }],
+        [["qa", "validate-evidence", root], "qa-validate-evidence", { path: root }],
         [["qa", "recipe"], "qa-recipe", {}],
         [["config", "path"], "config-path", {}],
         [["config", "show"], "config-show", {}],

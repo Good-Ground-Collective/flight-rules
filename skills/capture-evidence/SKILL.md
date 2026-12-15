@@ -11,7 +11,7 @@ This skill turns capture directions plus the repo's QA instructions into a verif
 
 **Terminal state:** the manifest exists at `<evidence-dir>/manifest.json`, every item it lists exists on disk and passed verification, and the caller holds the manifest path plus a one-line summary — or the caller holds a single line beginning `No visual evidence:` with the reason.
 
-Run `flight-rules doc evidence-capture` and read the full output for the protocol: named sessions, the viewport paired with `--size`, the one-take rule, `video-chapter` narration, the credential rules, the `ffprobe`/`ffmpeg` verification, and the manifest schema. Run `flight-rules doc qa-instructions` and read the full output for where QA instructions live and what they usually cover. Read both outputs before you plan a take. This skill points at them and restates neither.
+Run `flight-rules doc evidence-capture` and read the full output for the protocol: named sessions, the viewport paired with `--size`, the one-take rule, `video-chapter` narration, the credential rules, the `ffprobe`/`ffmpeg` verification, and who owns the manifest format. Run `flight-rules doc qa-instructions` and read the full output for where QA instructions live and what they usually cover. Read both outputs before you plan a take. This skill points at them and restates neither.
 
 ## Inputs
 
@@ -106,12 +106,14 @@ Run this step only when the directions named an API symptom. Read `request.txt` 
 
 ### 7. Write the manifest
 
-Write `<evidence-dir>/manifest.json` to the schema in Section 10 of the `flight-rules doc evidence-capture` output:
+Write `<evidence-dir>/manifest.json` to the standards' evidence manifest contract, as Section 10 of the `flight-rules doc evidence-capture` output describes:
 
-- `version: 1`, `ticket`, `instructions` (the absolute paths of the QA instruction sources from step 1, nearest first), `capturedAt` (an ISO 8601 timestamp in UTC).
+- `version: 1`, `ticket`, `instructions` (the absolute paths of the QA instruction sources from step 1, nearest first), `capturedAt` (an ISO 8601 UTC timestamp ending in `Z`, such as `2026-09-10T03:00:00Z`, never an offset like `+00:00`).
 - `items`, one per captured file, each with an absolute `path`, `kind` derived from the extension (`png` is `image`, `webm` is `video`), `phase` set per item, and a one-sentence caption. Include `take.webm` with the phase of the flow it shows.
 
 Do not list `frame-2s.png`, `auth.json`, `qa.env`, `plan.md`, or `take.sh`.
+
+Then run `flight-rules qa validate-evidence <evidence-dir>`. When it exits non-zero, fix the manifest it names and run it again once; a second failure ends the run with `No visual evidence:` and the printed reason. Do not edit the manifest to anything but what the standards contract allows.
 
 ### 8. Report
 

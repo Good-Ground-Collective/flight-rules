@@ -152,6 +152,17 @@ export class CommanderLocalDiscoveryCli implements LocalDiscoveryCommandAdapter 
           `${JSON.stringify(await this.invoke("qa-evidence-dir", { ticket }, z.object({ path: z.string(), gitignored: z.boolean().nullable() })))}\n`,
         );
       });
+    qa.command("validate-evidence")
+      .description(
+        "check an evidence directory's manifest.json (or a manifest file) against the standards contract; exits non-zero when it does not follow it",
+      )
+      .argument("<dir-or-manifest>")
+      .exitOverride()
+      .action(async (path: string) => {
+        process.stdout.write(
+          `${JSON.stringify(await this.invoke("qa-validate-evidence", { path }, z.object({ path: z.string(), ticket: z.string(), items: z.number() })))}\n`,
+        );
+      });
     qa.command("recipe")
       .description(
         "deprecated: print the path of the nearest QA instructions; use `qa instructions`",

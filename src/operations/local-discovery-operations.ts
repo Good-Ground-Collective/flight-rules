@@ -7,6 +7,7 @@ import type { ConfigStore } from "../shared/config-store.js";
 import type { CharterCatalog } from "../bundled-docs/charter-catalog/charter-catalog.js";
 import type { RepositoryPaths } from "../bundled-docs/charter-catalog/repository-paths.js";
 import type { EvidenceLocation } from "../tasks/evidence/evidence-location.js";
+import { EvidenceManifestFile } from "../tasks/evidence/evidence-manifest-validator.js";
 import {
   QaInstructionsFinder,
   type QaInstructions,
@@ -94,6 +95,12 @@ const EvidenceDirectoryOutputSchema = z.object({
   gitignored: z.boolean().nullable(),
 });
 
+const EvidenceManifestValidationOutputSchema = z.object({
+  path: z.string(),
+  ticket: z.string(),
+  items: z.number().int().nonnegative(),
+});
+
 const rfcIdPattern = /^RFC-(\d+)\.md$/;
 
 const LocalDiscoveryPropsSchema = z.object({
@@ -176,6 +183,15 @@ export class DefaultLocalDiscoveryOperations implements LocalDiscoveryOperations
         z.object({ ticket: z.string().min(1) }),
         EvidenceDirectoryOutputSchema,
         (input) => this.props.getEvidence().dirFor(input.ticket),
+      ),
+      this.descriptor(
+        "qa-validate-evidence",
+        "Validate an evidence manifest against the standards contract.",
+        ["read", "process"],
+        ["qa", "validate-evidence"],
+        z.object({ path: z.string().min(1) }),
+        EvidenceManifestValidationOutputSchema,
+        (input) => this.validateEvidence(input),
       ),
       this.descriptor(
         "qa-recipe",
@@ -285,6 +301,11 @@ export class DefaultLocalDiscoveryOperations implements LocalDiscoveryOperations
         ? {}
         : { legacyRecipePath: getQaRecipePath(config, this.props.getConfigPath()) }),
     });
+  }
+
+  private validateEvidence(input: { path: string }): z.infer<typeof EvidenceManifestValidationOutputSchema> {
+    const { path, manifest } = new EvidenceManifestFile().validate(resolve(this.props.cwd, input.path));
+    return { path, ticket: manifest.ticket, items: manifest.items.length };
   }
 
   private qaRecipe(): { path: string } {

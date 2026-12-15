@@ -156,35 +156,17 @@ main checkout, so the worktree's own status never shows it.
 
 The manifest is a skill-to-skill contract. A capturing skill writes it; a
 consuming skill reads it and turns each item into an `--attach '<path>#<caption>'`
-flag for `ticket comment`, `ticket edit`, `pr create`, and `pr comment`. No code
-in this plugin parses it, so it is documented JSON, not a validated schema.
+flag for `ticket comment`, `ticket edit`, `pr create`, and `pr comment`.
 
-Top-level fields:
+### Who owns the format
 
-| Field | Type | Rule |
-| --- | --- | --- |
-| `version` | number | Manifest schema version. `1`. |
-| `ticket` | string | Tracker id the capture belongs to. |
-| `instructions` | string[] | Absolute paths of the QA instruction sources that drove the take, nearest first. |
-| `capturedAt` | string | Capture time as an ISO 8601 timestamp in UTC. |
-| `items` | array | One entry per captured file. |
+The manifest format belongs to `@good-ground-collective/agentic-communication-standards`, not to flight-rules. The standards publish it as the `evidence-manifest` contract (`schemas/contracts/evidence-manifest.v1.json`, and `evidenceManifest` with its types from the package root). flight-rules keeps no copy of the schema, the field list, or the allowed values, so read the standards for what a manifest may hold.
 
-Each `items` entry:
+To add or change a field or an allowed value, make the change in the standards package and release it first, then move flight-rules to that version. This document describes how a capture produces the manifest; the standards define it.
 
-| Field | Type | Rule |
-| --- | --- | --- |
-| `path` | string | Absolute path to the file. |
-| `kind` | string | `image`, `video`, or `text`, derived from the extension. |
-| `phase` | string | `before` or `after`. |
-| `caption` | string | One sentence a reviewer reads with the attachment. |
+`flight-rules qa validate-evidence <dir-or-manifest>` checks a manifest against the standards' validator. It accepts an evidence directory (reading `manifest.json` inside it) or a path to a manifest file, prints a one-line JSON summary on success, and exits non-zero naming each field that fails. It never rewrites the file. The capturing skill runs it right after writing the manifest.
 
-Derive `kind` from the file extension, never by hand. `png`, `jpg`, `jpeg`,
-`gif`, `webp`, and `svg` are `image`; `webm`, `mp4`, and `mov` are `video`;
-`txt`, `log`, and `json` are `text`. Text evidence comes from a check that has no
-browser surface: a request and response, a command's output, a log line.
-
-`phase` is `before` or `after`. A capture with no before frame uses `after`
-alone.
+Two rules from the contract matter when writing one by hand. `capturedAt` is a UTC timestamp ending in `Z`; an offset such as `+00:00` fails validation. `kind` comes from the file extension, never by hand: `png`, `jpg`, `jpeg`, `gif`, `webp`, and `svg` are `image`; `webm`, `mp4`, and `mov` are `video`; `txt`, `log`, and `json` are `text`. Text evidence comes from a check that has no browser surface: a request and response, a command's output, a log line. A capture with no before frame uses the `after` phase alone.
 
 A complete manifest:
 
