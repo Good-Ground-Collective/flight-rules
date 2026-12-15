@@ -4,10 +4,7 @@ import {
   evidenceManifestValidator,
   type EvidenceManifest,
 } from "@good-ground-collective/agentic-communication-standards";
-
-export class EvidenceManifestInvalidError extends Error {
-  override name = "EvidenceManifestInvalidError";
-}
+import { EvidenceManifestInvalidError } from "./evidence-manifest-invalid-error.js";
 
 /** Checks a `manifest.json` against the evidence manifest contract owned by the standards package, leaving the file untouched. */
 export class EvidenceManifestFile {
@@ -27,8 +24,11 @@ export class EvidenceManifestFile {
   private manifestPath(location: string): string {
     try {
       return statSync(location).isDirectory() ? join(location, "manifest.json") : location;
-    } catch {
-      throw new EvidenceManifestInvalidError(`${location} does not exist`);
+    } catch (error) {
+      const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
+      throw new EvidenceManifestInvalidError(`${location} ${missing ? "does not exist" : "cannot be accessed"}`, {
+        cause: error,
+      });
     }
   }
 
@@ -36,13 +36,13 @@ export class EvidenceManifestFile {
     let text: string;
     try {
       text = readFileSync(path, "utf8");
-    } catch {
-      throw new EvidenceManifestInvalidError(`${path} cannot be read`);
+    } catch (error) {
+      throw new EvidenceManifestInvalidError(`${path} cannot be read`, { cause: error });
     }
     try {
       return JSON.parse(text);
-    } catch {
-      throw new EvidenceManifestInvalidError(`${path} is not valid JSON`);
+    } catch (error) {
+      throw new EvidenceManifestInvalidError(`${path} is not valid JSON`, { cause: error });
     }
   }
 }

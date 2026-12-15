@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EvidenceManifestFile, EvidenceManifestInvalidError } from "../evidence-manifest-validator.js";
+import { EvidenceManifestFile } from "../evidence-manifest-validator.js";
+import { EvidenceManifestInvalidError } from "../evidence-manifest-invalid-error.js";
 
 const manifest = {
   version: 1,
@@ -44,5 +45,35 @@ describe("EvidenceManifestFile", () => {
     expect(() => new EvidenceManifestFile().validate(dir)).toThrow(EvidenceManifestInvalidError);
     writeFileSync(join(dir, "manifest.json"), "{nope");
     expect(() => new EvidenceManifestFile().validate(dir)).toThrow(/not valid JSON/);
+  });
+
+  function failure(location: string): EvidenceManifestInvalidError {
+    try {
+      new EvidenceManifestFile().validate(location);
+    } catch (error) {
+      if (error instanceof EvidenceManifestInvalidError) return error;
+      throw error;
+    }
+    throw new Error("expected validate to throw");
+  }
+
+  it("reports a missing path as not existing and keeps the cause", () => {
+    const error = failure(join(dir, "absent"));
+    expect(error.message).toMatch(/does not exist/);
+    expect(error.cause).toBeInstanceOf(Error);
+  });
+
+  it("does not report a non-ENOENT stat failure as missing, and keeps the cause", () => {
+    writeFileSync(join(dir, "file"), "x");
+    const error = failure(join(dir, "file", "manifest.json"));
+    expect(error.message).not.toMatch(/does not exist/);
+    expect(error.message).toMatch(/cannot be accessed/);
+    expect(error.cause).toBeInstanceOf(Error);
+  });
+
+  it("keeps the cause when the manifest cannot be read or parsed", () => {
+    expect(failure(dir).cause).toBeInstanceOf(Error);
+    writeFileSync(join(dir, "manifest.json"), "{nope");
+    expect(failure(dir).cause).toBeInstanceOf(SyntaxError);
   });
 });

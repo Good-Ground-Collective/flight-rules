@@ -166,7 +166,7 @@ To add or change a field or an allowed value, make the change in the standards p
 
 `flight-rules qa validate-evidence <dir-or-manifest>` checks a manifest against the standards' validator. It accepts an evidence directory (reading `manifest.json` inside it) or a path to a manifest file, prints a one-line JSON summary on success, and exits non-zero naming each field that fails. It never rewrites the file. The capturing skill runs it right after writing the manifest.
 
-Two rules from the contract matter when writing one by hand. `capturedAt` is a UTC timestamp ending in `Z`; an offset such as `+00:00` fails validation. `kind` comes from the file extension, never by hand: `png`, `jpg`, `jpeg`, `gif`, `webp`, and `svg` are `image`; `webm`, `mp4`, and `mov` are `video`; `txt`, `log`, and `json` are `text`. Text evidence comes from a check that has no browser surface: a request and response, a command's output, a log line. A capture with no before frame uses the `after` phase alone.
+One rule from the contract matters when writing a manifest by hand: `capturedAt` is a UTC timestamp ending in `Z`; an offset such as `+00:00` fails validation. The standards list the allowed `kind` values. The capture workflow, not the contract, picks `kind` from the file extension, never by hand: `png`, `jpg`, `jpeg`, `gif`, `webp`, and `svg` are `image`; `webm`, `mp4`, and `mov` are `video`; `txt`, `log`, and `json` are `text`. Text evidence comes from a check that has no browser surface: a request and response, a command's output, a log line. A capture with no before frame uses the `after` phase alone.
 
 A complete manifest:
 
