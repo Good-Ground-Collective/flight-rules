@@ -333,6 +333,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["rfc next-id", "rfc-next-id"],
       ["qa instructions", "qa-instructions"],
       ["qa evidence-dir", "qa-evidence-dir"],
+      ["qa validate-evidence", "qa-validate-evidence"],
       ["qa recipe", "qa-recipe"],
       ["config path", "config-path"],
       ["config show", "config-show"],

@@ -239,8 +239,8 @@ describe("shared operations", () => {
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "process", "network"] }),
     });
     const routes = cliRouteCoverage.check(program, registry);
-    expect(routes).toHaveLength(85);
-    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(63);
+    expect(routes).toHaveLength(86);
+    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(64);
     expect(
       cliRouteCoverage.list().filter((item) => item.status === "pending-migration"),
     ).toHaveLength(0);
@@ -286,6 +286,7 @@ describe("shared operations", () => {
       "rfc-next-id",
       "qa-instructions",
       "qa-evidence-dir",
+      "qa-validate-evidence",
       "qa-recipe",
       "config-path",
       "config-show",
