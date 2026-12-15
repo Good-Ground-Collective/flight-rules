@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EvidenceReviewPlanner, ValidatedReviewVerifier } from "../review-planner.js";
 import { ZodReviewContract } from "../review-contract.js";
 import { JsonReviewCodec } from "../review-codec.js";
-import { ReviewSchema, FindingRecordSchema } from "../review.schema.js";
+import { ReviewSchema, FindingRecordSchema, ReviewStateSchema } from "../review.schema.js";
 import type { FindingRecord, Review, ReviewEvidence } from "../review.schema.js";
 
 const head = "a".repeat(40);
@@ -526,5 +526,31 @@ describe("portable record markers", () => {
         trustedAuthorIds: [10],
       }),
     ).toThrow();
+  });
+});
+
+describe("review state informational records", () => {
+  const note = {
+    id: "f-0000000002",
+    path: "src/a.ts",
+    line: 3,
+    label: "note",
+    blocking: false,
+    subject: "Nice",
+    discussion: "Fine.",
+  };
+  const state = (finding: object) => ({
+    v: 1,
+    schema_revision: 1,
+    sha: head,
+    outcome: "APPROVED",
+    records: [{ id: "f-0000000002", status: "informational", fingerprint: "fp", finding }],
+  });
+
+  it("accepts an informational finding and rejects an actionable one", () => {
+    expect(ReviewStateSchema.safeParse(state(note)).success).toBe(true);
+    expect(
+      ReviewStateSchema.safeParse(state({ ...note, type: "fix", severity: "major" })).success,
+    ).toBe(false);
   });
 });

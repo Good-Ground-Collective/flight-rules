@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ReviewSchema, TransportReviewSchema } from "../review.schema.js";
 import { wireInputSchemas } from "../wire-input-schemas.js";
+import { UnsupportedWireSchemaError } from "../wire-input-schemas-errors.js";
 
 const sha = "a".repeat(40);
 const review = {
@@ -53,25 +54,40 @@ const wrappers: Record<string, z.ZodType> = {
   intersection: z.intersection(z.object({ a: z.string() }), renamed),
   tuple: z.tuple([renamed]),
   lazy: z.lazy(() => renamed),
+  catchall: z.object({}).catchall(renamed),
+  rest: z.tuple([z.string()], renamed),
 };
 
 describe("wire input rebuilding", () => {
   it.each(Object.entries(wrappers))("refuses a pipe nested in a %s wrapper", (_name, schema) => {
+    expect(() => wireInputSchemas.of(schema)).toThrow(UnsupportedWireSchemaError);
     expect(() => wireInputSchemas.of(schema)).toThrow(/rebuild\(\) does not handle/);
   });
 
   it("keeps the pipes out of the review schemas it rebuilds", () => {
-    const pipes = (schema: z.core.$ZodType): number => {
+    const pipes = (schema: z.core.$ZodType, seen = new Set<z.core.$ZodType>()): number => {
       const def: Record<string, unknown> = { ...schema._zod.def };
       if (schema instanceof z.ZodPipe) return 1;
-      const children = [def.innerType, def.element, def.left, def.right, def.keyType, def.valueType]
+      if (seen.has(schema)) return 0;
+      seen.add(schema);
+      const children = [
+        def.innerType,
+        def.element,
+        def.left,
+        def.right,
+        def.keyType,
+        def.valueType,
+        def.catchall,
+        def.rest,
+      ]
         .concat(
           Array.isArray(def.options) ? def.options : [],
           Array.isArray(def.items) ? def.items : [],
         )
         .concat(schema instanceof z.ZodObject ? Object.values(schema.shape) : [])
+        .concat(schema instanceof z.ZodLazy ? [schema.unwrap()] : [])
         .filter((child): child is z.core.$ZodType => typeof child === "object" && child !== null);
-      return children.reduce((total, child) => total + pipes(child), 0);
+      return children.reduce((total, child) => total + pipes(child, seen), 0);
     };
     expect(pipes(ReviewSchema)).toBe(0);
     expect(pipes(TransportReviewSchema)).toBe(0);

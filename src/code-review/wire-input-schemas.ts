@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UnsupportedWireSchemaError } from "./wire-input-schemas-errors.js";
 
 /** Reads the wire half of a standards contract schema, whose keys are the contract's own snake_case. */
 export interface WireInputSchemas {
@@ -18,12 +19,15 @@ const wrapperDefinitionKeys = [
   "items",
   "in",
   "out",
+  "catchall",
+  "rest",
 ];
 
 /**
  * The standards publish each contract as a Zod pipe whose input is the wire shape and whose output renames
  * keys to camelCase. Stored markers and the review a reviewer writes stay on the wire shape, so this
- * rebuilds a standards schema with every pipe replaced by its input, keeping each limit and pattern.
+ * rebuilds a standards schema with every pipe replaced by its input, keeping each limit and pattern. The
+ * standards' pipes only rename keys, so rebuilding from the input drops no checks.
  */
 export class ZodWireInputSchemas implements WireInputSchemas {
   of<Schema extends z.ZodType>(schema: Schema): z.ZodType<z.input<Schema>, z.input<Schema>> {
@@ -32,39 +36,47 @@ export class ZodWireInputSchemas implements WireInputSchemas {
   }
 
   private rebuild(schema: z.core.$ZodType): z.core.$ZodType {
-    if (schema instanceof z.ZodPipe) return this.rebuild(schema.in);
-    if (schema instanceof z.ZodObject)
+    if (schema instanceof z.ZodPipe) {
+      return this.rebuild(schema.in);
+    }
+
+    if (schema instanceof z.ZodObject) {
+      if (schema.def.catchall !== undefined && this.containsPipe(schema.def.catchall)) {
+        throw new UnsupportedWireSchemaError(schema._zod.def.type);
+      }
       return schema.clone({
         ...schema.def,
         shape: this.rebuildShape(schema.shape),
       });
-    if (schema instanceof z.ZodArray)
+    }
+
+    if (schema instanceof z.ZodArray) {
       return schema.clone({
         ...schema.def,
         element: this.rebuild(schema.element),
       });
+    }
+
     if (schema instanceof z.ZodUnion) {
       return schema.clone({
         ...schema.def,
         options: schema.options.map((option) => this.rebuild(option)),
       });
     }
+
     if (schema instanceof z.ZodOptional) {
       return schema.clone({
         ...schema.def,
         innerType: this.rebuild(schema.unwrap()),
       });
     }
-    this.assertWithoutPipe(schema);
-    return schema;
-  }
 
-  /** A wrapper this class does not rebuild could hide a pipe, so one that holds a pipe is refused, not passed through. */
-  private assertWithoutPipe(schema: z.core.$ZodType): void {
-    if (!this.containsPipe(schema)) return;
-    throw new Error(
-      `Cannot read the wire input of a ${schema._zod.def.type} schema: it holds a pipe that rebuild() does not handle`,
-    );
+    // A wrapper this class does not rebuild could hide a pipe, so one that holds a pipe is refused, not passed through.
+    if (this.containsPipe(schema)) {
+      throw new UnsupportedWireSchemaError(schema._zod.def.type);
+    }
+
+    return schema;
   }
 
   private containsPipe(schema: z.core.$ZodType, seen = new Set<z.core.$ZodType>()): boolean {
