@@ -2,31 +2,28 @@ import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import type {
+  subagentStatus} from "@good-ground-collective/agentic-communication-standards";
+import {
+  subagentHarnesses,
+  validateSubagentStatus,
+  type SubagentStatus,
+} from "@good-ground-collective/agentic-communication-standards";
 import { z } from "zod";
 import { TicketKeyExtractor } from "../../shared/ticket-key-extractor.js";
 
-export const SubagentHarnessSchema = z.enum(["claude-code", "codex"]);
+export const SubagentHarnessSchema = z.enum(subagentHarnesses);
 export type SubagentHarness = z.infer<typeof SubagentHarnessSchema>;
 
-export const SubagentStatusSchema = z.enum(["working", "done", "error"]);
-export type SubagentStatus = z.infer<typeof SubagentStatusSchema>;
+/** The run states the standards define for a sub-agent status record. */
+export type SubagentRunState = SubagentStatus["status"];
 
-export const SubagentStatusRecordSchema = z.looseObject({
-  v: z.literal(1),
-  harness: SubagentHarnessSchema,
-  hc_terminal: z.string().nullable(),
-  session_id: z.string(),
-  agent_id: z.string(),
-  agent_type: z.string(),
-  description: z.string(),
-  ticket: z.string().nullable(),
-  status: SubagentStatusSchema,
-  cwd: z.string(),
-  started_at: z.string(),
-  updated_at: z.string(),
-  ended_at: z.string().nullable(),
-});
-export type SubagentStatusRecord = z.infer<typeof SubagentStatusRecordSchema>;
+/**
+ * The record as it is written to disk: the standards' wire shape, snake_case
+ * keys and every unknown field kept. The standards own the format, so this is
+ * derived from their schema and states none of the fields itself.
+ */
+export type SubagentStatusRecord = z.input<typeof subagentStatus.schema>;
 
 /** Finished records, and working records nothing has refreshed, are deleted after a day. */
 export const subagentStatusMaxAgeMs = 24 * 60 * 60_000;
@@ -167,7 +164,7 @@ export class SubagentStatusRecorder {
     this.commit(path, this.enrich({ ...base, status: "working", updated_at: at, ended_at: null }, input));
   }
 
-  private stop(harness: SubagentHarness, input: HookPayload, status: Exclude<SubagentStatus, "working">): void {
+  private stop(harness: SubagentHarness, input: HookPayload, status: Exclude<SubagentRunState, "working">): void {
     const agent = input.agent_id;
     if (agent === undefined) return;
     const path = this.pathFor(harness, input.session_id, agent);
@@ -209,7 +206,7 @@ export class SubagentStatusRecorder {
    * markers after its rename and rewrites the record if they disagree. Error
    * outranks done, and the first marker of each kind keeps its time.
    */
-  private end(path: string, status: Exclude<SubagentStatus, "working">, at: string): { status: SubagentStatus; ended_at: string } {
+  private end(path: string, status: Exclude<SubagentRunState, "working">, at: string): { status: SubagentRunState; ended_at: string } {
     try {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       writeFileSync(this.markerPath(path, status), at, { flag: "wx", mode: 0o600 });
@@ -219,7 +216,7 @@ export class SubagentStatusRecorder {
     return this.terminal(path) ?? { status, ended_at: at };
   }
 
-  private terminal(path: string): { status: SubagentStatus; ended_at: string } | undefined {
+  private terminal(path: string): { status: SubagentRunState; ended_at: string } | undefined {
     for (const status of ["error", "done"] as const) {
       try {
         const ended = readFileSync(this.markerPath(path, status), "utf-8").trim();
@@ -241,7 +238,7 @@ export class SubagentStatusRecorder {
     }
   }
 
-  private markerPath(path: string, status: Exclude<SubagentStatus, "working">): string {
+  private markerPath(path: string, status: Exclude<SubagentRunState, "working">): string {
     return join(dirname(path), `.${basename(path)}.${status}`);
   }
 
@@ -364,14 +361,21 @@ export class SubagentStatusRecorder {
 
   private readPath(path: string): SubagentStatusRecord | undefined {
     try {
-      const parsed = SubagentStatusRecordSchema.safeParse(JSON.parse(readFileSync(path, "utf-8")));
-      return parsed.success ? parsed.data : undefined;
+      const json: unknown = JSON.parse(readFileSync(path, "utf-8"));
+      return this.followsStandards(json) ? json : undefined;
     } catch {
       return undefined;
     }
   }
 
+  /** Narrows to the wire record only when the standards' validator accepts it. */
+  private followsStandards(value: unknown): value is SubagentStatusRecord {
+    return validateSubagentStatus(value).ok;
+  }
+
   private write(path: string, record: SubagentStatusRecord): void {
+    const problems = validateSubagentStatus(record);
+    if (!problems.ok) throw new Error(`Sub-agent status does not follow the standards: ${problems.problems.map((problem) => `${problem.path} ${problem.message}`).join("; ")}`);
     const folder = this.folder();
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const temp = join(folder, `.${randomBytes(6).toString("hex")}.tmp`);
