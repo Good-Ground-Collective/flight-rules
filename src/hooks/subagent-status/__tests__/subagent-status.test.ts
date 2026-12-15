@@ -109,24 +109,38 @@ describe("SubagentStatusRecorder", () => {
 
   it("maps every wire key to the camelCase key the standards parse it to, in both directions", () => {
     const { recorder, folder, work } = setup();
-    recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" });
     const path = join(folder, "claude-code-session-1-agent-a.json");
-    const wireKeys = Object.keys(standards.subagentStatus.schema.in.shape);
-    const stored = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
-    const wire = Object.fromEntries(wireKeys.map((key) => [key, stored[key]]));
-    const parsedKeys = Object.keys(standards.subagentStatus.schema.parse(wire));
-    expect(parsedKeys).toHaveLength(wireKeys.length);
+    const wire = {
+      v: 1,
+      harness: "claude-code",
+      hc_terminal: "terminal-7",
+      session_id: "session-1",
+      agent_id: "agent-a",
+      agent_type: "reviewer",
+      description: "Review PROJ-123 changes",
+      ticket: "PROJ-123",
+      status: "working",
+      cwd: work,
+      started_at: "2026-11-03T13:00:00Z",
+      updated_at: "2026-11-03T13:30:00Z",
+      ended_at: "2026-11-03T13:45:00Z",
+    };
+    expect(new Set(Object.values(wire)).size).toBe(Object.keys(wire).length);
+    expect(Object.keys(wire).sort()).toEqual(Object.keys(standards.subagentStatus.schema.in.shape).sort());
+    mkdirSync(folder, { recursive: true });
     writeFileSync(path, JSON.stringify(wire, null, 2) + "\n");
 
     const record = recorder.read("claude-code", "session-1", "agent-a");
     recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStop" });
 
     const written = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
-    expect(Object.keys(written).sort()).toEqual([...wireKeys].sort());
-    expect(Object.keys(record ?? {}).sort()).toEqual([...parsedKeys].sort());
-    wireKeys.forEach((wireKey, index) => {
-      expect(record, wireKey).toHaveProperty([parsedKeys[index] as string], wire[wireKey]);
-    });
+    const { status, updated_at: updatedAt, ended_at: endedAt, ...unchanged } = wire;
+    expect(record).toEqual(standards.subagentStatus.schema.parse(wire));
+    expect(Object.keys(written).sort()).toEqual(Object.keys(wire).sort());
+    expect(written).toMatchObject(unchanged);
+    expect(written["status"]).not.toBe(status);
+    expect(written["updated_at"]).not.toBe(updatedAt);
+    expect(written["ended_at"]).not.toBe(endedAt);
     expect(standards.validateSubagentStatus(written).ok).toBe(true);
   });
 

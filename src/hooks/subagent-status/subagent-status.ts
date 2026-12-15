@@ -129,11 +129,12 @@ export class SubagentStatusRecorder {
     }
   }
 
+  /** A hook must never fail the session, so a failed step is skipped. */
   private contained(action: () => void): void {
     try {
       action();
     } catch {
-      // A hook must never fail the session, so a failed step is skipped.
+      return;
     }
   }
 
@@ -212,14 +213,15 @@ export class SubagentStatusRecorder {
    * the last rename. Each end creates `.<record>.done` or `.<record>.error`
    * with an exclusive create before it writes, and every writer re-reads the
    * markers after its rename and rewrites the record if they disagree. Error
-   * outranks done, and the first marker of each kind keeps its time.
+   * outranks done, and the first marker of each kind keeps its time. When the
+   * marker already exists, its first time stands.
    */
   private end(path: string, status: Exclude<SubagentRunState, "working">, at: string): { status: SubagentRunState; endedAt: string } {
     try {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       writeFileSync(this.markerPath(path, status), at, { flag: "wx", mode: 0o600 });
     } catch {
-      // The marker already exists, and its first time stands.
+      return this.terminal(path) ?? { status, endedAt: at };
     }
     return this.terminal(path) ?? { status, endedAt: at };
   }
