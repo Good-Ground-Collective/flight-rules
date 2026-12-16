@@ -47,11 +47,11 @@ You MUST create a todo per step and complete them in order.
 flight-rules ticket get <id>
 ```
 
-From the JSON take `title`, `body`, `issueType`, `labels`, `reporter`, `attachments`, and `metadata`.
+From the JSON take `title`, `body`, `bodyFormat` (present only when the ticket's project maps its shape), `issueType`, `labels`, `reporter`, `attachments`, and `metadata`.
 
 Refuse before any mutation, each with the stated reason, when:
 
-- `issueType` is not `Bug` **and** `metadata.kind` is not `bug` — "not a bug ticket; verify-ticket handles stories".
+- The ticket is not a bug — "not a bug ticket; verify-ticket handles stories". `bodyFormat` decides when present: `bug-report` is a bug and `layered-body` is not, whatever the issue type is called. Without `bodyFormat`, it is a bug only when `issueType` is `Bug` or `metadata.kind` is `bug`.
 - `labels` contains `Agentic-Reproduction-Success` — "already reproduced; run verify-ticket after the fix lands".
 - `labels` contains `Agentic-Reproduction-In-Progress` — "another reproduction is active; wait or clear the label".
 

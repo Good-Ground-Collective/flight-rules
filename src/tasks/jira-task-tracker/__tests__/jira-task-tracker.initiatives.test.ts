@@ -9,9 +9,10 @@ vi.mock('../jira-client.js', () => ({
 }))
 
 import { JiraTaskTracker } from '../jira-task-tracker.js'
+import { noTicketShapes } from './no-ticket-shapes.js'
 
 const makeTracker = (jpdProject: string | null = 'DISC') =>
-  new JiraTaskTracker({ token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ', ...(jpdProject !== null ? { jpdProject } : {}) })
+  new JiraTaskTracker({ ticketShapes: noTicketShapes, token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ', ...(jpdProject !== null ? { jpdProject } : {}) })
 
 const deliveryType = 'Polaris work item link'
 const deliveryLinkTypes = {

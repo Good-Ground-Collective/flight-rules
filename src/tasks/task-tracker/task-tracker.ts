@@ -84,6 +84,16 @@ export const TicketSchema = z.object({
     .optional()
     .describe("The `owner/repo` the tracker issue lives in, set only when that is not the configured repository. Unlike `repository`, it is not a stored placement and never makes a mission mixed."),
   metadata: EntityMetadataSchema.default({}),
+  bodyFormat: z
+    .enum(["layered-body", "bug-report"])
+    .optional()
+    .describe(
+      "The body format the ticket's project mapping declares. Absent when no mapping sets one, so readers decide from the metadata kind, issue type and headings.",
+    ),
+  warnings: z
+    .array(z.string())
+    .optional()
+    .describe("Problems found while assembling the body from mapped fields, such as a field of an unsupported type."),
   updatedAt: z.string(),
 });
 

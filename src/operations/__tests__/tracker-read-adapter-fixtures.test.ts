@@ -38,6 +38,7 @@ vi.mock("../../tasks/jira-task-tracker/confluence-client.js", () => ({
 
 import { GitHubTaskTracker } from "../../tasks/github-task-tracker/github-task-tracker.js";
 import { JiraTaskTracker } from "../../tasks/jira-task-tracker/jira-task-tracker.js";
+import { noTicketShapes } from "../../tasks/jira-task-tracker/__tests__/no-ticket-shapes.js";
 import { DefaultTrackerReadOperations } from "../tracker-read-operations.js";
 
 describe("tracker read operations with backend read fixtures", () => {
@@ -121,7 +122,7 @@ describe("tracker read operations with backend read fixtures", () => {
   });
 
   it("retains Jira keys and mapped fields through the shared result schema", async () => {
-    const tracker = new JiraTaskTracker({
+    const tracker = new JiraTaskTracker({ ticketShapes: noTicketShapes,
       token: "fixture",
       host: "acme.atlassian.net",
       email: "fixture@example.com",

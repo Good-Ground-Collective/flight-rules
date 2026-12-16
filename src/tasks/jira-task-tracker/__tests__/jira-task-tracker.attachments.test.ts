@@ -12,9 +12,10 @@ vi.mock('../jira-client.js', () => ({
 vi.mock('node:fs', () => ({ readFileSync: vi.fn() }))
 
 import { JiraTaskTracker } from '../jira-task-tracker.js'
+import { noTicketShapes } from './no-ticket-shapes.js'
 
 const makeTracker = () =>
-  new JiraTaskTracker({ token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ' })
+  new JiraTaskTracker({ ticketShapes: noTicketShapes, token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ' })
 
 const mediaLocation = (uuid: string) => `https://media.example.com/file/${uuid}/binary?token=abc`
 

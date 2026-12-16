@@ -1,0 +1,68 @@
+import type { SectionField } from "../ticket-shape/ticket-shape.schema.js";
+import type { JiraField } from "./jira-field-resolver.js";
+import { mappedFieldTextRenderer, type MappedFieldTextRenderer } from "./mapped-field-text.js";
+
+export interface MappedSectionsInput {
+  sections: Record<string, SectionField>;
+  fields: ReadonlyMap<string, JiraField>;
+  values: Readonly<Record<string, unknown>>;
+}
+
+export interface MappedSections {
+  sections: Record<string, string>;
+  warnings: string[];
+}
+
+export interface MappedSectionComposer {
+  compose(input: MappedSectionsInput): MappedSections;
+}
+
+/**
+ * Builds each mapped section's markdown from its field values. A section on
+ * one field is that field's text. A section on several fields is a list of
+ * `**Label:** text` paragraphs in the mapping's order, with empty fields left
+ * out. A field the site no longer lists is reported in a warning and left out;
+ * a section whose every field is gone is not composed at all, so the ticket's
+ * description keeps supplying it. A field of a type with no text rendering is
+ * reported once, by name and type.
+ */
+export class LabelledMappedSectionComposer implements MappedSectionComposer {
+  private readonly renderer: MappedFieldTextRenderer = mappedFieldTextRenderer;
+
+  compose(input: MappedSectionsInput): MappedSections {
+    const sections: Record<string, string> = {};
+    const warnings: string[] = [];
+
+    for (const [slug, mapped] of Object.entries(input.sections)) {
+      const entries = typeof mapped === "string" ? [{ label: undefined, reference: mapped }] : Object.entries(mapped).map(([label, reference]) => ({ label, reference }));
+      const paragraphs: string[] = [];
+      let found = 0;
+
+      for (const { label, reference } of entries) {
+        const field = input.fields.get(reference);
+        if (field === undefined) {
+          warnings.push(`Field "${reference}" mapped to ${slug} was not found in Jira; ${slug} is read from the description`);
+          continue;
+        }
+
+        found += 1;
+        const rendered = this.renderer.render(field, input.values[field.id]);
+        if (rendered.unsupportedType !== undefined) {
+          this.warnOnce(warnings, `Field "${field.name}" (${field.id}) has unsupported type "${rendered.unsupportedType}"; shown as raw text`);
+        }
+        if (rendered.text.length === 0) continue;
+        paragraphs.push(label === undefined ? rendered.text : `**${label}:** ${rendered.text}`);
+      }
+
+      if (found > 0) sections[slug] = paragraphs.join("\n\n");
+    }
+
+    return { sections, warnings };
+  }
+
+  private warnOnce(warnings: string[], warning: string): void {
+    if (!warnings.includes(warning)) warnings.push(warning);
+  }
+}
+
+export const mappedSectionComposer: MappedSectionComposer = new LabelledMappedSectionComposer();

@@ -292,6 +292,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       body: ticket.body,
       metadata: ticket.metadata,
       issueType: ticket.issueType,
+      bodyFormat: ticket.bodyFormat,
     });
     if (input.section === undefined) {
       return { ...ticket, bodyValidation: bodyValidationGuard.validate(ticket.body, format) };

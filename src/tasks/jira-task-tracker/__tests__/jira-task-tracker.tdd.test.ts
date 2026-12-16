@@ -20,9 +20,10 @@ vi.mock('../confluence-client.js', () => ({
 }))
 
 import { JiraTaskTracker } from '../jira-task-tracker.js'
+import { noTicketShapes } from './no-ticket-shapes.js'
 
 const makeTracker = (confluenceSpaceKey: string | null = 'SD') =>
-  new JiraTaskTracker({
+  new JiraTaskTracker({ ticketShapes: noTicketShapes,
     token: 'tok',
     host: 'acme.atlassian.net',
     email: 'me@acme.com',

@@ -8,11 +8,12 @@ vi.mock('../jira-client.js', () => ({
 }))
 
 import { JiraTaskTracker } from '../jira-task-tracker.js'
+import { noTicketShapes } from './no-ticket-shapes.js'
 import { TicketStatusClassifier } from '../../ticket-status/ticket-status-classifier.js'
 import { EpicCloseTransitionError } from '../epic-close-transition-error.js'
 
 const makeTracker = () =>
-  new JiraTaskTracker({ token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ' })
+  new JiraTaskTracker({ ticketShapes: noTicketShapes, token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ' })
 
 const transition = (id: string, name: string, category: string) => ({ id, name, to: { name, statusCategory: { key: category } } })
 
