@@ -44,7 +44,7 @@ You MUST create a todo per step and complete them in order.
 flight-rules ticket get <id>
 ```
 
-The format is **bug** when `issueType` is `Bug` or `metadata.kind` is `bug`; otherwise it is a **story**. Say which you settled on; every later step keys off it.
+The format is **bug** when `bodyFormat` is `bug-report`, and a **story** when it is `layered-body`, whatever the issue type is called. Without `bodyFormat` (`bodyFormat` is present only when the project's shape mapping sets a `format`), it is **bug** when `issueType` is `Bug` or `metadata.kind` is `bug`; otherwise a **story**. Say which you settled on; every later step keys off it.
 
 Stop before touching anything when `labels` already contains `Agentic-Verification-In-Progress` — reason: **another verification is active** for this ticket. Note `assignee` and `reporter` from the JSON; the failure comment mentions one of them.
 

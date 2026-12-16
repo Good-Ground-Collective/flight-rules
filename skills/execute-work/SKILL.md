@@ -68,7 +68,7 @@ You MUST create a todo per step and complete them in order.
 flight-rules ticket get <id>
 ```
 
-First settle which format the ticket is in. Read `issueType` from the returned JSON: `Bug` is a bug report, anything else is a layered body. `metadata.kind` overrides that when present (`bug` or `layered-body`). If neither is set, sniff the first level-2 heading: `## Symptom` is a bug report, `## Problem Statement` is a layered body. Say which format you settled on; every later step keys off it.
+First settle which format the ticket is in. When the returned JSON has `bodyFormat`, that is the format (`bug-report` or `layered-body`), whatever the issue type is called; use nothing else. Without it, read `issueType` from the returned JSON: `Bug` is a bug report, anything else is a layered body. `metadata.kind` overrides that when present (`bug` or `layered-body`). If neither is set, sniff the first level-2 heading: `## Symptom` is a bug report, `## Problem Statement` is a layered body. Say which format you settled on; every later step keys off it.
 
 **Layered body** — extract:
 

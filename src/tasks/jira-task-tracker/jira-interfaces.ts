@@ -1,4 +1,5 @@
 import type { AdfDocNode } from './adf.js'
+import type { TicketShapeStore } from '../ticket-shape/ticket-shape-store.js'
 
 /** Construction contract for {@link JiraTaskTracker}. */
 export interface JiraTrackerConfig {
@@ -8,6 +9,7 @@ export interface JiraTrackerConfig {
   project: string
   jpdProject?: string
   confluenceSpaceKey?: string
+  ticketShapes?: TicketShapeStore
 }
 
 export interface JiraAssignableUser {

@@ -8,9 +8,10 @@ vi.mock("../jira-client.js", () => ({
 }));
 
 import { JiraTaskTracker } from "../jira-task-tracker.js";
+import { noTicketShapes } from "./no-ticket-shapes.js";
 
 const makeTracker = () =>
-  new JiraTaskTracker({
+  new JiraTaskTracker({ ticketShapes: noTicketShapes,
     token: "tok",
     host: "acme.atlassian.net",
     email: "me@acme.com",

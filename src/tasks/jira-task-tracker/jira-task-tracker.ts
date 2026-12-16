@@ -13,6 +13,8 @@ import {
   type MediaLookup,
 } from "./markdown-adf.js";
 import { JiraAdfMetadataService, type AdfMetadataService } from "./adf-metadata.js";
+import { FileTicketShapeStore } from "../ticket-shape/file-ticket-shape-store.js";
+import { FieldMappedTicketReader, type MappedTicketReader } from "./mapped-ticket/mapped-ticket-reader.js";
 import type {
   JiraAssignableUser,
   JiraAttachment,
@@ -137,6 +139,7 @@ export class JiraTaskTracker implements TaskTracker {
   private readonly metadata: AdfMetadataService = new JiraAdfMetadataService();
   private readonly bodyFormat: MarkdownAdfConverter = markdownAdfConverter;
   private readonly mimeTypes: MimeTypeResolver = new ExtensionMimeTypeResolver();
+  private readonly mappedTickets: MappedTicketReader;
   private issueTypeNames: string[] | undefined;
   private blocksLinkType: string | undefined;
   private deliveryLinkType: string | undefined;
@@ -151,6 +154,11 @@ export class JiraTaskTracker implements TaskTracker {
       host: config.host,
       email: config.email,
       token: config.token,
+    });
+    this.mappedTickets = new FieldMappedTicketReader({
+      client: this.client,
+      site: config.host,
+      store: config.ticketShapes ?? new FileTicketShapeStore(),
     });
     this.project = config.project;
     this.jpdProject = config.jpdProject;
@@ -224,11 +232,22 @@ export class JiraTaskTracker implements TaskTracker {
       this.client.request<JiraIssue>("GET", `/issue/${id}`, undefined, { fields: ticketFields }),
       this.resolveBlocksLinkType(),
     ]);
-    return this.mapTicket(issue, blocksLinkType);
+    const ticket = this.mapTicket(issue, blocksLinkType);
+    const mapped = await this.mappedTickets.read(issue, ticket.body);
+    if (mapped === undefined) return ticket;
+
+    return {
+      ...ticket,
+      body: mapped.body,
+      ...(mapped.bodyFormat === undefined ? {} : { bodyFormat: mapped.bodyFormat }),
+      ...(mapped.warnings.length === 0 ? {} : { warnings: mapped.warnings }),
+    };
   }
 
   async getTicketStatus(id: string): Promise<string> {
-    return (await this.getTicket(id)).status;
+    const issue = await this.client.request<JiraIssue>("GET", `/issue/${id}`, undefined, { fields: "status,statusCategory" });
+
+    return this.ticketStatus(issue);
   }
 
   async getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }> {

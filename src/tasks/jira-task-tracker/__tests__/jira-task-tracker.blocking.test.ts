@@ -8,9 +8,10 @@ vi.mock('../jira-client.js', () => ({
 }))
 
 import { JiraTaskTracker } from '../jira-task-tracker.js'
+import { noTicketShapes } from './no-ticket-shapes.js'
 
 const makeTracker = () =>
-  new JiraTaskTracker({ token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ' })
+  new JiraTaskTracker({ ticketShapes: noTicketShapes, token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ' })
 
 const blocksType = { id: '10100', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }
 const linkTypes = (types: unknown[] = [blocksType]) => ({ issueLinkTypes: types })

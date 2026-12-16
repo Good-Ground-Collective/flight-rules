@@ -56,3 +56,18 @@ describe('PrecedenceBodyFormatDetector', () => {
     expect(bodyFormatDetector.detect({ body: buried, metadata: {}, issueType: 'Task' })).toBe('layered-body')
   })
 })
+
+describe('PrecedenceBodyFormatDetector with a mapped format', () => {
+  it.each<[string, BodyFormat, EntityMetadata, string | undefined, BodyFormat]>([
+    ['bug-report outranks a Story type and a layered body', 'bug-report', {}, 'Story', 'bug-report'],
+    ['layered-body outranks a Bug type and kind=bug', 'layered-body', { kind: 'bug' }, 'Bug', 'layered-body'],
+    ['bug-report names a custom bug type with no metadata', 'bug-report', {}, 'Bug Report', 'bug-report'],
+  ])('%s', (_name, bodyFormat, metadata, issueType, expected) => {
+    const input = { body: layeredBody, metadata, bodyFormat, ...(issueType !== undefined ? { issueType } : {}) }
+    expect(bodyFormatDetector.detect(input)).toBe(expected)
+  })
+
+  it('decides as before when no format is mapped', () => {
+    expect(bodyFormatDetector.detect({ body: layeredBody, metadata: {}, issueType: 'Bug Report' })).toBe('layered-body')
+  })
+})

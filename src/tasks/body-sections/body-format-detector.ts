@@ -5,6 +5,7 @@ export interface BodyFormatDetectorInput {
   body: string
   metadata: EntityMetadata
   issueType?: string
+  bodyFormat?: BodyFormat | undefined
 }
 
 export interface BodyFormatDetector {
@@ -22,8 +23,9 @@ export interface BodyFormatDetector {
 const placeholderIssueTypes: readonly string[] = ['unknown', 'issue']
 
 /**
- * Answers `'layered-body' | 'bug-report'` from three signals in a fixed order of
- * authority (docs/bug-report-format.md): an explicit `metadata.kind`, then the
+ * Answers `'layered-body' | 'bug-report'` from four signals in a fixed order of
+ * authority (docs/bug-report-format.md): the format the ticket's project
+ * mapping declares, then an explicit `metadata.kind`, then the
  * issue type (`Bug`, case-insensitively, means a bug report; any other *real*
  * type means a layered body), then the leading `## Symptom` heading. Tracker
  * placeholder types (see `placeholderIssueTypes`) count as no type, so the
@@ -33,7 +35,8 @@ const placeholderIssueTypes: readonly string[] = ['unknown', 'issue']
  */
 export class PrecedenceBodyFormatDetector implements BodyFormatDetector {
   detect(input: BodyFormatDetectorInput): BodyFormat {
-    const { body, metadata, issueType } = input
+    const { body, metadata, issueType, bodyFormat } = input
+    if (bodyFormat !== undefined) return bodyFormat
     if (metadata.kind === 'bug') return 'bug-report'
     if (metadata.kind === 'story') return 'layered-body'
     const explicitType = this.explicitIssueType(issueType)
