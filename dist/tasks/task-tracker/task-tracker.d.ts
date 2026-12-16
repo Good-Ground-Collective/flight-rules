@@ -104,6 +104,11 @@ export declare const TicketSchema: z.ZodObject<{
         crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
         repository: z.ZodOptional<z.ZodUnknown>;
     }, z.core.$loose>>;
+    bodyFormat: z.ZodOptional<z.ZodEnum<{
+        "layered-body": "layered-body";
+        "bug-report": "bug-report";
+    }>>;
+    warnings: z.ZodOptional<z.ZodArray<z.ZodString>>;
     updatedAt: z.ZodString;
 }, z.core.$strip>;
 export declare const EpicSchema: z.ZodObject<{
@@ -153,6 +158,11 @@ export declare const EpicSchema: z.ZodObject<{
             crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
             repository: z.ZodOptional<z.ZodUnknown>;
         }, z.core.$loose>>;
+        bodyFormat: z.ZodOptional<z.ZodEnum<{
+            "layered-body": "layered-body";
+            "bug-report": "bug-report";
+        }>>;
+        warnings: z.ZodOptional<z.ZodArray<z.ZodString>>;
         updatedAt: z.ZodString;
     }, z.core.$strip>>;
     comments: z.ZodArray<z.ZodObject<{

@@ -75,7 +75,7 @@ Also take the commit `<type>` from the PR title when it matches `^(feat|fix|perf
 
 In this repository tickets are GitHub issue numbers (`feat(42): …`); on a Jira-tracked repository they are Jira keys (`feat(ABC-123): …`), resolved through the configured tracker.
 
-With a key, run `flight-rules ticket get <key>` and apply `execute-work` step 1's format detection exactly: `issueType` of `Bug` is a bug report, anything else a layered body, `metadata.kind` overrides, and otherwise the first level-2 heading decides (`## Symptom` or `## Problem Statement`). Extract the contract section for that format (Acceptance Criteria, or Fixed When) verbatim and in order. These are the **original criteria** the verifier rechecks. Read the Problem Statement or Symptom and the Solution as context, not contract.
+With a key, run `flight-rules ticket get <key>` and apply `execute-work` step 1's format detection exactly: `bodyFormat` decides when the JSON has it (`bug-report` or `layered-body`), whatever the issue type is called; otherwise `issueType` of `Bug` is a bug report, anything else a layered body, `metadata.kind` overrides, and otherwise the first level-2 heading decides (`## Symptom` or `## Problem Statement`). Extract the contract section for that format (Acceptance Criteria, or Fixed When) verbatim and in order. These are the **original criteria** the verifier rechecks. Read the Problem Statement or Symptom and the Solution as context, not contract.
 
 With no key, a ticket that cannot be read, or a ticket in neither format, or a ticket whose contract section is empty, ground in the PR description alone, take no original criteria from it, and say so in the summary. Never infer criteria from prose and never write them yourself.
 

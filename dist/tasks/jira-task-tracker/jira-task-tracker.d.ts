@@ -20,6 +20,7 @@ export declare class JiraTaskTracker implements TaskTracker {
     private readonly metadata;
     private readonly bodyFormat;
     private readonly mimeTypes;
+    private readonly mappedTickets;
     private issueTypeNames;
     private blocksLinkType;
     private deliveryLinkType;

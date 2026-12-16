@@ -4,13 +4,15 @@ export interface BodyFormatDetectorInput {
     body: string;
     metadata: EntityMetadata;
     issueType?: string;
+    bodyFormat?: BodyFormat | undefined;
 }
 export interface BodyFormatDetector {
     detect(input: BodyFormatDetectorInput): BodyFormat;
 }
 /**
- * Answers `'layered-body' | 'bug-report'` from three signals in a fixed order of
- * authority (docs/bug-report-format.md): an explicit `metadata.kind`, then the
+ * Answers `'layered-body' | 'bug-report'` from four signals in a fixed order of
+ * authority (docs/bug-report-format.md): the format the ticket's project
+ * mapping declares, then an explicit `metadata.kind`, then the
  * issue type (`Bug`, case-insensitively, means a bug report; any other *real*
  * type means a layered body), then the leading `## Symptom` heading. Tracker
  * placeholder types (see `placeholderIssueTypes`) count as no type, so the

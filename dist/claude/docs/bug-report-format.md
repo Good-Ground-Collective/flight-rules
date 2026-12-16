@@ -125,8 +125,9 @@ is a problem that names its section.
   meant to follow the format.
 
 A ticket is validated as a bug report when `PrecedenceBodyFormatDetector` picks
-this format: `metadata.kind`, then an issue type of `Bug`, then the leading
-`## Symptom` heading. On `ticket edit`, only a stored `Bug` type counts as a
+this format: the `format` of the ticket's [shape mapping](ticket-shape-mappings.md)
+when the project has one, then `metadata.kind`, then an issue type of `Bug`, then
+the leading `## Symptom` heading. On `ticket edit`, only a stored `Bug` type counts as a
 type signal; any other stored type falls through to the heading, so a ticket
 created as a Story can still be edited into a bug report. On `ticket create`
 the kind is `--kind`, else `metadata.kind`, else the body's LLM Context kind,
@@ -160,8 +161,11 @@ when the new body lacks `## Symptom`.
   Steps To Reproduce maps to an Atlassian Document Format (ADF) panel, so the
 warning survives the trip from
   markdown to Jira instead of flattening to a quote.
-- **The format is identified by `metadata.kind`, then issue type, then the
-  heading.** An explicit `metadata.kind` in the LLM Context YAML wins. Without
+- **The format is identified by the shape mapping's `format`, then
+  `metadata.kind`, then issue type, then the heading.** A mapping that sets
+  `format` is the project's own statement of its shape, so a `Bug Report` type
+  mapped to `bug-report` is a bug report with no metadata; `ticket get` returns
+  that format as `bodyFormat`. Without a mapping, an explicit `metadata.kind` in the LLM Context YAML wins. Without
   one, an issue type of `Bug` selects this format and any other real type
   selects the layered body. A leading `## Symptom` heading is the last
   fallback.
