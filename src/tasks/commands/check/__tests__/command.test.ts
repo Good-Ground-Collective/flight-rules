@@ -333,6 +333,12 @@ describe("check command (jira)", () => {
 });
 
 describe("check ticket shape mappings", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    vi.stubEnv("GITHUB_TOKEN", "tok");
+  });
+
   const writeHome = (config: string): string => {
     const root = mkdtempSync(join(tmpdir(), "check-shapes-"));
     writeFileSync(join(root, "config.json"), config);
