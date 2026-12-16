@@ -809,7 +809,7 @@ export class JiraTaskTracker implements TaskTracker {
     const issue = await this.client.request<JiraIssue>("GET", `/issue/${key}`, undefined, {
       fields: mapped ? "description,issuetype" : "description",
     });
-    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue, key }, input.body) : undefined;
+    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description)) : undefined;
     // Preserve the entity-metadata block: rebuild the description from the new
     // body, then splice the metadata carried on the existing description back in
     // (an edited body, read back via `get`, never carries it), so the same

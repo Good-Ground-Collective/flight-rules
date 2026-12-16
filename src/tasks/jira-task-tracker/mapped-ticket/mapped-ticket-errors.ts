@@ -40,3 +40,23 @@ export class UnwritableRequiredFieldError extends Error {
     this.fields = props.fields;
   }
 }
+
+export interface EmptyRequiredSection {
+  id: string;
+  name: string;
+  section: string;
+}
+
+/** Thrown before a ticket is created when Jira requires a field that a mapped section writes and the body leaves that section missing or empty. */
+export class EmptyRequiredSectionError extends Error {
+  readonly fields: EmptyRequiredSection[];
+
+  constructor(props: { project: string; issueType: string; fields: EmptyRequiredSection[] }) {
+    super(
+      `Jira requires ${props.fields.map((field) => `"${field.name}" (${field.id})`).join(", ")} to create a ${props.issueType} in ${props.project}. ` +
+        props.fields.map((field) => `The ticket shape mapping writes it from the "${field.section}" section, so the body must fill that section.`).join(" "),
+    );
+    this.name = "EmptyRequiredSectionError";
+    this.fields = props.fields;
+  }
+}

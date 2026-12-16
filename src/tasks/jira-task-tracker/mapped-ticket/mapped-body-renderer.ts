@@ -9,6 +9,7 @@ export interface MappedBodyInput {
 
 export interface MappedBodyRenderer {
   render(input: MappedBodyInput): string;
+  renderSection(slug: string, text: string): string;
 }
 
 /**
@@ -25,7 +26,7 @@ export class MarkdownMappedBodyRenderer implements MappedBodyRenderer {
   render(input: MappedBodyInput): string {
     const mapped = Object.keys(sectionFields)
       .filter((slug) => input.sections[slug] !== undefined)
-      .map((slug) => this.section(slug, input.sections[slug] ?? ""));
+      .map((slug) => this.renderSection(slug, input.sections[slug] ?? ""));
     const blocks = this.splitter
       .split(input.description)
       .filter((block) => block.slug === undefined || input.sections[block.slug] === undefined);
@@ -38,18 +39,19 @@ export class MarkdownMappedBodyRenderer implements MappedBodyRenderer {
       .join("\n\n");
   }
 
-  /** Text before the first section has no heading of its own, so it must not trail a mapped section. */
-  private startsOwnBlock(markdown: string): boolean {
-    return /^(##\s|<details)/i.test(markdown);
-  }
-
-  private section(slug: string, text: string): string {
+  /** One mapped section exactly as {@link render} places it in a body, heading included. */
+  renderSection(slug: string, text: string): string {
     const { heading, block } = sectionHeadingCatalog.forSlug(slug);
     if (block === "details") {
       return `<details><summary>${heading}</summary>\n\n${text}${text.length > 0 ? "\n\n" : ""}</details>`;
     }
 
     return text.length > 0 ? `## ${heading}\n\n${text}` : `## ${heading}`;
+  }
+
+  /** Text before the first section has no heading of its own, so it must not trail a mapped section. */
+  private startsOwnBlock(markdown: string): boolean {
+    return /^(##\s|<details)/i.test(markdown);
   }
 }
 

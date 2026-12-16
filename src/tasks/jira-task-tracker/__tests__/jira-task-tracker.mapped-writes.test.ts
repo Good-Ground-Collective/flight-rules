@@ -14,7 +14,7 @@ vi.mock("../jira-client.js", () => ({
 }));
 
 import { JiraTaskTracker } from "../jira-task-tracker.js";
-import { ReadOnlyMappedSectionError, UnwritableRequiredFieldError } from "../mapped-ticket/mapped-ticket-errors.js";
+import { EmptyRequiredSectionError, ReadOnlyMappedSectionError, UnwritableRequiredFieldError } from "../mapped-ticket/mapped-ticket-errors.js";
 
 const site = "sample-site.atlassian.net";
 const richType = "com.atlassian.jira.plugin.system.customfieldtypes:textarea";
@@ -27,6 +27,7 @@ const catalog = [
   { id: "customfield_90004", name: "Expected", schema: { type: "string", custom: plainType } },
   { id: "customfield_90005", name: "Actual", schema: { type: "string", custom: plainType } },
   { id: "customfield_90006", name: "Team", schema: { type: "option" } },
+  { id: "description", name: "Description", schema: { type: "string", system: "description" } },
 ];
 
 const fieldValues: Record<string, unknown> = {};
@@ -249,6 +250,163 @@ describe("JiraTaskTracker.updateTicketDescription on a mapped project", () => {
       fields: { description: jiraAdfMetadataService.splice(adfOf("## Symptom\n\nNew"), { repository: "acme/widgets" }) },
     });
     expect(request.mock.calls.filter(([, path]) => path === "/field")).toHaveLength(0);
+  });
+});
+
+const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+const withExpand = () => ({
+  type: "doc",
+  version: 1,
+  content: [paragraph("before"), { type: "expand", attrs: { title: "Log" }, content: [paragraph("trace")] }, paragraph("after")],
+});
+
+describe("JiraTaskTracker.updateTicketDescription on a field holding a collapsible block", () => {
+  beforeEach(() => {
+    request.mockReset();
+    for (const key of Object.keys(fieldValues)) Reflect.deleteProperty(fieldValues, key);
+    fieldValues["customfield_90001"] = withExpand();
+    fieldValues["customfield_90002"] = "1. old step";
+  });
+
+  const readThenPassBack = async (sections: JiraMapping["sections"], description = "## Fixed When\n\n- [ ] done") => {
+    installFakeJira({ description: doc(description) });
+    const tracker = makeTracker(storeOf([mapping({ sections })]));
+    const read = await tracker.getTicket("SMP-1");
+    await tracker.updateTicketDescription("SMP-1", { body: read.body });
+    return read.body;
+  };
+
+  it("writes no mapped field and keeps the description when a one-field section holds an expand with text around it", async () => {
+    const body = await readThenPassBack({ symptom: "customfield_90001", "steps-to-reproduce": "customfield_90002" });
+
+    expect(body).toContain("<details>");
+    expect(Object.keys(putBody().fields)).toEqual(["description"]);
+    expect(putBody().fields["description"]).toEqual(jiraAdfMetadataService.splice(adfOf("## Fixed When\n\n- [ ] done"), {}));
+  });
+
+  it("passes back a several-field read-only section holding an expand without a read-only error", async () => {
+    fieldValues["customfield_90004"] = withExpand();
+    fieldValues["customfield_90005"] = "Nothing happens";
+
+    await readThenPassBack({ "expected-vs-actual": { Expected: "customfield_90004", Actual: "customfield_90005" } });
+
+    expect(Object.keys(putBody().fields)).toEqual(["description"]);
+  });
+
+  it("passes back a field with an unterminated code fence without clearing the other mapped fields", async () => {
+    fieldValues["customfield_90002"] = "run\n```\nfoo";
+    fieldValues["customfield_90001"] = doc("hi");
+
+    await readThenPassBack({ "steps-to-reproduce": "customfield_90002", symptom: "customfield_90001" });
+
+    expect(Object.keys(putBody().fields)).toEqual(["description"]);
+  });
+
+  it("keeps an unrecognised details block of the description in the description", async () => {
+    const tail = "<details><summary>Scratch</summary>\n\nnotes\n\n</details>";
+
+    await readThenPassBack({ symptom: "customfield_90001" }, `## Fixed When\n\n- [ ] done\n\n${tail}`);
+
+    expect(Object.keys(putBody().fields)).toEqual(["description"]);
+    expect(putBody().fields["description"]).toEqual(jiraAdfMetadataService.splice(adfOf(`## Fixed When\n\n- [ ] done\n\n${tail}`), {}));
+  });
+
+  it("keeps the block in its field when another section is edited", async () => {
+    installFakeJira({ description: doc("## Fixed When\n\n- [ ] done") });
+    const tracker = makeTracker(storeOf([mapping()]));
+    const read = await tracker.getTicket("SMP-1");
+
+    await tracker.updateTicketDescription("SMP-1", { body: read.body.replace("1. old step", "1. new step") });
+
+    expect(Object.keys(putBody().fields).sort()).toEqual(["customfield_90002", "description"]);
+  });
+
+  it("keeps the block in its field when text of that section is edited", async () => {
+    installFakeJira({ description: doc("## Fixed When\n\n- [ ] done\n\n<details><summary>Scratch</summary>\n\nnotes\n\n</details>") });
+    const tracker = makeTracker(storeOf([mapping()]));
+    const read = await tracker.getTicket("SMP-1");
+
+    await tracker.updateTicketDescription("SMP-1", { body: read.body.replace("before", "earlier") });
+
+    const written = markdownAdfConverter.toMarkdown((putBody().fields["customfield_90001"] as { content: never[] }).content);
+    expect(written).toContain("earlier");
+    expect(written).toContain("trace");
+    expect(written).toContain("after");
+    const description = markdownAdfConverter.toMarkdown((putBody().fields["description"] as { content: never[] }).content);
+    expect(description).toContain("Scratch");
+    expect(description).not.toContain("trace");
+  });
+});
+
+describe("JiraTaskTracker on a section mapped to Jira's description field", () => {
+  beforeEach(() => {
+    request.mockReset();
+    for (const key of Object.keys(fieldValues)) Reflect.deleteProperty(fieldValues, key);
+  });
+
+  it("refuses an edit that changes the section before any PUT, naming the section and the field", async () => {
+    installFakeJira();
+    const tracker = makeTracker(storeOf([mapping({ sections: { symptom: "description" } })]));
+
+    const failure = await tracker
+      .updateTicketDescription("SMP-1", { body: "## Symptom\n\nchanged text" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ReadOnlyMappedSectionError);
+    expect((failure as Error).message).toContain('"Symptom"');
+    expect((failure as Error).message).toContain("Description (description)");
+    expect(calls("PUT")).toHaveLength(0);
+  });
+
+  it("refuses a create that fills the section before any POST, naming the section and the field", async () => {
+    installFakeJira();
+    const tracker = makeTracker(storeOf([mapping({ sections: { symptom: "description" } })]));
+
+    const failure = await tracker
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes\n\n## Solution\n\nFix it.", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ReadOnlyMappedSectionError);
+    expect((failure as Error).message).toContain('"Symptom"');
+    expect((failure as Error).message).toContain("Description (description)");
+    expect(calls("POST")).toHaveLength(0);
+  });
+});
+
+describe("JiraTaskTracker.createTicket with a required field a mapped section writes", () => {
+  beforeEach(() => {
+    request.mockReset();
+  });
+
+  const required = [{ fieldId: "customfield_90001", name: "Symptom text", required: true }];
+
+  it.each([
+    ["missing", "## Solution\n\nFix it."],
+    ["empty", "## Symptom\n\n## Solution\n\nFix it."],
+  ])("fails before any POST when the body's section is %s, naming the field and the section to fill", async (_case, body) => {
+    installFakeJira({ required });
+
+    const failure = await makeTracker(storeOf([mapping()]))
+      .createTicket({ title: "T", body, labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(EmptyRequiredSectionError);
+    expect((failure as Error).message).toContain('"Symptom text" (customfield_90001)');
+    expect((failure as Error).message).toContain('"Symptom" section');
+    expect((failure as Error).message).toContain("body must fill");
+    expect(calls("POST")).toHaveLength(0);
+  });
+
+  it("keeps the no-section explanation for a required field no section writes", async () => {
+    installFakeJira({ required: [{ fieldId: "customfield_90006", name: "Team", required: true }] });
+
+    const failure = await makeTracker(storeOf([mapping()]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(UnwritableRequiredFieldError);
+    expect((failure as Error).message).toContain("has no section that writes it");
+    expect(calls("POST")).toHaveLength(0);
   });
 });
 

@@ -9,6 +9,7 @@ import { mappedBodySplitter, type MappedBodySplitter } from "./mapped-body-split
 import { mappedFieldValueEncoder, type MappedFieldValueEncoder } from "./mapped-field-value-encoder.js";
 import type { MappedTicketLoader, MappedTicketTarget } from "./mapped-ticket-loader.js";
 import {
+  EmptyRequiredSectionError,
   ReadOnlyMappedSectionError,
   UnwritableRequiredFieldError,
   type ReadOnlySectionProblem,
@@ -26,7 +27,7 @@ export interface MappedNewTicket {
 }
 
 export interface MappedTicketWriter {
-  planEdit(issue: JiraIssue, body: string): Promise<MappedWritePlan | undefined>;
+  planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined>;
   planCreate(ticket: MappedNewTicket): Promise<MappedWritePlan | undefined>;
 }
 
@@ -36,10 +37,13 @@ const MappedTicketWriterPropsSchema = z.object({
 });
 export type MappedTicketWriterProps = z.input<typeof MappedTicketWriterPropsSchema>;
 
+const descriptionFieldId = "description";
+
 interface SectionKnowledge {
   mapping: LoadedJiraMapping;
   fields: ReadonlyMap<string, JiraField>;
   current: Readonly<Record<string, string>>;
+  description?: string;
   slugs: string[];
 }
 
@@ -52,7 +56,8 @@ interface SectionKnowledge {
  * part of the body is the description. A section built from several fields or
  * from typed fields cannot be written: when the body leaves it as read the
  * write skips it, and when the body changes it nothing is written and the
- * error names the section and its fields. Everything is decided before any
+ * error names the section and its fields; so does a section mapped to Jira's
+ * own description field, which the rest of the body already fills. Everything is decided before any
  * request that changes Jira, so the caller sends one write.
  */
 export class FieldMappedTicketWriter implements MappedTicketWriter {
@@ -67,12 +72,12 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     this.requirements = parsed.requirements;
   }
 
-  async planEdit(issue: JiraIssue, body: string): Promise<MappedWritePlan | undefined> {
+  async planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined> {
     const loaded = await this.loader.load(issue);
     if (loaded === undefined) return undefined;
 
     return this.plan(
-      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, slugs: Object.keys(loaded.composed.sections) },
+      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections) },
       body,
     );
   }
@@ -92,19 +97,47 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
       issueTypeId: ticket.target.issueTypeId,
       supplied: [...ticket.supplied, ...Object.keys(plan.fields)],
     });
-    if (unfilled.length > 0) {
+    const sectionOf = this.sectionsWritingFields(mapping, fields);
+    const unwritable = unfilled.filter((field) => !sectionOf.has(field.id));
+    const emptied = unfilled.flatMap((field) => {
+      const slug = sectionOf.get(field.id);
+      return slug === undefined ? [] : [{ ...field, section: sectionHeadingCatalog.forSlug(slug).heading }];
+    });
+    if (unwritable.length > 0) {
       throw new UnwritableRequiredFieldError({
         project: ticket.target.project,
         issueType: ticket.target.issueTypeName,
-        fields: unfilled,
+        fields: unwritable,
+      });
+    }
+    if (emptied.length > 0) {
+      throw new EmptyRequiredSectionError({
+        project: ticket.target.project,
+        issueType: ticket.target.issueTypeName,
+        fields: emptied,
       });
     }
 
     return plan;
   }
 
+  private sectionsWritingFields(mapping: LoadedJiraMapping, fields: ReadonlyMap<string, JiraField>): Map<string, string> {
+    const sectionOf = new Map<string, string>();
+
+    for (const [slug, mapped] of Object.entries(mapping.sections)) {
+      const field = typeof mapped === "string" ? fields.get(mapped) : undefined;
+      if (field !== undefined && field.id !== descriptionFieldId) sectionOf.set(field.id, slug);
+    }
+
+    return sectionOf;
+  }
+
   private plan(known: SectionKnowledge, body: string): MappedWritePlan {
-    const split = this.splitter.split(body, known.slugs);
+    const split = this.splitter.split(
+      body,
+      known.slugs,
+      known.description === undefined ? undefined : { sections: known.current, description: known.description },
+    );
     const fields: Record<string, unknown> = {};
     const refused: ReadOnlySectionProblem[] = [];
 
@@ -137,6 +170,10 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     }
 
     const field = known.fields.get(mapped);
+    if (field?.id === descriptionFieldId) {
+      return { problem: { section, fields: names, reason: "it is mapped to Jira's description field, which holds the rest of the body" } };
+    }
+
     const encoded = field === undefined ? undefined : this.encoder.encode(field, text);
     if (field === undefined || encoded === undefined) {
       const reason = field === undefined ? "its field was not found in Jira" : this.encoder.describeUnwritable(field);
