@@ -1,4 +1,5 @@
 import type { JiraField } from "../jira-field-resolver.js";
+import { mappedFieldSchemaLabeler } from "./mapped-field-schema-label.js";
 import { markdownAdfConverter, type MarkdownAdfConverter } from "../markdown-adf.js";
 
 export interface EncodedFieldValue {
@@ -33,8 +34,7 @@ export class SchemaMappedFieldValueEncoder implements MappedFieldValueEncoder {
   }
 
   describeUnwritable(field: JiraField): string {
-    const { type, items, custom } = field.schema;
-    const label = custom ?? (items === undefined ? type : `${type ?? "unknown"} of ${items}`) ?? "unknown";
+    const label = mappedFieldSchemaLabeler.labelOf(field.schema);
 
     return `"${field.name}" (${field.id}) is a ${label} field, which flight-rules reads but does not write`;
   }

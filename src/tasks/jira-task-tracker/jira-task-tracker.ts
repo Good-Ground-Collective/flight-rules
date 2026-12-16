@@ -14,7 +14,6 @@ import {
 } from "./markdown-adf.js";
 import { JiraAdfMetadataService, type AdfMetadataService } from "./adf-metadata.js";
 import { FileTicketShapeStore } from "../ticket-shape/file-ticket-shape-store.js";
-import { JiraCreateFieldRequirements } from "./mapped-ticket/create-field-requirements.js";
 import { FieldMappedTicketLoader, type MappedTicketLoader } from "./mapped-ticket/mapped-ticket-loader.js";
 import { FieldMappedTicketReader, type MappedTicketReader } from "./mapped-ticket/mapped-ticket-reader.js";
 import { FieldMappedTicketWriter, type MappedTicketWriter } from "./mapped-ticket/mapped-ticket-writer.js";
@@ -169,7 +168,7 @@ export class JiraTaskTracker implements TaskTracker {
     this.mappedTickets = new FieldMappedTicketReader({ loader: this.mappedLoader });
     this.mappedWriter = new FieldMappedTicketWriter({
       loader: this.mappedLoader,
-      requirements: new JiraCreateFieldRequirements({ client: this.client }),
+      client: this.client,
     });
     this.project = config.project;
     this.jpdProject = config.jpdProject;
@@ -432,7 +431,7 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async updateTicketDescription(ticketId: string, input: UpdateTicketInput): Promise<Ticket> {
-    await this.replaceIssueBody(ticketId, input, true);
+    await this.replaceIssueBody(ticketId, input, { mappedSections: true });
     try {
       return await this.getTicket(ticketId);
     } catch (cause) {
@@ -804,8 +803,9 @@ export class JiraTaskTracker implements TaskTracker {
   private async replaceIssueBody(
     key: string,
     input: { body: string; title?: string | undefined; labels?: string[] | undefined },
-    mapped = false,
+    options: { mappedSections?: boolean } = {},
   ): Promise<void> {
+    const mapped = options.mappedSections === true;
     const issue = await this.client.request<JiraIssue>("GET", `/issue/${key}`, undefined, {
       fields: mapped ? "description,issuetype" : "description",
     });

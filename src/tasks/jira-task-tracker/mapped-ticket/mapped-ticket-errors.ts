@@ -1,3 +1,5 @@
+import type { RequiredField } from "./create-field-requirements.js";
+
 export interface ReadOnlySectionProblem {
   section: string;
   fields: string[];
@@ -8,7 +10,8 @@ export interface ReadOnlySectionProblem {
 export class ReadOnlyMappedSectionError extends Error {
   readonly sections: ReadOnlySectionProblem[];
 
-  constructor(sections: ReadOnlySectionProblem[]) {
+  constructor(props: { sections: ReadOnlySectionProblem[] }) {
+    const { sections } = props;
     super(
       sections
         .map(
@@ -22,16 +25,11 @@ export class ReadOnlyMappedSectionError extends Error {
   }
 }
 
-export interface UnwritableRequiredField {
-  id: string;
-  name: string;
-}
-
 /** Thrown before a ticket is created when its project requires fields the ticket shape mapping cannot fill from the body. */
 export class UnwritableRequiredFieldError extends Error {
-  readonly fields: UnwritableRequiredField[];
+  readonly fields: RequiredField[];
 
-  constructor(props: { project: string; issueType: string; fields: UnwritableRequiredField[] }) {
+  constructor(props: { project: string; issueType: string; fields: RequiredField[] }) {
     super(
       `Jira requires ${props.fields.map((field) => `"${field.name}" (${field.id})`).join(", ")} to create a ${props.issueType} in ${props.project}, ` +
         "and the ticket shape mapping has no section that writes it. Create the ticket in Jira, or map a text section to that field.",

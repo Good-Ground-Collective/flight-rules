@@ -32,4 +32,17 @@ describe("MarkdownMappedBodySplitter", () => {
     expect(split.sections).toEqual({ symptom: "later" });
     expect(split.description).toBe("## Solution\n\nFix");
   });
+
+  it("keeps a new level-2 section in the description after an edited section whose field holds a collapsible block", () => {
+    const known = {
+      sections: { symptom: "<details><summary>More</summary>\n\nold detail\n\n</details>" },
+      description: "",
+    };
+    const body = "## Symptom\n\nEdited symptom\n\n## Notes\n\nNew notes";
+
+    const split = mappedBodySplitter.split(body, ["symptom"], known);
+
+    expect(split.sections).toEqual({ symptom: "Edited symptom" });
+    expect(split.description).toBe("## Notes\n\nNew notes");
+  });
 });

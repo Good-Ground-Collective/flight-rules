@@ -453,12 +453,13 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     const kind = input.kind ?? input.metadata?.kind ?? blockKind ?? headingKind;
     const metadata = kind === undefined ? input.metadata : { ...input.metadata, kind };
 
+    const kindFields = {
+      ...(kind === undefined ? {} : { kind }),
+      ...(kind !== undefined && input.kind === undefined ? { kindInferred: true } : {}),
+    };
     const mappedFormat = input.skipBodyValidation
       ? undefined
-      : await this.props.getTracker().getNewTicketBodyFormat?.({
-          ...(kind === undefined ? {} : { kind }),
-          ...(kind !== undefined && input.kind === undefined ? { kindInferred: true } : {}),
-        });
+      : await this.props.getTracker().getNewTicketBodyFormat?.({ ...kindFields });
     this.assertBodyFormat(
       input.body,
       input.skipBodyValidation,
@@ -470,8 +471,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     );
     const fields = CreateTicketInputSchema.parse({
       ...input,
-      ...(kind === undefined ? {} : { kind }),
-      ...(kind !== undefined && input.kind === undefined ? { kindInferred: true } : {}),
+      ...kindFields,
       ...(metadata === undefined ? {} : { metadata }),
     });
 

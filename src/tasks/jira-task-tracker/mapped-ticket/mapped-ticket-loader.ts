@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.js";
-import type { SectionField } from "../../ticket-shape/ticket-shape.schema.js";
 import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
 import type { JiraIssue } from "../jira-interfaces.js";
 import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver, type JiraRequester } from "../jira-field-resolver.js";
+import { mappedSectionReferences } from "./mapped-section-references.js";
 import { mappedSectionComposer, type MappedSectionComposer, type MappedSections } from "./mapped-section-composer.js";
 
 export interface MappedTicketTarget {
@@ -63,7 +63,7 @@ export class FieldMappedTicketLoader implements MappedTicketLoader {
   }
 
   async resolveFields(mapping: LoadedJiraMapping): Promise<Map<string, JiraField>> {
-    const references = new Set(Object.values(mapping.sections).flatMap((mapped) => this.referencesOf(mapped)));
+    const references = new Set(Object.values(mapping.sections).flatMap((mapped) => mappedSectionReferences.referencesOf(mapped)));
     const resolved = new Map<string, JiraField>();
 
     for (const reference of references) {
@@ -87,10 +87,6 @@ export class FieldMappedTicketLoader implements MappedTicketLoader {
     const values = ids.length === 0 ? {} : await this.values(issue.key, ids);
 
     return { mapping, fields, composed: this.composer.compose({ sections: mapping.sections, fields, values }) };
-  }
-
-  private referencesOf(mapped: SectionField): string[] {
-    return typeof mapped === "string" ? [mapped] : Object.values(mapped);
   }
 
   private async values(key: string, ids: string[]): Promise<Record<string, unknown>> {

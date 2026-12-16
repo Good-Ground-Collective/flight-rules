@@ -1,5 +1,6 @@
 import type { AdfNode } from "../adf.js";
 import type { JiraField } from "../jira-field-resolver.js";
+import { mappedFieldSchemaLabeler } from "./mapped-field-schema-label.js";
 import { markdownAdfConverter, type MarkdownAdfConverter } from "../markdown-adf.js";
 
 export interface MappedFieldText {
@@ -39,8 +40,7 @@ export class SchemaMappedFieldTextRenderer implements MappedFieldTextRenderer {
       return { text: plain ? this.lowerHeadings(supported) : supported };
     }
 
-    const label = custom ?? (items === undefined ? type : `${type ?? "unknown"} of ${items}`) ?? "unknown";
-    return { text: this.rawText(value), unsupportedType: label };
+    return { text: this.rawText(value), unsupportedType: mappedFieldSchemaLabeler.labelOf(field.schema) };
   }
 
   /**

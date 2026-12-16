@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { sectionHeadingCatalog } from "../../body-sections/section-heading-catalog.js";
 import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.js";
-import type { SectionField } from "../../ticket-shape/ticket-shape.schema.js";
 import type { JiraIssue } from "../jira-interfaces.js";
-import type { JiraField } from "../jira-field-resolver.js";
-import type { CreateFieldRequirements } from "./create-field-requirements.js";
+import type { JiraField, JiraRequester } from "../jira-field-resolver.js";
+import { JiraCreateFieldRequirements, type CreateFieldRequirements } from "./create-field-requirements.js";
+import { mappedSectionReferences } from "./mapped-section-references.js";
 import { mappedBodySplitter, type MappedBodySplitter } from "./mapped-body-splitter.js";
 import { mappedFieldValueEncoder, type MappedFieldValueEncoder } from "./mapped-field-value-encoder.js";
 import type { MappedTicketLoader, MappedTicketTarget } from "./mapped-ticket-loader.js";
@@ -33,7 +33,7 @@ export interface MappedTicketWriter {
 
 const MappedTicketWriterPropsSchema = z.object({
   loader: z.custom<MappedTicketLoader>((value) => typeof value === "object" && value !== null),
-  requirements: z.custom<CreateFieldRequirements>((value) => typeof value === "object" && value !== null),
+  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null),
 });
 export type MappedTicketWriterProps = z.input<typeof MappedTicketWriterPropsSchema>;
 
@@ -57,8 +57,9 @@ interface SectionKnowledge {
  * from typed fields cannot be written: when the body leaves it as read the
  * write skips it, and when the body changes it nothing is written and the
  * error names the section and its fields; so does a section mapped to Jira's
- * own description field, which the rest of the body already fills. Everything is decided before any
- * request that changes Jira, so the caller sends one write.
+ * own description field, which the rest of the body already fills. Everything
+ * is decided before any request that changes Jira, so the caller sends one
+ * write.
  */
 export class FieldMappedTicketWriter implements MappedTicketWriter {
   private readonly loader: MappedTicketLoader;
@@ -69,7 +70,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
   constructor(props: MappedTicketWriterProps) {
     const parsed = MappedTicketWriterPropsSchema.parse(props);
     this.loader = parsed.loader;
-    this.requirements = parsed.requirements;
+    this.requirements = new JiraCreateFieldRequirements({ client: parsed.client });
   }
 
   async planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined> {
@@ -88,7 +89,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
 
     const fields = await this.loader.resolveFields(mapping);
     const slugs = Object.entries(mapping.sections)
-      .filter(([, mapped]) => this.referencesOf(mapped).some((reference) => fields.has(reference)))
+      .filter(([, mapped]) => mappedSectionReferences.referencesOf(mapped).some((reference) => fields.has(reference)))
       .map(([slug]) => slug);
     const plan = this.plan({ mapping, fields, current: {}, slugs }, ticket.body);
 
@@ -150,7 +151,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
       else fields[target.fieldId] = target.value;
     }
 
-    if (refused.length > 0) throw new ReadOnlyMappedSectionError(refused);
+    if (refused.length > 0) throw new ReadOnlyMappedSectionError({ sections: refused });
 
     return { fields, description: split.description };
   }
@@ -162,7 +163,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
   ): { fieldId: string; value: unknown } | { problem: ReadOnlySectionProblem } {
     const mapped = known.mapping.sections[slug];
     const section = sectionHeadingCatalog.forSlug(slug).heading;
-    const references = mapped === undefined ? [] : this.referencesOf(mapped);
+    const references = mapped === undefined ? [] : mappedSectionReferences.referencesOf(mapped);
     const names = references.map((reference) => this.fieldLabel(known.fields.get(reference), reference));
 
     if (typeof mapped !== "string") {
@@ -185,10 +186,6 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
 
   private fieldLabel(field: JiraField | undefined, reference: string): string {
     return field === undefined ? reference : `${field.name} (${field.id})`;
-  }
-
-  private referencesOf(mapped: SectionField): string[] {
-    return typeof mapped === "string" ? [mapped] : Object.values(mapped);
   }
 
   private normalized(text: string): string {

@@ -55,7 +55,9 @@ export class MarkdownMappedBodySplitter implements MappedBodySplitter {
 
     for (const block of this.blocksOf(body, mappedSlugs, known)) {
       const continues =
-        open !== undefined && block.slug === undefined && this.holdsCollapsible(known, open) && !descriptionBlocks.has(block.markdown);
+        open !== undefined && block.slug === undefined &&
+        !block.markdown.startsWith("## ") &&
+        this.holdsCollapsible(known, open) && !descriptionBlocks.has(block.markdown);
       if (continues && open !== undefined) {
         sections[open] = this.joined(sections[open], block.markdown);
         continue;
