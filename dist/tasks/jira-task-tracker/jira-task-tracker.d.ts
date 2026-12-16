@@ -1,3 +1,4 @@
+import type { BodyFormat } from "../body-sections/body-sections.js";
 import type { JiraTrackerConfig } from "./jira-interfaces.js";
 import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTechnicalDesignInput, CreateTicketInput, EntityMetadata, Epic, EpicProgress, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTechnicalDesignOptions, UpdateTicketInput } from "../task-tracker/task-tracker.js";
 /**
@@ -20,8 +21,10 @@ export declare class JiraTaskTracker implements TaskTracker {
     private readonly metadata;
     private readonly bodyFormat;
     private readonly mimeTypes;
+    private readonly mappedLoader;
     private readonly mappedTickets;
-    private issueTypeNames;
+    private readonly mappedWriter;
+    private issueTypes;
     private blocksLinkType;
     private deliveryLinkType;
     private confluenceSpaceId;
@@ -38,7 +41,9 @@ export declare class JiraTaskTracker implements TaskTracker {
     getTicketFormatSignals(id: string): Promise<{
         issueType: string;
         metadata: EntityMetadata;
+        bodyFormat?: BodyFormat | undefined;
     }>;
+    getNewTicketBodyFormat(input: Pick<CreateTicketInput, "kind" | "kindInferred">): Promise<BodyFormat | undefined>;
     linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
     getTicketEpicId(ticketId: string): Promise<string | null>;
     blockTicket(ticketId: string, blockedById: string): Promise<void>;
@@ -113,6 +118,8 @@ export declare class JiraTaskTracker implements TaskTracker {
     private resolveTicketIssueType;
     private resolveIssueType;
     private availableIssueTypes;
+    private issueTypeId;
+    private projectIssueTypes;
     private resolveConfluenceSpaceId;
     private tddMetadataProperty;
     /** Reads root footer comments, each followed depth-first by its replies. */

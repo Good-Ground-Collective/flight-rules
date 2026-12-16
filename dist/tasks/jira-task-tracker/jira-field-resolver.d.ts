@@ -9,6 +9,7 @@ declare const JiraFieldSchema: z.ZodObject<{
         type: z.ZodOptional<z.ZodString>;
         items: z.ZodOptional<z.ZodString>;
         custom: z.ZodOptional<z.ZodString>;
+        system: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>;
 }, z.core.$strip>;
 export type JiraField = z.infer<typeof JiraFieldSchema>;

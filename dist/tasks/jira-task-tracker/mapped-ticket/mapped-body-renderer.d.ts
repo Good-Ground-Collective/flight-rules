@@ -4,6 +4,7 @@ export interface MappedBodyInput {
 }
 export interface MappedBodyRenderer {
     render(input: MappedBodyInput): string;
+    renderSection(slug: string, text: string): string;
 }
 /**
  * Assembles a ticket body in the flight-rules format: every mapped section
@@ -16,8 +17,9 @@ export interface MappedBodyRenderer {
 export declare class MarkdownMappedBodyRenderer implements MappedBodyRenderer {
     private readonly splitter;
     render(input: MappedBodyInput): string;
+    /** One mapped section exactly as {@link render} places it in a body, heading included. */
+    renderSection(slug: string, text: string): string;
     /** Text before the first section has no heading of its own, so it must not trail a mapped section. */
     private startsOwnBlock;
-    private section;
 }
 export declare const mappedBodyRenderer: MappedBodyRenderer;

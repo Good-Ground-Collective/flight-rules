@@ -5,6 +5,8 @@ import type { CharterCatalog } from "../bundled-docs/charter-catalog/charter-cat
 import type { RepositoryPaths } from "../bundled-docs/charter-catalog/repository-paths.js";
 import type { EvidenceLocation } from "../tasks/evidence/evidence-location.js";
 import { QaInstructionsFinder } from "../tasks/qa-instructions/qa-instructions.js";
+import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
+import type { TicketShapeStore } from "../tasks/ticket-shape/ticket-shape-store.js";
 import type { RepositoryReadiness } from "../tasks/readiness/repository-readiness.js";
 import { type WorkflowEvidenceSchema } from "../tasks/readiness/readiness.schema.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
@@ -22,6 +24,8 @@ declare const LocalDiscoveryPropsSchema: z.ZodObject<{
     getTracker: z.ZodCustom<() => TaskTracker, () => TaskTracker>;
     getConfigPath: z.ZodCustom<() => string, () => string>;
     getQaFinder: z.ZodOptional<z.ZodCustom<() => QaInstructionsFinder, () => QaInstructionsFinder>>;
+    getTicketShapes: z.ZodCustom<() => TicketShapeStore, () => TicketShapeStore>;
+    getFieldCheck: z.ZodCustom<() => MappingFieldCheck, () => MappingFieldCheck>;
 }, z.core.$strip>;
 export interface LocalDiscoveryOperations {
     operations(): OperationDescriptor[];

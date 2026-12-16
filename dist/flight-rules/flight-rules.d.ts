@@ -11,6 +11,8 @@ import { type ToolProbe } from "../tasks/tool-probe/tool-probe.js";
 import { type RepositoryReadiness } from "../tasks/readiness/repository-readiness.js";
 import { type FlightRulesProps } from "./flight-rules.schema.js";
 import { type LocalDiscoveryOperations } from "../operations/local-discovery-operations.js";
+import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
+import type { TicketShapeStore } from "../tasks/ticket-shape/ticket-shape-store.js";
 import { type ConfigOperationPolicy, type GitConfigOperations } from "../operations/git-config-operations.js";
 import { type ReviewOperations, type ReviewOperationsLaunchProps } from "../operations/review-operations.js";
 import type { TrackerEntityOperations } from "../operations/tracker-entity-operations.js";
@@ -38,6 +40,10 @@ export interface FlightRules {
     probe(): ToolProbe;
     readiness(): RepositoryReadiness;
     docs(): DocResolver;
+    /** The ticket shape mappings in the flight-rules home folder named by this instance's environment. */
+    ticketShapes(): TicketShapeStore;
+    /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
+    mappingFieldCheck(): MappingFieldCheck;
     localOperations(): LocalDiscoveryOperations;
     gitConfigOperations(policy?: ConfigOperationPolicy): GitConfigOperations;
     reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
@@ -73,6 +79,8 @@ export declare class DefaultFlightRules implements FlightRules {
     probe(): ToolProbe;
     readiness(): RepositoryReadiness;
     docs(): DocResolver;
+    ticketShapes(): TicketShapeStore;
+    mappingFieldCheck(): MappingFieldCheck;
     localOperations(): LocalDiscoveryOperations;
     reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
     trackerEntityOperations(): TrackerEntityOperations;

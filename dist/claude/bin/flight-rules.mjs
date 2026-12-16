@@ -35040,11 +35040,11 @@ var GhReviewerRunRerunner = class {
     if (others.some(([, other]) => key(other.names) !== key(first[1].names))) {
       throw new ReviewerRunAmbiguousError({ number: number4, headSha, runIds: [...runs.keys()] });
     }
-    const [runId, { checkName: checkName2 }] = first;
+    const [runId, { checkName: checkName3 }] = first;
     const viewed = await this.execFile("gh", ["run", "view", String(runId), "--repo", this.repo, "--json", "attempt"]);
     const previous3 = GhRunAttemptSchema.parse(JSON.parse(viewed.stdout)).attempt;
     await this.execFile("gh", ["run", "rerun", String(runId), "--repo", this.repo]);
-    return { number: number4, headSha, runId, checkName: checkName2, attempt: previous3 + 1 };
+    return { number: number4, headSha, runId, checkName: checkName3, attempt: previous3 + 1 };
   }
 };
 
@@ -52150,7 +52150,8 @@ var JiraFieldSchema = external_exports.object({
   schema: external_exports.object({
     type: external_exports.string().optional(),
     items: external_exports.string().optional(),
-    custom: external_exports.string().optional()
+    custom: external_exports.string().optional(),
+    system: external_exports.string().optional()
   }).default({})
 });
 var JiraFieldsSchema = external_exports.array(JiraFieldSchema);
@@ -52180,106 +52181,22 @@ var RestJiraFieldResolver = class {
   }
 };
 
-// src/tasks/body-sections/section-heading-catalog.ts
-var headingBySectionKey = {
-  problemStatement: { heading: "Problem Statement", block: "heading" },
-  solution: { heading: "Solution", block: "heading" },
-  acceptanceCriteria: { heading: "Acceptance Criteria", block: "heading" },
-  technicalWriteup: { heading: "High-level technical writeup", block: "heading" },
-  guidedWalkthrough: { heading: "Guided Walkthrough", block: "details" },
-  symptom: { heading: "Symptom", block: "heading" },
-  environment: { heading: "Environment", block: "heading" },
-  stepsToReproduce: { heading: "Steps To Reproduce", block: "heading" },
-  expectedVsActual: { heading: "Expected vs Actual", block: "heading" },
-  rootCause: { heading: "Root Cause", block: "heading" },
-  fixedWhen: { heading: "Fixed When", block: "heading" },
-  evidence: { heading: "Evidence", block: "heading" },
-  reproductionNotes: { heading: "Reproduction Notes", block: "details" }
-};
-var FormatSectionHeadingCatalog = class {
-  forSlug(slug) {
-    const key = sectionFields[slug];
-    if (key === void 0) {
-      throw new Error(`unknown section "${slug}" \u2014 expected one of: ${Object.keys(sectionFields).join(", ")}`);
-    }
-    return { slug, ...headingBySectionKey[key] };
-  }
-  forHeadingText(text6) {
-    const wanted = text6.trim().toLowerCase();
-    const slug = Object.keys(sectionFields).find(
-      (candidate) => this.forSlug(candidate).heading.toLowerCase() === wanted
-    );
-    return slug === void 0 ? void 0 : this.forSlug(slug);
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-section-references.ts
+var FieldListMappedSectionReferences = class {
+  referencesOf(mapped) {
+    return typeof mapped === "string" ? [mapped] : Object.values(mapped);
   }
 };
-var sectionHeadingCatalog = new FormatSectionHeadingCatalog();
+var mappedSectionReferences = new FieldListMappedSectionReferences();
 
-// src/tasks/jira-task-tracker/mapped-ticket/description-block-splitter.ts
-var levelTwoHeading = /^##\s+(.+?)\s*#*\s*$/;
-var detailsSummary = /^<details>\s*(?:<summary>(.*?)<\/summary>)?/i;
-var summaryLine = /^\s*<summary>(.*?)<\/summary>/i;
-var fenceStart = /^\s*(```|~~~)/;
-var MarkdownDescriptionBlockSplitter = class {
-  split(markdown) {
-    const lines = markdown.replaceAll("\r\n", "\n").split("\n");
-    const blocks = [{ slug: void 0, lines: [] }];
-    let fence;
-    let detailsDepth = 0;
-    lines.forEach((line, index2) => {
-      const marker = fenceStart.exec(line)?.[1];
-      if (marker !== void 0) fence = fence === void 0 ? marker : fence === marker ? void 0 : fence;
-      if (fence === void 0 && marker === void 0 && detailsDepth === 0) {
-        const opening = this.openingSlug(line, lines[index2 + 1]);
-        if (opening.starts) blocks.push({ slug: opening.slug, lines: [] });
-      }
-      blocks[blocks.length - 1]?.lines.push(line);
-      if (fence === void 0) detailsDepth = this.nextDetailsDepth(detailsDepth, line);
-    });
-    return blocks.map((block) => ({ slug: block.slug, markdown: block.lines.join("\n").trim() })).filter((block) => block.markdown.length > 0);
-  }
-  openingSlug(line, next) {
-    const heading = levelTwoHeading.exec(line)?.[1];
-    if (heading !== void 0) return { starts: true, slug: sectionHeadingCatalog.forHeadingText(heading)?.slug };
-    const details = detailsSummary.exec(line);
-    if (details === null) return { starts: false };
-    const summary = details[1] ?? (next === void 0 ? void 0 : summaryLine.exec(next)?.[1]);
-    return { starts: true, slug: summary === void 0 ? void 0 : sectionHeadingCatalog.forHeadingText(summary)?.slug };
-  }
-  nextDetailsDepth(depth, line) {
-    const opened = (line.match(/<details[\s>]/gi) ?? []).length;
-    const closed = (line.match(/<\/details>/gi) ?? []).length;
-    return Math.max(0, depth + opened - closed);
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-field-schema-labeler.ts
+var SchemaMappedFieldSchemaLabeler = class {
+  labelOf(schema) {
+    const { type, items, custom: custom2 } = schema;
+    return custom2 ?? (items === void 0 ? type : `${type ?? "unknown"} of ${items}`) ?? "unknown";
   }
 };
-var descriptionBlockSplitter = new MarkdownDescriptionBlockSplitter();
-
-// src/tasks/jira-task-tracker/mapped-ticket/mapped-body-renderer.ts
-var MarkdownMappedBodyRenderer = class {
-  splitter = descriptionBlockSplitter;
-  render(input2) {
-    const mapped = Object.keys(sectionFields).filter((slug) => input2.sections[slug] !== void 0).map((slug) => this.section(slug, input2.sections[slug] ?? ""));
-    const blocks = this.splitter.split(input2.description).filter((block) => block.slug === void 0 || input2.sections[block.slug] === void 0);
-    const intro = blocks.filter((block) => block.slug === void 0 && !this.startsOwnBlock(block.markdown));
-    const rest = blocks.filter((block) => !intro.includes(block));
-    return [...intro, ...mapped.map((markdown) => ({ markdown })), ...rest].map((block) => block.markdown).filter((markdown) => markdown.length > 0).join("\n\n");
-  }
-  /** Text before the first section has no heading of its own, so it must not trail a mapped section. */
-  startsOwnBlock(markdown) {
-    return /^(##\s|<details)/i.test(markdown);
-  }
-  section(slug, text6) {
-    const { heading, block } = sectionHeadingCatalog.forSlug(slug);
-    if (block === "details") {
-      return `<details><summary>${heading}</summary>
-
-${text6}${text6.length > 0 ? "\n\n" : ""}</details>`;
-    }
-    return text6.length > 0 ? `## ${heading}
-
-${text6}` : `## ${heading}`;
-  }
-};
-var mappedBodyRenderer = new MarkdownMappedBodyRenderer();
+var mappedFieldSchemaLabeler = new SchemaMappedFieldSchemaLabeler();
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-field-text-renderer.ts
 var urlFieldType = "com.atlassian.jira.plugin.system.customfieldtypes:url";
@@ -52296,8 +52213,7 @@ var SchemaMappedFieldTextRenderer = class {
       const plain = type === "string" && custom2 !== urlFieldType;
       return { text: plain ? this.lowerHeadings(supported) : supported };
     }
-    const label = custom2 ?? (items === void 0 ? type : `${type ?? "unknown"} of ${items}`) ?? "unknown";
-    return { text: this.rawText(value), unsupportedType: label };
+    return { text: this.rawText(value), unsupportedType: mappedFieldSchemaLabeler.labelOf(field.schema) };
   }
   /**
    * Shifts the headings of rich-text and plain-text content down so none is at
@@ -52416,51 +52332,34 @@ ${text6}` : `**${label}:** ${text6}`;
 };
 var mappedSectionComposer = new LabelledMappedSectionComposer();
 
-// src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-reader.ts
-var MappedTicketReaderPropsSchema = external_exports.object({
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-loader.ts
+var MappedTicketLoaderPropsSchema = external_exports.object({
   client: external_exports.custom((value) => typeof value === "object" && value !== null),
   site: external_exports.string().min(1).describe("The Jira host the shape mappings are keyed by"),
   store: external_exports.custom((value) => typeof value === "object" && value !== null)
 });
-var FieldMappedTicketReader = class {
+var FieldMappedTicketLoader = class {
   client;
   site;
   store;
   fields;
   composer = mappedSectionComposer;
-  renderer = mappedBodyRenderer;
   constructor(props) {
-    const parsed = MappedTicketReaderPropsSchema.parse(props);
+    const parsed = MappedTicketLoaderPropsSchema.parse(props);
     this.client = parsed.client;
     this.site = parsed.site;
     this.store = parsed.store;
     this.fields = new RestJiraFieldResolver({ client: parsed.client });
   }
-  async read(issue2, description) {
-    const mapping = this.mappingFor(issue2);
-    if (mapping === void 0) return void 0;
-    const resolved = await this.resolve(mapping.sections);
-    const ids = [...new Set([...resolved.values()].map((field) => field.id))];
-    const values = ids.length === 0 ? {} : await this.values(issue2.key, ids);
-    const composed = this.composer.compose({ sections: mapping.sections, fields: resolved, values });
-    return {
-      body: this.renderer.render({ sections: composed.sections, description }),
-      ...mapping.format === void 0 ? {} : { bodyFormat: mapping.format },
-      warnings: composed.warnings
-    };
-  }
-  mappingFor(issue2) {
-    const project = issue2.key.slice(0, issue2.key.lastIndexOf("-"));
-    const byName = this.store.find({ site: this.site, project, issueType: issue2.fields.issuetype?.name });
-    const byId = this.store.find({ site: this.site, project, issueType: issue2.fields.issuetype?.id });
+  mappingFor(target) {
+    const byName = this.store.find({ site: this.site, project: target.project, issueType: target.issueTypeName });
+    const byId = this.store.find({ site: this.site, project: target.project, issueType: target.issueTypeId });
     if (byName?.issueTypes !== void 0) return byName;
     if (byId?.issueTypes !== void 0) return byId;
     return byName ?? byId;
   }
-  async resolve(sections) {
-    const references = new Set(
-      Object.values(sections).flatMap((mapped) => typeof mapped === "string" ? [mapped] : Object.values(mapped))
-    );
+  async resolveFields(mapping) {
+    const references = new Set(Object.values(mapping.sections).flatMap((mapped) => mappedSectionReferences.referencesOf(mapped)));
     const resolved = /* @__PURE__ */ new Map();
     for (const reference of references) {
       const field = await this.fields.find(reference);
@@ -52468,11 +52367,447 @@ var FieldMappedTicketReader = class {
     }
     return resolved;
   }
+  async load(issue2) {
+    const mapping = this.mappingFor({
+      project: issue2.key.slice(0, issue2.key.lastIndexOf("-")),
+      issueTypeName: issue2.fields.issuetype?.name,
+      issueTypeId: issue2.fields.issuetype?.id
+    });
+    if (mapping === void 0) return void 0;
+    const fields2 = await this.resolveFields(mapping);
+    const ids = [...new Set([...fields2.values()].map((field) => field.id))];
+    const values = ids.length === 0 ? {} : await this.values(issue2.key, ids);
+    return { mapping, fields: fields2, composed: this.composer.compose({ sections: mapping.sections, fields: fields2, values }) };
+  }
   async values(key, ids) {
     const issue2 = await this.client.request("GET", `/issue/${key}`, void 0, {
       fields: ids.join(",")
     });
     return issue2.fields ?? {};
+  }
+};
+
+// src/tasks/body-sections/section-heading-catalog.ts
+var headingBySectionKey = {
+  problemStatement: { heading: "Problem Statement", block: "heading" },
+  solution: { heading: "Solution", block: "heading" },
+  acceptanceCriteria: { heading: "Acceptance Criteria", block: "heading" },
+  technicalWriteup: { heading: "High-level technical writeup", block: "heading" },
+  guidedWalkthrough: { heading: "Guided Walkthrough", block: "details" },
+  symptom: { heading: "Symptom", block: "heading" },
+  environment: { heading: "Environment", block: "heading" },
+  stepsToReproduce: { heading: "Steps To Reproduce", block: "heading" },
+  expectedVsActual: { heading: "Expected vs Actual", block: "heading" },
+  rootCause: { heading: "Root Cause", block: "heading" },
+  fixedWhen: { heading: "Fixed When", block: "heading" },
+  evidence: { heading: "Evidence", block: "heading" },
+  reproductionNotes: { heading: "Reproduction Notes", block: "details" }
+};
+var FormatSectionHeadingCatalog = class {
+  forSlug(slug) {
+    const key = sectionFields[slug];
+    if (key === void 0) {
+      throw new Error(`unknown section "${slug}" \u2014 expected one of: ${Object.keys(sectionFields).join(", ")}`);
+    }
+    return { slug, ...headingBySectionKey[key] };
+  }
+  forHeadingText(text6) {
+    const wanted = text6.trim().toLowerCase();
+    const slug = Object.keys(sectionFields).find(
+      (candidate) => this.forSlug(candidate).heading.toLowerCase() === wanted
+    );
+    return slug === void 0 ? void 0 : this.forSlug(slug);
+  }
+};
+var sectionHeadingCatalog = new FormatSectionHeadingCatalog();
+
+// src/tasks/jira-task-tracker/mapped-ticket/description-block-splitter.ts
+var levelTwoHeading = /^##\s+(.+?)\s*#*\s*$/;
+var detailsSummary = /^<details>\s*(?:<summary>(.*?)<\/summary>)?/i;
+var summaryLine = /^\s*<summary>(.*?)<\/summary>/i;
+var fenceStart = /^\s*(```|~~~)/;
+var MarkdownDescriptionBlockSplitter = class {
+  split(markdown) {
+    const lines = markdown.replaceAll("\r\n", "\n").split("\n");
+    const blocks = [{ slug: void 0, lines: [] }];
+    let fence;
+    let detailsDepth = 0;
+    lines.forEach((line, index2) => {
+      const marker = fenceStart.exec(line)?.[1];
+      if (marker !== void 0) fence = fence === void 0 ? marker : fence === marker ? void 0 : fence;
+      if (fence === void 0 && marker === void 0 && detailsDepth === 0) {
+        const opening = this.openingSlug(line, lines[index2 + 1]);
+        if (opening.starts) blocks.push({ slug: opening.slug, lines: [] });
+      }
+      blocks[blocks.length - 1]?.lines.push(line);
+      if (fence === void 0) detailsDepth = this.nextDetailsDepth(detailsDepth, line);
+    });
+    return blocks.map((block) => ({ slug: block.slug, markdown: block.lines.join("\n").trim() })).filter((block) => block.markdown.length > 0);
+  }
+  openingSlug(line, next) {
+    const heading = levelTwoHeading.exec(line)?.[1];
+    if (heading !== void 0) return { starts: true, slug: sectionHeadingCatalog.forHeadingText(heading)?.slug };
+    const details = detailsSummary.exec(line);
+    if (details === null) return { starts: false };
+    const summary = details[1] ?? (next === void 0 ? void 0 : summaryLine.exec(next)?.[1]);
+    return { starts: true, slug: summary === void 0 ? void 0 : sectionHeadingCatalog.forHeadingText(summary)?.slug };
+  }
+  nextDetailsDepth(depth, line) {
+    const opened = (line.match(/<details[\s>]/gi) ?? []).length;
+    const closed = (line.match(/<\/details>/gi) ?? []).length;
+    return Math.max(0, depth + opened - closed);
+  }
+};
+var descriptionBlockSplitter = new MarkdownDescriptionBlockSplitter();
+
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-body-renderer.ts
+var MarkdownMappedBodyRenderer = class {
+  splitter = descriptionBlockSplitter;
+  render(input2) {
+    const mapped = Object.keys(sectionFields).filter((slug) => input2.sections[slug] !== void 0).map((slug) => this.renderSection(slug, input2.sections[slug] ?? ""));
+    const blocks = this.splitter.split(input2.description).filter((block) => block.slug === void 0 || input2.sections[block.slug] === void 0);
+    const intro = blocks.filter((block) => block.slug === void 0 && !this.startsOwnBlock(block.markdown));
+    const rest = blocks.filter((block) => !intro.includes(block));
+    return [...intro, ...mapped.map((markdown) => ({ markdown })), ...rest].map((block) => block.markdown).filter((markdown) => markdown.length > 0).join("\n\n");
+  }
+  /** One mapped section exactly as {@link render} places it in a body, heading included. */
+  renderSection(slug, text6) {
+    const { heading, block } = sectionHeadingCatalog.forSlug(slug);
+    if (block === "details") {
+      return `<details><summary>${heading}</summary>
+
+${text6}${text6.length > 0 ? "\n\n" : ""}</details>`;
+    }
+    return text6.length > 0 ? `## ${heading}
+
+${text6}` : `## ${heading}`;
+  }
+  /** Text before the first section has no heading of its own, so it must not trail a mapped section. */
+  startsOwnBlock(markdown) {
+    return /^(##\s|<details)/i.test(markdown);
+  }
+};
+var mappedBodyRenderer = new MarkdownMappedBodyRenderer();
+
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-reader.ts
+var MappedTicketReaderPropsSchema = external_exports.object({
+  loader: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+var FieldMappedTicketReader = class {
+  loader;
+  renderer = mappedBodyRenderer;
+  constructor(props) {
+    this.loader = MappedTicketReaderPropsSchema.parse(props).loader;
+  }
+  async read(issue2, description) {
+    const loaded = await this.loader.load(issue2);
+    if (loaded === void 0) return void 0;
+    return {
+      body: this.renderer.render({ sections: loaded.composed.sections, description }),
+      ...loaded.mapping.format === void 0 ? {} : { bodyFormat: loaded.mapping.format },
+      warnings: loaded.composed.warnings
+    };
+  }
+};
+
+// src/tasks/jira-task-tracker/mapped-ticket/create-field-requirements.ts
+var pageSize = 100;
+var alwaysSuppliedFields = ["project", "issuetype", "reporter"];
+var CreateMetaFieldSchema = external_exports.object({
+  fieldId: external_exports.string(),
+  name: external_exports.string(),
+  required: external_exports.boolean().default(false),
+  hasDefaultValue: external_exports.boolean().default(false)
+});
+var CreateMetaPageSchema = external_exports.object({
+  fields: external_exports.array(CreateMetaFieldSchema).optional(),
+  values: external_exports.array(CreateMetaFieldSchema).optional(),
+  total: external_exports.number().optional()
+});
+var CreateFieldRequirementsPropsSchema = external_exports.object({
+  client: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+var JiraCreateFieldRequirements = class {
+  client;
+  constructor(props) {
+    this.client = CreateFieldRequirementsPropsSchema.parse(props).client;
+  }
+  async unfilled(query) {
+    const covered = /* @__PURE__ */ new Set([...alwaysSuppliedFields, ...query.supplied]);
+    const fields2 = await this.listFields(query.project, query.issueTypeId);
+    return fields2.filter((field) => field.required && !field.hasDefaultValue && !covered.has(field.fieldId)).map((field) => ({ id: field.fieldId, name: field.name }));
+  }
+  async listFields(project, issueTypeId) {
+    const found = [];
+    for (let startAt = 0; ; startAt = found.length) {
+      const response = await this.client.request(
+        "GET",
+        `/issue/createmeta/${project}/issuetypes/${issueTypeId}`,
+        void 0,
+        { startAt, maxResults: pageSize }
+      );
+      const page = CreateMetaPageSchema.parse(response);
+      const entries = (page.fields ?? page.values ?? []).filter(
+        (entry) => !found.some((known) => known.fieldId === entry.fieldId)
+      );
+      found.push(...entries);
+      if (entries.length === 0 || page.total === void 0 || found.length >= page.total) return found;
+    }
+  }
+};
+
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-body-splitter.ts
+var detailsOpening = /^<details[^>]*>\s*(?:<summary>[\s\S]*?<\/summary>)?/i;
+var detailsClosing = /<\/details>\s*$/i;
+var MarkdownMappedBodySplitter = class {
+  splitter = descriptionBlockSplitter;
+  renderer = mappedBodyRenderer;
+  split(body, mappedSlugs, known) {
+    const sections = {};
+    const description = [];
+    const descriptionBlocks = this.descriptionBlocksOf(known, mappedSlugs);
+    let open2;
+    for (const block of this.blocksOf(body, mappedSlugs, known)) {
+      const continues = open2 !== void 0 && block.slug === void 0 && !block.markdown.startsWith("## ") && this.holdsCollapsible(known, open2) && !descriptionBlocks.has(block.markdown);
+      if (continues && open2 !== void 0) {
+        sections[open2] = this.joined(sections[open2], block.markdown);
+        continue;
+      }
+      if (block.slug === void 0 || !mappedSlugs.includes(block.slug)) {
+        description.push(block.markdown);
+        open2 = void 0;
+        continue;
+      }
+      sections[block.slug] = this.joined(sections[block.slug], block.sealedText ?? this.textOf(block.markdown));
+      open2 = block.slug;
+    }
+    return { sections, description: description.join("\n\n") };
+  }
+  joined(earlier, text6) {
+    return earlier === void 0 || earlier.length === 0 ? text6 : text6.length === 0 ? earlier : `${earlier}
+
+${text6}`;
+  }
+  holdsCollapsible(known, slug) {
+    return /<details/i.test(known?.sections[slug] ?? "");
+  }
+  descriptionBlocksOf(known, mappedSlugs) {
+    if (known === void 0) return /* @__PURE__ */ new Set();
+    return new Set(
+      this.splitter.split(known.description).filter((block) => block.slug === void 0 || !mappedSlugs.includes(block.slug)).map((block) => block.markdown)
+    );
+  }
+  blocksOf(body, mappedSlugs, known) {
+    const normalized = body.replaceAll("\r\n", "\n");
+    const pieces = known === void 0 ? [{ text: normalized }] : this.sealUntouchedSections(normalized, mappedSlugs, known);
+    return pieces.flatMap((piece) => {
+      if (piece.sealed === void 0) return this.splitter.split(piece.text);
+      const slug = piece.sealed;
+      return [{ slug, markdown: piece.text, sealedText: known?.sections[slug] ?? "" }];
+    });
+  }
+  sealUntouchedSections(body, mappedSlugs, known) {
+    let pieces = [{ text: body }];
+    for (const slug of mappedSlugs) {
+      const text6 = known.sections[slug];
+      if (text6 === void 0 || text6.trim().length === 0) continue;
+      const rendered = this.renderer.renderSection(slug, text6.replaceAll("\r\n", "\n"));
+      pieces = pieces.flatMap((piece) => this.sealIn(piece, slug, rendered));
+    }
+    return pieces;
+  }
+  sealIn(piece, slug, rendered) {
+    if (piece.sealed !== void 0) return [piece];
+    let from = piece.text.indexOf(rendered);
+    while (from !== -1) {
+      const end = from + rendered.length;
+      const startsBlock = from === 0 || piece.text.slice(from - 2, from) === "\n\n";
+      const endsBlock = end === piece.text.length || piece.text.slice(end, end + 2) === "\n\n";
+      if (startsBlock && endsBlock) {
+        return [{ text: piece.text.slice(0, from) }, { text: rendered, sealed: slug }, { text: piece.text.slice(end) }];
+      }
+      from = piece.text.indexOf(rendered, from + 1);
+    }
+    return [piece];
+  }
+  textOf(markdown) {
+    if (/^<details/i.test(markdown)) return markdown.replace(detailsOpening, "").replace(detailsClosing, "").trim();
+    const lineEnd2 = markdown.indexOf("\n");
+    return lineEnd2 === -1 ? "" : markdown.slice(lineEnd2 + 1).trim();
+  }
+};
+var mappedBodySplitter = new MarkdownMappedBodySplitter();
+
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-field-value-encoder.ts
+var richTextCustomType = "com.atlassian.jira.plugin.system.customfieldtypes:textarea";
+var plainTextCustomType = "com.atlassian.jira.plugin.system.customfieldtypes:textfield";
+var richTextSystemFields = ["description", "environment"];
+var SchemaMappedFieldValueEncoder = class {
+  converter = markdownAdfConverter;
+  encode(field, text6) {
+    const kind = this.kindOf(field);
+    if (kind === void 0) return void 0;
+    if (text6.length === 0) return { value: null };
+    return { value: kind === "rich-text" ? this.converter.toAdf(text6) : text6 };
+  }
+  describeUnwritable(field) {
+    const label = mappedFieldSchemaLabeler.labelOf(field.schema);
+    return `"${field.name}" (${field.id}) is a ${label} field, which flight-rules reads but does not write`;
+  }
+  kindOf(field) {
+    const { type, custom: custom2, system } = field.schema;
+    if (type !== void 0 && type !== "string") return void 0;
+    if (custom2 === richTextCustomType) return "rich-text";
+    if (custom2 === plainTextCustomType) return "plain-text";
+    if (custom2 !== void 0) return void 0;
+    if (system !== void 0) return richTextSystemFields.includes(system) ? "rich-text" : void 0;
+    return type === "string" ? "plain-text" : void 0;
+  }
+};
+var mappedFieldValueEncoder = new SchemaMappedFieldValueEncoder();
+
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-errors.ts
+var ReadOnlyMappedSectionError = class extends Error {
+  sections;
+  constructor(props) {
+    const { sections } = props;
+    super(
+      sections.map(
+        (problem) => `Cannot change section "${problem.section}": ${problem.reason}. Its fields: ${problem.fields.join(", ")}. Change them in Jira, or leave the section as ticket get shows it.`
+      ).join(" ")
+    );
+    this.name = "ReadOnlyMappedSectionError";
+    this.sections = sections;
+  }
+};
+var UnwritableRequiredFieldError = class extends Error {
+  fields;
+  constructor(props) {
+    super(
+      `Jira requires ${props.fields.map((field) => `"${field.name}" (${field.id})`).join(", ")} to create a ${props.issueType} in ${props.project}, and the ticket shape mapping has no section that writes it. Create the ticket in Jira, or map a text section to that field.`
+    );
+    this.name = "UnwritableRequiredFieldError";
+    this.fields = props.fields;
+  }
+};
+var EmptyRequiredSectionError = class extends Error {
+  fields;
+  constructor(props) {
+    super(
+      `Jira requires ${props.fields.map((field) => `"${field.name}" (${field.id})`).join(", ")} to create a ${props.issueType} in ${props.project}. ` + props.fields.map((field) => `The ticket shape mapping writes it from the "${field.section}" section, so the body must fill that section.`).join(" ")
+    );
+    this.name = "EmptyRequiredSectionError";
+    this.fields = props.fields;
+  }
+};
+
+// src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-writer.ts
+var MappedTicketWriterPropsSchema = external_exports.object({
+  loader: external_exports.custom((value) => typeof value === "object" && value !== null),
+  client: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+var descriptionFieldId = "description";
+var FieldMappedTicketWriter = class {
+  loader;
+  requirements;
+  splitter = mappedBodySplitter;
+  encoder = mappedFieldValueEncoder;
+  constructor(props) {
+    const parsed = MappedTicketWriterPropsSchema.parse(props);
+    this.loader = parsed.loader;
+    this.requirements = new JiraCreateFieldRequirements({ client: parsed.client });
+  }
+  async planEdit(issue2, body, description) {
+    const loaded = await this.loader.load(issue2);
+    if (loaded === void 0) return void 0;
+    return this.plan(
+      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections) },
+      body
+    );
+  }
+  async planCreate(ticket) {
+    const mapping = this.loader.mappingFor(ticket.target);
+    if (mapping === void 0) return void 0;
+    const fields2 = await this.loader.resolveFields(mapping);
+    const slugs = Object.entries(mapping.sections).filter(([, mapped]) => mappedSectionReferences.referencesOf(mapped).some((reference) => fields2.has(reference))).map(([slug]) => slug);
+    const plan = this.plan({ mapping, fields: fields2, current: {}, slugs }, ticket.body);
+    const unfilled = await this.requirements.unfilled({
+      project: ticket.target.project,
+      issueTypeId: ticket.target.issueTypeId,
+      supplied: [...ticket.supplied, ...Object.keys(plan.fields)]
+    });
+    const sectionOf = this.sectionsWritingFields(mapping, fields2);
+    const unwritable = unfilled.filter((field) => !sectionOf.has(field.id));
+    const emptied = unfilled.flatMap((field) => {
+      const slug = sectionOf.get(field.id);
+      return slug === void 0 ? [] : [{ ...field, section: sectionHeadingCatalog.forSlug(slug).heading }];
+    });
+    if (unwritable.length > 0) {
+      throw new UnwritableRequiredFieldError({
+        project: ticket.target.project,
+        issueType: ticket.target.issueTypeName,
+        fields: unwritable
+      });
+    }
+    if (emptied.length > 0) {
+      throw new EmptyRequiredSectionError({
+        project: ticket.target.project,
+        issueType: ticket.target.issueTypeName,
+        fields: emptied
+      });
+    }
+    return plan;
+  }
+  sectionsWritingFields(mapping, fields2) {
+    const sectionOf = /* @__PURE__ */ new Map();
+    for (const [slug, mapped] of Object.entries(mapping.sections)) {
+      const field = typeof mapped === "string" ? fields2.get(mapped) : void 0;
+      if (field !== void 0 && field.id !== descriptionFieldId) sectionOf.set(field.id, slug);
+    }
+    return sectionOf;
+  }
+  plan(known, body) {
+    const split = this.splitter.split(
+      body,
+      known.slugs,
+      known.description === void 0 ? void 0 : { sections: known.current, description: known.description }
+    );
+    const fields2 = {};
+    const refused = [];
+    for (const slug of known.slugs) {
+      const next = this.normalized(split.sections[slug] ?? "");
+      if (next === this.normalized(known.current[slug] ?? "")) continue;
+      const target = this.writeTarget(known, slug, next);
+      if ("problem" in target) refused.push(target.problem);
+      else fields2[target.fieldId] = target.value;
+    }
+    if (refused.length > 0) throw new ReadOnlyMappedSectionError({ sections: refused });
+    return { fields: fields2, description: split.description };
+  }
+  writeTarget(known, slug, text6) {
+    const mapped = known.mapping.sections[slug];
+    const section3 = sectionHeadingCatalog.forSlug(slug).heading;
+    const references = mapped === void 0 ? [] : mappedSectionReferences.referencesOf(mapped);
+    const names = references.map((reference) => this.fieldLabel(known.fields.get(reference), reference));
+    if (typeof mapped !== "string") {
+      return { problem: { section: section3, fields: names, reason: "it is built from several fields" } };
+    }
+    const field = known.fields.get(mapped);
+    if (field?.id === descriptionFieldId) {
+      return { problem: { section: section3, fields: names, reason: "it is mapped to Jira's description field, which holds the rest of the body" } };
+    }
+    const encoded = field === void 0 ? void 0 : this.encoder.encode(field, text6);
+    if (field === void 0 || encoded === void 0) {
+      const reason = field === void 0 ? "its field was not found in Jira" : this.encoder.describeUnwritable(field);
+      return { problem: { section: section3, fields: names, reason } };
+    }
+    return { fieldId: field.id, value: encoded.value };
+  }
+  fieldLabel(field, reference) {
+    return field === void 0 ? reference : `${field.name} (${field.id})`;
+  }
+  normalized(text6) {
+    return text6.replaceAll("\r\n", "\n").trim();
   }
 };
 
@@ -52519,8 +52854,10 @@ var JiraTaskTracker = class {
   metadata = new JiraAdfMetadataService();
   bodyFormat = markdownAdfConverter;
   mimeTypes = new ExtensionMimeTypeResolver();
+  mappedLoader;
   mappedTickets;
-  issueTypeNames;
+  mappedWriter;
+  issueTypes;
   blocksLinkType;
   deliveryLinkType;
   confluenceSpaceId;
@@ -52534,10 +52871,15 @@ var JiraTaskTracker = class {
       email: config2.email,
       token: config2.token
     });
-    this.mappedTickets = new FieldMappedTicketReader({
+    this.mappedLoader = new FieldMappedTicketLoader({
       client: this.client,
       site: config2.host,
       store: config2.ticketShapes ?? new FileTicketShapeStore()
+    });
+    this.mappedTickets = new FieldMappedTicketReader({ loader: this.mappedLoader });
+    this.mappedWriter = new FieldMappedTicketWriter({
+      loader: this.mappedLoader,
+      client: this.client
     });
     this.project = config2.project;
     this.jpdProject = config2.jpdProject;
@@ -52573,23 +52915,28 @@ var JiraTaskTracker = class {
   }
   async createTicket(input2) {
     const issuetype = await this.resolveTicketIssueType(input2);
+    const baseFields = {
+      project: { key: this.project },
+      issuetype: { name: issuetype },
+      summary: input2.title,
+      labels: input2.labels,
+      ...input2.epicId !== void 0 ? { parent: { key: input2.epicId } } : {},
+      ...input2.assignee !== void 0 ? { assignee: { accountId: input2.assignee } } : {}
+    };
+    const plan = await this.mappedWriter.planCreate({
+      target: { project: this.project, issueTypeName: issuetype, issueTypeId: await this.issueTypeId(issuetype) },
+      body: input2.body,
+      supplied: [...Object.keys(baseFields), "description"]
+    });
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(input2.body),
+      this.bodyFormat.toAdf(plan?.description ?? input2.body),
       {
         ...input2.metadata,
         ...input2.repository !== void 0 ? { repository: input2.repository } : {}
       }
     );
     const created = await this.client.request("POST", "/issue", {
-      fields: {
-        project: { key: this.project },
-        issuetype: { name: issuetype },
-        summary: input2.title,
-        description,
-        labels: input2.labels,
-        ...input2.epicId !== void 0 ? { parent: { key: input2.epicId } } : {},
-        ...input2.assignee !== void 0 ? { assignee: { accountId: input2.assignee } } : {}
-      }
+      fields: { ...baseFields, description, ...plan?.fields }
     });
     try {
       return await this.getTicket(created.key);
@@ -52620,10 +52967,24 @@ var JiraTaskTracker = class {
     const issue2 = await this.client.request("GET", `/issue/${id}`, void 0, {
       fields: "issuetype,description"
     });
+    const mapping = this.mappedLoader.mappingFor({
+      project: id.slice(0, id.lastIndexOf("-")),
+      issueTypeName: issue2.fields.issuetype?.name,
+      issueTypeId: issue2.fields.issuetype?.id
+    });
     return {
       issueType: issue2.fields.issuetype?.name ?? "unknown",
-      metadata: this.parseMetadata(issue2)
+      metadata: this.parseMetadata(issue2),
+      ...mapping?.format === void 0 ? {} : { bodyFormat: mapping.format }
     };
+  }
+  async getNewTicketBodyFormat(input2) {
+    const issuetype = await this.resolveTicketIssueType(input2);
+    return this.mappedLoader.mappingFor({
+      project: this.project,
+      issueTypeName: issuetype,
+      issueTypeId: await this.issueTypeId(issuetype)
+    })?.format;
   }
   async linkTicketToEpic(ticketId, epicId) {
     const issue2 = await this.client.request("GET", `/issue/${ticketId}`, void 0, {
@@ -52741,7 +53102,7 @@ var JiraTaskTracker = class {
     }
   }
   async updateTicketDescription(ticketId, input2) {
-    await this.replaceIssueBody(ticketId, input2);
+    await this.replaceIssueBody(ticketId, input2, { mappedSections: true });
     try {
       return await this.getTicket(ticketId);
     } catch (cause) {
@@ -53050,15 +53411,17 @@ var JiraTaskTracker = class {
     });
     return { blockedBy, blocking };
   }
-  async replaceIssueBody(key, input2) {
+  async replaceIssueBody(key, input2, options = {}) {
+    const mapped = options.mappedSections === true;
     const issue2 = await this.client.request("GET", `/issue/${key}`, void 0, {
-      fields: "description"
+      fields: mapped ? "description,issuetype" : "description"
     });
+    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue2, key }, input2.body, this.extractBody(issue2.fields.description)) : void 0;
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(input2.body),
+      this.bodyFormat.toAdf(plan?.description ?? input2.body),
       this.parseMetadata(issue2)
     );
-    const fields2 = { description };
+    const fields2 = { ...plan?.fields, description };
     if (input2.title !== void 0) fields2["summary"] = input2.title;
     if (input2.labels !== void 0) fields2["labels"] = input2.labels;
     await this.client.request("PUT", `/issue/${key}`, { fields: fields2 });
@@ -53240,14 +53603,21 @@ var JiraTaskTracker = class {
     return match;
   }
   async availableIssueTypes() {
-    if (this.issueTypeNames === void 0) {
+    return (await this.projectIssueTypes()).map((type) => type.name);
+  }
+  async issueTypeId(name) {
+    const found = (await this.projectIssueTypes()).find((type) => type.name === name);
+    return found?.id ?? name;
+  }
+  async projectIssueTypes() {
+    if (this.issueTypes === void 0) {
       const meta3 = await this.client.request(
         "GET",
         `/issue/createmeta/${this.project}/issuetypes`
       );
-      this.issueTypeNames = meta3.issueTypes.map((type) => type.name);
+      this.issueTypes = meta3.issueTypes.map((type) => ({ id: type.id, name: type.name }));
     }
-    return this.issueTypeNames;
+    return this.issueTypes;
   }
   async resolveConfluenceSpaceId() {
     if (this.confluenceSpaceKey === void 0) {
@@ -54436,7 +54806,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.50.0";
+var appVersion = false ? devAppVersion : "3.51.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -55078,7 +55448,9 @@ var LocalDiscoveryPropsSchema = external_exports.object({
   getProbe: external_exports.custom((value) => typeof value === "function"),
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getConfigPath: external_exports.custom((value) => typeof value === "function"),
-  getQaFinder: external_exports.custom((value) => typeof value === "function").optional()
+  getQaFinder: external_exports.custom((value) => typeof value === "function").optional(),
+  getTicketShapes: external_exports.custom((value) => typeof value === "function"),
+  getFieldCheck: external_exports.custom((value) => typeof value === "function")
 });
 var DefaultLocalDiscoveryOperations = class {
   props;
@@ -55248,8 +55620,8 @@ var DefaultLocalDiscoveryOperations = class {
       );
     return { path: nearest.path };
   }
-  check(input2) {
-    return this.props.getReadiness().inspect({
+  async check(input2) {
+    const report = await this.props.getReadiness().inspect({
       config: this.props.getConfig,
       tracker: this.props.getTracker,
       configPath: this.props.getConfigPath,
@@ -55257,6 +55629,17 @@ var DefaultLocalDiscoveryOperations = class {
       finder: this.props.getQaFinder?.() ?? new QaInstructionsFinder(),
       options: input2
     });
+    const shapes = this.props.getTicketShapes().load();
+    const problems = shapes.problems.map((problem) => ({
+      name: "ticket-shape",
+      ok: false,
+      required: false,
+      detail: `${problem.file}: ${problem.reason}`,
+      remedy: "Fix or remove the file; see docs/ticket-shape-mappings.md."
+    }));
+    const config2 = this.safeConfig();
+    const fields2 = config2 === void 0 ? [] : await this.props.getFieldCheck().inspect({ config: config2, mappings: shapes.mappings });
+    return { ...report, checks: [...report.checks, ...problems, ...fields2] };
   }
   safeConfig() {
     try {
@@ -55271,6 +55654,313 @@ var QaInstructionsNotFoundError = class extends Error {
 };
 var BlankQaRecipeError = class extends Error {
   name = "BlankQaRecipeError";
+};
+
+// src/tasks/ticket-shape/jira-field.ts
+var JiraFieldTypeSchema = external_exports.object({
+  type: external_exports.string().describe("Jira's type name for the field, such as string, option or array"),
+  items: external_exports.string().optional().describe("For an array field, the type of each element"),
+  custom: external_exports.string().optional().describe("For a custom field, the plugin key that defines it")
+});
+var JiraFieldSchema2 = external_exports.object({
+  id: external_exports.string(),
+  name: external_exports.string(),
+  schema: JiraFieldTypeSchema.optional()
+});
+var JiraFieldListSchema = external_exports.array(JiraFieldSchema2);
+var JiraCreateFieldSchema = external_exports.object({
+  fieldId: external_exports.string(),
+  name: external_exports.string(),
+  schema: JiraFieldTypeSchema.optional()
+}).describe("A field a project's issue type accepts when creating an issue");
+
+// src/tasks/ticket-shape/jira-field-resolver.ts
+var JiraFieldResolverPropsSchema = external_exports.object({
+  requester: external_exports.custom(
+    (value) => typeof value === "object" && value !== null && "request" in value,
+    { message: "expected a Jira requester" }
+  ),
+  signal: external_exports.custom((value) => value instanceof AbortSignal).optional()
+});
+var JiraFieldResolver = class {
+  requester;
+  signal;
+  fields;
+  constructor(props) {
+    const parsed = JiraFieldResolverPropsSchema.parse(props);
+    this.requester = parsed.requester;
+    this.signal = parsed.signal;
+  }
+  async resolve(reference) {
+    const fields2 = await this.allFields();
+    const wanted = reference.trim();
+    const byId = fields2.find((field) => field.id === wanted);
+    if (byId !== void 0) return { kind: "found", field: byId };
+    const byName = fields2.filter((field) => field.name.toLowerCase() === wanted.toLowerCase());
+    const [only] = byName;
+    if (only === void 0) return { kind: "missing" };
+    return byName.length === 1 ? { kind: "found", field: only } : { kind: "ambiguous", fields: byName };
+  }
+  allFields() {
+    this.fields ??= this.requester.request("GET", "/field", void 0, void 0, this.signal).then((body) => JiraFieldListSchema.parse(body));
+    return this.fields;
+  }
+};
+
+// src/tasks/ticket-shape/jira-project-field-scope.ts
+var pageSize2 = 100;
+var JiraProjectFieldScopePropsSchema = external_exports.object({
+  requester: external_exports.custom(
+    (value) => typeof value === "object" && value !== null && "request" in value,
+    { message: "expected a Jira requester" }
+  ),
+  signal: external_exports.custom((value) => value instanceof AbortSignal).optional()
+});
+var IssueTypePageSchema = external_exports.object({
+  issueTypes: external_exports.array(external_exports.object({ id: external_exports.string(), name: external_exports.string() })),
+  total: external_exports.number().optional()
+}).transform((page) => ({ items: page.issueTypes, total: page.total }));
+var CreateFieldPageSchema = external_exports.object({ fields: external_exports.array(JiraCreateFieldSchema), total: external_exports.number().optional() }).transform((page) => ({ items: page.fields, total: page.total }));
+var JiraProjectFieldScope = class {
+  requester;
+  signal;
+  issueTypeLists = /* @__PURE__ */ new Map();
+  createFieldLists = /* @__PURE__ */ new Map();
+  constructor(props) {
+    const parsed = JiraProjectFieldScopePropsSchema.parse(props);
+    this.requester = parsed.requester;
+    this.signal = parsed.signal;
+  }
+  async fieldsFor(project, issueTypes) {
+    const base = `/issue/createmeta/${encodeURIComponent(project)}/issuetypes`;
+    const available = await this.issueTypesOf(project, base);
+    const wanted = issueTypes ?? available.map((type) => type.id);
+    const result = { fields: /* @__PURE__ */ new Map(), issueTypes: [], unknownIssueTypes: [] };
+    for (const reference of wanted) {
+      const needle = reference.trim().toLowerCase();
+      const match = available.find(
+        (type) => type.id === reference.trim() || type.name.toLowerCase() === needle
+      );
+      if (match === void 0) {
+        result.unknownIssueTypes.push(reference);
+        continue;
+      }
+      const onType = { name: match.name, fields: /* @__PURE__ */ new Map() };
+      for (const field of await this.createFieldsOf(project, match.id, base)) {
+        onType.fields.set(field.fieldId, field);
+        if (!result.fields.has(field.fieldId)) result.fields.set(field.fieldId, field);
+      }
+      result.issueTypes.push(onType);
+    }
+    return result;
+  }
+  issueTypesOf(project, base) {
+    const key = project.toLowerCase();
+    let list2 = this.issueTypeLists.get(key);
+    if (list2 === void 0) {
+      list2 = this.pages(base, IssueTypePageSchema);
+      this.issueTypeLists.set(key, list2);
+    }
+    return list2;
+  }
+  createFieldsOf(project, typeId, base) {
+    const key = `${project.toLowerCase()}\0${typeId}`;
+    let list2 = this.createFieldLists.get(key);
+    if (list2 === void 0) {
+      list2 = this.pages(`${base}/${encodeURIComponent(typeId)}`, CreateFieldPageSchema);
+      this.createFieldLists.set(key, list2);
+    }
+    return list2;
+  }
+  async pages(path5, schema) {
+    const items = [];
+    let startAt = 0;
+    for (; ; ) {
+      const page = schema.parse(
+        await this.requester.request("GET", path5, void 0, { startAt, maxResults: pageSize2 }, this.signal)
+      );
+      items.push(...page.items);
+      startAt += page.items.length;
+      if (page.items.length === 0 || page.total === void 0 || startAt >= page.total) return items;
+    }
+  }
+};
+
+// src/tasks/ticket-shape/jira-mapping-field-check.ts
+var checkName2 = "ticket-shape-fields";
+var mappingDocs = "see docs/ticket-shape-mappings.md";
+var JiraMappingFieldCheckPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()),
+  timeoutMs: external_exports.int().positive().max(6e4).default(1e4),
+  connect: external_exports.custom((value) => typeof value === "function").default(() => (credentials) => new JiraClient(credentials))
+});
+var JiraMappingFieldCheck = class {
+  env;
+  timeoutMs;
+  connect;
+  constructor(props) {
+    const parsed = JiraMappingFieldCheckPropsSchema.parse(props);
+    this.env = parsed.env;
+    this.timeoutMs = parsed.timeoutMs;
+    this.connect = parsed.connect;
+  }
+  async inspect(input2) {
+    if (input2.config.tracker !== "jira" || input2.mappings.length === 0) return [];
+    const env = new EnvLoader().load(this.env);
+    const host = env.jiraHost ?? input2.config.jiraHost;
+    if (host === void 0) {
+      return [this.skipped("neither JIRA_HOST nor jiraHost is set, so the configured site is unknown")];
+    }
+    const site = this.hostName(host);
+    const sameSite = input2.mappings.filter((mapping) => mapping.site === site);
+    const otherSites = input2.mappings.filter((mapping) => mapping.site !== site);
+    const checks = otherSites.map((mapping) => this.notChecked(mapping, site));
+    if (sameSite.length === 0) return checks;
+    const email3 = env.jiraEmail ?? input2.config.jiraEmail;
+    const missing = [
+      ...env.jiraToken?.trim() ? [] : ["JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)"],
+      ...email3?.trim() ? [] : ["JIRA_EMAIL (or jiraEmail in the config)"]
+    ];
+    if (missing.length > 0 || email3 === void 0 || env.jiraToken === void 0) {
+      return [...checks, this.skipped(`no Jira credentials: set ${missing.join(" and ")}`)];
+    }
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), this.timeoutMs);
+    try {
+      const requester = this.connect({ host, email: email3, token: env.jiraToken });
+      const expired = new Promise(
+        (_, reject) => deadline.signal.addEventListener("abort", () => reject(new Error("deadline passed")), { once: true })
+      );
+      const found = await Promise.race([this.checkMappings(sameSite, requester, deadline.signal), expired]);
+      return [...checks, ...found];
+    } catch (error62) {
+      if (deadline.signal.aborted) {
+        return [...checks, this.skipped(`${site} did not answer within ${this.timeoutMs} ms`)];
+      }
+      const reason = error62 instanceof Error ? error62.message : String(error62);
+      return [...checks, this.skipped(`${site} could not be queried: ${reason}`)];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async checkMappings(mappings, requester, signal) {
+    const resolver2 = new JiraFieldResolver({ requester, signal });
+    const scope = new JiraProjectFieldScope({ requester, signal });
+    const problems = [];
+    let checked = 0;
+    for (const mapping of mappings) {
+      let project;
+      try {
+        project = await scope.fieldsFor(mapping.project, mapping.issueTypes);
+      } catch (error62) {
+        if (!(error62 instanceof JiraApiError) || error62.status !== 403 && error62.status !== 404) throw error62;
+        problems.push(
+          this.problem(mapping, `Jira answered ${error62.status} reading project ${mapping.project}: ${error62.message}`)
+        );
+        continue;
+      }
+      for (const type of project.unknownIssueTypes) {
+        problems.push(
+          this.problem(mapping, `issue type "${type}" does not exist in project ${mapping.project}`)
+        );
+      }
+      for (const entry of this.referencesIn(mapping)) {
+        checked += 1;
+        const problem = await this.problemWith(entry, mapping, resolver2, project);
+        if (problem !== void 0) problems.push(problem);
+      }
+    }
+    if (problems.length > 0) return problems;
+    return [
+      {
+        name: checkName2,
+        ok: true,
+        required: false,
+        detail: `${checked} mapped field${checked === 1 ? "" : "s"} found in Jira`
+      }
+    ];
+  }
+  async problemWith(entry, mapping, resolver2, project) {
+    const resolution = await resolver2.resolve(entry.reference);
+    const label = entry.label === void 0 ? "" : ` (${entry.label})`;
+    const named = `section ${entry.section}${label}: field "${entry.reference}"`;
+    if (resolution.kind === "missing") {
+      return this.problem(mapping, `${named} is missing: no Jira field has that id or name`);
+    }
+    const candidates = resolution.kind === "found" ? [resolution.field] : resolution.fields;
+    const onProject = candidates.filter((field2) => project.fields.has(field2.id));
+    if (onProject.length === 0) {
+      return this.problem(mapping, `${named} is missing: Jira has it but project ${mapping.project} does not offer it`);
+    }
+    if (mapping.issueTypes !== void 0) {
+      const lacking = project.issueTypes.filter((type2) => !onProject.some((field2) => type2.fields.has(field2.id))).map((type2) => type2.name);
+      if (lacking.length > 0) {
+        return this.problem(
+          mapping,
+          `${named} is missing: issue type${lacking.length === 1 ? "" : "s"} ${lacking.join(", ")} in project ${mapping.project} ${lacking.length === 1 ? "does" : "do"} not offer it`
+        );
+      }
+    }
+    if (onProject.length > 1) {
+      const ids = onProject.map((field2) => field2.id).join(", ");
+      return this.problem(mapping, `${named} is ambiguous: the name matches ${ids}; use a field id`);
+    }
+    const [field] = onProject;
+    const scoped = field === void 0 ? void 0 : project.fields.get(field.id);
+    const type = scoped?.schema ?? field?.schema;
+    if (!this.isRendered(type)) {
+      return this.problem(mapping, `${named} is unsupported: type ${this.describe(type)} is not rendered`);
+    }
+    return void 0;
+  }
+  referencesIn(mapping) {
+    return Object.entries(mapping.sections).flatMap(
+      ([section3, value]) => typeof value === "string" ? [{ section: section3, label: void 0, reference: value }] : Object.entries(value).map(([label, reference]) => ({ section: section3, label, reference }))
+    );
+  }
+  /** Rich text, plain text, select, multi-select, date, URL, user and number fields. */
+  isRendered(type) {
+    if (type === void 0) return false;
+    if (type.type === "array") return type.items === "option";
+    return ["string", "option", "date", "user", "number"].includes(type.type);
+  }
+  describe(type) {
+    if (type === void 0) return "unknown";
+    return type.items === void 0 ? type.type : `${type.type} of ${type.items}`;
+  }
+  problem(mapping, message) {
+    return {
+      name: checkName2,
+      ok: false,
+      required: false,
+      detail: `${mapping.file}: project ${mapping.project}, ${message}`,
+      remedy: `Update the mapping or the Jira field; ${mappingDocs}.`
+    };
+  }
+  notChecked(mapping, configuredSite) {
+    return {
+      name: checkName2,
+      ok: true,
+      required: false,
+      detail: `${mapping.file}: project ${mapping.project} on ${mapping.site} not checked; the configured Jira site is ${configuredSite}`
+    };
+  }
+  skipped(reason) {
+    return {
+      name: checkName2,
+      ok: false,
+      required: false,
+      detail: `Mapping field check skipped: ${reason}`,
+      remedy: "Set the Jira credentials and make the site reachable to verify mapped fields."
+    };
+  }
+  hostName(host) {
+    try {
+      return new URL(`https://${host}`).hostname.toLowerCase();
+    } catch {
+      return host.toLowerCase();
+    }
+  }
 };
 
 // src/bundled-docs/charter-catalog/charter-catalog.ts
@@ -59637,15 +60327,23 @@ var DefaultTrackerEntityOperations = class {
     const headingKind = bodyFormatDetector.detect({ body: input2.body, metadata: {} }) === "bug-report" ? "bug" : void 0;
     const kind = input2.kind ?? input2.metadata?.kind ?? blockKind ?? headingKind;
     const metadata = kind === void 0 ? input2.metadata : { ...input2.metadata, kind };
+    const kindFields = {
+      ...kind === void 0 ? {} : { kind },
+      ...kind !== void 0 && input2.kind === void 0 ? { kindInferred: true } : {}
+    };
+    const mappedFormat = input2.skipBodyValidation ? void 0 : await this.props.getTracker().getNewTicketBodyFormat?.(kindFields);
     this.assertBodyFormat(
       input2.body,
       input2.skipBodyValidation,
-      this.ticketBodyFormat({ body: input2.body, metadata: metadata ?? {} })
+      this.ticketBodyFormat({
+        body: input2.body,
+        metadata: metadata ?? {},
+        ...mappedFormat === void 0 ? {} : { bodyFormat: mappedFormat }
+      })
     );
     const fields2 = CreateTicketInputSchema.parse({
       ...input2,
-      ...kind === void 0 ? {} : { kind },
-      ...kind !== void 0 && input2.kind === void 0 ? { kindInferred: true } : {},
+      ...kindFields,
       ...metadata === void 0 ? {} : { metadata }
     });
     try {
@@ -59717,7 +60415,8 @@ var DefaultTrackerEntityOperations = class {
         this.ticketBodyFormat({
           body: input2.body,
           metadata: stored.metadata,
-          ...isBug ? { issueType: stored.issueType } : {}
+          ...isBug ? { issueType: stored.issueType } : {},
+          ...stored.bodyFormat === void 0 ? {} : { bodyFormat: stored.bodyFormat }
         })
       );
     }
@@ -60070,6 +60769,12 @@ var DefaultFlightRules = class {
   docs() {
     return FileDocResolver.fromInstall({ moduleUrl: import.meta.url, env: this.env });
   }
+  ticketShapes() {
+    return new FileTicketShapeStore({ home: new FlightRulesHome({ env: { ...this.env } }) });
+  }
+  mappingFieldCheck() {
+    return new JiraMappingFieldCheck({ env: { ...this.env } });
+  }
   localOperations() {
     return new DefaultLocalDiscoveryOperations({
       cwd: this.cwd,
@@ -60081,7 +60786,9 @@ var DefaultFlightRules = class {
       getReadiness: () => this.readiness(),
       getProbe: () => this.probe(),
       getTracker: () => this.tracker(),
-      getConfigPath: () => this.configPath()
+      getConfigPath: () => this.configPath(),
+      getTicketShapes: () => this.ticketShapes(),
+      getFieldCheck: () => this.mappingFieldCheck()
     });
   }
   reviewOperations(props = {}) {
@@ -81284,6 +81991,8 @@ var FlightRulesMcpServer = class {
       getProbe: () => core.probe(),
       getTracker: () => core.tracker(),
       getConfigPath: () => core.configPath(),
+      getTicketShapes: () => core.ticketShapes(),
+      getFieldCheck: () => core.mappingFieldCheck(),
       getQaFinder: () => new QaInstructionsFinder({ fs: this.qaFileSystem })
     });
     return [
@@ -81445,7 +82154,9 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
     getReadiness: () => services.readiness(),
     getProbe: () => services.probe(),
     getTracker: tracker,
-    getConfigPath
+    getConfigPath,
+    getTicketShapes: () => services.ticketShapes(),
+    getFieldCheck: () => services.mappingFieldCheck()
   });
   let cloneLocator;
   const locateClones = () => cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator();
