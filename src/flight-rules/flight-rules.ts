@@ -32,6 +32,11 @@ import {
   DefaultLocalDiscoveryOperations,
   type LocalDiscoveryOperations,
 } from "../operations/local-discovery-operations.js";
+import { FlightRulesHome } from "../shared/flight-rules-home/flight-rules-home.js";
+import { FileTicketShapeStore } from "../tasks/ticket-shape/file-ticket-shape-store.js";
+import { JiraMappingFieldCheck } from "../tasks/ticket-shape/jira-mapping-field-check.js";
+import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
+import type { TicketShapeStore } from "../tasks/ticket-shape/ticket-shape-store.js";
 import { DocCharterCatalog } from "../bundled-docs/charter-catalog/charter-catalog.js";
 import { GitRepositoryPaths } from "../bundled-docs/charter-catalog/repository-paths.js";
 import {
@@ -73,6 +78,10 @@ export interface FlightRules {
   probe(): ToolProbe;
   readiness(): RepositoryReadiness;
   docs(): DocResolver;
+  /** The ticket shape mappings in the flight-rules home folder named by this instance's environment. */
+  ticketShapes(): TicketShapeStore;
+  /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
+  mappingFieldCheck(): MappingFieldCheck;
   localOperations(): LocalDiscoveryOperations;
   gitConfigOperations(policy?: ConfigOperationPolicy): GitConfigOperations;
   reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
@@ -279,6 +288,14 @@ export class DefaultFlightRules implements FlightRules {
     return FileDocResolver.fromInstall({ moduleUrl: import.meta.url, env: this.env });
   }
 
+  ticketShapes(): TicketShapeStore {
+    return new FileTicketShapeStore({ home: new FlightRulesHome({ env: { ...this.env } }) });
+  }
+
+  mappingFieldCheck(): MappingFieldCheck {
+    return new JiraMappingFieldCheck({ env: { ...this.env } });
+  }
+
   localOperations(): LocalDiscoveryOperations {
     return new DefaultLocalDiscoveryOperations({
       cwd: this.cwd,
@@ -291,6 +308,8 @@ export class DefaultFlightRules implements FlightRules {
       getProbe: () => this.probe(),
       getTracker: () => this.tracker(),
       getConfigPath: () => this.configPath(),
+      getTicketShapes: () => this.ticketShapes(),
+      getFieldCheck: () => this.mappingFieldCheck(),
     });
   }
 
