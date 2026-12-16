@@ -48,11 +48,11 @@ Files without the `.json` extension are ignored. When two mappings match the sam
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `site` | yes | The Jira site. A host name, or a URL such as `https://example.atlassian.net/`, which is reduced to its host name. |
+| `site` | yes | The Jira site. A host name, or a URL such as `https://example.atlassian.net/`, which is reduced to its host name. A port is ignored. |
 | `project` | yes | The Jira project key. Compared without regard to case. |
 | `issueTypes` | no | Issue types, by name or id, the mapping applies to. Without it the mapping applies to every issue type in the project. |
 | `format` | no | `layered-body` or `bug-report`. When set, every section slug must belong to that format. |
-| `sections` | yes | Section slug to field. |
+| `sections` | yes | Section slug to field. Needs at least one entry. |
 
 A section maps to one field, written as a field id (`customfield_10101`) or a field name, or to an object of label to field for a section built from several fields. The labels keep the order they are written in.
 

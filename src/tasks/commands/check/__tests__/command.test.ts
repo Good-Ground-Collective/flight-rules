@@ -9,7 +9,7 @@ import { NodeToolProbe } from "../../../tool-probe/tool-probe.js";
 import type { ToolCheck, ToolProbe } from "../../../tool-probe/tool-probe.js";
 import { QaInstructionsFinder } from "../../../qa-instructions/qa-instructions.js";
 import { FlightRulesHome } from "../../../../shared/flight-rules-home/flight-rules-home.js";
-import { FileTicketShapeStore } from "../../../../shared/ticket-shape/ticket-shape-store.js";
+import { FileTicketShapeStore } from "../../../ticket-shape/file-ticket-shape-store.js";
 
 const config: Config = {
   tracker: "github",
@@ -382,11 +382,18 @@ describe("check ticket shape mappings", () => {
     expect(report.ok).toBe(true);
   });
 
-  it("adds nothing when the mapping files are valid or absent", async () => {
+  it("adds nothing when the mapping files are valid", async () => {
     const report = await runWithHome(
       writeHome(JSON.stringify({ jira: [{ site: "example.atlassian.net", project: "ABC", sections: { symptom: "customfield_10001" } }] })),
     );
 
     expect(report.checks.some((check) => check["name"] === "ticket-shape")).toBe(false);
+  });
+
+  it("adds nothing when there is no config.json and no config.d", async () => {
+    const report = await runWithHome(mkdtempSync(join(tmpdir(), "check-shapes-empty-")));
+
+    expect(report.checks.some((check) => check["name"] === "ticket-shape")).toBe(false);
+    expect(report.ok).toBe(true);
   });
 });

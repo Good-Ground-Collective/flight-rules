@@ -7,10 +7,8 @@ import {
   NodeRepositoryReadiness,
   type RepositoryReadiness,
 } from "../../readiness/repository-readiness.js";
-import {
-  FileTicketShapeStore,
-  type TicketShapeStore,
-} from "../../../shared/ticket-shape/ticket-shape-store.js";
+import { FileTicketShapeStore } from "../../ticket-shape/file-ticket-shape-store.js";
+import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
 import { ReadinessOptionsSchema, WorkflowSchema } from "../../readiness/readiness.schema.js";
 
 export class ReadinessFailedError extends Error {

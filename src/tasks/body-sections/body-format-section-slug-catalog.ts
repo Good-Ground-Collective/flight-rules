@@ -1,27 +1,23 @@
 import { sectionFields, type BodyFormat, type SectionKey } from "./body-sections.js";
 
-const sectionKeysByFormat: Record<BodyFormat, SectionKey[]> = {
-  "layered-body": [
-    "problemStatement",
-    "solution",
-    "acceptanceCriteria",
-    "technicalWriteup",
-    "guidedWalkthrough",
-  ],
-  "bug-report": [
-    "symptom",
-    "environment",
-    "stepsToReproduce",
-    "expectedVsActual",
-    "rootCause",
-    "fixedWhen",
-    "evidence",
-    "reproductionNotes",
-  ],
-};
+const formatBySectionKey = {
+  problemStatement: "layered-body",
+  solution: "layered-body",
+  acceptanceCriteria: "layered-body",
+  technicalWriteup: "layered-body",
+  guidedWalkthrough: "layered-body",
+  symptom: "bug-report",
+  environment: "bug-report",
+  stepsToReproduce: "bug-report",
+  expectedVsActual: "bug-report",
+  rootCause: "bug-report",
+  fixedWhen: "bug-report",
+  evidence: "bug-report",
+  reproductionNotes: "bug-report",
+} satisfies Record<SectionKey, BodyFormat>;
 
 export interface SectionSlugCatalog {
-  formats(): [BodyFormat, ...BodyFormat[]];
+  formats(): BodyFormat[];
   all(): string[];
   forFormat(format: BodyFormat): string[];
 }
@@ -29,11 +25,12 @@ export interface SectionSlugCatalog {
 /**
  * The `--section` slugs each body format carries. Slugs come from the same
  * table the section selector reads, so a slug added there is known here; this
- * class only says which format each section belongs to.
+ * class only says which format each section belongs to. The formats are the
+ * ones the sections are assigned to.
  */
 export class BodyFormatSectionSlugCatalog implements SectionSlugCatalog {
-  formats(): [BodyFormat, ...BodyFormat[]] {
-    return ["layered-body", "bug-report"];
+  formats(): BodyFormat[] {
+    return [...new Set(Object.values(formatBySectionKey))];
   }
 
   all(): string[] {
@@ -41,9 +38,8 @@ export class BodyFormatSectionSlugCatalog implements SectionSlugCatalog {
   }
 
   forFormat(format: BodyFormat): string[] {
-    const keys = sectionKeysByFormat[format];
     return Object.entries(sectionFields)
-      .filter(([, key]) => keys.includes(key))
+      .filter(([, key]) => formatBySectionKey[key] === format)
       .map(([slug]) => slug);
   }
 }

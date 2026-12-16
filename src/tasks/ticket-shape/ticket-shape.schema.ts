@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { sectionSlugCatalog } from "../../tasks/body-sections/body-format-section-slug-catalog.js";
+import type { BodyFormat } from "../body-sections/body-sections.js";
+import { sectionSlugCatalog } from "../body-sections/body-format-section-slug-catalog.js";
 
 export const SectionFieldSchema = z
   .union([
@@ -12,7 +13,10 @@ export const SectionFieldSchema = z
 export type SectionField = z.infer<typeof SectionFieldSchema>;
 
 const BodyFormatNameSchema = z
-  .enum(sectionSlugCatalog.formats())
+  .custom<BodyFormat>(
+    (value) => sectionSlugCatalog.formats().some((format) => format === value),
+    { message: `expected one of: ${sectionSlugCatalog.formats().join(", ")}` },
+  )
   .describe("The body format the sections belong to");
 
 export const JiraMappingSchema = z
@@ -27,6 +31,7 @@ export const JiraMappingSchema = z
     format: BodyFormatNameSchema.optional(),
     sections: z
       .record(z.string(), SectionFieldSchema)
+      .refine((sections) => Object.keys(sections).length > 0, "sections needs at least one entry")
       .describe("Section slug to the field, or fields, that hold it"),
   })
   .superRefine((mapping, ctx) => {
