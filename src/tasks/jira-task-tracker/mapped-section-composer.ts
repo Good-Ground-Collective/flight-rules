@@ -1,6 +1,6 @@
 import type { SectionField } from "../ticket-shape/ticket-shape.schema.js";
 import type { JiraField } from "./jira-field-resolver.js";
-import { mappedFieldTextRenderer, type MappedFieldTextRenderer } from "./mapped-field-text.js";
+import { mappedFieldTextRenderer, type MappedFieldTextRenderer } from "./mapped-field-text-renderer.js";
 
 export interface MappedSectionsInput {
   sections: Record<string, SectionField>;
@@ -21,7 +21,7 @@ export interface MappedSectionComposer {
  * Builds each mapped section's markdown from its field values. A section on
  * one field is that field's text. A section on several fields is a list of
  * `**Label:** text` paragraphs in the mapping's order, with empty fields left
- * out. A field the site no longer lists is reported in a warning and left out;
+ * out. A field that does not match exactly one Jira field is reported in a warning and left out;
  * a section whose every field is gone is not composed at all, so the ticket's
  * description keeps supplying it. A field of a type with no text rendering is
  * reported once, by name and type.
@@ -36,12 +36,13 @@ export class LabelledMappedSectionComposer implements MappedSectionComposer {
     for (const [slug, mapped] of Object.entries(input.sections)) {
       const entries = typeof mapped === "string" ? [{ label: undefined, reference: mapped }] : Object.entries(mapped).map(([label, reference]) => ({ label, reference }));
       const paragraphs: string[] = [];
+      const missing: string[] = [];
       let found = 0;
 
       for (const { label, reference } of entries) {
         const field = input.fields.get(reference);
         if (field === undefined) {
-          warnings.push(`Field "${reference}" mapped to ${slug} was not found in Jira; ${slug} is read from the description`);
+          missing.push(reference);
           continue;
         }
 
@@ -51,13 +52,24 @@ export class LabelledMappedSectionComposer implements MappedSectionComposer {
           this.warnOnce(warnings, `Field "${field.name}" (${field.id}) has unsupported type "${rendered.unsupportedType}"; shown as raw text`);
         }
         if (rendered.text.length === 0) continue;
-        paragraphs.push(label === undefined ? rendered.text : `**${label}:** ${rendered.text}`);
+        paragraphs.push(label === undefined ? rendered.text : this.labelled(label, rendered.text));
+      }
+
+      for (const reference of missing) {
+        const outcome = found === 0 ? `${slug} is read from the description` : `the field is left out of ${slug}`;
+        warnings.push(`Field "${reference}" mapped to ${slug} did not match exactly one Jira field; ${outcome}`);
       }
 
       if (found > 0) sections[slug] = paragraphs.join("\n\n");
     }
 
     return { sections, warnings };
+  }
+
+  private labelled(label: string, text: string): string {
+    const blockStart = /^(\s*([-*+]|\d+[.)])\s|\s*\||\s*(`{3,}|~{3,})|\s*>|\s*#{1,6}(\s|$)|\s*<)/;
+
+    return blockStart.test(text) ? `**${label}:**\n\n${text}` : `**${label}:** ${text}`;
   }
 
   private warnOnce(warnings: string[], warning: string): void {

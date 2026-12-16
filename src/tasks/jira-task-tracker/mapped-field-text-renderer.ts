@@ -19,23 +19,64 @@ const urlFieldType = "com.atlassian.jira.plugin.system.customfieldtypes:url";
  * (ADF) becomes markdown, plain text stays as written, options show their
  * values, dates their ISO date, URLs a link, users their display name and
  * numbers their digits. Any other type shows its raw value as text and is
- * reported through `unsupportedType`. An absent value is empty text.
+ * reported through `unsupportedType`. An absent value, or an empty list, is empty text. Headings in rich-text and
+ * plain-text content are lowered so none starts a section.
  */
 export class SchemaMappedFieldTextRenderer implements MappedFieldTextRenderer {
   private readonly converter: MarkdownAdfConverter = markdownAdfConverter;
 
   render(field: JiraField, value: unknown): MappedFieldText {
     if (value === null || value === undefined) return { text: "" };
+    if (Array.isArray(value) && value.length === 0) return { text: "" };
 
     const { type, items, custom } = field.schema;
     const richText = this.richTextContent(value);
-    if (richText !== undefined) return { text: this.converter.toMarkdown(richText).trim() };
+    if (richText !== undefined) return { text: this.lowerHeadings(this.converter.toMarkdown(richText).trim()) };
 
     const supported = this.supportedText(type, items, custom, value);
-    if (supported !== undefined) return { text: supported };
+    if (supported !== undefined) {
+      const plain = type === "string" && custom !== urlFieldType;
+      return { text: plain ? this.lowerHeadings(supported) : supported };
+    }
 
     const label = custom ?? (items === undefined ? type : `${type ?? "unknown"} of ${items}`) ?? "unknown";
     return { text: this.rawText(value), unsupportedType: label };
+  }
+
+  /**
+   * Shifts the headings of rich-text and plain-text content down so none is at
+   * level 1 or 2 (those start sections of the assembled body), keeping their
+   * relative order and capping at level 6. Code fences are left alone.
+   */
+  private lowerHeadings(markdown: string): string {
+    const lines = markdown.split("\n");
+    const levels: number[] = [];
+    let fence: string | undefined;
+    const marks = lines.map((line) => {
+      const fenceMark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+      if (fenceMark !== undefined) {
+        if (fence === undefined) fence = fenceMark[0];
+        else if (fenceMark[0] === fence) fence = undefined;
+        return undefined;
+      }
+      if (fence !== undefined) return undefined;
+      const heading = /^( {0,3})(#{1,6})(?=\s|$)/.exec(line);
+      if (heading === null) return undefined;
+      levels.push(heading[2]?.length ?? 1);
+      return heading;
+    });
+    const shift = levels.length === 0 ? 0 : Math.max(0, 3 - Math.min(...levels));
+    if (shift === 0) return markdown;
+
+    return lines
+      .map((line, index) => {
+        const heading = marks[index];
+        if (heading === undefined || heading === null) return line;
+        const level = Math.min(6, (heading[2]?.length ?? 1) + shift);
+
+        return `${heading[1] ?? ""}${"#".repeat(level)}${line.slice(heading[0].length)}`;
+      })
+      .join("\n");
   }
 
   private supportedText(

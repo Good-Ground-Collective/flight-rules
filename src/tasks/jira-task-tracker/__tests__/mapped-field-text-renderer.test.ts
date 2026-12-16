@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JiraField } from "../jira-field-resolver.js";
-import { mappedFieldTextRenderer } from "../mapped-field-text.js";
+import { mappedFieldTextRenderer } from "../mapped-field-text-renderer.js";
 
 const field = (schema: JiraField["schema"]): JiraField => ({ id: "customfield_90001", name: "Sample", schema });
 const doc = (text: string) => ({
@@ -42,5 +42,18 @@ describe("SchemaMappedFieldTextRenderer", () => {
     );
 
     expect(rendered).toEqual({ text: '[{"name":"1.0"}]', unsupportedType: "array of version" });
+  });
+
+  it.each([
+    ["an unsupported item type", { type: "array", items: "string" }],
+    ["an option list", { type: "array", items: "option" }],
+  ])("reads an empty list of %s as empty text with no warning", (_name, schema) => {
+    expect(mappedFieldTextRenderer.render(field(schema), [])).toEqual({ text: "" });
+  });
+
+  it("lowers headings in plain text so none is at level 1 or 2, outside code fences", () => {
+    const text = "# One\n## Two\n```\n# keep\n```\n###### Six";
+
+    expect(mappedFieldTextRenderer.render(field({ type: "string" }), text).text).toBe("### One\n#### Two\n```\n# keep\n```\n###### Six");
   });
 });

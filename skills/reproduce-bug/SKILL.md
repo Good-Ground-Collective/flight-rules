@@ -47,7 +47,7 @@ You MUST create a todo per step and complete them in order.
 flight-rules ticket get <id>
 ```
 
-From the JSON take `title`, `body`, `bodyFormat` (present only when the ticket's project maps its shape), `issueType`, `labels`, `reporter`, `attachments`, and `metadata`.
+From the JSON take `title`, `body`, `bodyFormat` (present only when the project's shape mapping sets a `format`), `issueType`, `labels`, `reporter`, `attachments`, and `metadata`.
 
 Refuse before any mutation, each with the stated reason, when:
 

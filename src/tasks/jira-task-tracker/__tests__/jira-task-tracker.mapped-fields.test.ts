@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adfBuilder } from "../adf.js";
+import { blobSectionSource } from "../../body-sections/body-sections.js";
 import type { JiraMapping } from "../../ticket-shape/ticket-shape.schema.js";
 import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
 
@@ -191,7 +192,51 @@ describe("JiraTaskTracker.getTicket on a mapped project", () => {
     const ticket = await makeTracker([mapping({ sections: { solution: "Removed field" } })]).getTicket("SMP-1");
 
     expect(ticket.body).toContain("## Solution\n\nFix it.");
-    expect(ticket.warnings).toEqual(['Field "Removed field" mapped to solution was not found in Jira; solution is read from the description']);
+    expect(ticket.warnings).toEqual(['Field "Removed field" mapped to solution did not match exactly one Jira field; solution is read from the description']);
+  });
+
+  it("leaves a missing field out of a partly matched section and says so", async () => {
+    installFakeJira();
+    const sections = { environment: { A: "Removed field", B: "customfield_90002" } };
+
+    const ticket = await makeTracker([mapping({ sections })]).getTicket("SMP-1");
+
+    expect(ticket.body).toContain("## Environment\n\n**B:** A saved record");
+    expect(ticket.warnings).toEqual(['Field "Removed field" mapped to environment did not match exactly one Jira field; the field is left out of environment']);
+  });
+
+  it("starts a list or code fence on its own lines under its label", async () => {
+    installFakeJira();
+    const sections = { "steps-to-reproduce": { Steps: "customfield_90001", Plain: "customfield_90002", Code: "customfield_90003" } };
+    fieldValues["customfield_90001"] = "1. one\n2. two";
+    fieldValues["customfield_90003"] = "```\ncode\n```";
+
+    const ticket = await makeTracker([mapping({ sections })]).getTicket("SMP-1");
+
+    expect(ticket.body).toContain("**Steps:**\n\n1. one\n2. two\n\n**Plain:** A saved record\n\n**Code:**\n\n```\ncode\n```");
+  });
+
+  it("reads a field with level-2 headings whole and keeps the real Fixed When", async () => {
+    installFakeJira(
+      { id: "10100", name: "Bug Report" },
+      adfBuilder.doc("## Fixed When\n\n- [ ] real"),
+    );
+    fieldValues["customfield_90001"] = {
+      version: 1,
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "intro" }] },
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "On mobile" }] },
+        { type: "paragraph", content: [{ type: "text", text: "more" }] },
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Fixed When" }] },
+      ],
+    };
+
+    const ticket = await makeTracker([mapping({ format: "bug-report" })]).getTicket("SMP-1");
+    const sections = blobSectionSource.read({ body: ticket.body });
+
+    expect(sections.symptom).toBe("intro\n\n### On mobile\n\nmore\n\n### Fixed When");
+    expect(sections.fixedWhen).toContain("- [ ] real");
   });
 
   it("asks Jira for the mapped fields only and lists the site's fields once", async () => {
