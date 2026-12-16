@@ -8,8 +8,6 @@ import {
   type RepositoryReadiness,
 } from "../../readiness/repository-readiness.js";
 import { FileTicketShapeStore } from "../../ticket-shape/file-ticket-shape-store.js";
-import { JiraMappingFieldCheck } from "../../ticket-shape/jira-mapping-field-check.js";
-import type { MappingFieldCheck } from "../../ticket-shape/mapping-field-check.js";
 import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
 import { ReadinessOptionsSchema, WorkflowSchema } from "../../readiness/readiness.schema.js";
 
@@ -25,7 +23,6 @@ export function createCheckCommand(
   getFinder: () => QaInstructionsFinder = () => new QaInstructionsFinder(),
   getReadiness: () => RepositoryReadiness = () => new NodeRepositoryReadiness(),
   getTicketShapes: () => TicketShapeStore = () => new FileTicketShapeStore(),
-  getFieldCheck: () => MappingFieldCheck = () => new JiraMappingFieldCheck(),
 ): Command {
   const check = new Command("check");
   check
@@ -46,8 +43,7 @@ export function createCheckCommand(
         finder: getFinder(),
         options: parsed,
       });
-      const shapes = getTicketShapes().load();
-      for (const problem of shapes.problems)
+      for (const problem of getTicketShapes().load().problems)
         report.checks.push({
           name: "ticket-shape",
           ok: false,
@@ -55,9 +51,6 @@ export function createCheckCommand(
           detail: `${problem.file}: ${problem.reason}`,
           remedy: "Fix or remove the file; see docs/ticket-shape-mappings.md.",
         });
-      report.checks.push(
-        ...(await getFieldCheck().inspect({ config: getConfig(), mappings: shapes.mappings })),
-      );
       process.stdout.write(JSON.stringify(report) + "\n");
       if (!report.ok)
         throw new ReadinessFailedError("flight-rules check failed — see report above");

@@ -7,6 +7,7 @@ const JiraFieldResolverPropsSchema = z.object({
     (value) => typeof value === "object" && value !== null && "request" in value,
     { message: "expected a Jira requester" },
   ),
+  signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
 });
 export type JiraFieldResolverProps = z.input<typeof JiraFieldResolverPropsSchema>;
 
@@ -23,10 +24,13 @@ export type JiraFieldResolution =
  */
 export class JiraFieldResolver {
   private readonly requester: JiraRequester;
+  private readonly signal: AbortSignal | undefined;
   private fields: Promise<JiraField[]> | undefined;
 
   constructor(props: JiraFieldResolverProps) {
-    this.requester = JiraFieldResolverPropsSchema.parse(props).requester;
+    const parsed = JiraFieldResolverPropsSchema.parse(props);
+    this.requester = parsed.requester;
+    this.signal = parsed.signal;
   }
 
   async resolve(reference: string): Promise<JiraFieldResolution> {
@@ -44,7 +48,7 @@ export class JiraFieldResolver {
 
   private allFields(): Promise<JiraField[]> {
     this.fields ??= this.requester
-      .request("GET", "/field")
+      .request("GET", "/field", undefined, undefined, this.signal)
       .then((body) => JiraFieldListSchema.parse(body));
     return this.fields;
   }

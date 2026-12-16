@@ -5,5 +5,6 @@ export interface JiraRequester {
     path: string,
     body?: unknown,
     params?: Record<string, string | number>,
+    signal?: AbortSignal,
   ): Promise<unknown>;
 }

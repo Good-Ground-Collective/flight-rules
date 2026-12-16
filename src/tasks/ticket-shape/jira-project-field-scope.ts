@@ -9,6 +9,7 @@ const JiraProjectFieldScopePropsSchema = z.object({
     (value) => typeof value === "object" && value !== null && "request" in value,
     { message: "expected a Jira requester" },
   ),
+  signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
 });
 export type JiraProjectFieldScopeProps = z.input<typeof JiraProjectFieldScopePropsSchema>;
 
@@ -23,8 +24,13 @@ const CreateFieldPageSchema = z
   .object({ fields: z.array(JiraCreateFieldSchema), total: z.number().optional() })
   .transform((page) => ({ items: page.fields, total: page.total }));
 
+export type JiraIssueTypeFields = { name: string; fields: Map<string, JiraCreateField> };
+
 export type JiraProjectFields = {
+  /** Every field offered by any covered issue type. */
   fields: Map<string, JiraCreateField>;
+  /** The fields of each covered issue type that exists in the project. */
+  issueTypes: JiraIssueTypeFields[];
   unknownIssueTypes: string[];
 };
 
@@ -32,13 +38,17 @@ export type JiraProjectFields = {
  * The fields a Jira project accepts, read from
  * `GET /rest/api/3/issue/createmeta/{project}/issuetypes/{type}` for each
  * issue type a mapping covers (every type of the project when the mapping
- * lists none). A field on any of those types counts as available.
+ * lists none). `fields` is the union across those types; `issueTypes` keeps each
+ * type apart so a caller can require a field on every listed type.
  */
 export class JiraProjectFieldScope {
   private readonly requester: JiraRequester;
+  private readonly signal: AbortSignal | undefined;
 
   constructor(props: JiraProjectFieldScopeProps) {
-    this.requester = JiraProjectFieldScopePropsSchema.parse(props).requester;
+    const parsed = JiraProjectFieldScopePropsSchema.parse(props);
+    this.requester = parsed.requester;
+    this.signal = parsed.signal;
   }
 
   async fieldsFor(project: string, issueTypes: string[] | undefined): Promise<JiraProjectFields> {
@@ -46,7 +56,7 @@ export class JiraProjectFieldScope {
     const available = await this.pages(base, IssueTypePageSchema);
 
     const wanted = issueTypes ?? available.map((type) => type.id);
-    const result: JiraProjectFields = { fields: new Map(), unknownIssueTypes: [] };
+    const result: JiraProjectFields = { fields: new Map(), issueTypes: [], unknownIssueTypes: [] };
 
     for (const reference of wanted) {
       const needle = reference.trim().toLowerCase();
@@ -58,9 +68,12 @@ export class JiraProjectFieldScope {
         continue;
       }
 
+      const onType: JiraIssueTypeFields = { name: match.name, fields: new Map() };
       for (const field of await this.pages(`${base}/${encodeURIComponent(match.id)}`, CreateFieldPageSchema)) {
+        onType.fields.set(field.fieldId, field);
         if (!result.fields.has(field.fieldId)) result.fields.set(field.fieldId, field);
       }
+      result.issueTypes.push(onType);
     }
 
     return result;
@@ -75,7 +88,7 @@ export class JiraProjectFieldScope {
 
     for (;;) {
       const page = schema.parse(
-        await this.requester.request("GET", path, undefined, { startAt, maxResults: pageSize }),
+        await this.requester.request("GET", path, undefined, { startAt, maxResults: pageSize }, this.signal),
       );
       items.push(...page.items);
       startAt += page.items.length;

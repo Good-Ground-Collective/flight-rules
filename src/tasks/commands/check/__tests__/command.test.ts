@@ -397,37 +397,3 @@ describe("check ticket shape mappings", () => {
     expect(report.ok).toBe(true);
   });
 });
-
-describe("check command mapping field check", () => {
-  it("appends the field check results without failing the report", async () => {
-    const writes: string[] = [];
-    const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-      writes.push(String(chunk));
-      return true;
-    });
-    const inspect = vi.fn().mockResolvedValue([
-      { name: "ticket-shape-fields", ok: false, required: false, detail: "made-up problem" },
-    ]);
-    try {
-      await createCheckCommand(
-        () => config,
-        () => makeTracker() as TaskTracker,
-        () => "/tmp/does-not-exist/.claude/flight-rules.local.md",
-        () => makeProbe(),
-        undefined,
-        undefined,
-        () => ({ load: () => ({ mappings: [], problems: [] }), find: () => undefined }),
-        () => ({ inspect }),
-      )
-        .exitOverride()
-        .parseAsync([], { from: "user" });
-    } finally {
-      spy.mockRestore();
-    }
-
-    const report = JSON.parse(writes.join(""));
-    expect(inspect).toHaveBeenCalledWith({ config, mappings: [] });
-    expect(report.checks.at(-1)).toMatchObject({ name: "ticket-shape-fields", detail: "made-up problem" });
-    expect(report.ok).toBe(true);
-  });
-});

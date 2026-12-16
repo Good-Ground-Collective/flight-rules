@@ -64,7 +64,7 @@ Section slugs are the `--section` slugs of the [layered body](layered-body-forma
 
 When the configured tracker is Jira and mappings exist, `check` also adds `ticket-shape-fields` checks that resolve every mapped field against the configured site. All are non-required, so they never fail the report. For each mapping on the configured site it reads `GET /rest/api/3/field` and the project's `createmeta` for the mapping's issue types (every type when it lists none), then reports, naming the file, project, section and field:
 
-- **missing**: no Jira field has that id or name, or Jira has it but the project's issue types do not offer it, or a listed issue type does not exist in the project.
+- **missing**: no Jira field has that id or name, or Jira has it but the project does not offer it, or a listed issue type does not exist in the project. When a mapping lists several issue types, a field every listed type must offer is missing if any of them lacks it, and the report names those types; a mapping with no issue types passes when any issue type of the project offers the field. A project Jira refuses to read (a 404 or 403 on its issue types) is reported for that mapping, and the other mappings are still checked. The whole check is bounded to ten seconds; a timeout skips it with the reason.
 - **ambiguous**: a name matches more than one field offered by the project; the matching ids are listed. Use a field id.
 - **unsupported**: the field's type is not one the read path renders (rich text, plain text, select, multi-select, date, URL, user and number are).
 

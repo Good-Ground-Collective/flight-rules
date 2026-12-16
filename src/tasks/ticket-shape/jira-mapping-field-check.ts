@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { JiraApiError } from "../jira-task-tracker/jira-api-error.js";
 import { JiraClient } from "../jira-task-tracker/jira-client.js";
 import { EnvLoader } from "../../shared/env.js";
 import type { ReadinessCheck } from "../readiness/readiness.schema.js";
@@ -16,6 +17,7 @@ export type JiraCredentials = { host: string; email: string; token: string };
 
 const JiraMappingFieldCheckPropsSchema = z.object({
   env: z.record(z.string(), z.string().optional()).optional(),
+  timeoutMs: z.int().positive().max(60_000).default(10_000),
   connect: z
     .custom<(credentials: JiraCredentials) => JiraRequester>((value) => typeof value === "function")
     .default(() => (credentials: JiraCredentials) => new JiraClient(credentials)),
@@ -33,12 +35,14 @@ type FieldReference = { section: string; label: string | undefined; reference: s
  * check it returns is non-required, so it never fails the report.
  */
 export class JiraMappingFieldCheck implements MappingFieldCheck {
-  private readonly env: Record<string, string | undefined>;
+  private readonly env: Record<string, string | undefined> | undefined;
+  private readonly timeoutMs: number;
   private readonly connect: (credentials: JiraCredentials) => JiraRequester;
 
   constructor(props: JiraMappingFieldCheckProps = {}) {
     const parsed = JiraMappingFieldCheckPropsSchema.parse(props);
-    this.env = parsed.env ?? process.env;
+    this.env = parsed.env;
+    this.timeoutMs = parsed.timeoutMs;
     this.connect = parsed.connect;
   }
 
@@ -66,26 +70,47 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
       return [...checks, this.skipped(`no Jira credentials: set ${missing.join(" and ")}`)];
     }
 
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), this.timeoutMs);
     try {
       const requester = this.connect({ host, email, token: env.jiraToken });
-      return [...checks, ...(await this.checkMappings(sameSite, requester))];
+      const expired = new Promise<never>((_, reject) =>
+        deadline.signal.addEventListener("abort", () => reject(new Error("deadline passed")), { once: true }),
+      );
+      const found = await Promise.race([this.checkMappings(sameSite, requester, deadline.signal), expired]);
+      return [...checks, ...found];
     } catch (error) {
+      if (deadline.signal.aborted) {
+        return [...checks, this.skipped(`${site} did not answer within ${this.timeoutMs} ms`)];
+      }
       const reason = error instanceof Error ? error.message : String(error);
       return [...checks, this.skipped(`${site} could not be queried: ${reason}`)];
+    } finally {
+      clearTimeout(timer);
     }
   }
 
   private async checkMappings(
     mappings: LoadedJiraMapping[],
     requester: JiraRequester,
+    signal: AbortSignal,
   ): Promise<ReadinessCheck[]> {
-    const resolver = new JiraFieldResolver({ requester });
-    const scope = new JiraProjectFieldScope({ requester });
+    const resolver = new JiraFieldResolver({ requester, signal });
+    const scope = new JiraProjectFieldScope({ requester, signal });
     const problems: ReadinessCheck[] = [];
     let checked = 0;
 
     for (const mapping of mappings) {
-      const project = await scope.fieldsFor(mapping.project, mapping.issueTypes);
+      let project: JiraProjectFields;
+      try {
+        project = await scope.fieldsFor(mapping.project, mapping.issueTypes);
+      } catch (error) {
+        if (!(error instanceof JiraApiError) || error.status === 401) throw error;
+        problems.push(
+          this.problem(mapping, `Jira answered ${error.status} reading the project's issue types: ${error.message}`),
+        );
+        continue;
+      }
       for (const type of project.unknownIssueTypes) {
         problems.push(
           this.problem(mapping, `issue type "${type}" does not exist in project ${mapping.project}`),
@@ -130,6 +155,17 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
 
     if (onProject.length === 0) {
       return this.problem(mapping, `${named} is missing: Jira has it but project ${mapping.project} does not offer it`);
+    }
+    if (mapping.issueTypes !== undefined) {
+      const lacking = project.issueTypes
+        .filter((type) => !onProject.some((field) => type.fields.has(field.id)))
+        .map((type) => type.name);
+      if (lacking.length > 0) {
+        return this.problem(
+          mapping,
+          `${named} is missing: issue type${lacking.length === 1 ? "" : "s"} ${lacking.join(", ")} in project ${mapping.project} ${lacking.length === 1 ? "does" : "do"} not offer it`,
+        );
+      }
     }
     if (onProject.length > 1) {
       const ids = onProject.map((field) => field.id).join(", ");
