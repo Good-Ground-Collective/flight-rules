@@ -61,3 +61,11 @@ Section slugs are the `--section` slugs of the [layered body](layered-body-forma
 ## Checking
 
 `flight-rules check` adds one non-required `ticket-shape` check for each problem it finds, naming the file and the reason: a file that is not valid JSON or has the wrong shape, an unknown section slug, or a slug that does not belong to the mapping's `format`. A file with a problem contributes no mappings; the other files still load, and the rest of `check` runs as usual.
+
+When the configured tracker is Jira and mappings exist, `check` also adds `ticket-shape-fields` checks that resolve every mapped field against the configured site. All are non-required, so they never fail the report. For each mapping on the configured site it reads `GET /rest/api/3/field` and the project's `createmeta` for the mapping's issue types (every type when it lists none), then reports, naming the file, project, section and field:
+
+- **missing**: no Jira field has that id or name, or Jira has it but the project's issue types do not offer it, or a listed issue type does not exist in the project.
+- **ambiguous**: a name matches more than one field offered by the project; the matching ids are listed. Use a field id.
+- **unsupported**: the field's type is not one the read path renders (rich text, plain text, select, multi-select, date, URL, user and number are).
+
+Mappings for another site are listed as not checked. With no Jira credentials, no configured site, or an unreachable site, one warning says the check was skipped and why; the other checks are unaffected. With no mappings the output is unchanged.

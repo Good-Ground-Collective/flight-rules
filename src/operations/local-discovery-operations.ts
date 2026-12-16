@@ -12,6 +12,10 @@ import {
   QaInstructionsFinder,
   type QaInstructions,
 } from "../tasks/qa-instructions/qa-instructions.js";
+import { FileTicketShapeStore } from "../tasks/ticket-shape/file-ticket-shape-store.js";
+import { JiraMappingFieldCheck } from "../tasks/ticket-shape/jira-mapping-field-check.js";
+import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
+import type { TicketShapeStore } from "../tasks/ticket-shape/ticket-shape-store.js";
 import type { RepositoryReadiness } from "../tasks/readiness/repository-readiness.js";
 import {
   ReadinessOptionsSchema,
@@ -117,6 +121,12 @@ const LocalDiscoveryPropsSchema = z.object({
   getQaFinder: z
     .custom<() => QaInstructionsFinder>((value) => typeof value === "function")
     .optional(),
+  getTicketShapes: z
+    .custom<() => TicketShapeStore>((value) => typeof value === "function")
+    .default(() => () => new FileTicketShapeStore()),
+  getFieldCheck: z
+    .custom<() => MappingFieldCheck>((value) => typeof value === "function")
+    .default(() => () => new JiraMappingFieldCheck()),
 });
 
 export interface LocalDiscoveryOperations {
@@ -318,8 +328,8 @@ export class DefaultLocalDiscoveryOperations implements LocalDiscoveryOperations
     return { path: nearest.path };
   }
 
-  private check(input: z.infer<typeof ReadinessOptionsSchema>): Promise<ReadinessReport> {
-    return this.props.getReadiness().inspect({
+  private async check(input: z.infer<typeof ReadinessOptionsSchema>): Promise<ReadinessReport> {
+    const report = await this.props.getReadiness().inspect({
       config: this.props.getConfig,
       tracker: this.props.getTracker,
       configPath: this.props.getConfigPath,
@@ -327,6 +337,20 @@ export class DefaultLocalDiscoveryOperations implements LocalDiscoveryOperations
       finder: this.props.getQaFinder?.() ?? new QaInstructionsFinder(),
       options: input,
     });
+    const shapes = this.props.getTicketShapes().load();
+    const problems: ReadinessReport["checks"] = shapes.problems.map((problem) => ({
+      name: "ticket-shape",
+      ok: false,
+      required: false,
+      detail: `${problem.file}: ${problem.reason}`,
+      remedy: "Fix or remove the file; see docs/ticket-shape-mappings.md.",
+    }));
+    const config = this.safeConfig();
+    const fields =
+      config === undefined
+        ? []
+        : await this.props.getFieldCheck().inspect({ config, mappings: shapes.mappings });
+    return { ...report, checks: [...report.checks, ...problems, ...fields] };
   }
 
   private safeConfig(): Config | undefined {

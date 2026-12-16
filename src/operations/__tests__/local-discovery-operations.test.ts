@@ -10,6 +10,10 @@ import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../operation-
 import type { ReadinessReport } from "../../tasks/readiness/readiness.schema.js";
 import { DocCharterCatalog } from "../../bundled-docs/charter-catalog/charter-catalog.js";
 import { GitRepositoryPaths } from "../../bundled-docs/charter-catalog/repository-paths.js";
+import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
+import { FileTicketShapeStore } from "../../tasks/ticket-shape/file-ticket-shape-store.js";
+import { JiraMappingFieldCheck } from "../../tasks/ticket-shape/jira-mapping-field-check.js";
+import type { Config } from "../../shared/config.js";
 import { DefaultLocalDiscoveryOperations } from "../local-discovery-operations.js";
 
 let root: string;
@@ -651,5 +655,134 @@ describe("local discovery operations", () => {
       output.mockRestore();
       originalCwd.mockRestore();
     }
+  });
+});
+
+describe("registered check command and mapping fields", () => {
+  const jiraConfig: Config = {
+    tracker: "jira",
+    jiraHost: "tracker.example.test",
+    jiraEmail: "someone@example.test",
+    jiraProject: "ZZZ",
+    defaultLabels: [],
+    rfcStorage: "local",
+  };
+  const okReadiness: ReadinessReport = {
+    tracker: "jira",
+    repo: null,
+    checks: [{ name: "credentials", ok: true, detail: "fine" }],
+    ok: true,
+    scope: "environment",
+  };
+
+  async function runCheck(
+    mappings: unknown,
+    env: Record<string, string | undefined>,
+    request: (path: string) => Promise<unknown>,
+  ): Promise<ReadinessReport> {
+    const shapesHome = join(root, "shapes-home");
+    mkdirSync(shapesHome, { recursive: true });
+    if (mappings !== undefined) writeFileSync(join(shapesHome, "config.json"), JSON.stringify(mappings));
+    const services = {
+      git: () => core.git(),
+      gitConfigOperations: () => core.gitConfigOperations(),
+      probe: () => ({ probe: vi.fn(async () => []) }),
+      readiness: () => ({ inspect: async () => okReadiness }),
+      docs: () => core.docs(),
+      configStore: () => core.configStore(),
+      installation: () => core.installation(),
+      host: () => core.host(),
+      evidence: () => core.evidence(),
+      reviewOperations: () => core.reviewOperations(),
+      ticketShapes: () =>
+        new FileTicketShapeStore({ home: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: shapesHome } }) }),
+      mappingFieldCheck: () =>
+        new JiraMappingFieldCheck({ env, connect: () => ({ request: (_method, path) => request(path) }) }),
+    };
+    const program = buildProgram(
+      () => core.tracker(),
+      () => jiraConfig,
+      () => core.prHost(),
+      () => core.configPath(),
+      services,
+    );
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      await program.parseAsync(["check"], { from: "user" });
+      return JSON.parse(String(output.mock.calls.at(-1)?.[0])) as ReadinessReport;
+    } finally {
+      output.mockRestore();
+    }
+  }
+
+  const jira = async (path: string): Promise<unknown> => {
+    if (path === "/field") {
+      return [
+        { id: "customfield_90001", name: "Symptom", schema: { type: "string" } },
+        { id: "customfield_90002", name: "Impact", schema: { type: "string" } },
+        { id: "customfield_90003", name: "Impact", schema: { type: "string" } },
+      ];
+    }
+    if (path === "/issue/createmeta/ZZZ/issuetypes") {
+      return { issueTypes: [{ id: "9001", name: "Defect" }], total: 1 };
+    }
+    return {
+      fields: [
+        { fieldId: "customfield_90001", name: "Symptom", schema: { type: "string" } },
+        { fieldId: "customfield_90002", name: "Impact", schema: { type: "string" } },
+        { fieldId: "customfield_90003", name: "Impact", schema: { type: "string" } },
+      ],
+      total: 3,
+    };
+  };
+
+  const mappings = (site: string): unknown => ({
+    jira: [
+      {
+        site,
+        project: "ZZZ",
+        sections: { symptom: "customfield_90001", environment: "Impact", "root-cause": "Gone" },
+      },
+    ],
+  });
+
+  it("reports missing and ambiguous fields through the registered check", async () => {
+    const report = await runCheck(mappings("tracker.example.test"), { JIRA_TOKEN: "made-up" }, jira);
+    const details = report.checks.filter((c) => c.name === "ticket-shape-fields").map((c) => c.detail);
+    expect(details.join("\n")).toContain("project ZZZ, section environment: field \"Impact\" is ambiguous: the name matches customfield_90002, customfield_90003");
+    expect(details.join("\n")).toContain('section root-cause: field "Gone" is missing');
+    expect(report.ok).toBe(true);
+  });
+
+  it("lists other-site mappings as not checked", async () => {
+    const report = await runCheck(mappings("other.example.test"), { JIRA_TOKEN: "made-up" }, jira);
+    const checks = report.checks.filter((c) => c.name === "ticket-shape-fields");
+    expect(checks).toHaveLength(1);
+    expect(checks[0]?.detail).toContain("other.example.test not checked");
+  });
+
+  it("reports a skip without failing when there are no credentials", async () => {
+    const report = await runCheck(
+      mappings("tracker.example.test"),
+      { JIRA_TOKEN: undefined, JIRA_API_TOKEN: undefined, JIRA_API_KEY: undefined },
+      jira,
+    );
+    const skipped = report.checks.find((c) => c.name === "ticket-shape-fields");
+    expect(skipped?.detail).toContain("skipped: no Jira credentials");
+    expect(report.ok).toBe(true);
+  });
+
+  it("reports a skip when the site cannot be reached", async () => {
+    const report = await runCheck(mappings("tracker.example.test"), { JIRA_TOKEN: "made-up" }, async () => {
+      throw new Error("connect refused");
+    });
+    const skipped = report.checks.find((c) => c.name === "ticket-shape-fields");
+    expect(skipped?.detail).toContain("could not be queried: connect refused");
+    expect(report.ok).toBe(true);
+  });
+
+  it("leaves the report unchanged with no mappings", async () => {
+    const report = await runCheck(undefined, { JIRA_TOKEN: "made-up" }, jira);
+    expect(report.checks).toEqual(okReadiness.checks);
   });
 });

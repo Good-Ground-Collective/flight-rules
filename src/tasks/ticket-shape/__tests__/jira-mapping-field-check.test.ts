@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest";
+import type { Config } from "../../../shared/config.js";
+import { JiraMappingFieldCheck } from "../jira-mapping-field-check.js";
+import type { JiraRequester } from "../jira-requester.js";
+import type { LoadedJiraMapping } from "../loaded-jira-mapping.js";
+
+const jiraConfig: Config = {
+  tracker: "jira",
+  jiraHost: "tracker.example.test",
+  jiraEmail: "someone@example.test",
+  jiraProject: "ZZZ",
+  defaultLabels: [],
+  rfcStorage: "local",
+};
+
+const credentials = { JIRA_TOKEN: "made-up-token" };
+
+class FakeJira implements JiraRequester {
+  readonly paths: string[] = [];
+
+  private readonly fields: unknown[];
+  private readonly onProject: Record<string, unknown[]>;
+  private readonly failure: Error | undefined;
+
+  constructor(props: { fields: unknown[]; onProject: Record<string, unknown[]>; failure?: Error }) {
+    this.fields = props.fields;
+    this.onProject = props.onProject;
+    this.failure = props.failure;
+  }
+
+  async request(_method: string, path: string): Promise<unknown> {
+    this.paths.push(path);
+    if (this.failure !== undefined) throw this.failure;
+    if (path === "/field") return this.fields;
+    if (path === "/issue/createmeta/ZZZ/issuetypes") {
+      return { issueTypes: [{ id: "9001", name: "Defect" }, { id: "9002", name: "Chore" }], total: 2 };
+    }
+    const type = path.split("/").at(-1) ?? "";
+    return { fields: this.onProject[type] ?? [], total: (this.onProject[type] ?? []).length };
+  }
+}
+
+const text = { type: "string" };
+const globalFields = [
+  { id: "customfield_90001", name: "Symptom", schema: text },
+  { id: "customfield_90002", name: "Impact", schema: text },
+  { id: "customfield_90003", name: "Impact", schema: text },
+  { id: "customfield_90004", name: "Linked", schema: { type: "issuelink" } },
+  { id: "customfield_90005", name: "Retired", schema: text },
+  { id: "customfield_90006", name: "Tags", schema: { type: "array", items: "option" } },
+];
+const projectFields = [
+  { fieldId: "customfield_90001", name: "Symptom", schema: text },
+  { fieldId: "customfield_90002", name: "Impact", schema: text },
+  { fieldId: "customfield_90003", name: "Impact", schema: text },
+  { fieldId: "customfield_90004", name: "Linked", schema: { type: "issuelink" } },
+  { fieldId: "customfield_90006", name: "Tags", schema: { type: "array", items: "option" } },
+];
+
+function mapping(
+  sections: LoadedJiraMapping["sections"],
+  extra: Partial<LoadedJiraMapping> = {},
+): LoadedJiraMapping {
+  return { site: "tracker.example.test", project: "ZZZ", sections, file: "/home/maps/config.json", ...extra };
+}
+
+function checker(jira: JiraRequester, env: Record<string, string | undefined> = credentials) {
+  return new JiraMappingFieldCheck({ env, connect: () => jira });
+}
+
+describe("JiraMappingFieldCheck", () => {
+  it("reports missing, ambiguous and unsupported fields with file, project, section and field", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: { "9001": projectFields } });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [
+        mapping({
+          symptom: "customfield_90001",
+          impact: "Impact",
+          "root-cause": "Linked",
+          "steps-to-reproduce": "Retired",
+          "expected-behavior": { Tags: "Tags", Nope: "No such field" },
+        }),
+      ],
+    });
+
+    const details = checks.map((check) => check.detail);
+    expect(checks.every((check) => check.ok === false && check.required === false)).toBe(true);
+    expect(checks).toHaveLength(4);
+    expect(details[0]).toContain(
+      '/home/maps/config.json: project ZZZ, section impact: field "Impact" is ambiguous: the name matches customfield_90002, customfield_90003',
+    );
+    expect(details[1]).toContain('section root-cause: field "Linked" is unsupported: type issuelink');
+    expect(details[3]).toContain('section expected-behavior (Nope): field "No such field" is missing');
+    expect(details.join("\n")).toContain('section steps-to-reproduce: field "Retired" is missing: Jira has it but project ZZZ does not offer it');
+  });
+
+  it("reports a field no Jira field has, naming the label of a label-to-field entry", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: { "9001": projectFields } });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ "expected-behavior": { Nope: "No such field" } })],
+    });
+
+    expect(checks).toHaveLength(1);
+    expect(checks[0]?.detail).toContain('section expected-behavior (Nope): field "No such field" is missing: no Jira field has that id or name');
+  });
+
+  it("narrows an ambiguous name to the one field the project offers", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: {
+      "9001": projectFields.filter((field) => field.fieldId !== "customfield_90003"),
+    } });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ impact: "impact" })],
+    });
+
+    expect(checks).toEqual([expect.objectContaining({ ok: true, required: false })]);
+  });
+
+  it("reports a field found only on an issue type the mapping does not cover", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: { "9001": [], "9002": projectFields } });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" }, { issueTypes: ["defect"] })],
+    });
+
+    expect(checks).toHaveLength(1);
+    expect(checks[0]?.detail).toContain("does not offer it");
+  });
+
+  it("reports an issue type the project does not have", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: { "9001": projectFields } });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" }, { issueTypes: ["Defect", "Gizmo"] })],
+    });
+
+    expect(checks.map((check) => check.detail)).toEqual([
+      "/home/maps/config.json: project ZZZ, issue type \"Gizmo\" does not exist in project ZZZ",
+    ]);
+  });
+
+  it("lists mappings for another site as not checked and does not query for them", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: {} });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" }, { site: "other.example.test", project: "QQQ" })],
+    });
+
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatchObject({ ok: true, required: false });
+    expect(checks[0]?.detail).toContain("project QQQ on other.example.test not checked");
+    expect(jira.paths).toEqual([]);
+  });
+
+  it("skips with the missing credential named when there is no token", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: {} });
+    const checks = await checker(jira, {}).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" })],
+    });
+
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatchObject({ ok: false, required: false });
+    expect(checks[0]?.detail).toContain("skipped: no Jira credentials: set JIRA_TOKEN");
+    expect(jira.paths).toEqual([]);
+  });
+
+  it("skips with the reason when the site cannot be reached", async () => {
+    const jira = new FakeJira({ fields: [], onProject: {}, failure: new Error("getaddrinfo ENOTFOUND tracker.example.test") });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" })],
+    });
+
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatchObject({ ok: false, required: false });
+    expect(checks[0]?.detail).toContain("skipped: tracker.example.test could not be queried: getaddrinfo ENOTFOUND");
+  });
+
+  it("adds nothing with no mappings, or when the tracker is not Jira", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: {} });
+    expect(await checker(jira).inspect({ config: jiraConfig, mappings: [] })).toEqual([]);
+    expect(
+      await checker(jira).inspect({
+        config: { ...jiraConfig, tracker: "github", repo: "acme/proj" },
+        mappings: [mapping({ symptom: "customfield_90001" })],
+      }),
+    ).toEqual([]);
+  });
+
+  it("confirms the count when every mapped field is found", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: { "9001": projectFields } });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001", impact: { Tags: "customfield_90006" } })],
+    });
+
+    expect(checks).toEqual([
+      { name: "ticket-shape-fields", ok: true, required: false, detail: "2 mapped fields found in Jira" },
+    ]);
+  });
+});

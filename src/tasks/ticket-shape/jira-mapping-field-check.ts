@@ -1,0 +1,204 @@
+import { z } from "zod";
+import { JiraClient } from "../jira-task-tracker/jira-client.js";
+import { EnvLoader } from "../../shared/env.js";
+import type { ReadinessCheck } from "../readiness/readiness.schema.js";
+import type { JiraFieldType } from "./jira-field.js";
+import { JiraFieldResolver } from "./jira-field-resolver.js";
+import { JiraProjectFieldScope, type JiraProjectFields } from "./jira-project-field-scope.js";
+import type { JiraRequester } from "./jira-requester.js";
+import type { LoadedJiraMapping } from "./loaded-jira-mapping.js";
+import type { MappingFieldCheck, MappingFieldCheckInput } from "./mapping-field-check.js";
+
+const checkName = "ticket-shape-fields";
+const mappingDocs = "see docs/ticket-shape-mappings.md";
+
+export type JiraCredentials = { host: string; email: string; token: string };
+
+const JiraMappingFieldCheckPropsSchema = z.object({
+  env: z.record(z.string(), z.string().optional()).optional(),
+  connect: z
+    .custom<(credentials: JiraCredentials) => JiraRequester>((value) => typeof value === "function")
+    .default(() => (credentials: JiraCredentials) => new JiraClient(credentials)),
+});
+export type JiraMappingFieldCheckProps = z.input<typeof JiraMappingFieldCheckPropsSchema>;
+
+type FieldReference = { section: string; label: string | undefined; reference: string };
+
+/**
+ * Warns when a Jira ticket shape mapping names a field the configured Jira
+ * site no longer has: missing from Jira or from the project's issue type,
+ * named by more than one field, or of a type the read path does not render.
+ * Mappings for another site are listed as not checked, and a missing
+ * credential or an unreachable site skips the check with the reason. Every
+ * check it returns is non-required, so it never fails the report.
+ */
+export class JiraMappingFieldCheck implements MappingFieldCheck {
+  private readonly env: Record<string, string | undefined>;
+  private readonly connect: (credentials: JiraCredentials) => JiraRequester;
+
+  constructor(props: JiraMappingFieldCheckProps = {}) {
+    const parsed = JiraMappingFieldCheckPropsSchema.parse(props);
+    this.env = parsed.env ?? process.env;
+    this.connect = parsed.connect;
+  }
+
+  async inspect(input: MappingFieldCheckInput): Promise<ReadinessCheck[]> {
+    if (input.config.tracker !== "jira" || input.mappings.length === 0) return [];
+
+    const env = new EnvLoader().load(this.env);
+    const host = env.jiraHost ?? input.config.jiraHost;
+    if (host === undefined) {
+      return [this.skipped("neither JIRA_HOST nor jiraHost is set, so the configured site is unknown")];
+    }
+
+    const site = this.hostName(host);
+    const sameSite = input.mappings.filter((mapping) => mapping.site === site);
+    const otherSites = input.mappings.filter((mapping) => mapping.site !== site);
+    const checks = otherSites.map((mapping) => this.notChecked(mapping, site));
+    if (sameSite.length === 0) return checks;
+
+    const email = env.jiraEmail ?? input.config.jiraEmail;
+    const missing = [
+      ...(env.jiraToken?.trim() ? [] : ["JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)"]),
+      ...(email?.trim() ? [] : ["JIRA_EMAIL (or jiraEmail in the config)"]),
+    ];
+    if (missing.length > 0 || email === undefined || env.jiraToken === undefined) {
+      return [...checks, this.skipped(`no Jira credentials: set ${missing.join(" and ")}`)];
+    }
+
+    try {
+      const requester = this.connect({ host, email, token: env.jiraToken });
+      return [...checks, ...(await this.checkMappings(sameSite, requester))];
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return [...checks, this.skipped(`${site} could not be queried: ${reason}`)];
+    }
+  }
+
+  private async checkMappings(
+    mappings: LoadedJiraMapping[],
+    requester: JiraRequester,
+  ): Promise<ReadinessCheck[]> {
+    const resolver = new JiraFieldResolver({ requester });
+    const scope = new JiraProjectFieldScope({ requester });
+    const problems: ReadinessCheck[] = [];
+    let checked = 0;
+
+    for (const mapping of mappings) {
+      const project = await scope.fieldsFor(mapping.project, mapping.issueTypes);
+      for (const type of project.unknownIssueTypes) {
+        problems.push(
+          this.problem(mapping, `issue type "${type}" does not exist in project ${mapping.project}`),
+        );
+      }
+
+      for (const entry of this.referencesIn(mapping)) {
+        checked += 1;
+        const problem = await this.problemWith(entry, mapping, resolver, project);
+        if (problem !== undefined) problems.push(problem);
+      }
+    }
+
+    if (problems.length > 0) return problems;
+    return [
+      {
+        name: checkName,
+        ok: true,
+        required: false,
+        detail: `${checked} mapped field${checked === 1 ? "" : "s"} found in Jira`,
+      },
+    ];
+  }
+
+  private async problemWith(
+    entry: FieldReference,
+    mapping: LoadedJiraMapping,
+    resolver: JiraFieldResolver,
+    project: JiraProjectFields,
+  ): Promise<ReadinessCheck | undefined> {
+    const resolution = await resolver.resolve(entry.reference);
+    const label = entry.label === undefined ? "" : ` (${entry.label})`;
+    const named = `section ${entry.section}${label}: field "${entry.reference}"`;
+
+    if (resolution.kind === "missing") {
+      return this.problem(mapping, `${named} is missing: no Jira field has that id or name`);
+    }
+
+    const candidates =
+      resolution.kind === "found" ? [resolution.field] : resolution.fields;
+    const onProject = candidates.filter((field) => project.fields.has(field.id));
+
+    if (onProject.length === 0) {
+      return this.problem(mapping, `${named} is missing: Jira has it but project ${mapping.project} does not offer it`);
+    }
+    if (onProject.length > 1) {
+      const ids = onProject.map((field) => field.id).join(", ");
+      return this.problem(mapping, `${named} is ambiguous: the name matches ${ids}; use a field id`);
+    }
+
+    const [field] = onProject;
+    const scoped = field === undefined ? undefined : project.fields.get(field.id);
+    const type = scoped?.schema ?? field?.schema;
+    if (!this.isRendered(type)) {
+      return this.problem(mapping, `${named} is unsupported: type ${this.describe(type)} is not rendered`);
+    }
+    return undefined;
+  }
+
+  private referencesIn(mapping: LoadedJiraMapping): FieldReference[] {
+    return Object.entries(mapping.sections).flatMap(([section, value]): FieldReference[] =>
+      typeof value === "string"
+        ? [{ section, label: undefined, reference: value }]
+        : Object.entries(value).map(([label, reference]) => ({ section, label, reference })),
+    );
+  }
+
+  /** Rich text, plain text, select, multi-select, date, URL, user and number fields. */
+  private isRendered(type: JiraFieldType | undefined): boolean {
+    if (type === undefined) return false;
+    if (type.type === "array") return type.items === "option";
+    return ["string", "option", "date", "user", "number"].includes(type.type);
+  }
+
+  private describe(type: JiraFieldType | undefined): string {
+    if (type === undefined) return "unknown";
+    return type.items === undefined ? type.type : `${type.type} of ${type.items}`;
+  }
+
+  private problem(mapping: LoadedJiraMapping, message: string): ReadinessCheck {
+    return {
+      name: checkName,
+      ok: false,
+      required: false,
+      detail: `${mapping.file}: project ${mapping.project}, ${message}`,
+      remedy: `Update the mapping or the Jira field; ${mappingDocs}.`,
+    };
+  }
+
+  private notChecked(mapping: LoadedJiraMapping, configuredSite: string): ReadinessCheck {
+    return {
+      name: checkName,
+      ok: true,
+      required: false,
+      detail: `${mapping.file}: project ${mapping.project} on ${mapping.site} not checked; the configured Jira site is ${configuredSite}`,
+    };
+  }
+
+  private skipped(reason: string): ReadinessCheck {
+    return {
+      name: checkName,
+      ok: false,
+      required: false,
+      detail: `Mapping field check skipped: ${reason}`,
+      remedy: "Set the Jira credentials and make the site reachable to verify mapped fields.",
+    };
+  }
+
+  private hostName(host: string): string {
+    try {
+      return new URL(`https://${host}`).hostname.toLowerCase();
+    } catch {
+      return host.toLowerCase();
+    }
+  }
+}

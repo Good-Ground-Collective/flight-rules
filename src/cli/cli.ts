@@ -42,6 +42,8 @@ import { createMcpCommand } from "../mcp/command.js";
 import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import { DefaultRepositoryOperations } from "../operations/repository-operations.js";
 import { createRepositoryCommand } from "../git/commands/repository/command.js";
+import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
+import type { TicketShapeStore } from "../tasks/ticket-shape/ticket-shape-store.js";
 import { DefaultPrOperations } from "../operations/pr-operations.js";
 import { TrackerTicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 
@@ -63,7 +65,10 @@ export function buildProgram(
     | "host"
     | "evidence"
   > &
-    Partial<Pick<FlightRules, "cloneLocator" | "trackerIdentity">> = createFlightRules(),
+    Partial<Pick<FlightRules, "cloneLocator" | "trackerIdentity">> & {
+      ticketShapes?: () => TicketShapeStore;
+      mappingFieldCheck?: () => MappingFieldCheck;
+    } = createFlightRules(),
 ): Command {
   const launchCwd = process.cwd();
   const program = new Command("flight-rules");
@@ -102,6 +107,8 @@ export function buildProgram(
     getProbe: () => services.probe(),
     getTracker: tracker,
     getConfigPath,
+    ...(services.ticketShapes === undefined ? {} : { getTicketShapes: services.ticketShapes }),
+    ...(services.mappingFieldCheck === undefined ? {} : { getFieldCheck: services.mappingFieldCheck }),
   });
   let cloneLocator: CloneLocator | undefined;
   const locateClones = (): CloneLocator => (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator());
