@@ -1,10 +1,13 @@
 import { z } from "zod";
 import {
+  codeReview,
+  codeReviewTransport,
+} from "@good-ground-collective/agentic-communication-standards";
+import {
   ActionableFindingSchema,
   FindingRecordSchema,
   ReviewSchema,
   ReviewStateSchema,
-  TransportReviewSchema,
 } from "./review.schema.js";
 import type {
   ActionableFinding,
@@ -22,7 +25,10 @@ export interface ReviewContract {
   parse(value: unknown): Review;
   record(value: unknown): FindingRecord;
   state(value: unknown): ReviewState;
-  schemas(): { full: z.core.JSONSchema.BaseSchema; transport: z.core.JSONSchema.BaseSchema };
+  schemas(): {
+    full: z.core.JSONSchema.BaseSchema;
+    transport: z.core.JSONSchema.BaseSchema;
+  };
 }
 
 /** Shared validation and normalization; transport schemas alone never authorize a transition. */
@@ -94,10 +100,19 @@ export class ZodReviewContract implements ReviewContract {
     return result;
   }
 
-  schemas(): { full: z.core.JSONSchema.BaseSchema; transport: z.core.JSONSchema.BaseSchema } {
+  schemas(): {
+    full: z.core.JSONSchema.BaseSchema;
+    transport: z.core.JSONSchema.BaseSchema;
+  } {
     return {
-      full: z.toJSONSchema(ReviewSchema, { target: "draft-07" }),
-      transport: z.toJSONSchema(TransportReviewSchema, { target: "draft-07" }),
+      full: z.toJSONSchema(codeReview.schema, {
+        target: "draft-07",
+        io: "input",
+      }),
+      transport: z.toJSONSchema(codeReviewTransport.schema, {
+        target: "draft-07",
+        io: "input",
+      }),
     };
   }
 
@@ -113,7 +128,10 @@ export class ZodReviewContract implements ReviewContract {
   }
 
   private normalizeActionable(finding: ActionableFinding): ActionableFinding {
-    return ActionableFindingSchema.parse({ ...this.normalize(finding), id: finding.id });
+    return ActionableFindingSchema.parse({
+      ...this.normalize(finding),
+      id: finding.id,
+    });
   }
 
   private checkRange(finding: NewFinding): void {
