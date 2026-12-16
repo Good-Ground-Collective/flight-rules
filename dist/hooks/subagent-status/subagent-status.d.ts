@@ -1,3 +1,4 @@
+import { type SubagentStatus } from "@good-ground-collective/agentic-communication-standards";
 import { z } from "zod";
 import { TicketKeyExtractor } from "../../shared/ticket-key-extractor.js";
 export declare const SubagentHarnessSchema: z.ZodEnum<{
@@ -5,38 +6,16 @@ export declare const SubagentHarnessSchema: z.ZodEnum<{
     "claude-code": "claude-code";
 }>;
 export type SubagentHarness = z.infer<typeof SubagentHarnessSchema>;
-export declare const SubagentStatusSchema: z.ZodEnum<{
-    error: "error";
-    done: "done";
-    working: "working";
-}>;
-export type SubagentStatus = z.infer<typeof SubagentStatusSchema>;
-export declare const SubagentStatusRecordSchema: z.ZodObject<{
-    v: z.ZodLiteral<1>;
-    harness: z.ZodEnum<{
-        codex: "codex";
-        "claude-code": "claude-code";
-    }>;
-    hc_terminal: z.ZodNullable<z.ZodString>;
-    session_id: z.ZodString;
-    agent_id: z.ZodString;
-    agent_type: z.ZodString;
-    description: z.ZodString;
-    ticket: z.ZodNullable<z.ZodString>;
-    status: z.ZodEnum<{
-        error: "error";
-        done: "done";
-        working: "working";
-    }>;
-    cwd: z.ZodString;
-    started_at: z.ZodString;
-    updated_at: z.ZodString;
-    ended_at: z.ZodNullable<z.ZodString>;
-}, z.core.$loose>;
-export type SubagentStatusRecord = z.infer<typeof SubagentStatusRecordSchema>;
+export type SubagentRunState = SubagentStatus["status"];
+/**
+ * The record in memory is the standards' own type, which names its keys in
+ * camelCase. The file on disk keeps the wire keys (snake_case); `SubagentStatusWireRecord`
+ * is the one place that maps between the two.
+ */
+export type SubagentStatusRecord = SubagentStatus;
 /** Finished records, and working records nothing has refreshed, are deleted after a day. */
 export declare const subagentStatusMaxAgeMs: number;
-/** A tool call refreshes `updated_at` at most this often, so busy sub-agents don't rewrite their file on every call. */
+/** A tool call refreshes `updatedAt` at most this often, so busy sub-agents don't rewrite their file on every call. */
 export declare const subagentTouchIntervalMs = 30000;
 export interface SubagentStatusRecorderProps {
     env?: Record<string, string | undefined>;
@@ -53,7 +32,9 @@ export declare const SubagentFileNameSchema: z.ZodPipe<z.ZodString, z.ZodTransfo
  * `~/.local/state/flight-rules/agents/`), so a terminal multiplexer can nest
  * in-process sub-agents under the terminal that runs them. Each hook event
  * from Claude Code or Codex maps to one transition; every write is atomic and
- * every call prunes stale records. Nothing here throws to the caller.
+ * every call prunes stale records. Nothing here throws to the caller: a
+ * record the standards reject is not written, and a failure in one transition
+ * never skips the prune.
  */
 export declare class SubagentStatusRecorder {
     private readonly env;
@@ -68,6 +49,9 @@ export declare class SubagentStatusRecorder {
     read(harness: SubagentHarness, session: string, agent: string): SubagentStatusRecord | undefined;
     list(): SubagentStatusRecord[];
     prune(): void;
+    /** A hook must never fail the session, so a failed step is skipped. */
+    private contained;
+    private transition;
     private start;
     private stop;
     private touch;
@@ -78,7 +62,8 @@ export declare class SubagentStatusRecorder {
      * the last rename. Each end creates `.<record>.done` or `.<record>.error`
      * with an exclusive create before it writes, and every writer re-reads the
      * markers after its rename and rewrites the record if they disagree. Error
-     * outranks done, and the first marker of each kind keeps its time.
+     * outranks done, and the first marker of each kind keeps its time. When the
+     * marker already exists, its first time stands.
      */
     private end;
     private terminal;
@@ -104,7 +89,9 @@ export declare class SubagentStatusRecorder {
     private claudeSubagentsDir;
     private pathFor;
     private readPath;
+    /** Writes the record in its wire form, or returns false when the standards reject it, so one bad record costs only its own write. */
     private write;
+    private followsStandards;
     private isRecordName;
     private mtime;
     private entries;

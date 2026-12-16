@@ -37,6 +37,7 @@ export declare class DefaultLocalDiscoveryOperations implements LocalDiscoveryOp
     private charter;
     private nextRfcId;
     private qaInstructions;
+    private validateEvidence;
     private qaRecipe;
     private check;
     private safeConfig;

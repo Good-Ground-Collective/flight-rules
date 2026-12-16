@@ -33,9 +33,9 @@ export declare const TrackerReviewPlanSchema: z.ZodObject<{
     }, z.core.$strip>>;
     defaultBranch: z.ZodString;
     route: z.ZodEnum<{
+        incomplete: "incomplete";
         simple: "simple";
         complex: "complex";
-        incomplete: "incomplete";
     }>;
     reasons: z.ZodArray<z.ZodString>;
     missing: z.ZodArray<z.ZodString>;

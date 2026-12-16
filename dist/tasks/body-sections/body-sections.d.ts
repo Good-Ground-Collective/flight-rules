@@ -61,6 +61,8 @@ export declare const blobSectionSource: SectionSource;
 export interface SectionSelector {
     select(id: string, sections: BodySections, slug: string): SectionReadResult;
 }
+/** `--section <slug>` → the BodySections key it reads. Each slug is the heading in kebab-case. */
+export declare const sectionFields: Record<string, SectionKey>;
 /**
  * Turns a read `BodySections` and a `--section` slug into the CLI's section
  * result. `markdown` is null when the detected format does not carry the
