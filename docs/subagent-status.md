@@ -36,6 +36,12 @@ Hook processes can run at the same time, for example a sub-agent's last tool cal
 | `ticket` | The first Jira-shaped key in the description, then in the sub-agent's first prompt, then in the branch checked out in `cwd`. Otherwise `null`. |
 | `status` | `working`, `done` or `error`. |
 
+## Who owns the format
+
+The sub-agent status format belongs to `@good-ground-collective/agentic-communication-standards`, not to flight-rules. The schema, the field types and the harness and status values are imported from that package, and flight-rules keeps no copy. The hooks validate every record they read or write against the standards' `validateSubagentStatus`, and the files keep the standards' wire shape: snake_case keys, with unknown fields kept.
+
+To add or change a field or a value, make the change in the standards package and release it first, then move flight-rules to that version. The tables in this document describe how flight-rules fills the format; the standards define it.
+
 ## Lifecycle
 
 | Event | Effect |

@@ -2,36 +2,27 @@ import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { subagentHarnesses, validateSubagentStatus, type SubagentStatus } from "@good-ground-collective/agentic-communication-standards";
 import { z } from "zod";
 import { TicketKeyExtractor } from "../../shared/ticket-key-extractor.js";
+import { SubagentStatusWireRecord } from "./subagent-status-wire-record.js";
 
-export const SubagentHarnessSchema = z.enum(["claude-code", "codex"]);
+export const SubagentHarnessSchema = z.enum(subagentHarnesses);
 export type SubagentHarness = z.infer<typeof SubagentHarnessSchema>;
 
-export const SubagentStatusSchema = z.enum(["working", "done", "error"]);
-export type SubagentStatus = z.infer<typeof SubagentStatusSchema>;
+export type SubagentRunState = SubagentStatus["status"];
 
-export const SubagentStatusRecordSchema = z.looseObject({
-  v: z.literal(1),
-  harness: SubagentHarnessSchema,
-  hc_terminal: z.string().nullable(),
-  session_id: z.string(),
-  agent_id: z.string(),
-  agent_type: z.string(),
-  description: z.string(),
-  ticket: z.string().nullable(),
-  status: SubagentStatusSchema,
-  cwd: z.string(),
-  started_at: z.string(),
-  updated_at: z.string(),
-  ended_at: z.string().nullable(),
-});
-export type SubagentStatusRecord = z.infer<typeof SubagentStatusRecordSchema>;
+/**
+ * The record in memory is the standards' own type, which names its keys in
+ * camelCase. The file on disk keeps the wire keys (snake_case); `SubagentStatusWireRecord`
+ * is the one place that maps between the two.
+ */
+export type SubagentStatusRecord = SubagentStatus;
 
 /** Finished records, and working records nothing has refreshed, are deleted after a day. */
 export const subagentStatusMaxAgeMs = 24 * 60 * 60_000;
 
-/** A tool call refreshes `updated_at` at most this often, so busy sub-agents don't rewrite their file on every call. */
+/** A tool call refreshes `updatedAt` at most this often, so busy sub-agents don't rewrite their file on every call. */
 export const subagentTouchIntervalMs = 30_000;
 
 const maxDescriptionLength = 120;
@@ -79,7 +70,9 @@ export const SubagentFileNameSchema = z.string().transform((value) => value.repl
  * `~/.local/state/flight-rules/agents/`), so a terminal multiplexer can nest
  * in-process sub-agents under the terminal that runs them. Each hook event
  * from Claude Code or Codex maps to one transition; every write is atomic and
- * every call prunes stale records. Nothing here throws to the caller.
+ * every call prunes stale records. Nothing here throws to the caller: a
+ * record the standards reject is not written, and a failure in one transition
+ * never skips the prune.
  */
 export class SubagentStatusRecorder {
   private readonly env: Record<string, string | undefined>;
@@ -104,29 +97,8 @@ export class SubagentStatusRecorder {
 
   /** Routes a hook payload by its `hook_event_name`. */
   handle(harness: SubagentHarness, payload: unknown): void {
-    const parsed = HookPayloadSchema.safeParse(payload);
-    if (parsed.success) {
-      const input = parsed.data;
-      switch (input.hook_event_name) {
-        case "SubagentStart":
-          this.start(harness, input);
-          break;
-        case "SubagentStop":
-          this.stop(harness, input, this.failed(input) ? "error" : "done");
-          break;
-        case "StopFailure":
-          this.stop(harness, input, "error");
-          break;
-        case "PostToolUse":
-        case "PostToolUseFailure":
-          this.touch(harness, input);
-          break;
-        case "SessionEnd":
-          this.endSession(harness, input.session_id);
-          break;
-      }
-    }
-    this.prune();
+    this.contained(() => this.transition(harness, payload));
+    this.contained(() => this.prune());
   }
 
   read(harness: SubagentHarness, session: string, agent: string): SubagentStatusRecord | undefined {
@@ -157,6 +129,40 @@ export class SubagentStatusRecorder {
     }
   }
 
+  /** A hook must never fail the session, so a failed step is skipped. */
+  private contained(action: () => void): void {
+    try {
+      action();
+    } catch {
+      return;
+    }
+  }
+
+  private transition(harness: SubagentHarness, payload: unknown): void {
+    const parsed = HookPayloadSchema.safeParse(payload);
+    if (parsed.success) {
+      const input = parsed.data;
+      switch (input.hook_event_name) {
+        case "SubagentStart":
+          this.start(harness, input);
+          break;
+        case "SubagentStop":
+          this.stop(harness, input, this.failed(input) ? "error" : "done");
+          break;
+        case "StopFailure":
+          this.stop(harness, input, "error");
+          break;
+        case "PostToolUse":
+        case "PostToolUseFailure":
+          this.touch(harness, input);
+          break;
+        case "SessionEnd":
+          this.endSession(harness, input.session_id);
+          break;
+      }
+    }
+  }
+
   private start(harness: SubagentHarness, input: HookPayload): void {
     const agent = input.agent_id;
     if (agent === undefined) return;
@@ -164,17 +170,17 @@ export class SubagentStatusRecorder {
     for (const marker of this.markers(path)) rmSync(marker, { force: true });
     const at = this.timestamp();
     const base = this.readPath(path) ?? this.fresh(harness, input, agent, at);
-    this.commit(path, this.enrich({ ...base, status: "working", updated_at: at, ended_at: null }, input));
+    this.commit(path, this.enrich({ ...base, status: "working", updatedAt: at, endedAt: null }, input));
   }
 
-  private stop(harness: SubagentHarness, input: HookPayload, status: Exclude<SubagentStatus, "working">): void {
+  private stop(harness: SubagentHarness, input: HookPayload, status: Exclude<SubagentRunState, "working">): void {
     const agent = input.agent_id;
     if (agent === undefined) return;
     const path = this.pathFor(harness, input.session_id, agent);
     const at = this.timestamp();
     const ended = this.end(path, status, at);
     const base = this.readPath(path) ?? this.fresh(harness, input, agent, at);
-    this.commit(path, this.enrich({ ...base, ...ended, updated_at: at }, input));
+    this.commit(path, this.enrich({ ...base, ...ended, updatedAt: at }, input));
   }
 
   private touch(harness: SubagentHarness, input: HookPayload): void {
@@ -185,7 +191,7 @@ export class SubagentStatusRecorder {
     const existing = this.readPath(path);
     if (existing !== undefined && (existing.status !== "working" || (this.recent(existing) && this.resolved(existing)))) return;
     const at = this.timestamp();
-    const next = this.enrich({ ...(existing ?? this.fresh(harness, input, agent, at)), updated_at: at }, input);
+    const next = this.enrich({ ...(existing ?? this.fresh(harness, input, agent, at)), updatedAt: at }, input);
     if (existing !== undefined && this.recent(existing) && next.description === existing.description && next.ticket === existing.ticket) return;
     this.commit(path, next);
   }
@@ -196,8 +202,8 @@ export class SubagentStatusRecorder {
       if (!this.isRecordName(name)) continue;
       const path = join(this.folder(), name);
       const record = this.readPath(path);
-      if (record === undefined || record.harness !== harness || record.session_id !== session || record.status !== "working") continue;
-      this.commit(path, { ...record, ...this.end(path, "done", at), updated_at: at });
+      if (record === undefined || record.harness !== harness || record.sessionId !== session || record.status !== "working") continue;
+      this.commit(path, { ...record, ...this.end(path, "done", at), updatedAt: at });
     }
   }
 
@@ -207,23 +213,24 @@ export class SubagentStatusRecorder {
    * the last rename. Each end creates `.<record>.done` or `.<record>.error`
    * with an exclusive create before it writes, and every writer re-reads the
    * markers after its rename and rewrites the record if they disagree. Error
-   * outranks done, and the first marker of each kind keeps its time.
+   * outranks done, and the first marker of each kind keeps its time. When the
+   * marker already exists, its first time stands.
    */
-  private end(path: string, status: Exclude<SubagentStatus, "working">, at: string): { status: SubagentStatus; ended_at: string } {
+  private end(path: string, status: Exclude<SubagentRunState, "working">, at: string): { status: SubagentRunState; endedAt: string } {
     try {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       writeFileSync(this.markerPath(path, status), at, { flag: "wx", mode: 0o600 });
     } catch {
-      // The marker already exists, and its first time stands.
+      return this.terminal(path) ?? { status, endedAt: at };
     }
-    return this.terminal(path) ?? { status, ended_at: at };
+    return this.terminal(path) ?? { status, endedAt: at };
   }
 
-  private terminal(path: string): { status: SubagentStatus; ended_at: string } | undefined {
+  private terminal(path: string): { status: SubagentRunState; endedAt: string } | undefined {
     for (const status of ["error", "done"] as const) {
       try {
         const ended = readFileSync(this.markerPath(path, status), "utf-8").trim();
-        if (ended !== "") return { status, ended_at: ended };
+        if (ended !== "") return { status, endedAt: ended };
       } catch {
         continue;
       }
@@ -234,14 +241,14 @@ export class SubagentStatusRecorder {
   private commit(path: string, record: SubagentStatusRecord): void {
     let next = record;
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      this.write(path, next);
+      if (!this.write(path, next)) return;
       const ended = this.terminal(path);
-      if (ended === undefined || (next.status === ended.status && next.ended_at === ended.ended_at)) return;
-      next = { ...(this.readPath(path) ?? next), ...ended, updated_at: ended.ended_at > next.updated_at ? ended.ended_at : next.updated_at };
+      if (ended === undefined || (next.status === ended.status && next.endedAt === ended.endedAt)) return;
+      next = { ...(this.readPath(path) ?? next), ...ended, updatedAt: ended.endedAt > next.updatedAt ? ended.endedAt : next.updatedAt };
     }
   }
 
-  private markerPath(path: string, status: Exclude<SubagentStatus, "working">): string {
+  private markerPath(path: string, status: Exclude<SubagentRunState, "working">): string {
     return join(dirname(path), `.${basename(path)}.${status}`);
   }
 
@@ -251,7 +258,7 @@ export class SubagentStatusRecorder {
 
   private expired(path: string, cutoff: number): boolean {
     const record = this.readPath(path);
-    const last = record === undefined ? this.mtime(path) : Date.parse(record.ended_at ?? record.updated_at);
+    const last = record === undefined ? this.mtime(path) : Date.parse(record.endedAt ?? record.updatedAt);
     const marked = Math.max(...this.markers(path).map((marker) => Date.parse(this.readText(marker) ?? "")).filter(Number.isFinite), -Infinity);
     return (!Number.isFinite(last) || last < cutoff) && marked < cutoff;
   }
@@ -265,7 +272,7 @@ export class SubagentStatusRecorder {
   }
 
   private recent(record: SubagentStatusRecord): boolean {
-    return this.now() - Date.parse(record.updated_at) < subagentTouchIntervalMs;
+    return this.now() - Date.parse(record.updatedAt) < subagentTouchIntervalMs;
   }
 
   /** Nothing can outrank a key in the description, so only then is there nothing left to look up. */
@@ -278,17 +285,17 @@ export class SubagentStatusRecorder {
     return {
       v: 1,
       harness,
-      hc_terminal: terminal !== undefined && terminal !== "" ? terminal : null,
-      session_id: input.session_id,
-      agent_id: agent,
-      agent_type: input.agent_type !== undefined && input.agent_type !== "" ? input.agent_type : "subagent",
+      hcTerminal: terminal !== undefined && terminal !== "" ? terminal : null,
+      sessionId: input.session_id,
+      agentId: agent,
+      agentType: input.agent_type !== undefined && input.agent_type !== "" ? input.agent_type : "subagent",
       description: "",
       ticket: null,
       status: "working",
       cwd: input.cwd !== undefined && isAbsolute(input.cwd) ? input.cwd : process.cwd(),
-      started_at: at,
-      updated_at: at,
-      ended_at: null,
+      startedAt: at,
+      updatedAt: at,
+      endedAt: null,
     };
   }
 
@@ -299,16 +306,16 @@ export class SubagentStatusRecorder {
    */
   private enrich(record: SubagentStatusRecord, input: HookPayload): SubagentStatusRecord {
     const next = { ...record };
-    if (next.agent_type === "subagent" && input.agent_type !== undefined && input.agent_type !== "") next.agent_type = input.agent_type;
+    if (next.agentType === "subagent" && input.agent_type !== undefined && input.agent_type !== "") next.agentType = input.agent_type;
     if (this.resolved(next)) return next;
-    const meta = this.claudeMeta(input, record.agent_id);
-    if (next.agent_type === "subagent" && meta?.agentType !== undefined) next.agent_type = meta.agentType;
+    const meta = this.claudeMeta(input, record.agentId);
+    if (next.agentType === "subagent" && meta?.agentType !== undefined) next.agentType = meta.agentType;
     if (next.description === "") {
       next.description = this.clip(
-        input.description ?? meta?.description ?? input.background_tasks?.find((task) => task.id === record.agent_id)?.description ?? "",
+        input.description ?? meta?.description ?? input.background_tasks?.find((task) => task.id === record.agentId)?.description ?? "",
       );
     }
-    const fromText = this.extractor.fromDispatch(next.description, input.prompt ?? this.firstPrompt(input, record.agent_id));
+    const fromText = this.extractor.fromDispatch(next.description, input.prompt ?? this.firstPrompt(input, record.agentId));
     next.ticket = fromText ?? next.ticket ?? this.extractor.firstKey(this.readBranch(next.cwd)) ?? null;
     return next;
   }
@@ -364,24 +371,35 @@ export class SubagentStatusRecorder {
 
   private readPath(path: string): SubagentStatusRecord | undefined {
     try {
-      const parsed = SubagentStatusRecordSchema.safeParse(JSON.parse(readFileSync(path, "utf-8")));
-      return parsed.success ? parsed.data : undefined;
+      const raw: unknown = JSON.parse(readFileSync(path, "utf-8"));
+      const validation = validateSubagentStatus(raw);
+      return validation.ok ? SubagentStatusWireRecord.fromWire(raw, validation.value) : undefined;
     } catch {
       return undefined;
     }
   }
 
-  private write(path: string, record: SubagentStatusRecord): void {
+  /** Writes the record in its wire form, or returns false when the standards reject it, so one bad record costs only its own write. */
+  private write(path: string, record: SubagentStatusRecord): boolean {
+    const wire = SubagentStatusWireRecord.toWire(record);
+    if (!this.followsStandards(wire)) return false;
+
     const folder = this.folder();
     mkdirSync(folder, { recursive: true, mode: 0o700 });
+
     const temp = join(folder, `.${randomBytes(6).toString("hex")}.tmp`);
     try {
-      writeFileSync(temp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
+      writeFileSync(temp, JSON.stringify(wire, null, 2) + "\n", { mode: 0o600 });
       renameSync(temp, path);
     } catch (error) {
       rmSync(temp, { force: true });
       throw error;
     }
+    return true;
+  }
+
+  private followsStandards(wire: unknown): boolean {
+    return validateSubagentStatus(wire).ok;
   }
 
   private isRecordName(name: string): boolean {

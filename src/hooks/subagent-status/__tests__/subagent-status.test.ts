@@ -2,8 +2,16 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as standards from "@good-ground-collective/agentic-communication-standards";
 import { createHookCommand } from "../../commands/hook/command.js";
+import { MissionLeaseHeartbeat } from "../../mission-lease/mission-lease-heartbeat.js";
+import { SessionPresenceStore } from "../../session-presence/session-presence-store.js";
 import { GitHeadReader, SubagentFileNameSchema, SubagentStatusRecorder, subagentStatusMaxAgeMs } from "../subagent-status.js";
+
+vi.mock("@good-ground-collective/agentic-communication-standards", async (importOriginal) => {
+  const original = await importOriginal<typeof standards>();
+  return { ...original, validateSubagentStatus: vi.fn(original.validateSubagentStatus) };
+});
 
 const directories: string[] = [];
 const temporary = (): string => {
@@ -72,6 +80,133 @@ describe("SubagentStatusRecorder", () => {
     });
   });
 
+  const rejectNextRecord = () =>
+    vi.mocked(standards.validateSubagentStatus).mockReturnValueOnce({
+      ok: false,
+      problems: [{ path: "status", message: "is not a known state" }],
+    } as ReturnType<typeof standards.validateSubagentStatus>);
+
+  it("skips a record the standards refuse without throwing, and leaves the rest of the folder as it was", () => {
+    const { recorder, folder, work } = setup();
+    recorder.handle("claude-code", { ...base(work, { agent_id: "agent-b" }), hook_event_name: "SubagentStart" });
+    rejectNextRecord();
+
+    expect(() => recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" })).not.toThrow();
+    expect(readdirSync(folder)).toEqual(["claude-code-session-1-agent-b.json"]);
+  });
+
+  it("still prunes on an event whose record the standards refuse", () => {
+    const { recorder, clock, folder, work } = setup();
+    recorder.handle("claude-code", { ...base(work, { agent_id: "stale" }), hook_event_name: "SubagentStop" });
+    clock.now = start + subagentStatusMaxAgeMs + 60_000;
+    rejectNextRecord();
+
+    recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" });
+
+    expect(() => readdirSync(folder)).not.toThrow();
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("maps every wire key to the camelCase key the standards parse it to, in both directions", () => {
+    const { recorder, folder, work } = setup();
+    const path = join(folder, "claude-code-session-1-agent-a.json");
+    const wire = {
+      v: 1,
+      harness: "claude-code",
+      hc_terminal: "terminal-7",
+      session_id: "session-1",
+      agent_id: "agent-a",
+      agent_type: "reviewer",
+      description: "Review PROJ-123 changes",
+      ticket: "PROJ-123",
+      status: "working",
+      cwd: work,
+      started_at: "2026-11-03T13:00:00Z",
+      updated_at: "2026-11-03T13:30:00Z",
+      ended_at: "2026-11-03T13:45:00Z",
+    };
+    expect(new Set(Object.values(wire)).size).toBe(Object.keys(wire).length);
+    expect(Object.keys(wire).sort()).toEqual(Object.keys(standards.subagentStatus.schema.in.shape).sort());
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path, JSON.stringify(wire, null, 2) + "\n");
+
+    const record = recorder.read("claude-code", "session-1", "agent-a");
+    recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStop" });
+
+    const written = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+    const { status, updated_at: updatedAt, ended_at: endedAt, ...unchanged } = wire;
+    expect(record).toEqual(standards.subagentStatus.schema.parse(wire));
+    expect(Object.keys(written).sort()).toEqual(Object.keys(wire).sort());
+    expect(written).toMatchObject(unchanged);
+    expect(written["status"]).not.toBe(status);
+    expect(written["updated_at"]).not.toBe(updatedAt);
+    expect(written["ended_at"]).not.toBe(endedAt);
+    expect(standards.validateSubagentStatus(written).ok).toBe(true);
+  });
+
+  it("still prunes a stale record when the transition throws", () => {
+    const { recorder, clock, folder, work } = setup();
+    recorder.handle("claude-code", { ...base(work, { agent_id: "stale" }), hook_event_name: "SubagentStop" });
+    clock.now = start + subagentStatusMaxAgeMs + 60_000;
+    vi.mocked(standards.validateSubagentStatus).mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+
+    expect(() => recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" })).not.toThrow();
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("never throws when the prune does", () => {
+    const { recorder, folder, work } = setup();
+    const unremovable = join(folder, "unremovable.json");
+    mkdirSync(unremovable, { recursive: true });
+    const old = (start - subagentStatusMaxAgeMs - 60_000) / 1000;
+    utimesSync(unremovable, old, old);
+
+    expect(() => recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" })).not.toThrow();
+  });
+
+  it("keeps an unknown field and the key order of a record it rewrites", () => {
+    const { recorder, folder, work } = setup();
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, "claude-code-session-1-agent-a.json");
+    const seeded = {
+      pane: "%4",
+      status: "working",
+      v: 1,
+      ended_at: null,
+      harness: "claude-code",
+      session_id: "session-1",
+      agent_id: "agent-a",
+      agent_type: "code-verifier",
+      hc_terminal: "t3",
+      description: "",
+      ticket: null,
+      cwd: work,
+      started_at: "2026-11-03T13:00:00Z",
+      updated_at: "2026-11-03T13:00:00Z",
+    };
+    writeFileSync(path, JSON.stringify(seeded, null, 2) + "\n");
+
+    recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStop" });
+
+    const rewritten = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+    expect(Object.keys(rewritten)).toEqual(Object.keys(seeded));
+    expect(rewritten).toMatchObject({ pane: "%4", status: "done", ended_at: "2026-11-03T14:00:00Z", updated_at: "2026-11-03T14:00:00Z" });
+  });
+
+  it("reads nothing from a file the standards refuse", () => {
+    const { recorder, folder, work } = setup();
+    recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" });
+    recorder.handle("claude-code", { ...base(work, { agent_id: "agent-b" }), hook_event_name: "SubagentStart" });
+    const path = join(folder, "claude-code-session-1-agent-a.json");
+    const stored = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+    writeFileSync(path, JSON.stringify({ ...stored, status: "paused" }));
+
+    expect(recorder.read("claude-code", "session-1", "agent-a")).toBeUndefined();
+    expect(recorder.list().map((record) => record.agentId)).toEqual(["agent-b"]);
+  });
+
   it("reads the description and ticket from Claude Code's sub-agent sidecar", () => {
     const { recorder, work } = setup();
     const { subagents } = claudeSession(work);
@@ -120,7 +255,7 @@ describe("SubagentStatusRecorder", () => {
     expect(description).not.toContain("\n");
   });
 
-  it("marks the record done on SubagentStop and keeps started_at", () => {
+  it("marks the record done on SubagentStop and keeps startedAt", () => {
     const { recorder, clock, work } = setup();
     recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" });
     clock.now += 90_000;
@@ -133,9 +268,9 @@ describe("SubagentStatusRecorder", () => {
     const record = recorder.read("claude-code", "session-1", "agent-a");
     expect(record).toMatchObject({
       status: "done",
-      started_at: "2026-11-03T14:00:00Z",
-      updated_at: "2026-11-03T14:01:30Z",
-      ended_at: "2026-11-03T14:01:30Z",
+      startedAt: "2026-11-03T14:00:00Z",
+      updatedAt: "2026-11-03T14:01:30Z",
+      endedAt: "2026-11-03T14:01:30Z",
       description: "Verify FRT-5",
       ticket: "FRT-5",
     });
@@ -145,7 +280,7 @@ describe("SubagentStatusRecorder", () => {
     const { recorder, work } = setup();
     recorder.handle("codex", { ...base(work), hook_event_name: "SubagentStop", agent_transcript_path: null });
 
-    expect(recorder.read("codex", "session-1", "agent-a")).toMatchObject({ harness: "codex", status: "done", ended_at: "2026-11-03T14:00:00Z" });
+    expect(recorder.read("codex", "session-1", "agent-a")).toMatchObject({ harness: "codex", status: "done", endedAt: "2026-11-03T14:00:00Z" });
   });
 
   it("marks the record error when the harness reports a failure", () => {
@@ -156,7 +291,7 @@ describe("SubagentStatusRecorder", () => {
     clock.now += 1000;
     recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStop" });
 
-    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "error", ended_at: "2026-11-03T14:00:01Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "error", endedAt: "2026-11-03T14:00:01Z" });
   });
 
   it("treats a failed background task on SubagentStop as an error", () => {
@@ -177,16 +312,16 @@ describe("SubagentStatusRecorder", () => {
     expect(() => readdirSync(folder)).toThrow();
   });
 
-  it("refreshes updated_at from a sub-agent's tool call, at most every 30 seconds", () => {
+  it("refreshes updatedAt from a sub-agent's tool call, at most every 30 seconds", () => {
     const { recorder, clock, work } = setup();
     recorder.handle("claude-code", { ...base(work), hook_event_name: "SubagentStart" });
     clock.now += 10_000;
     recorder.handle("claude-code", { ...base(work), hook_event_name: "PostToolUse" });
-    expect(recorder.read("claude-code", "session-1", "agent-a")?.updated_at).toBe("2026-11-03T14:00:00Z");
+    expect(recorder.read("claude-code", "session-1", "agent-a")?.updatedAt).toBe("2026-11-03T14:00:00Z");
 
     clock.now += 30_000;
     recorder.handle("claude-code", { ...base(work), hook_event_name: "PostToolUse" });
-    expect(recorder.read("claude-code", "session-1", "agent-a")?.updated_at).toBe("2026-11-03T14:00:40Z");
+    expect(recorder.read("claude-code", "session-1", "agent-a")?.updatedAt).toBe("2026-11-03T14:00:40Z");
   });
 
   it("lets a tool call inside the interval fill a description the start couldn't read yet", () => {
@@ -200,7 +335,7 @@ describe("SubagentStatusRecorder", () => {
     expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({
       description: "Review FRT-8",
       ticket: "FRT-8",
-      updated_at: "2026-11-03T14:00:02Z",
+      updatedAt: "2026-11-03T14:00:02Z",
     });
   });
 
@@ -210,7 +345,7 @@ describe("SubagentStatusRecorder", () => {
     clock.now += 60_000;
     recorder.handle("claude-code", { ...base(work), hook_event_name: "PostToolUse" });
 
-    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "done", updated_at: "2026-11-03T14:00:00Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "done", updatedAt: "2026-11-03T14:00:00Z" });
   });
 
   it("ignores main-thread tool calls", () => {
@@ -230,9 +365,9 @@ describe("SubagentStatusRecorder", () => {
     clock.now += 5000;
     recorder.handle("claude-code", { session_id: "session-1", cwd: work, hook_event_name: "SessionEnd", reason: "other" });
 
-    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "done", ended_at: "2026-11-03T14:00:05Z" });
-    expect(recorder.read("claude-code", "session-1", "agent-b")).toMatchObject({ status: "done", ended_at: "2026-11-03T14:00:05Z" });
-    expect(recorder.read("claude-code", "session-1", "agent-c")).toMatchObject({ status: "done", ended_at: "2026-11-03T14:00:00Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "done", endedAt: "2026-11-03T14:00:05Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-b")).toMatchObject({ status: "done", endedAt: "2026-11-03T14:00:05Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-c")).toMatchObject({ status: "done", endedAt: "2026-11-03T14:00:00Z" });
     expect(recorder.read("claude-code", "session-2", "agent-a")?.status).toBe("working");
     expect(recorder.read("codex", "session-1", "agent-a")?.status).toBe("working");
   });
@@ -272,14 +407,14 @@ describe("SubagentStatusRecorder", () => {
     }
 
     expect(readdirSync(folder)).toEqual(["claude-code-session-1-agent-a.json"]);
-    expect(recorder.read("claude-code", "session-1", "agent-a")?.updated_at).toBe("2026-11-03T14:05:00Z");
+    expect(recorder.read("claude-code", "session-1", "agent-a")?.updatedAt).toBe("2026-11-03T14:05:00Z");
   });
 
   it("tolerates a missing HC_TERMINAL_ID, agent type and cwd", () => {
     const { recorder } = setup({});
     recorder.handle("codex", { session_id: "s", agent_id: "a", hook_event_name: "SubagentStart" });
 
-    expect(recorder.read("codex", "s", "a")).toMatchObject({ hc_terminal: null, agent_type: "subagent", cwd: process.cwd(), ticket: null });
+    expect(recorder.read("codex", "s", "a")).toMatchObject({ hcTerminal: null, agentType: "subagent", cwd: process.cwd(), ticket: null });
   });
 
   it("ignores payloads without a session or agent, and unknown events", () => {
@@ -332,7 +467,7 @@ describe("SubagentStatusRecorder across hook processes", () => {
     race(() => other.handle("claude-code", { ...base(work), hook_event_name: "SubagentStop" }));
     recorder.handle("claude-code", { ...base(work), hook_event_name: "PostToolUse" });
 
-    expect(other.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "done", ended_at: "2026-11-03T14:01:00Z" });
+    expect(other.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "done", endedAt: "2026-11-03T14:01:00Z" });
   });
 
   it("leaves a record alone once a stop has marked it, even before the stop writes", () => {
@@ -342,7 +477,7 @@ describe("SubagentStatusRecorder across hook processes", () => {
     clock.now += 60_000;
     recorder.handle("claude-code", { ...base(work), hook_event_name: "PostToolUse" });
 
-    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "working", updated_at: "2026-11-03T14:00:00Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "working", updatedAt: "2026-11-03T14:00:00Z" });
   });
 
   it("keeps an error whose marker landed while SessionEnd was closing the session", () => {
@@ -351,7 +486,7 @@ describe("SubagentStatusRecorder across hook processes", () => {
     marker("error", "2026-11-03T14:00:00Z");
     recorder.handle("claude-code", { session_id: "session-1", hook_event_name: "SessionEnd" });
 
-    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "error", ended_at: "2026-11-03T14:00:00Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "error", endedAt: "2026-11-03T14:00:00Z" });
   });
 
   it("lets an error replace a done that SessionEnd already wrote", () => {
@@ -361,7 +496,7 @@ describe("SubagentStatusRecorder across hook processes", () => {
     clock.now += 1000;
     recorder.handle("claude-code", { ...base(work), hook_event_name: "StopFailure" });
 
-    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "error", ended_at: "2026-11-03T14:00:01Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "error", endedAt: "2026-11-03T14:00:01Z" });
   });
 
   it("does not prune a stale record that a stop has just marked", () => {
@@ -382,7 +517,7 @@ describe("SubagentStatusRecorder across hook processes", () => {
     clock.now += 60_000;
     recorder.handle("claude-code", { ...base(work), hook_event_name: "PostToolUse" });
 
-    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "working", ended_at: null, updated_at: "2026-11-03T14:02:00Z" });
+    expect(recorder.read("claude-code", "session-1", "agent-a")).toMatchObject({ status: "working", endedAt: null, updatedAt: "2026-11-03T14:02:00Z" });
     expect(readdirSync(folder)).toEqual(["claude-code-session-1-agent-a.json"]);
   });
 
@@ -457,6 +592,29 @@ describe("hook subagent-status", () => {
     await run(JSON.stringify({ ...base(work), hook_event_name: "SubagentStart" }), [], recorder);
 
     expect(recorder.read("claude-code", "session-1", "agent-a")?.status).toBe("working");
+  });
+
+  it("still runs the heartbeat and presence handlers when the standards refuse the record", async () => {
+    const { recorder, folder, work } = setup();
+    const heartbeat = new MissionLeaseHeartbeat();
+    const presence = new SessionPresenceStore();
+    const heartbeatHandle = vi.spyOn(heartbeat, "handle").mockImplementation(() => undefined);
+    const presenceHandle = vi.spyOn(presence, "handle").mockImplementation(() => undefined);
+    vi.mocked(standards.validateSubagentStatus).mockReturnValueOnce({
+      ok: false,
+      problems: [{ path: "status", message: "is not a known state" }],
+    } as ReturnType<typeof standards.validateSubagentStatus>);
+    const payload = { ...base(work), hook_event_name: "SubagentStart" };
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+
+    await createHookCommand(undefined, () => Promise.resolve(JSON.stringify(payload)), () => recorder, undefined, undefined, undefined, () => heartbeat, () => presence)
+      .exitOverride()
+      .parseAsync(["subagent-status"], { from: "user" });
+
+    expect(output).not.toHaveBeenCalled();
+    expect(() => readdirSync(folder)).toThrow();
+    expect(heartbeatHandle).toHaveBeenCalledWith("claude-code", payload);
+    expect(presenceHandle).toHaveBeenCalledWith("claude-code", payload);
   });
 
   it("does nothing for an unknown harness, invalid JSON or a recorder that throws", async () => {
