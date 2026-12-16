@@ -1,6 +1,6 @@
 import type { AdfNode } from "../adf.js";
 import type { JiraField } from "../jira-field-resolver.js";
-import { mappedFieldSchemaLabeler } from "./mapped-field-schema-label.js";
+import { mappedFieldSchemaLabeler } from "./mapped-field-schema-labeler.js";
 import { markdownAdfConverter, type MarkdownAdfConverter } from "../markdown-adf.js";
 
 export interface MappedFieldText {

@@ -459,7 +459,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     };
     const mappedFormat = input.skipBodyValidation
       ? undefined
-      : await this.props.getTracker().getNewTicketBodyFormat?.({ ...kindFields });
+      : await this.props.getTracker().getNewTicketBodyFormat?.(kindFields);
     this.assertBodyFormat(
       input.body,
       input.skipBodyValidation,
