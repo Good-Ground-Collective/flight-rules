@@ -136,13 +136,15 @@ else `bug` when the body opens with `## Symptom`; the chosen kind is stored as
 
 `ticket create --kind bug` chooses this format explicitly: the body is validated
 as a bug report, `metadata.kind: bug` is stored, and the tracker creates a
-Bug-typed ticket (Jira fails with a clear error when the project has no Bug
-type). GitHub is sent the `Bug` issue type; if the create is rejected with a
+Bug-typed ticket. A Jira project with no Bug type uses the one available issue
+type its [shape mappings](ticket-shape-mappings.md) list with `format: bug-report`;
+with several such types the create fails, naming them, and with none Jira fails
+with a clear error. GitHub is sent the `Bug` issue type; if the create is rejected with a
 422, it is retried once without the type, so the ticket is still created and
 `metadata.kind` is the durable signal. Any other error, or a failure of the
 retry, is raised. When the bug kind is only inferred (the `## Symptom` heading,
 the body's LLM Context kind, or `metadata.kind`, with no `--kind`), Jira creates
-a Story when the project has no Bug type, and `metadata.kind: bug` is still
+a Story when the project has no Bug type and no mapped bug-report type, and `metadata.kind: bug` is still
 stored. `--kind story` creates a layered-body ticket. A `--kind` or
 `metadata.kind` that conflicts with another source of kind is rejected. `ticket
 edit` reads the ticket's stored `metadata.kind` and issue type with one extra

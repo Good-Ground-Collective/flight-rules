@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { JiraClient } from "./jira-client.js";
+import { AmbiguousBugIssueTypeError } from "./ambiguous-bug-issue-type-error.js";
 import { EpicCloseTransitionError } from "./epic-close-transition-error.js";
 import { ConfluenceClient } from "./confluence-client.js";
 import { ExtensionMimeTypeResolver, type MimeTypeResolver } from "../mime-types/mime-types.js";
@@ -1007,16 +1008,32 @@ export class JiraTaskTracker implements TaskTracker {
     return node.type === "expand" && node.attrs?.["title"] === metadataExpandTitle;
   }
 
-  /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+  /**
+   * A bug is created as the project's Bug type. A project with no Bug type uses the one available
+   * issue type its mappings list with `format: bug-report`; failing that, an inferred bug kind
+   * falls back to Story and an explicit one fails.
+   */
   private async resolveTicketIssueType(input: Pick<CreateTicketInput, "kind" | "kindInferred">): Promise<string> {
     if (input.kind !== "bug") return this.resolveIssueType("Story");
-    if (input.kindInferred === true) {
-      const available = await this.availableIssueTypes();
-      if (!available.some((type) => type.toLowerCase() === "bug")) {
-        return this.resolveIssueType("Story");
-      }
-    }
-    return this.resolveIssueType("Bug");
+
+    const available = await this.availableIssueTypes();
+    if (available.some((type) => type.toLowerCase() === "bug")) return this.resolveIssueType("Bug");
+
+    const mapped = await this.mappedBugIssueTypes();
+    if (mapped.length > 1) throw new AmbiguousBugIssueTypeError({ project: this.project, candidates: mapped });
+    if (mapped[0] !== undefined) return mapped[0];
+
+    return this.resolveIssueType(input.kindInferred === true ? "Story" : "Bug");
+  }
+
+  private async mappedBugIssueTypes(): Promise<string[]> {
+    const types = await this.projectIssueTypes();
+    const mapped = types.filter((type) => {
+      const mapping = this.mappedLoader.mappingFor({ project: this.project, issueTypeName: type.name, issueTypeId: type.id });
+      return mapping?.format === "bug-report" && mapping.issueTypes !== undefined;
+    });
+
+    return mapped.map((type) => type.name);
   }
 
   private async resolveIssueType(name: string): Promise<string> {
