@@ -12,6 +12,7 @@ const JiraFieldSchema = z.object({
       type: z.string().optional(),
       items: z.string().optional(),
       custom: z.string().optional(),
+      system: z.string().optional(),
     })
     .default({}),
 });

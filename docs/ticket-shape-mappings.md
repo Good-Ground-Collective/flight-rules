@@ -2,7 +2,7 @@
 
 A ticket's shape belongs to the Jira project, not to the repository. One engineer often works across several projects that keep the same section of a ticket in different fields. Ticket shape mappings record, per machine and per Jira project, which field holds each section.
 
-flight-rules loads and validates the mappings and `flight-rules check` reports problems with them. `ticket get` reads the mapped fields (see [Reading a mapped ticket](#reading-a-mapped-ticket)). Writing them back is built on top of this.
+flight-rules loads and validates the mappings and `flight-rules check` reports problems with them. `ticket get` reads the mapped fields (see [Reading a mapped ticket](#reading-a-mapped-ticket)), and `ticket edit` and `ticket create` write them back (see [Writing a mapped ticket](#writing-a-mapped-ticket)).
 
 ## The folder
 
@@ -69,6 +69,18 @@ When a mapping applies to a Jira ticket's project and issue type, `ticket get` f
 - **An empty mapped field** (including an empty list) reads as an empty section, as an empty description section does.
 - **A field that does not match exactly one Jira field** (unknown, or a name shared by several fields) is listed under `warnings`. When none of a section's fields match, that section is read from the description; otherwise the field is left out of the section.
 - **`format`** sets the body format. `ticket get` returns it as `bodyFormat`, and `reproduce-bug`, `verify-ticket`, `execute-work` and `remediate-review` use it before the issue type and `metadata.kind` to tell a bug from a story. A mapping for a `Bug Report` issue type with `format: bug-report` is enough; the ticket needs no metadata. Without a `format`, `bodyFormat` is left out and the format is decided as before.
+
+## Writing a mapped ticket
+
+`ticket edit` and `ticket create` on a mapped Jira ticket split the body by section and send each part where the mapping says. A project with no mapping, and GitHub, write exactly as before. Epics and the other entity kinds are not mapped.
+
+- **A one-field text section** is written to its field, decided by the field's schema: a multi-line text field takes rich text (ADF), a single-line one a plain string. A section emptied in the body clears its field.
+- **Everything else goes to the description**: unmapped sections, text before the first heading, and the LLM Context block, which stays in the description and keeps its metadata. A section whose mapped fields Jira no longer lists is read from the description, so it is written there too. A mapped section's old copy in the description, which reads hide, is not carried over.
+- **A section is written only when its text differs from what the field reads as now.** Reads lower the headings inside a field, so rewriting an unchanged section would change the field; an unchanged section is skipped and its field is not touched.
+- **Sections built from several fields or from typed fields are read-only**, as are one-field sections on a field that is not text (a select, date, link, user or number). An edit that leaves them as read succeeds and skips them. An edit that changes one fails before anything is written, and the error names the section and its fields. Change those fields in Jira.
+- **One request per edit.** The changed fields and the description go in a single update, so a failure cannot leave a ticket half-written.
+- **`ticket create`** writes the one-field sections it can, using the issue type it would create (Story, or Bug for a bug). A body that fills a read-only section is refused. Before creating, flight-rules reads the project's create metadata for that issue type, every page of it, and when a field is required, has no default, and is neither Jira's own nor already in the request, it fails naming that field and creates nothing.
+- **Validation follows the mapping's `format`.** Both commands validate the body against the `format` the mapping sets, so a `Bug Report` ticket with no metadata is checked as a bug report. Without a `format`, the format is decided as before.
 
 ## Checking
 

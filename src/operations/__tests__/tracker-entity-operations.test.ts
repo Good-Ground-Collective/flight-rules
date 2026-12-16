@@ -860,6 +860,44 @@ describe("tracker entity body validation", () => {
     expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
   });
 
+  it("validates an edit as the format the ticket's mapping declares for a Bug Report type with no metadata", async () => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.getTicketFormatSignals).mockResolvedValue({
+      issueType: "Bug Report",
+      metadata: {},
+      bodyFormat: "bug-report",
+    });
+
+    await expect(
+      registry.invoke("ticket-edit", { id: "TICKET-1", body: layeredBody("Looks fine as a story") }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { message: expect.stringMatching(/bug-report format[\s\S]*symptom/) },
+    });
+    expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
+
+    await expect(
+      registry.invoke("ticket-edit", { id: "TICKET-1", body: bugReportBody("It crashes") }),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
+  it("validates a new ticket as the format the project's mapping declares", async () => {
+    const { tracker, registry } = writer();
+    tracker.getNewTicketBodyFormat = vi.fn().mockResolvedValue("bug-report");
+
+    await expect(
+      registry.invoke("ticket-create", { title: "T", body: layeredBody("Looks fine as a story") }),
+    ).resolves.toMatchObject({
+      status: "error",
+      error: { message: expect.stringMatching(/bug-report format[\s\S]*symptom/) },
+    });
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+
+    await expect(
+      registry.invoke("ticket-create", { title: "T", body: bugReportBody("It crashes") }),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
   it("accepts a bug-report body on edit when the stored type is not Bug", async () => {
     const { tracker, registry } = writer();
     vi.mocked(tracker.getTicketFormatSignals).mockResolvedValue({ issueType: "Story", metadata: {} });

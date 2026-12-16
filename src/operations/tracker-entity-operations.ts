@@ -453,10 +453,20 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     const kind = input.kind ?? input.metadata?.kind ?? blockKind ?? headingKind;
     const metadata = kind === undefined ? input.metadata : { ...input.metadata, kind };
 
+    const mappedFormat = input.skipBodyValidation
+      ? undefined
+      : await this.props.getTracker().getNewTicketBodyFormat?.({
+          ...(kind === undefined ? {} : { kind }),
+          ...(kind !== undefined && input.kind === undefined ? { kindInferred: true } : {}),
+        });
     this.assertBodyFormat(
       input.body,
       input.skipBodyValidation,
-      this.ticketBodyFormat({ body: input.body, metadata: metadata ?? {} }),
+      this.ticketBodyFormat({
+        body: input.body,
+        metadata: metadata ?? {},
+        ...(mappedFormat === undefined ? {} : { bodyFormat: mappedFormat }),
+      }),
     );
     const fields = CreateTicketInputSchema.parse({
       ...input,
@@ -542,6 +552,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
           body: input.body,
           metadata: stored.metadata,
           ...(isBug ? { issueType: stored.issueType } : {}),
+          ...(stored.bodyFormat === undefined ? {} : { bodyFormat: stored.bodyFormat }),
         }),
       );
     }
@@ -732,6 +743,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     body: string;
     metadata: EntityMetadata;
     issueType?: string;
+    bodyFormat?: BodyFormat;
   }): BodyFormat {
     return bodyFormatDetector.detect(signals);
   }
