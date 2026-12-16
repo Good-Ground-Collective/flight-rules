@@ -22,4 +22,15 @@ describe("MarkdownMappedBodyRenderer", () => {
   it("writes an empty mapped section as a heading with no content", () => {
     expect(mappedBodyRenderer.render({ sections: { symptom: "" }, description: "" })).toBe("## Symptom");
   });
+
+  it("keeps description text before the first heading out from under a mapped section", () => {
+    const body = mappedBodyRenderer.render({
+      sections: { symptom: "Mapped" },
+      description: "Intro line\n\n## Notes\n\nKept",
+    });
+
+    expect(body).not.toContain("## Symptom\n\nMapped\n\nIntro line");
+    expect(body.indexOf("Intro line")).toBeLessThan(body.indexOf("## Symptom"));
+    expect(body).toContain("## Notes\n\nKept");
+  });
 });

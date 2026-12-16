@@ -1,4 +1,4 @@
-import { sectionHeadingCatalog } from "../body-sections/section-heading-catalog.js";
+import { sectionHeadingCatalog } from "../../body-sections/section-heading-catalog.js";
 
 export interface DescriptionBlock {
   slug: string | undefined;

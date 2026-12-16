@@ -14,7 +14,7 @@ import {
 } from "./markdown-adf.js";
 import { JiraAdfMetadataService, type AdfMetadataService } from "./adf-metadata.js";
 import { FileTicketShapeStore } from "../ticket-shape/file-ticket-shape-store.js";
-import { FieldMappedTicketReader, type MappedTicketReader } from "./mapped-ticket-reader.js";
+import { FieldMappedTicketReader, type MappedTicketReader } from "./mapped-ticket/mapped-ticket-reader.js";
 import type {
   JiraAssignableUser,
   JiraAttachment,
@@ -245,7 +245,9 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async getTicketStatus(id: string): Promise<string> {
-    return (await this.getTicket(id)).status;
+    const issue = await this.client.request<JiraIssue>("GET", `/issue/${id}`, undefined, { fields: "status,statusCategory" });
+
+    return this.ticketStatus(issue);
   }
 
   async getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }> {

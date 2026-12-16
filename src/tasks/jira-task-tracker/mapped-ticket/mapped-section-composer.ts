@@ -1,5 +1,5 @@
-import type { SectionField } from "../ticket-shape/ticket-shape.schema.js";
-import type { JiraField } from "./jira-field-resolver.js";
+import type { SectionField } from "../../ticket-shape/ticket-shape.schema.js";
+import type { JiraField } from "../jira-field-resolver.js";
 import { mappedFieldTextRenderer, type MappedFieldTextRenderer } from "./mapped-field-text-renderer.js";
 
 export interface MappedSectionsInput {
@@ -34,7 +34,7 @@ export class LabelledMappedSectionComposer implements MappedSectionComposer {
     const warnings: string[] = [];
 
     for (const [slug, mapped] of Object.entries(input.sections)) {
-      const entries = typeof mapped === "string" ? [{ label: undefined, reference: mapped }] : Object.entries(mapped).map(([label, reference]) => ({ label, reference }));
+      const entries = this.entriesOf(mapped);
       const paragraphs: string[] = [];
       const missing: string[] = [];
       let found = 0;
@@ -64,6 +64,12 @@ export class LabelledMappedSectionComposer implements MappedSectionComposer {
     }
 
     return { sections, warnings };
+  }
+
+  private entriesOf(mapped: SectionField): { label: string | undefined; reference: string }[] {
+    if (typeof mapped === "string") return [{ label: undefined, reference: mapped }];
+
+    return Object.entries(mapped).map(([label, reference]) => ({ label, reference }));
   }
 
   private labelled(label: string, text: string): string {

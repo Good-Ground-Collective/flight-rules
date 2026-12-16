@@ -1,6 +1,6 @@
-import type { AdfNode } from "./adf.js";
-import type { JiraField } from "./jira-field-resolver.js";
-import { markdownAdfConverter, type MarkdownAdfConverter } from "./markdown-adf.js";
+import type { AdfNode } from "../adf.js";
+import type { JiraField } from "../jira-field-resolver.js";
+import { markdownAdfConverter, type MarkdownAdfConverter } from "../markdown-adf.js";
 
 export interface MappedFieldText {
   text: string;
@@ -50,9 +50,27 @@ export class SchemaMappedFieldTextRenderer implements MappedFieldTextRenderer {
    */
   private lowerHeadings(markdown: string): string {
     const lines = markdown.split("\n");
-    const levels: number[] = [];
+    const marks = this.headingMarks(lines);
+    const levels = marks.flatMap((heading) => (heading === undefined ? [] : [heading[2]?.length ?? 1]));
+    const shift = levels.length === 0 ? 0 : Math.max(0, 3 - Math.min(...levels));
+    if (shift === 0) return markdown;
+
+    return lines
+      .map((line, index) => {
+        const heading = marks[index];
+        if (heading === undefined) return line;
+        const level = Math.min(6, (heading[2]?.length ?? 1) + shift);
+
+        return `${heading[1] ?? ""}${"#".repeat(level)}${line.slice(heading[0].length)}`;
+      })
+      .join("\n");
+  }
+
+  /** The heading match of each line, or undefined for lines that are not headings or sit inside a code fence. */
+  private headingMarks(lines: string[]): (RegExpExecArray | undefined)[] {
     let fence: string | undefined;
-    const marks = lines.map((line) => {
+
+    return lines.map((line) => {
       const fenceMark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
       if (fenceMark !== undefined) {
         if (fence === undefined) fence = fenceMark[0];
@@ -60,23 +78,9 @@ export class SchemaMappedFieldTextRenderer implements MappedFieldTextRenderer {
         return undefined;
       }
       if (fence !== undefined) return undefined;
-      const heading = /^( {0,3})(#{1,6})(?=\s|$)/.exec(line);
-      if (heading === null) return undefined;
-      levels.push(heading[2]?.length ?? 1);
-      return heading;
+
+      return /^( {0,3})(#{1,6})(?=\s|$)/.exec(line) ?? undefined;
     });
-    const shift = levels.length === 0 ? 0 : Math.max(0, 3 - Math.min(...levels));
-    if (shift === 0) return markdown;
-
-    return lines
-      .map((line, index) => {
-        const heading = marks[index];
-        if (heading === undefined || heading === null) return line;
-        const level = Math.min(6, (heading[2]?.length ?? 1) + shift);
-
-        return `${heading[1] ?? ""}${"#".repeat(level)}${line.slice(heading[0].length)}`;
-      })
-      .join("\n");
   }
 
   private supportedText(

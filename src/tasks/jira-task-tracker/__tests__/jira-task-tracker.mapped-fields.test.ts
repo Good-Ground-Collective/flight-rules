@@ -99,6 +99,7 @@ const installFakeJira = (issueType = { id: "10100", name: "Bug Report" }, descri
 describe("JiraTaskTracker.getTicket on a mapped project", () => {
   beforeEach(() => {
     request.mockReset();
+    fieldValues["customfield_90001"] = doc("The save button does nothing.");
   });
 
   it("builds the body from the mapped fields, then the description's unmapped sections", async () => {
@@ -237,6 +238,30 @@ describe("JiraTaskTracker.getTicket on a mapped project", () => {
 
     expect(sections.symptom).toBe("intro\n\n### On mobile\n\nmore\n\n### Fixed When");
     expect(sections.fixedWhen).toContain("- [ ] real");
+  });
+
+  it("reads a mapped section as only the field text when the description has no headings", async () => {
+    installFakeJira(undefined, adfBuilder.doc("Just a plain line."));
+
+    const ticket = await makeTracker([mapping({ format: "bug-report" })]).getTicket("SMP-1");
+    const sections = blobSectionSource.read({ body: ticket.body });
+
+    expect(sections.symptom).toBe("The save button does nothing.");
+  });
+
+  it("reads a mapped ticket's status without listing fields or reading the issue twice", async () => {
+    request.mockImplementation((method: string, path: string, _body?: unknown, params?: Record<string, string>) => {
+      if (method === "GET" && path === "/issue/SMP-1" && params?.["fields"] === "status,statusCategory") {
+        return Promise.resolve({ id: "1", key: "SMP-1", fields: { status: { name: "In Review" } } });
+      }
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+
+    const status = await makeTracker([mapping({})]).getTicketStatus("SMP-1");
+
+    expect(status).toBe("In Review");
+    expect(request.mock.calls.filter(([, path]) => path === "/field")).toHaveLength(0);
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("asks Jira for the mapped fields only and lists the site's fields once", async () => {

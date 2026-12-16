@@ -1,8 +1,8 @@
 import { z } from "zod";
-import type { BodyFormat } from "../body-sections/body-sections.js";
-import type { TicketShapeStore } from "../ticket-shape/ticket-shape-store.js";
-import type { JiraIssue } from "./jira-interfaces.js";
-import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver, type JiraRequester } from "./jira-field-resolver.js";
+import type { BodyFormat } from "../../body-sections/body-sections.js";
+import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
+import type { JiraIssue } from "../jira-interfaces.js";
+import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver, type JiraRequester } from "../jira-field-resolver.js";
 import { mappedBodyRenderer, type MappedBodyRenderer } from "./mapped-body-renderer.js";
 import { mappedSectionComposer, type MappedSectionComposer } from "./mapped-section-composer.js";
 
@@ -20,7 +20,6 @@ const MappedTicketReaderPropsSchema = z.object({
   client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null),
   site: z.string().min(1).describe("The Jira host the shape mappings are keyed by"),
   store: z.custom<TicketShapeStore>((value) => typeof value === "object" && value !== null),
-  fields: z.custom<JiraFieldResolver>((value) => typeof value === "object" && value !== null).optional(),
 });
 export type MappedTicketReaderProps = z.input<typeof MappedTicketReaderPropsSchema>;
 
@@ -44,7 +43,7 @@ export class FieldMappedTicketReader implements MappedTicketReader {
     this.client = parsed.client;
     this.site = parsed.site;
     this.store = parsed.store;
-    this.fields = parsed.fields ?? new RestJiraFieldResolver({ client: parsed.client });
+    this.fields = new RestJiraFieldResolver({ client: parsed.client });
   }
 
   async read(issue: JiraIssue, description: string): Promise<MappedTicketBody | undefined> {

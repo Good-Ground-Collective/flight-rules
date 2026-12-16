@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { JiraField } from "../jira-field-resolver.js";
+import type { JiraField } from "../../jira-field-resolver.js";
 import { mappedFieldTextRenderer } from "../mapped-field-text-renderer.js";
 
 const field = (schema: JiraField["schema"]): JiraField => ({ id: "customfield_90001", name: "Sample", schema });
