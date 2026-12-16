@@ -122,12 +122,13 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     return plan;
   }
 
+  /** Only a field the encoder can write counts: a typed field's section is read-only, so filling it cannot satisfy the project. */
   private sectionsWritingFields(mapping: LoadedJiraMapping, fields: ReadonlyMap<string, JiraField>): Map<string, string> {
     const sectionOf = new Map<string, string>();
 
     for (const [slug, mapped] of Object.entries(mapping.sections)) {
       const field = typeof mapped === "string" ? fields.get(mapped) : undefined;
-      if (field !== undefined && field.id !== descriptionFieldId) sectionOf.set(field.id, slug);
+      if (field !== undefined && field.id !== descriptionFieldId && this.encoder.encode(field, "") !== undefined) sectionOf.set(field.id, slug);
     }
 
     return sectionOf;

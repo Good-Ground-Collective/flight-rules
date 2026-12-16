@@ -397,6 +397,21 @@ describe("JiraTaskTracker.createTicket with a required field a mapped section wr
     expect(calls("POST")).toHaveLength(0);
   });
 
+  it("names a required typed field its own section maps to as unwritable, not as a section to fill", async () => {
+    installFakeJira({ required: [{ fieldId: "customfield_90003", name: "Impact", required: true }] });
+    const sections = { symptom: "customfield_90001", environment: "customfield_90003" };
+
+    const failure = await makeTracker(storeOf([mapping({ sections })]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(UnwritableRequiredFieldError);
+    expect((failure as UnwritableRequiredFieldError).fields).toEqual([{ id: "customfield_90003", name: "Impact" }]);
+    expect((failure as Error).message).toContain('"Impact" (customfield_90003)');
+    expect((failure as Error).message).not.toContain("body must fill");
+    expect(calls("POST")).toHaveLength(0);
+  });
+
   it("keeps the no-section explanation for a required field no section writes", async () => {
     installFakeJira({ required: [{ fieldId: "customfield_90006", name: "Team", required: true }] });
 
