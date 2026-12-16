@@ -1,0 +1,99 @@
+import { z } from "zod";
+import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.js";
+import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
+import type { JiraIssue } from "../jira-interfaces.js";
+import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver, type JiraRequester } from "../jira-field-resolver.js";
+import { mappedSectionReferences } from "./mapped-section-references.js";
+import { mappedSectionComposer, type MappedSectionComposer, type MappedSections } from "./mapped-section-composer.js";
+
+export interface MappedTicketTarget {
+  project: string;
+  issueTypeName?: string | undefined;
+  issueTypeId?: string | undefined;
+}
+
+export interface LoadedMappedTicket {
+  mapping: LoadedJiraMapping;
+  fields: ReadonlyMap<string, JiraField>;
+  composed: MappedSections;
+}
+
+export interface MappedTicketLoader {
+  mappingFor(target: MappedTicketTarget): LoadedJiraMapping | undefined;
+  resolveFields(mapping: LoadedJiraMapping): Promise<Map<string, JiraField>>;
+  load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined>;
+}
+
+const MappedTicketLoaderPropsSchema = z.object({
+  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null),
+  site: z.string().min(1).describe("The Jira host the shape mappings are keyed by"),
+  store: z.custom<TicketShapeStore>((value) => typeof value === "object" && value !== null),
+});
+export type MappedTicketLoaderProps = z.input<typeof MappedTicketLoaderPropsSchema>;
+
+/**
+ * Finds the ticket shape mapping that covers a Jira ticket and gathers what
+ * both reading and writing it need: the Jira fields each mapped reference
+ * resolves to and, for an existing ticket, the section text those fields
+ * currently hold. A ticket no mapping covers loads as undefined, with no
+ * request made.
+ */
+export class FieldMappedTicketLoader implements MappedTicketLoader {
+  private readonly client: JiraRequester;
+  private readonly site: string;
+  private readonly store: TicketShapeStore;
+  private readonly fields: JiraFieldResolver;
+  private readonly composer: MappedSectionComposer = mappedSectionComposer;
+
+  constructor(props: MappedTicketLoaderProps) {
+    const parsed = MappedTicketLoaderPropsSchema.parse(props);
+    this.client = parsed.client;
+    this.site = parsed.site;
+    this.store = parsed.store;
+    this.fields = new RestJiraFieldResolver({ client: parsed.client });
+  }
+
+  mappingFor(target: MappedTicketTarget): LoadedJiraMapping | undefined {
+    const byName = this.store.find({ site: this.site, project: target.project, issueType: target.issueTypeName });
+    const byId = this.store.find({ site: this.site, project: target.project, issueType: target.issueTypeId });
+
+    if (byName?.issueTypes !== undefined) return byName;
+    if (byId?.issueTypes !== undefined) return byId;
+    return byName ?? byId;
+  }
+
+  async resolveFields(mapping: LoadedJiraMapping): Promise<Map<string, JiraField>> {
+    const references = new Set(Object.values(mapping.sections).flatMap((mapped) => mappedSectionReferences.referencesOf(mapped)));
+    const resolved = new Map<string, JiraField>();
+
+    for (const reference of references) {
+      const field = await this.fields.find(reference);
+      if (field !== undefined) resolved.set(reference, field);
+    }
+
+    return resolved;
+  }
+
+  async load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined> {
+    const mapping = this.mappingFor({
+      project: issue.key.slice(0, issue.key.lastIndexOf("-")),
+      issueTypeName: issue.fields.issuetype?.name,
+      issueTypeId: issue.fields.issuetype?.id,
+    });
+    if (mapping === undefined) return undefined;
+
+    const fields = await this.resolveFields(mapping);
+    const ids = [...new Set([...fields.values()].map((field) => field.id))];
+    const values = ids.length === 0 ? {} : await this.values(issue.key, ids);
+
+    return { mapping, fields, composed: this.composer.compose({ sections: mapping.sections, fields, values }) };
+  }
+
+  private async values(key: string, ids: string[]): Promise<Record<string, unknown>> {
+    const issue = await this.client.request<{ fields?: Record<string, unknown> }>("GET", `/issue/${key}`, undefined, {
+      fields: ids.join(","),
+    });
+
+    return issue.fields ?? {};
+  }
+}

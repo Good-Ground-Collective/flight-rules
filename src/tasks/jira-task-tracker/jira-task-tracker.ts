@@ -14,7 +14,10 @@ import {
 } from "./markdown-adf.js";
 import { JiraAdfMetadataService, type AdfMetadataService } from "./adf-metadata.js";
 import { FileTicketShapeStore } from "../ticket-shape/file-ticket-shape-store.js";
+import { FieldMappedTicketLoader, type MappedTicketLoader } from "./mapped-ticket/mapped-ticket-loader.js";
 import { FieldMappedTicketReader, type MappedTicketReader } from "./mapped-ticket/mapped-ticket-reader.js";
+import { FieldMappedTicketWriter, type MappedTicketWriter } from "./mapped-ticket/mapped-ticket-writer.js";
+import type { BodyFormat } from "../body-sections/body-sections.js";
 import type {
   JiraAssignableUser,
   JiraAttachment,
@@ -139,8 +142,10 @@ export class JiraTaskTracker implements TaskTracker {
   private readonly metadata: AdfMetadataService = new JiraAdfMetadataService();
   private readonly bodyFormat: MarkdownAdfConverter = markdownAdfConverter;
   private readonly mimeTypes: MimeTypeResolver = new ExtensionMimeTypeResolver();
+  private readonly mappedLoader: MappedTicketLoader;
   private readonly mappedTickets: MappedTicketReader;
-  private issueTypeNames: string[] | undefined;
+  private readonly mappedWriter: MappedTicketWriter;
+  private issueTypes: { id: string; name: string }[] | undefined;
   private blocksLinkType: string | undefined;
   private deliveryLinkType: string | undefined;
   private confluenceSpaceId: string | undefined;
@@ -155,10 +160,15 @@ export class JiraTaskTracker implements TaskTracker {
       email: config.email,
       token: config.token,
     });
-    this.mappedTickets = new FieldMappedTicketReader({
+    this.mappedLoader = new FieldMappedTicketLoader({
       client: this.client,
       site: config.host,
       store: config.ticketShapes ?? new FileTicketShapeStore(),
+    });
+    this.mappedTickets = new FieldMappedTicketReader({ loader: this.mappedLoader });
+    this.mappedWriter = new FieldMappedTicketWriter({
+      loader: this.mappedLoader,
+      client: this.client,
     });
     this.project = config.project;
     this.jpdProject = config.jpdProject;
@@ -200,8 +210,21 @@ export class JiraTaskTracker implements TaskTracker {
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
     const issuetype = await this.resolveTicketIssueType(input);
+    const baseFields = {
+      project: { key: this.project },
+      issuetype: { name: issuetype },
+      summary: input.title,
+      labels: input.labels,
+      ...(input.epicId !== undefined ? { parent: { key: input.epicId } } : {}),
+      ...(input.assignee !== undefined ? { assignee: { accountId: input.assignee } } : {}),
+    };
+    const plan = await this.mappedWriter.planCreate({
+      target: { project: this.project, issueTypeName: issuetype, issueTypeId: await this.issueTypeId(issuetype) },
+      body: input.body,
+      supplied: [...Object.keys(baseFields), "description"],
+    });
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(input.body),
+      this.bodyFormat.toAdf(plan?.description ?? input.body),
       {
         ...input.metadata,
         ...(input.repository !== undefined ? { repository: input.repository } : {}),
@@ -209,15 +232,7 @@ export class JiraTaskTracker implements TaskTracker {
     );
 
     const created = await this.client.request<JiraCreatedIssue>("POST", "/issue", {
-      fields: {
-        project: { key: this.project },
-        issuetype: { name: issuetype },
-        summary: input.title,
-        description,
-        labels: input.labels,
-        ...(input.epicId !== undefined ? { parent: { key: input.epicId } } : {}),
-        ...(input.assignee !== undefined ? { assignee: { accountId: input.assignee } } : {}),
-      },
+      fields: { ...baseFields, description, ...plan?.fields },
     });
 
     try {
@@ -250,14 +265,33 @@ export class JiraTaskTracker implements TaskTracker {
     return this.ticketStatus(issue);
   }
 
-  async getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }> {
+  async getTicketFormatSignals(
+    id: string,
+  ): Promise<{ issueType: string; metadata: EntityMetadata; bodyFormat?: BodyFormat | undefined }> {
     const issue = await this.client.request<JiraIssue>("GET", `/issue/${id}`, undefined, {
       fields: "issuetype,description",
     });
+    const mapping = this.mappedLoader.mappingFor({
+      project: id.slice(0, id.lastIndexOf("-")),
+      issueTypeName: issue.fields.issuetype?.name,
+      issueTypeId: issue.fields.issuetype?.id,
+    });
+
     return {
       issueType: issue.fields.issuetype?.name ?? "unknown",
       metadata: this.parseMetadata(issue),
+      ...(mapping?.format === undefined ? {} : { bodyFormat: mapping.format }),
     };
+  }
+
+  async getNewTicketBodyFormat(input: Pick<CreateTicketInput, "kind" | "kindInferred">): Promise<BodyFormat | undefined> {
+    const issuetype = await this.resolveTicketIssueType(input);
+
+    return this.mappedLoader.mappingFor({
+      project: this.project,
+      issueTypeName: issuetype,
+      issueTypeId: await this.issueTypeId(issuetype),
+    })?.format;
   }
 
   async linkTicketToEpic(ticketId: string, epicId: string): Promise<void> {
@@ -397,7 +431,7 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async updateTicketDescription(ticketId: string, input: UpdateTicketInput): Promise<Ticket> {
-    await this.replaceIssueBody(ticketId, input);
+    await this.replaceIssueBody(ticketId, input, { mappedSections: true });
     try {
       return await this.getTicket(ticketId);
     } catch (cause) {
@@ -769,19 +803,22 @@ export class JiraTaskTracker implements TaskTracker {
   private async replaceIssueBody(
     key: string,
     input: { body: string; title?: string | undefined; labels?: string[] | undefined },
+    options: { mappedSections?: boolean } = {},
   ): Promise<void> {
+    const mapped = options.mappedSections === true;
     const issue = await this.client.request<JiraIssue>("GET", `/issue/${key}`, undefined, {
-      fields: "description",
+      fields: mapped ? "description,issuetype" : "description",
     });
+    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description)) : undefined;
     // Preserve the entity-metadata block: rebuild the description from the new
     // body, then splice the metadata carried on the existing description back in
     // (an edited body, read back via `get`, never carries it), so the same
     // markdown→ADF path as create runs without clobbering the LLM Context expand.
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(input.body),
+      this.bodyFormat.toAdf(plan?.description ?? input.body),
       this.parseMetadata(issue),
     );
-    const fields: Record<string, unknown> = { description };
+    const fields: Record<string, unknown> = { ...plan?.fields, description };
     if (input.title !== undefined) fields["summary"] = input.title;
     if (input.labels !== undefined) fields["labels"] = input.labels;
     await this.client.request("PUT", `/issue/${key}`, { fields });
@@ -971,7 +1008,7 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
-  private async resolveTicketIssueType(input: CreateTicketInput): Promise<string> {
+  private async resolveTicketIssueType(input: Pick<CreateTicketInput, "kind" | "kindInferred">): Promise<string> {
     if (input.kind !== "bug") return this.resolveIssueType("Story");
     if (input.kindInferred === true) {
       const available = await this.availableIssueTypes();
@@ -994,14 +1031,24 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   private async availableIssueTypes(): Promise<string[]> {
-    if (this.issueTypeNames === undefined) {
+    return (await this.projectIssueTypes()).map((type) => type.name);
+  }
+
+  private async issueTypeId(name: string): Promise<string> {
+    const found = (await this.projectIssueTypes()).find((type) => type.name === name);
+
+    return found?.id ?? name;
+  }
+
+  private async projectIssueTypes(): Promise<{ id: string; name: string }[]> {
+    if (this.issueTypes === undefined) {
       const meta = await this.client.request<JiraIssueTypesResponse>(
         "GET",
         `/issue/createmeta/${this.project}/issuetypes`,
       );
-      this.issueTypeNames = meta.issueTypes.map((type) => type.name);
+      this.issueTypes = meta.issueTypes.map((type) => ({ id: type.id, name: type.name }));
     }
-    return this.issueTypeNames;
+    return this.issueTypes;
   }
 
   private async resolveConfluenceSpaceId(): Promise<string> {

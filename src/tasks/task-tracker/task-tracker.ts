@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BodyFormat } from "../body-sections/body-sections.js";
 import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
 
 export const entitySizes = ["ticket", "epic", "initiative"] as const;
@@ -254,7 +255,14 @@ export interface TaskTracker {
    * The two facts body validation needs about an existing ticket: its issue type and stored
    * metadata. Cheaper than `getTicket`.
    */
-  getTicketFormatSignals(id: string): Promise<{ issueType: string; metadata: EntityMetadata }>;
+  getTicketFormatSignals(
+    id: string,
+  ): Promise<{ issueType: string; metadata: EntityMetadata; bodyFormat?: BodyFormat | undefined }>;
+  /**
+   * The body format a project's ticket shape mapping fixes for a ticket about to be created, or
+   * undefined when none does. A tracker without ticket shape mappings leaves it out.
+   */
+  getNewTicketBodyFormat?(input: Pick<CreateTicketInput, "kind" | "kindInferred">): Promise<BodyFormat | undefined>;
   linkTicketToEpic(ticketId: string, epicId: string): Promise<void>;
   /** The ticket's parent epic id, or null when the ticket has no parent. */
   getTicketEpicId(ticketId: string): Promise<string | null>;
