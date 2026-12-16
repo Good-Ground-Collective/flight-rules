@@ -137,7 +137,7 @@ export interface SectionSelector {
 }
 
 /** `--section <slug>` → the BodySections key it reads. Each slug is the heading in kebab-case. */
-const sectionFields: Record<string, SectionKey> = {
+export const sectionFields: Record<string, SectionKey> = {
   'problem-statement': 'problemStatement',
   solution: 'solution',
   'acceptance-criteria': 'acceptanceCriteria',

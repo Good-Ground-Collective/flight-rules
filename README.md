@@ -99,6 +99,8 @@ flight-rules config show
 flight-rules check
 ```
 
+Where a Jira project keeps each section of a ticket is machine-level, not per repository. It lives in `~/.flight-rules`; see [docs/ticket-shape-mappings.md](docs/ticket-shape-mappings.md).
+
 ## Your first session
 
 Paste this into a new session in a repository you've set up:

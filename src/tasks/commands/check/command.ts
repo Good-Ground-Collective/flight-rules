@@ -7,6 +7,8 @@ import {
   NodeRepositoryReadiness,
   type RepositoryReadiness,
 } from "../../readiness/repository-readiness.js";
+import { FileTicketShapeStore } from "../../ticket-shape/file-ticket-shape-store.js";
+import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
 import { ReadinessOptionsSchema, WorkflowSchema } from "../../readiness/readiness.schema.js";
 
 export class ReadinessFailedError extends Error {
@@ -20,6 +22,7 @@ export function createCheckCommand(
   getProbe: () => ToolProbe,
   getFinder: () => QaInstructionsFinder = () => new QaInstructionsFinder(),
   getReadiness: () => RepositoryReadiness = () => new NodeRepositoryReadiness(),
+  getTicketShapes: () => TicketShapeStore = () => new FileTicketShapeStore(),
 ): Command {
   const check = new Command("check");
   check
@@ -40,6 +43,14 @@ export function createCheckCommand(
         finder: getFinder(),
         options: parsed,
       });
+      for (const problem of getTicketShapes().load().problems)
+        report.checks.push({
+          name: "ticket-shape",
+          ok: false,
+          required: false,
+          detail: `${problem.file}: ${problem.reason}`,
+          remedy: "Fix or remove the file; see docs/ticket-shape-mappings.md.",
+        });
       process.stdout.write(JSON.stringify(report) + "\n");
       if (!report.ok)
         throw new ReadinessFailedError("flight-rules check failed — see report above");

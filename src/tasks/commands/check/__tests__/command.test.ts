@@ -8,6 +8,8 @@ import type { TaskTracker } from "../../../task-tracker/task-tracker.js";
 import { NodeToolProbe } from "../../../tool-probe/tool-probe.js";
 import type { ToolCheck, ToolProbe } from "../../../tool-probe/tool-probe.js";
 import { QaInstructionsFinder } from "../../../qa-instructions/qa-instructions.js";
+import { FlightRulesHome } from "../../../../shared/flight-rules-home/flight-rules-home.js";
+import { FileTicketShapeStore } from "../../../ticket-shape/file-ticket-shape-store.js";
 
 const config: Config = {
   tracker: "github",
@@ -327,5 +329,71 @@ describe("check command (jira)", () => {
     expect(credentials?.detail).toContain("JIRA_EMAIL");
     expect(credentials?.detail).not.toContain("JIRA_TOKEN");
     output.mockRestore();
+  });
+});
+
+describe("check ticket shape mappings", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    vi.stubEnv("GITHUB_TOKEN", "tok");
+  });
+
+  const writeHome = (config: string): string => {
+    const root = mkdtempSync(join(tmpdir(), "check-shapes-"));
+    writeFileSync(join(root, "config.json"), config);
+    return root;
+  };
+
+  const runWithHome = async (root: string): Promise<{ checks: Array<Record<string, unknown>>; ok: boolean }> => {
+    const writes: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      writes.push(String(chunk));
+      return true;
+    });
+    try {
+      await createCheckCommand(
+        () => config,
+        () => makeTracker() as TaskTracker,
+        () => "/tmp/does-not-exist/.claude/flight-rules.local.md",
+        () => makeProbe(),
+        undefined,
+        undefined,
+        () => new FileTicketShapeStore({ home: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: root } }) }),
+      )
+        .exitOverride()
+        .parseAsync([], { from: "user" });
+    } finally {
+      spy.mockRestore();
+    }
+    return JSON.parse(writes.join(""));
+  };
+
+  it("reports a broken mapping file without failing the check or hiding the other checks", async () => {
+    const root = writeHome("{ nope");
+
+    const report = await runWithHome(root);
+
+    const shape = report.checks.filter((check) => check["name"] === "ticket-shape");
+    expect(shape).toHaveLength(1);
+    expect(shape[0]).toMatchObject({ ok: false, required: false });
+    expect(String(shape[0]?.["detail"])).toContain(join(root, "config.json"));
+    expect(report.checks.some((check) => check["name"] === "config")).toBe(true);
+    expect(report.ok).toBe(true);
+  });
+
+  it("adds nothing when the mapping files are valid", async () => {
+    const report = await runWithHome(
+      writeHome(JSON.stringify({ jira: [{ site: "example.atlassian.net", project: "ABC", sections: { symptom: "customfield_10001" } }] })),
+    );
+
+    expect(report.checks.some((check) => check["name"] === "ticket-shape")).toBe(false);
+  });
+
+  it("adds nothing when there is no config.json and no config.d", async () => {
+    const report = await runWithHome(mkdtempSync(join(tmpdir(), "check-shapes-empty-")));
+
+    expect(report.checks.some((check) => check["name"] === "ticket-shape")).toBe(false);
+    expect(report.ok).toBe(true);
   });
 });
