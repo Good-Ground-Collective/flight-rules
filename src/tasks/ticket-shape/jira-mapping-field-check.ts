@@ -3,9 +3,11 @@ import { JiraApiError } from "../jira-task-tracker/jira-api-error.js";
 import { JiraClient } from "../jira-task-tracker/jira-client.js";
 import { EnvLoader } from "../../shared/env.js";
 import type { ReadinessCheck } from "../readiness/readiness.schema.js";
+import type { JiraCredentials } from "./jira-credentials.js";
 import type { JiraFieldType } from "./jira-field.js";
 import { JiraFieldResolver } from "./jira-field-resolver.js";
-import { JiraProjectFieldScope, type JiraProjectFields } from "./jira-project-field-scope.js";
+import { JiraProjectFieldScope } from "./jira-project-field-scope.js";
+import type { JiraProjectFields } from "./jira-project-fields.js";
 import type { JiraRequester } from "./jira-requester.js";
 import type { LoadedJiraMapping } from "./loaded-jira-mapping.js";
 import type { MappingFieldCheck, MappingFieldCheckInput } from "./mapping-field-check.js";
@@ -13,10 +15,8 @@ import type { MappingFieldCheck, MappingFieldCheckInput } from "./mapping-field-
 const checkName = "ticket-shape-fields";
 const mappingDocs = "see docs/ticket-shape-mappings.md";
 
-export type JiraCredentials = { host: string; email: string; token: string };
-
 const JiraMappingFieldCheckPropsSchema = z.object({
-  env: z.record(z.string(), z.string().optional()).optional(),
+  env: z.record(z.string(), z.string().optional()),
   timeoutMs: z.int().positive().max(60_000).default(10_000),
   connect: z
     .custom<(credentials: JiraCredentials) => JiraRequester>((value) => typeof value === "function")
@@ -35,11 +35,11 @@ type FieldReference = { section: string; label: string | undefined; reference: s
  * check it returns is non-required, so it never fails the report.
  */
 export class JiraMappingFieldCheck implements MappingFieldCheck {
-  private readonly env: Record<string, string | undefined> | undefined;
+  private readonly env: Record<string, string | undefined>;
   private readonly timeoutMs: number;
   private readonly connect: (credentials: JiraCredentials) => JiraRequester;
 
-  constructor(props: JiraMappingFieldCheckProps = {}) {
+  constructor(props: JiraMappingFieldCheckProps) {
     const parsed = JiraMappingFieldCheckPropsSchema.parse(props);
     this.env = parsed.env;
     this.timeoutMs = parsed.timeoutMs;
@@ -105,9 +105,9 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
       try {
         project = await scope.fieldsFor(mapping.project, mapping.issueTypes);
       } catch (error) {
-        if (!(error instanceof JiraApiError) || error.status === 401) throw error;
+        if (!(error instanceof JiraApiError) || (error.status !== 403 && error.status !== 404)) throw error;
         problems.push(
-          this.problem(mapping, `Jira answered ${error.status} reading the project's issue types: ${error.message}`),
+          this.problem(mapping, `Jira answered ${error.status} reading project ${mapping.project}: ${error.message}`),
         );
         continue;
       }

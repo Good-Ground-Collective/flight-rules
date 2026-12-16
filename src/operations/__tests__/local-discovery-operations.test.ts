@@ -144,6 +144,8 @@ describe("local discovery operations", () => {
       getProbe,
       getTracker,
       getConfigPath,
+      getTicketShapes: () => core.ticketShapes(),
+      getFieldCheck: () => core.mappingFieldCheck(),
     });
     const readOnlyRegistry = new MapOperationRegistry({
       operations: operations.operations(),
@@ -222,6 +224,8 @@ describe("local discovery operations", () => {
       installation: () => core.installation(),
       host: () => core.host(),
       evidence: () => core.evidence(),
+      ticketShapes: () => core.ticketShapes(),
+      mappingFieldCheck: () => core.mappingFieldCheck(),
       reviewOperations: () => core.reviewOperations(),
     };
     const program = buildProgram(
@@ -281,6 +285,8 @@ describe("local discovery operations", () => {
       getEvidence: () => core.evidence(),
       getReadiness: () => ({ inspect: async () => failedReport }),
       getProbe: () => ({ probe: vi.fn(async () => []) }),
+      getTicketShapes: () => core.ticketShapes(),
+      getFieldCheck: () => core.mappingFieldCheck(),
       getTracker: () => {
         throw new Error("not authorized by evidence");
       },
@@ -318,6 +324,8 @@ describe("local discovery operations", () => {
       installation: () => core.installation(),
       host: () => core.host(),
       evidence: () => core.evidence(),
+      ticketShapes: () => core.ticketShapes(),
+      mappingFieldCheck: () => core.mappingFieldCheck(),
       reviewOperations: () => core.reviewOperations(),
     };
     const program = buildProgram(
@@ -460,6 +468,8 @@ describe("local discovery operations", () => {
       installation: () => parityCore.installation(),
       host: () => parityCore.host(),
       evidence: () => parityCore.evidence(),
+      ticketShapes: () => parityCore.ticketShapes(),
+      mappingFieldCheck: () => parityCore.mappingFieldCheck(),
     };
     const program = buildProgram(
       (override) => parityCore.tracker(override),
@@ -613,6 +623,8 @@ describe("local discovery operations", () => {
       installation: () => linkedCore.installation(),
       host: () => linkedCore.host(),
       evidence: () => linkedCore.evidence(),
+      ticketShapes: () => linkedCore.ticketShapes(),
+      mappingFieldCheck: () => linkedCore.mappingFieldCheck(),
       reviewOperations: () => linkedCore.reviewOperations(),
     };
     const program = buildProgram(
@@ -693,12 +705,16 @@ describe("registered check command and mapping fields", () => {
       installation: () => core.installation(),
       host: () => core.host(),
       evidence: () => core.evidence(),
+      ticketShapes: () => core.ticketShapes(),
+      mappingFieldCheck: () => core.mappingFieldCheck(),
       reviewOperations: () => core.reviewOperations(),
-      ticketShapes: () =>
-        new FileTicketShapeStore({ home: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: shapesHome } }) }),
-      mappingFieldCheck: () =>
-        new JiraMappingFieldCheck({ env, connect: () => ({ request: (_method, path) => request(path) }) }),
     };
+    vi.spyOn(core, "ticketShapes").mockImplementation(
+      () => new FileTicketShapeStore({ home: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: shapesHome } }) }),
+    );
+    vi.spyOn(core, "mappingFieldCheck").mockImplementation(
+      () => new JiraMappingFieldCheck({ env, connect: () => ({ request: (_method, path) => request(path) }) }),
+    );
     const program = buildProgram(
       () => core.tracker(),
       () => jiraConfig,
@@ -779,6 +795,58 @@ describe("registered check command and mapping fields", () => {
     const skipped = report.checks.find((c) => c.name === "ticket-shape-fields");
     expect(skipped?.detail).toContain("could not be queried: connect refused");
     expect(report.ok).toBe(true);
+  });
+
+  it("uses the FlightRules environment, not process.env, for the field check", async () => {
+    const shapesHome = join(root, "isolated-shapes-home");
+    mkdirSync(shapesHome, { recursive: true });
+    writeFileSync(join(shapesHome, "config.json"), JSON.stringify(mappings("tracker.example.test")));
+    vi.stubEnv("JIRA_HOST", "tracker.example.test");
+    vi.stubEnv("JIRA_EMAIL", "process@example.test");
+    vi.stubEnv("JIRA_TOKEN", "process-made-up-token");
+    const fetched = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      const isolated = createFlightRules({
+        cwd: root,
+        configPath,
+        env: { HOME: join(root, "home"), FLIGHT_RULES_CONFIG: configPath, FLIGHT_RULES_HOME: shapesHome },
+      });
+      const program = buildProgram(
+        () => isolated.tracker(),
+        () => jiraConfig,
+        () => isolated.prHost(),
+        () => isolated.configPath(),
+        {
+          git: () => isolated.git(),
+          gitConfigOperations: () => isolated.gitConfigOperations(),
+          probe: () => ({ probe: vi.fn(async () => []) }),
+          readiness: () => ({ inspect: async () => okReadiness }),
+          docs: () => isolated.docs(),
+          configStore: () => isolated.configStore(),
+          installation: () => isolated.installation(),
+          host: () => isolated.host(),
+          evidence: () => isolated.evidence(),
+          reviewOperations: () => isolated.reviewOperations(),
+          ticketShapes: () => isolated.ticketShapes(),
+          mappingFieldCheck: () => isolated.mappingFieldCheck(),
+        },
+      );
+      const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      let report: ReadinessReport;
+      try {
+        await program.parseAsync(["check"], { from: "user" });
+        report = JSON.parse(String(output.mock.calls.at(-1)?.[0])) as ReadinessReport;
+      } finally {
+        output.mockRestore();
+      }
+      const skipped = report.checks.find((c) => c.name === "ticket-shape-fields");
+      expect(skipped?.detail).toContain("skipped: no Jira credentials");
+      expect(fetched).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("leaves the report unchanged with no mappings", async () => {

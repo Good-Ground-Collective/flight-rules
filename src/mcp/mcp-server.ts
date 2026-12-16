@@ -268,6 +268,8 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
       getProbe: () => core.probe(),
       getTracker: () => core.tracker(),
       getConfigPath: () => core.configPath(),
+      getTicketShapes: () => core.ticketShapes(),
+      getFieldCheck: () => core.mappingFieldCheck(),
       getQaFinder: () => new QaInstructionsFinder({ fs: this.qaFileSystem }),
     });
     return [

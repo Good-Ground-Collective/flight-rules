@@ -233,9 +233,58 @@ describe("JiraMappingFieldCheck", () => {
 
     expect(checks.every((check) => check.ok === false && check.required === false)).toBe(true);
     expect(checks.map((check) => check.detail)).toEqual([
-      "/home/maps/other.json: project QQQ, Jira answered 404 reading the project's issue types: No project could be found",
+      "/home/maps/other.json: project QQQ, Jira answered 404 reading project QQQ: No project could be found",
       '/home/maps/config.json: project ZZZ, section symptom: field "Nope" is missing: no Jira field has that id or name',
     ]);
+  });
+
+  it("reports a 403 reading the project and still checks the other mappings", async () => {
+    const jira = new FakeJira({
+      fields: globalFields,
+      onProject: { "9001": projectFields },
+      failPaths: { "/issue/createmeta/QQQ/issuetypes": new JiraApiError(403, ["No permission"], {}) },
+    });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [
+        mapping({ symptom: "customfield_90001" }, { project: "QQQ", file: "/home/maps/other.json" }),
+        mapping({ symptom: "Nope" }),
+      ],
+    });
+
+    expect(checks.map((check) => check.detail)).toEqual([
+      "/home/maps/other.json: project QQQ, Jira answered 403 reading project QQQ: No permission",
+      '/home/maps/config.json: project ZZZ, section symptom: field "Nope" is missing: no Jira field has that id or name',
+    ]);
+  });
+
+  it.each([429, 503])("skips once on a %i instead of reporting per mapping", async (status) => {
+    const jira = new FakeJira({
+      fields: globalFields,
+      onProject: { "9001": projectFields },
+      failPaths: { "/issue/createmeta/ZZZ/issuetypes": new JiraApiError(status, ["Try later"], {}) },
+    });
+    const checks = await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" }), mapping({ symptom: "Tags" }, { file: "/home/maps/two.json" })],
+    });
+
+    expect(checks).toHaveLength(1);
+    expect(checks[0]?.detail).toContain("skipped: tracker.example.test could not be queried: Try later");
+  });
+
+  it("reads each createmeta path once for mappings of the same project", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: { "9001": projectFields } });
+    await checker(jira).inspect({
+      config: jiraConfig,
+      mappings: [
+        mapping({ symptom: "customfield_90001" }, { issueTypes: ["Defect"] }),
+        mapping({ symptom: "Tags" }, { issueTypes: ["Defect"], file: "/home/maps/two.json" }),
+      ],
+    });
+
+    expect(jira.paths.filter((path) => path === "/issue/createmeta/ZZZ/issuetypes")).toHaveLength(1);
+    expect(jira.paths.filter((path) => path === "/issue/createmeta/ZZZ/issuetypes/9001")).toHaveLength(1);
   });
 
   it("skips the whole check on a 401", async () => {

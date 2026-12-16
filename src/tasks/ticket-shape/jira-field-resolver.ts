@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { JiraFieldListSchema, type JiraField } from "./jira-field.js";
+import type { JiraFieldResolution } from "./jira-field-resolution.js";
 import type { JiraRequester } from "./jira-requester.js";
 
 const JiraFieldResolverPropsSchema = z.object({
@@ -10,11 +11,6 @@ const JiraFieldResolverPropsSchema = z.object({
   signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
 });
 export type JiraFieldResolverProps = z.input<typeof JiraFieldResolverPropsSchema>;
-
-export type JiraFieldResolution =
-  | { kind: "found"; field: JiraField }
-  | { kind: "missing" }
-  | { kind: "ambiguous"; fields: JiraField[] };
 
 /**
  * Turns the field id or field name a mapping uses into the Jira field it
