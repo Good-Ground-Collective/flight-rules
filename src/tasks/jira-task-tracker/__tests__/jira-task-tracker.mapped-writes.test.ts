@@ -544,6 +544,17 @@ describe("JiraTaskTracker creating a bug on a project with its own bug type", ()
     await expect(makeTracker(store).getNewTicketBodyFormat({ kind: "bug" })).resolves.toBe("bug-report");
   });
 
+  it("creates the type listed by id, with that mapping's fields", async () => {
+    installFakeJira({ issueTypes: withoutBug });
+    const store = storeOf([mapping({ issueTypes: ["10100"], format: "bug-report" })]);
+
+    await makeTracker(store).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" });
+
+    expect(createdType()).toEqual({ name: "Bug Report" });
+    const [, , created] = calls("POST")[0] ?? [];
+    expect(created.fields.customfield_90001).toBeDefined();
+  });
+
   it("fails before any write, naming every qualifying type", async () => {
     installFakeJira({ issueTypes: [...withoutBug, { id: "10101", name: "Defect" }] });
     const store = storeOf([bugMapping(), mapping({ issueTypes: ["Defect"], format: "bug-report" })]);
