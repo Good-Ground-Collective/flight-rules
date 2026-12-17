@@ -41834,6 +41834,85 @@ var JiraClient = class {
   }
 };
 
+// src/tasks/jira-task-tracker/jira-issue-media-resolver.ts
+var JiraIssueMediaResolverPropsSchema = external_exports.object({
+  client: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+var mediaFilePath = /^\/file\/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\/binary$/;
+var mediaLocationBase = "https://media.invalid/";
+var imageTarget = /!\[(?:\\.|[^\]\\])*\]\(([^)\s]+)/g;
+var attachmentPrefix = /^attachment:/;
+var mediaUuid = /^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
+var JiraIssueMediaResolver = class {
+  client;
+  constructor(props) {
+    this.client = JiraIssueMediaResolverPropsSchema.parse(props).client;
+  }
+  async resolveShown(body, attachments) {
+    const shown = this.shownNames(body);
+    const lookup = {};
+    for (const name of shown) {
+      if (mediaUuid.test(name)) lookup[name] = { mediaUuid: name, collection: "" };
+    }
+    await Promise.all(
+      [...this.newestByName(attachments, shown)].map(async ([filename, { id }]) => {
+        const uuid3 = await this.findUuid(id);
+        if (uuid3 !== void 0) lookup[filename] = { mediaUuid: uuid3, collection: "" };
+      })
+    );
+    return lookup;
+  }
+  async resolveUuid(attachmentId) {
+    const location = await this.client.locationFor(this.contentPath(attachmentId));
+    const uuid3 = this.extractUuid(location);
+    if (uuid3 === void 0) {
+      throw new Error(
+        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (location: ${location})`
+      );
+    }
+    return uuid3;
+  }
+  shownNames(body) {
+    const names = /* @__PURE__ */ new Set();
+    for (const [, target] of body.matchAll(imageTarget)) {
+      if (target === void 0) continue;
+      const path5 = target.replace(attachmentPrefix, "");
+      names.add(path5.slice(path5.lastIndexOf("/") + 1));
+    }
+    return names;
+  }
+  newestByName(attachments, shown) {
+    const newest = /* @__PURE__ */ new Map();
+    for (const attachment of attachments) {
+      const { filename } = attachment;
+      if (filename === void 0 || !shown.has(filename)) continue;
+      const known = newest.get(filename);
+      if (known === void 0 || Number(attachment.id) > Number(known.id)) newest.set(filename, attachment);
+    }
+    return newest;
+  }
+  async findUuid(attachmentId) {
+    try {
+      return this.extractUuid(await this.client.locationFor(this.contentPath(attachmentId)));
+    } catch (error62) {
+      if (error62 instanceof JiraApiError) return void 0;
+      throw error62;
+    }
+  }
+  contentPath(attachmentId) {
+    return `/attachment/content/${attachmentId}`;
+  }
+  extractUuid(location) {
+    let pathname;
+    try {
+      pathname = new URL(location, mediaLocationBase).pathname;
+    } catch {
+      return void 0;
+    }
+    return mediaFilePath.exec(pathname)?.[1];
+  }
+};
+
 // src/tasks/jira-task-tracker/ambiguous-bug-issue-type-error.ts
 var AmbiguousBugIssueTypeErrorPropsSchema = external_exports.object({
   project: external_exports.string(),
@@ -50875,7 +50954,7 @@ var MediaRefSchema = external_exports.object({
   height: external_exports.number().int().positive().optional()
 });
 var MediaLookupSchema = external_exports.record(external_exports.string(), MediaRefSchema);
-var attachmentPrefix = /^attachment:/;
+var attachmentPrefix2 = /^attachment:/;
 var externalTarget = /^[a-zA-Z][a-zA-Z0-9+.-]*:|^\/\//;
 var detailsOpen = /^<details>/;
 var detailsClose = /^<\/details>/;
@@ -51020,8 +51099,8 @@ var LayeredBodyAdfConverter = class {
    * `https://host/before.png`. A bare local path resolves by basename.
    */
   resolveMedia(target, media) {
-    if (attachmentPrefix.test(target)) {
-      const rest = target.replace(attachmentPrefix, "");
+    if (attachmentPrefix2.test(target)) {
+      const rest = target.replace(attachmentPrefix2, "");
       return this.mediaByUuid(rest, media) ?? this.mediaByName(rest, media);
     }
     if (externalTarget.test(target)) return void 0;
@@ -52758,11 +52837,11 @@ var SchemaMappedFieldValueEncoder = class {
   writes(field) {
     return this.kindOf(field) !== void 0;
   }
-  encode(field, text6) {
+  encode(field, text6, media = {}) {
     const kind = this.kindOf(field);
     if (kind === void 0) return void 0;
     if (text6.length === 0) return { value: null };
-    return { value: kind === "rich-text" ? this.converter.toAdf(text6) : text6 };
+    return { value: kind === "rich-text" ? this.converter.toAdf(text6, media) : text6 };
   }
   describeUnwritable(field) {
     const label = mappedFieldSchemaLabeler.labelOf(field.schema);
@@ -52838,11 +52917,11 @@ var FieldMappedTicketWriter = class {
     this.loader = parsed.loader;
     this.requirements = new JiraCreateFieldRequirements({ client: parsed.client });
   }
-  async planEdit(issue2, body, description) {
+  async planEdit(issue2, body, description, media = {}) {
     const loaded = await this.loader.load(issue2);
     if (loaded === void 0) return void 0;
     return this.plan(
-      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections) },
+      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections), media },
       body
     );
   }
@@ -52928,7 +53007,7 @@ var FieldMappedTicketWriter = class {
     if (field?.id === descriptionFieldId) {
       return { problem: { section: section3, fields: names, reason: "it is mapped to Jira's description field, which holds the rest of the body" } };
     }
-    const encoded = field === void 0 ? void 0 : this.encoder.encode(field, text6);
+    const encoded = field === void 0 ? void 0 : this.encoder.encode(field, text6, known.media);
     if (field === void 0 || encoded === void 0) {
       const reason = field === void 0 ? "its field was not found in Jira" : this.encoder.describeUnwritable(field);
       return { problem: { section: section3, fields: names, reason } };
@@ -52952,8 +53031,6 @@ var jpdProjectType = "product_discovery";
 var deliveryLinkOutward = "implements";
 var footerCommentConcurrency = 4;
 var tddMetadataPropertyKey = "flight-rules-metadata";
-var mediaFilePath = /^\/file\/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\/binary$/;
-var mediaLocationBase = "https://media.invalid/";
 var JiraUploadedAttachmentSchema = external_exports.object({
   id: external_exports.union([external_exports.string(), external_exports.number()]).transform(String),
   filename: external_exports.string(),
@@ -52986,6 +53063,7 @@ var JiraTaskTracker = class {
   metadata = new JiraAdfMetadataService();
   bodyFormat = markdownAdfConverter;
   mimeTypes = new ExtensionMimeTypeResolver();
+  media;
   mappedLoader;
   mappedTickets;
   mappedWriter;
@@ -53003,6 +53081,7 @@ var JiraTaskTracker = class {
       email: config2.email,
       token: config2.token
     });
+    this.media = new JiraIssueMediaResolver({ client: this.client });
     this.mappedLoader = new FieldMappedTicketLoader({
       client: this.client,
       site: config2.host,
@@ -53242,7 +53321,8 @@ var JiraTaskTracker = class {
     }
   }
   async updateInitiativeDescription(initiativeId, input2) {
-    const fields2 = { description: this.bodyFormat.toAdf(input2.body) };
+    const media = await this.resolveShownMedia(initiativeId, input2.body);
+    const fields2 = { description: this.bodyFormat.toAdf(input2.body, media) };
     if (input2.title !== void 0) fields2["summary"] = input2.title;
     await this.client.request("PUT", `/issue/${initiativeId}`, { fields: fields2 });
     try {
@@ -53408,8 +53488,9 @@ var JiraTaskTracker = class {
     return this.mapFooterComment(created, body);
   }
   async addComment(entityId2, body) {
+    const media = await this.resolveShownMedia(entityId2, body);
     const comment = await this.client.request("POST", `/issue/${entityId2}/comment`, {
-      body: this.bodyFormat.toAdf(body)
+      body: this.bodyFormat.toAdf(body, media)
     });
     return {
       id: comment.id,
@@ -53438,7 +53519,7 @@ var JiraTaskTracker = class {
         `Jira accepted the upload of ${filename} to ${ticketId} but returned no attachment`
       );
     }
-    return this.mapAttachment(attachment, await this.resolveMediaUuid(attachment.id));
+    return this.mapAttachment(attachment, await this.media.resolveUuid(attachment.id));
   }
   async getUsers() {
     const users = await this.client.request(
@@ -53516,13 +53597,13 @@ var JiraTaskTracker = class {
       updatedAt: issue2.fields.updated ?? ""
     };
   }
-  mapAttachment(uploaded, mediaUuid) {
+  mapAttachment(uploaded, mediaUuid2) {
     return {
       id: uploaded.id,
       filename: uploaded.filename,
       mimeType: uploaded.mimeType,
       ...uploaded.size !== void 0 ? { size: uploaded.size } : {},
-      mediaUuid
+      mediaUuid: mediaUuid2
     };
   }
   mapAttachments(attachments) {
@@ -53546,11 +53627,12 @@ var JiraTaskTracker = class {
   async replaceIssueBody(key, input2, options = {}) {
     const mapped = options.mappedSections === true;
     const issue2 = await this.client.request("GET", `/issue/${key}`, void 0, {
-      fields: mapped ? "description,issuetype" : "description"
+      fields: mapped ? "description,attachment,issuetype" : "description,attachment"
     });
-    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue2, key }, input2.body, this.extractBody(issue2.fields.description)) : void 0;
+    const media = await this.media.resolveShown(input2.body, issue2.fields.attachment ?? []);
+    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue2, key }, input2.body, this.extractBody(issue2.fields.description), media) : void 0;
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(plan?.description ?? input2.body),
+      this.bodyFormat.toAdf(plan?.description ?? input2.body, media),
       this.parseMetadata(issue2)
     );
     const fields2 = { ...plan?.fields, description };
@@ -53639,28 +53721,12 @@ var JiraTaskTracker = class {
       ...attachment.fileId !== void 0 ? { mediaUuid: attachment.fileId } : {}
     };
   }
-  async resolveMediaUuid(attachmentId) {
-    const location = await this.client.locationFor(`/attachment/content/${attachmentId}`);
-    const uuid3 = this.extractMediaUuid(location);
-    if (uuid3 === void 0) {
-      throw new Error(
-        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (location: ${location})`
-      );
-    }
-    return uuid3;
-  }
-  // Extracts the media UUID only from a well-formed `/file/<uuid>/binary` pathname.
-  // Parses the Location as a URL (absolute media URLs keep their origin; a relative
-  // Location resolves against a base), then matches the anchored pathname — so an
-  // unparseable Location or any other path yields undefined and is rejected by the caller.
-  extractMediaUuid(location) {
-    let pathname;
-    try {
-      pathname = new URL(location, mediaLocationBase).pathname;
-    } catch {
-      return void 0;
-    }
-    return mediaFilePath.exec(pathname)?.[1];
+  async resolveShownMedia(issueKey, body) {
+    if (!body.includes("![")) return {};
+    const issue2 = await this.client.request("GET", `/issue/${issueKey}`, void 0, {
+      fields: "attachment"
+    });
+    return this.media.resolveShown(body, issue2.fields.attachment ?? []);
   }
   async resolveBlocksLinkType() {
     if (this.blocksLinkType === void 0) {
@@ -54949,7 +55015,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.52.1";
+var appVersion = false ? devAppVersion : "3.52.2";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({

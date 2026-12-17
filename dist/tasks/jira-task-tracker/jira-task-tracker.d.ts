@@ -21,6 +21,7 @@ export declare class JiraTaskTracker implements TaskTracker {
     private readonly metadata;
     private readonly bodyFormat;
     private readonly mimeTypes;
+    private readonly media;
     private readonly mappedLoader;
     private readonly mappedTickets;
     private readonly mappedWriter;
@@ -106,8 +107,7 @@ export declare class JiraTaskTracker implements TaskTracker {
     /** Confluence media nodes address a page's attachments by `fileId` within `contentId-<pageId>`. */
     private mediaLookup;
     private mapPageAttachment;
-    private resolveMediaUuid;
-    private extractMediaUuid;
+    private resolveShownMedia;
     private resolveBlocksLinkType;
     private resolveDeliveryLinkType;
     private parseMetadata;

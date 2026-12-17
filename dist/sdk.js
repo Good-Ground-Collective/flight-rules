@@ -7208,7 +7208,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
 // src/operations/tracker-entity-operations.ts
 import { existsSync as existsSync11, realpathSync as realpathSync8, statSync as statSync9 } from "node:fs";
 import { isAbsolute as isAbsolute8, relative as relative6, resolve as resolve14 } from "node:path";
-import { z as z140 } from "zod";
+import { z as z141 } from "zod";
 
 // src/tasks/evidence/evidence.ts
 import { realpathSync as realpathSync4 } from "node:fs";
@@ -7692,7 +7692,7 @@ A tracker body must stand on its own for an engineer on a fresh clone. Inline th
 var portableContextGuard = new RegexPortableContextGuard();
 
 // src/operations/tracker-read-operations.ts
-import { z as z136 } from "zod";
+import { z as z137 } from "zod";
 
 // src/tasks/ticket-status/ticket-status-classifier.ts
 import { z as z74 } from "zod";
@@ -9002,7 +9002,7 @@ var TrackerMissionStatusReader = class {
 
 // src/flight-rules/flight-rules.ts
 import { resolve as resolve11 } from "node:path";
-import { z as z129 } from "zod";
+import { z as z130 } from "zod";
 
 // src/git/git-executor/git-executor.ts
 import { execFile as execFile4 } from "node:child_process";
@@ -11974,7 +11974,7 @@ var GitHubTaskTracker = class {
 // src/tasks/jira-task-tracker/jira-task-tracker.ts
 import { readFileSync as readFileSync12 } from "node:fs";
 import { basename as basename5 } from "node:path";
-import { z as z116 } from "zod";
+import { z as z117 } from "zod";
 
 // src/tasks/jira-task-tracker/jira-client.ts
 import { z as z102 } from "zod";
@@ -12090,11 +12090,91 @@ var JiraClient = class {
   }
 };
 
-// src/tasks/jira-task-tracker/ambiguous-bug-issue-type-error.ts
+// src/tasks/jira-task-tracker/jira-issue-media-resolver.ts
 import { z as z103 } from "zod";
-var AmbiguousBugIssueTypeErrorPropsSchema = z103.object({
-  project: z103.string(),
-  candidates: z103.array(z103.string()).min(2)
+var JiraIssueMediaResolverPropsSchema = z103.object({
+  client: z103.custom((value) => typeof value === "object" && value !== null)
+});
+var mediaFilePath = /^\/file\/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\/binary$/;
+var mediaLocationBase = "https://media.invalid/";
+var imageTarget = /!\[(?:\\.|[^\]\\])*\]\(([^)\s]+)/g;
+var attachmentPrefix = /^attachment:/;
+var mediaUuid = /^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
+var JiraIssueMediaResolver = class {
+  client;
+  constructor(props) {
+    this.client = JiraIssueMediaResolverPropsSchema.parse(props).client;
+  }
+  async resolveShown(body, attachments) {
+    const shown = this.shownNames(body);
+    const lookup = {};
+    for (const name of shown) {
+      if (mediaUuid.test(name)) lookup[name] = { mediaUuid: name, collection: "" };
+    }
+    await Promise.all(
+      [...this.newestByName(attachments, shown)].map(async ([filename, { id }]) => {
+        const uuid = await this.findUuid(id);
+        if (uuid !== void 0) lookup[filename] = { mediaUuid: uuid, collection: "" };
+      })
+    );
+    return lookup;
+  }
+  async resolveUuid(attachmentId) {
+    const location = await this.client.locationFor(this.contentPath(attachmentId));
+    const uuid = this.extractUuid(location);
+    if (uuid === void 0) {
+      throw new Error(
+        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (location: ${location})`
+      );
+    }
+    return uuid;
+  }
+  shownNames(body) {
+    const names = /* @__PURE__ */ new Set();
+    for (const [, target] of body.matchAll(imageTarget)) {
+      if (target === void 0) continue;
+      const path = target.replace(attachmentPrefix, "");
+      names.add(path.slice(path.lastIndexOf("/") + 1));
+    }
+    return names;
+  }
+  newestByName(attachments, shown) {
+    const newest = /* @__PURE__ */ new Map();
+    for (const attachment of attachments) {
+      const { filename } = attachment;
+      if (filename === void 0 || !shown.has(filename)) continue;
+      const known = newest.get(filename);
+      if (known === void 0 || Number(attachment.id) > Number(known.id)) newest.set(filename, attachment);
+    }
+    return newest;
+  }
+  async findUuid(attachmentId) {
+    try {
+      return this.extractUuid(await this.client.locationFor(this.contentPath(attachmentId)));
+    } catch (error) {
+      if (error instanceof JiraApiError) return void 0;
+      throw error;
+    }
+  }
+  contentPath(attachmentId) {
+    return `/attachment/content/${attachmentId}`;
+  }
+  extractUuid(location) {
+    let pathname;
+    try {
+      pathname = new URL(location, mediaLocationBase).pathname;
+    } catch {
+      return void 0;
+    }
+    return mediaFilePath.exec(pathname)?.[1];
+  }
+};
+
+// src/tasks/jira-task-tracker/ambiguous-bug-issue-type-error.ts
+import { z as z104 } from "zod";
+var AmbiguousBugIssueTypeErrorPropsSchema = z104.object({
+  project: z104.string(),
+  candidates: z104.array(z104.string()).min(2)
 });
 var AmbiguousBugIssueTypeError = class extends Error {
   project;
@@ -12111,11 +12191,11 @@ var AmbiguousBugIssueTypeError = class extends Error {
 };
 
 // src/tasks/jira-task-tracker/epic-close-transition-error.ts
-import { z as z104 } from "zod";
-var EpicCloseTransitionErrorPropsSchema = z104.object({
-  epicId: z104.string(),
-  doneTransitions: z104.number().int().min(0),
-  available: z104.array(z104.string())
+import { z as z105 } from "zod";
+var EpicCloseTransitionErrorPropsSchema = z105.object({
+  epicId: z105.string(),
+  doneTransitions: z105.number().int().min(0),
+  available: z105.array(z105.string())
 });
 var EpicCloseTransitionError = class extends Error {
   epicId;
@@ -12134,14 +12214,14 @@ var EpicCloseTransitionError = class extends Error {
 };
 
 // src/tasks/jira-task-tracker/confluence-client.ts
-import { z as z105 } from "zod";
+import { z as z106 } from "zod";
 var maxRetries2 = 4;
 var defaultRetryAfterSeconds2 = 2;
 var maxBackoffMs2 = 3e4;
 var attachmentXsrfHeader2 = "no-check";
-var ConfluenceErrorBodySchema = z105.object({
-  errors: z105.array(z105.object({ title: z105.string().optional(), detail: z105.string().optional() })).optional().catch(void 0),
-  message: z105.string().optional()
+var ConfluenceErrorBodySchema = z106.object({
+  errors: z106.array(z106.object({ title: z106.string().optional(), detail: z106.string().optional() })).optional().catch(void 0),
+  message: z106.string().optional()
 });
 var ConfluenceClient = class {
   siteBaseUrl;
@@ -12240,15 +12320,15 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { decodeString } from "micromark-util-decode-string";
-import { z as z106 } from "zod";
-var MediaRefSchema = z106.object({
-  mediaUuid: z106.string().min(1),
-  collection: z106.string().default(""),
-  width: z106.number().int().positive().optional(),
-  height: z106.number().int().positive().optional()
+import { z as z107 } from "zod";
+var MediaRefSchema = z107.object({
+  mediaUuid: z107.string().min(1),
+  collection: z107.string().default(""),
+  width: z107.number().int().positive().optional(),
+  height: z107.number().int().positive().optional()
 });
-var MediaLookupSchema = z106.record(z106.string(), MediaRefSchema);
-var attachmentPrefix = /^attachment:/;
+var MediaLookupSchema = z107.record(z107.string(), MediaRefSchema);
+var attachmentPrefix2 = /^attachment:/;
 var externalTarget = /^[a-zA-Z][a-zA-Z0-9+.-]*:|^\/\//;
 var detailsOpen = /^<details>/;
 var detailsClose = /^<\/details>/;
@@ -12393,8 +12473,8 @@ var LayeredBodyAdfConverter = class {
    * `https://host/before.png`. A bare local path resolves by basename.
    */
   resolveMedia(target, media) {
-    if (attachmentPrefix.test(target)) {
-      const rest = target.replace(attachmentPrefix, "");
+    if (attachmentPrefix2.test(target)) {
+      const rest = target.replace(attachmentPrefix2, "");
       return this.mediaByUuid(rest, media) ?? this.mediaByName(rest, media);
     }
     if (externalTarget.test(target)) return void 0;
@@ -13251,65 +13331,65 @@ var JiraAdfMetadataService = class {
 var jiraAdfMetadataService = new JiraAdfMetadataService();
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-loader.ts
-import { z as z111 } from "zod";
+import { z as z112 } from "zod";
 
 // src/tasks/ticket-shape/jira-requester.schema.ts
-import { z as z107 } from "zod";
-var JiraRequesterSchema = z107.custom(
+import { z as z108 } from "zod";
+var JiraRequesterSchema = z108.custom(
   (value) => typeof value === "object" && value !== null && "request" in value,
   { message: "expected a Jira requester" }
 );
 
 // src/tasks/jira-task-tracker/jira-field-resolver.ts
-import { z as z110 } from "zod";
+import { z as z111 } from "zod";
 
 // src/tasks/ticket-shape/jira-field-resolver.ts
-import { z as z109 } from "zod";
+import { z as z110 } from "zod";
 
 // src/tasks/ticket-shape/jira-field.ts
-import { z as z108 } from "zod";
-var JiraFieldTypeSchema = z108.object({
-  type: z108.string().describe("Jira's type name for the field, such as string, option or array"),
-  items: z108.string().optional().describe("For an array field, the type of each element"),
-  custom: z108.string().optional().describe("For a custom field, the plugin key that defines it")
+import { z as z109 } from "zod";
+var JiraFieldTypeSchema = z109.object({
+  type: z109.string().describe("Jira's type name for the field, such as string, option or array"),
+  items: z109.string().optional().describe("For an array field, the type of each element"),
+  custom: z109.string().optional().describe("For a custom field, the plugin key that defines it")
 });
-var JiraLenientFieldTypeSchema = z108.object({
-  type: z108.string().optional().describe("Jira's type name for the field, absent when Jira does not report one"),
-  items: z108.string().optional().describe("For an array field, the type of each element"),
-  custom: z108.string().optional().describe("For a custom field, the plugin key that defines it"),
-  system: z108.string().optional().describe("For a built-in field, the name Jira gives it")
+var JiraLenientFieldTypeSchema = z109.object({
+  type: z109.string().optional().describe("Jira's type name for the field, absent when Jira does not report one"),
+  items: z109.string().optional().describe("For an array field, the type of each element"),
+  custom: z109.string().optional().describe("For a custom field, the plugin key that defines it"),
+  system: z109.string().optional().describe("For a built-in field, the name Jira gives it")
 });
-var JiraFieldSchema = z108.object({
-  id: z108.string(),
-  name: z108.string(),
+var JiraFieldSchema = z109.object({
+  id: z109.string(),
+  name: z109.string(),
   schema: JiraLenientFieldTypeSchema.optional()
 });
-var JiraFieldListSchema = z108.array(JiraFieldSchema);
-var JiraTypedFieldListSchema = z108.array(
-  z108.object({
-    id: z108.string(),
-    name: z108.string(),
+var JiraFieldListSchema = z109.array(JiraFieldSchema);
+var JiraTypedFieldListSchema = z109.array(
+  z109.object({
+    id: z109.string(),
+    name: z109.string(),
     schema: JiraFieldTypeSchema.optional()
   })
 );
-var JiraCreateFieldSchema = z108.object({
-  fieldId: z108.string(),
-  name: z108.string(),
+var JiraCreateFieldSchema = z109.object({
+  fieldId: z109.string(),
+  name: z109.string(),
   schema: JiraFieldTypeSchema.optional()
 }).describe("A field a project's issue type accepts when creating an issue");
-var JiraCreateRequirementSchema = z108.object({
-  fieldId: z108.string(),
-  name: z108.string(),
-  required: z108.boolean().default(false),
-  hasDefaultValue: z108.boolean().default(false)
+var JiraCreateRequirementSchema = z109.object({
+  fieldId: z109.string(),
+  name: z109.string(),
+  required: z109.boolean().default(false),
+  hasDefaultValue: z109.boolean().default(false)
 }).describe("A field a project's issue type accepts when creating an issue, with whether Jira insists on it");
 
 // src/tasks/ticket-shape/jira-field-resolver.ts
-var SiteJiraFieldResolverPropsSchema = z109.object({
+var SiteJiraFieldResolverPropsSchema = z110.object({
   requester: JiraRequesterSchema,
-  signal: z109.custom((value) => value instanceof AbortSignal).optional(),
-  requireFieldTypes: z109.boolean().default(false).describe("Reject a site field list in which any field reports a schema without a type"),
-  retryAfterFailure: z109.boolean().default(false).describe("Read the field list again on the next lookup after a read failed, instead of keeping the failure")
+  signal: z110.custom((value) => value instanceof AbortSignal).optional(),
+  requireFieldTypes: z110.boolean().default(false).describe("Reject a site field list in which any field reports a schema without a type"),
+  retryAfterFailure: z110.boolean().default(false).describe("Read the field list again on the next lookup after a read failed, instead of keeping the failure")
 });
 var SiteJiraFieldResolver = class {
   requester;
@@ -13348,7 +13428,7 @@ var SiteJiraFieldResolver = class {
 };
 
 // src/tasks/jira-task-tracker/jira-field-resolver.ts
-var JiraFieldCatalogPropsSchema = z110.object({
+var JiraFieldCatalogPropsSchema = z111.object({
   client: JiraRequesterSchema
 });
 var RestJiraFieldResolver = class {
@@ -13516,11 +13596,11 @@ ${text2}` : `**${label}:** ${text2}`;
 var mappedSectionComposer = new LabelledMappedSectionComposer();
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-loader.ts
-var IssueFieldsSchema = z111.object({ fields: z111.record(z111.string(), z111.unknown()).nullish() });
-var MappedTicketLoaderPropsSchema = z111.object({
+var IssueFieldsSchema = z112.object({ fields: z112.record(z112.string(), z112.unknown()).nullish() });
+var MappedTicketLoaderPropsSchema = z112.object({
   client: JiraRequesterSchema,
-  site: z111.string().min(1).describe("The Jira host the shape mappings are keyed by"),
-  store: z111.custom((value) => typeof value === "object" && value !== null)
+  site: z112.string().min(1).describe("The Jira host the shape mappings are keyed by"),
+  store: z112.custom((value) => typeof value === "object" && value !== null)
 });
 var FieldMappedTicketLoader = class {
   client;
@@ -13575,7 +13655,7 @@ var FieldMappedTicketLoader = class {
 };
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-reader.ts
-import { z as z112 } from "zod";
+import { z as z113 } from "zod";
 
 // src/tasks/body-sections/section-heading-catalog.ts
 var headingBySectionKey = {
@@ -13680,8 +13760,8 @@ ${text2}` : `## ${heading}`;
 var mappedBodyRenderer = new MarkdownMappedBodyRenderer();
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-reader.ts
-var MappedTicketReaderPropsSchema = z112.object({
-  loader: z112.custom((value) => typeof value === "object" && value !== null)
+var MappedTicketReaderPropsSchema = z113.object({
+  loader: z113.custom((value) => typeof value === "object" && value !== null)
 });
 var FieldMappedTicketReader = class {
   loader;
@@ -13701,27 +13781,27 @@ var FieldMappedTicketReader = class {
 };
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-writer.ts
-import { z as z115 } from "zod";
+import { z as z116 } from "zod";
 
 // src/tasks/jira-task-tracker/mapped-ticket/create-field-requirements.ts
-import { z as z114 } from "zod";
+import { z as z115 } from "zod";
 
 // src/tasks/ticket-shape/jira-create-meta-reader.ts
-import { z as z113 } from "zod";
+import { z as z114 } from "zod";
 var pageSize = 100;
-var JiraCreateMetaReaderPropsSchema = z113.object({
+var JiraCreateMetaReaderPropsSchema = z114.object({
   requester: JiraRequesterSchema,
-  signal: z113.custom((value) => value instanceof AbortSignal).optional()
+  signal: z114.custom((value) => value instanceof AbortSignal).optional()
 });
-var IssueTypePageSchema = z113.object({
-  issueTypes: z113.array(z113.object({ id: z113.string(), name: z113.string() })),
-  total: z113.number().optional()
+var IssueTypePageSchema = z114.object({
+  issueTypes: z114.array(z114.object({ id: z114.string(), name: z114.string() })),
+  total: z114.number().optional()
 }).transform((page) => ({ items: page.issueTypes, total: page.total }));
-var OfferedFieldPageSchema = z113.object({ fields: z113.array(JiraCreateFieldSchema), total: z113.number().optional() }).transform((page) => ({ items: page.fields, total: page.total }));
-var RequirementPageSchema = z113.object({
-  fields: z113.array(JiraCreateRequirementSchema).optional(),
-  values: z113.array(JiraCreateRequirementSchema).optional(),
-  total: z113.number().optional()
+var OfferedFieldPageSchema = z114.object({ fields: z114.array(JiraCreateFieldSchema), total: z114.number().optional() }).transform((page) => ({ items: page.fields, total: page.total }));
+var RequirementPageSchema = z114.object({
+  fields: z114.array(JiraCreateRequirementSchema).optional(),
+  values: z114.array(JiraCreateRequirementSchema).optional(),
+  total: z114.number().optional()
 }).transform((page) => ({ items: page.fields ?? page.values ?? [], total: page.total }));
 var JiraCreateMetaReader = class {
   requester;
@@ -13759,7 +13839,7 @@ var JiraCreateMetaReader = class {
 
 // src/tasks/jira-task-tracker/mapped-ticket/create-field-requirements.ts
 var alwaysSuppliedFields = ["project", "issuetype", "reporter"];
-var CreateFieldRequirementsPropsSchema = z114.object({
+var CreateFieldRequirementsPropsSchema = z115.object({
   client: JiraRequesterSchema
 });
 var JiraCreateFieldRequirements = class {
@@ -13867,11 +13947,11 @@ var SchemaMappedFieldValueEncoder = class {
   writes(field) {
     return this.kindOf(field) !== void 0;
   }
-  encode(field, text2) {
+  encode(field, text2, media = {}) {
     const kind = this.kindOf(field);
     if (kind === void 0) return void 0;
     if (text2.length === 0) return { value: null };
-    return { value: kind === "rich-text" ? this.converter.toAdf(text2) : text2 };
+    return { value: kind === "rich-text" ? this.converter.toAdf(text2, media) : text2 };
   }
   describeUnwritable(field) {
     const label = mappedFieldSchemaLabeler.labelOf(field.schema);
@@ -13932,8 +14012,8 @@ var EmptyRequiredSectionError = class extends Error {
 };
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-writer.ts
-var MappedTicketWriterPropsSchema = z115.object({
-  loader: z115.custom((value) => typeof value === "object" && value !== null),
+var MappedTicketWriterPropsSchema = z116.object({
+  loader: z116.custom((value) => typeof value === "object" && value !== null),
   client: JiraRequesterSchema
 });
 var descriptionFieldId = "description";
@@ -13947,11 +14027,11 @@ var FieldMappedTicketWriter = class {
     this.loader = parsed.loader;
     this.requirements = new JiraCreateFieldRequirements({ client: parsed.client });
   }
-  async planEdit(issue, body, description) {
+  async planEdit(issue, body, description, media = {}) {
     const loaded = await this.loader.load(issue);
     if (loaded === void 0) return void 0;
     return this.plan(
-      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections) },
+      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections), media },
       body
     );
   }
@@ -14037,7 +14117,7 @@ var FieldMappedTicketWriter = class {
     if (field?.id === descriptionFieldId) {
       return { problem: { section: section3, fields: names, reason: "it is mapped to Jira's description field, which holds the rest of the body" } };
     }
-    const encoded = field === void 0 ? void 0 : this.encoder.encode(field, text2);
+    const encoded = field === void 0 ? void 0 : this.encoder.encode(field, text2, known.media);
     if (field === void 0 || encoded === void 0) {
       const reason = field === void 0 ? "its field was not found in Jira" : this.encoder.describeUnwritable(field);
       return { problem: { section: section3, fields: names, reason } };
@@ -14061,24 +14141,22 @@ var jpdProjectType = "product_discovery";
 var deliveryLinkOutward = "implements";
 var footerCommentConcurrency = 4;
 var tddMetadataPropertyKey = "flight-rules-metadata";
-var mediaFilePath = /^\/file\/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\/binary$/;
-var mediaLocationBase = "https://media.invalid/";
-var JiraUploadedAttachmentSchema = z116.object({
-  id: z116.union([z116.string(), z116.number()]).transform(String),
-  filename: z116.string(),
-  mimeType: z116.string(),
-  size: z116.number().optional()
+var JiraUploadedAttachmentSchema = z117.object({
+  id: z117.union([z117.string(), z117.number()]).transform(String),
+  filename: z117.string(),
+  mimeType: z117.string(),
+  size: z117.number().optional()
 });
-var JiraUploadedAttachmentsSchema = z116.array(JiraUploadedAttachmentSchema);
-var ConfluenceUploadedAttachmentsSchema = z116.object({
-  results: z116.array(
-    z116.object({
-      id: z116.union([z116.string(), z116.number()]).transform(String),
-      title: z116.string(),
-      extensions: z116.object({
-        mediaType: z116.string().optional(),
-        fileSize: z116.number().optional(),
-        fileId: z116.string().optional()
+var JiraUploadedAttachmentsSchema = z117.array(JiraUploadedAttachmentSchema);
+var ConfluenceUploadedAttachmentsSchema = z117.object({
+  results: z117.array(
+    z117.object({
+      id: z117.union([z117.string(), z117.number()]).transform(String),
+      title: z117.string(),
+      extensions: z117.object({
+        mediaType: z117.string().optional(),
+        fileSize: z117.number().optional(),
+        fileId: z117.string().optional()
       }).optional()
     })
   )
@@ -14095,6 +14173,7 @@ var JiraTaskTracker = class {
   metadata = new JiraAdfMetadataService();
   bodyFormat = markdownAdfConverter;
   mimeTypes = new ExtensionMimeTypeResolver();
+  media;
   mappedLoader;
   mappedTickets;
   mappedWriter;
@@ -14112,6 +14191,7 @@ var JiraTaskTracker = class {
       email: config.email,
       token: config.token
     });
+    this.media = new JiraIssueMediaResolver({ client: this.client });
     this.mappedLoader = new FieldMappedTicketLoader({
       client: this.client,
       site: config.host,
@@ -14351,7 +14431,8 @@ var JiraTaskTracker = class {
     }
   }
   async updateInitiativeDescription(initiativeId, input) {
-    const fields2 = { description: this.bodyFormat.toAdf(input.body) };
+    const media = await this.resolveShownMedia(initiativeId, input.body);
+    const fields2 = { description: this.bodyFormat.toAdf(input.body, media) };
     if (input.title !== void 0) fields2["summary"] = input.title;
     await this.client.request("PUT", `/issue/${initiativeId}`, { fields: fields2 });
     try {
@@ -14517,8 +14598,9 @@ var JiraTaskTracker = class {
     return this.mapFooterComment(created, body);
   }
   async addComment(entityId2, body) {
+    const media = await this.resolveShownMedia(entityId2, body);
     const comment = await this.client.request("POST", `/issue/${entityId2}/comment`, {
-      body: this.bodyFormat.toAdf(body)
+      body: this.bodyFormat.toAdf(body, media)
     });
     return {
       id: comment.id,
@@ -14547,7 +14629,7 @@ var JiraTaskTracker = class {
         `Jira accepted the upload of ${filename} to ${ticketId} but returned no attachment`
       );
     }
-    return this.mapAttachment(attachment, await this.resolveMediaUuid(attachment.id));
+    return this.mapAttachment(attachment, await this.media.resolveUuid(attachment.id));
   }
   async getUsers() {
     const users = await this.client.request(
@@ -14625,13 +14707,13 @@ var JiraTaskTracker = class {
       updatedAt: issue.fields.updated ?? ""
     };
   }
-  mapAttachment(uploaded, mediaUuid) {
+  mapAttachment(uploaded, mediaUuid2) {
     return {
       id: uploaded.id,
       filename: uploaded.filename,
       mimeType: uploaded.mimeType,
       ...uploaded.size !== void 0 ? { size: uploaded.size } : {},
-      mediaUuid
+      mediaUuid: mediaUuid2
     };
   }
   mapAttachments(attachments) {
@@ -14655,11 +14737,12 @@ var JiraTaskTracker = class {
   async replaceIssueBody(key, input, options = {}) {
     const mapped = options.mappedSections === true;
     const issue = await this.client.request("GET", `/issue/${key}`, void 0, {
-      fields: mapped ? "description,issuetype" : "description"
+      fields: mapped ? "description,attachment,issuetype" : "description,attachment"
     });
-    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description)) : void 0;
+    const media = await this.media.resolveShown(input.body, issue.fields.attachment ?? []);
+    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description), media) : void 0;
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(plan?.description ?? input.body),
+      this.bodyFormat.toAdf(plan?.description ?? input.body, media),
       this.parseMetadata(issue)
     );
     const fields2 = { ...plan?.fields, description };
@@ -14748,28 +14831,12 @@ var JiraTaskTracker = class {
       ...attachment.fileId !== void 0 ? { mediaUuid: attachment.fileId } : {}
     };
   }
-  async resolveMediaUuid(attachmentId) {
-    const location = await this.client.locationFor(`/attachment/content/${attachmentId}`);
-    const uuid = this.extractMediaUuid(location);
-    if (uuid === void 0) {
-      throw new Error(
-        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (location: ${location})`
-      );
-    }
-    return uuid;
-  }
-  // Extracts the media UUID only from a well-formed `/file/<uuid>/binary` pathname.
-  // Parses the Location as a URL (absolute media URLs keep their origin; a relative
-  // Location resolves against a base), then matches the anchored pathname — so an
-  // unparseable Location or any other path yields undefined and is rejected by the caller.
-  extractMediaUuid(location) {
-    let pathname;
-    try {
-      pathname = new URL(location, mediaLocationBase).pathname;
-    } catch {
-      return void 0;
-    }
-    return mediaFilePath.exec(pathname)?.[1];
+  async resolveShownMedia(issueKey, body) {
+    if (!body.includes("![")) return {};
+    const issue = await this.client.request("GET", `/issue/${issueKey}`, void 0, {
+      fields: "attachment"
+    });
+    return this.media.resolveShown(body, issue.fields.attachment ?? []);
   }
   async resolveBlocksLinkType() {
     if (this.blocksLinkType === void 0) {
@@ -15010,10 +15077,10 @@ var JiraTaskTracker = class {
 // src/tasks/tool-probe/tool-probe.ts
 import { execFile as execFile6 } from "node:child_process";
 import { promisify as promisify6 } from "node:util";
-import { z as z117 } from "zod";
+import { z as z118 } from "zod";
 var minimumGhVersion = [2, 99, 0];
 var ghVersionLine = /gh version (\d+)\.(\d+)\.(\d+)/;
-var NodeToolProbePropsSchema = z117.object({ cwd: z117.string().optional(), env: z117.record(z117.string(), z117.string().optional()).optional(), timeoutMs: z117.int().positive().max(6e4).default(1e4) });
+var NodeToolProbePropsSchema = z118.object({ cwd: z118.string().optional(), env: z118.record(z118.string(), z118.string().optional()).optional(), timeoutMs: z118.int().positive().max(6e4).default(1e4) });
 var NodeToolProbe = class {
   execFile;
   env;
@@ -15115,12 +15182,12 @@ var NodeToolProbe = class {
 var nodeToolProbe = new NodeToolProbe();
 
 // src/flight-rules/flight-rules.schema.ts
-import { z as z120 } from "zod";
+import { z as z121 } from "zod";
 
 // src/operations/git-config-operations.ts
 import { existsSync as existsSync9, lstatSync as lstatSync2, realpathSync as realpathSync5 } from "node:fs";
 import { dirname as dirname13, isAbsolute as isAbsolute4, join as join16, parse, relative as relative3, resolve as resolve10, sep as sep4 } from "node:path";
-import { z as z119 } from "zod";
+import { z as z120 } from "zod";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 import { readFileSync as readFileSync13 } from "node:fs";
@@ -15159,27 +15226,27 @@ var devAppVersion = "0.0.0-dev";
 var appVersion = typeof _appVersion === "undefined" ? devAppVersion : _appVersion;
 
 // src/git/commit-message-builder/commit-message.schema.ts
-import { z as z118 } from "zod";
-var CommitMessageInputSchema = z118.object({
+import { z as z119 } from "zod";
+var CommitMessageInputSchema = z119.object({
   type: SemanticTypeSchema,
   // Bare issue numbers make one-character scopes legitimate; 32 clears a 10-character tracker key plus a six-digit number.
-  scope: z118.string().min(1).max(32),
-  description: z118.string().min(2).max(50),
-  body: z118.string().optional(),
-  model: z118.string().max(72).optional(),
-  footers: z118.array(z118.string().regex(/^[a-zA-Z0-9-]+(: |=).*$/)).default([])
+  scope: z119.string().min(1).max(32),
+  description: z119.string().min(2).max(50),
+  body: z119.string().optional(),
+  model: z119.string().max(72).optional(),
+  footers: z119.array(z119.string().regex(/^[a-zA-Z0-9-]+(: |=).*$/)).default([])
 });
-var CommitMessageHeaderSchema = z118.preprocess(
+var CommitMessageHeaderSchema = z119.preprocess(
   (arg) => {
-    return z118.string({ error: "Git Commit headers should be 72 characters or less" }).max(72).parse(arg);
+    return z119.string({ error: "Git Commit headers should be 72 characters or less" }).max(72).parse(arg);
   },
-  z118.templateLiteral([SemanticTypeSchema, "(", z118.string(), "): ", z118.string()])
+  z119.templateLiteral([SemanticTypeSchema, "(", z119.string(), "): ", z119.string()])
 );
-var CommitMessageBuilderPropsSchema = z118.object({
-  binPath: z118.string().min(1),
-  agentEnv: z118.string().optional(),
+var CommitMessageBuilderPropsSchema = z119.object({
+  binPath: z119.string().min(1),
+  agentEnv: z119.string().optional(),
   /** The version the bundle was built as; defaults to the built-in one. */
-  appVersion: z118.string().min(1).optional()
+  appVersion: z119.string().min(1).optional()
 });
 
 // src/git/commit-message-builder/commit-message-builder.ts
@@ -15241,21 +15308,21 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
 };
 
 // src/operations/git-config-operations.ts
-var ConfigScopeSchema = z119.enum(configScopes);
-var ConfigSetInputSchema = z119.object({
-  key: z119.string().min(1),
-  values: z119.array(z119.string()).min(1),
+var ConfigScopeSchema = z120.enum(configScopes);
+var ConfigSetInputSchema = z120.object({
+  key: z120.string().min(1),
+  values: z120.array(z120.string()).min(1),
   scope: ConfigScopeSchema.optional()
 }).strict();
-var ConfigUnsetInputSchema = z119.object({ key: z119.string().min(1), scope: ConfigScopeSchema.optional() }).strict();
+var ConfigUnsetInputSchema = z120.object({ key: z120.string().min(1), scope: ConfigScopeSchema.optional() }).strict();
 var commitMessageFields = ["type", "scope", "description", "body", "footers", "model"];
 var GitCommitInputSchema = CommitMessageInputSchema.extend({
   type: CommitMessageInputSchema.shape.type.optional(),
   scope: CommitMessageInputSchema.shape.scope.optional(),
   description: CommitMessageInputSchema.shape.description.optional(),
-  files: z119.array(z119.string()).default([]),
-  all: z119.boolean().default(false),
-  amend: z119.boolean().default(false)
+  files: z120.array(z120.string()).default([]),
+  all: z120.boolean().default(false),
+  amend: z120.boolean().default(false)
 }).strict().superRefine((input, ctx) => {
   const hasMessageFlag = commitMessageFields.some((field) => {
     const value = input[field];
@@ -15270,17 +15337,17 @@ var GitCommitInputSchema = CommitMessageInputSchema.extend({
   if (input.all && input.files.length > 0)
     ctx.addIssue({ code: "custom", path: ["all"], message: "all cannot be combined with files" });
 });
-var GitCheckoutInputSchema = z119.object({
-  type: z119.string().min(1),
-  scope: z119.string().min(1),
-  description: z119.string().optional(),
-  from: z119.string().optional()
+var GitCheckoutInputSchema = z120.object({
+  type: z120.string().min(1),
+  scope: z120.string().min(1),
+  description: z120.string().optional(),
+  from: z120.string().optional()
 }).strict();
-var GitPushInputSchema = z119.object({
-  remote: z119.string().min(1).default("origin"),
-  setUpstream: z119.boolean().default(true)
+var GitPushInputSchema = z120.object({
+  remote: z120.string().min(1).default("origin"),
+  setUpstream: z120.boolean().default(true)
 }).strict();
-var GitMergeInputSchema = z119.object({ ref: z119.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z119.boolean().default(false) }).strict().superRefine((input, ctx) => {
+var GitMergeInputSchema = z120.object({ ref: z120.string().min(1).refine((ref) => !ref.startsWith("-"), "ref must not start with '-'").optional(), continue: z120.boolean().default(false) }).strict().superRefine((input, ctx) => {
   if (input.ref === void 0 === !input.continue) {
     ctx.addIssue({
       code: "custom",
@@ -15288,19 +15355,19 @@ var GitMergeInputSchema = z119.object({ ref: z119.string().min(1).refine((ref) =
     });
   }
 });
-var CommitMessageOutputSchema = z119.object({ message: z119.string() });
-var BranchNameInputSchema = z119.object({ type: z119.string().min(1), scope: z119.string().min(1), description: z119.string().optional() }).strict();
-var ConfigOperationPolicySchema = z119.object({
-  scopes: z119.array(ConfigScopeSchema).default(["project", "local"]),
-  roots: z119.array(z119.string().min(1)).default([])
+var CommitMessageOutputSchema = z120.object({ message: z120.string() });
+var BranchNameInputSchema = z120.object({ type: z120.string().min(1), scope: z120.string().min(1), description: z120.string().optional() }).strict();
+var ConfigOperationPolicySchema = z120.object({
+  scopes: z120.array(ConfigScopeSchema).default(["project", "local"]),
+  roots: z120.array(z120.string().min(1)).default([])
 }).strict();
-var GitConfigOperationsPropsSchema = z119.object({
-  cwd: z119.string().min(1),
-  configStore: z119.custom((value) => typeof value === "object" && value !== null),
-  git: z119.custom((value) => typeof value === "object" && value !== null),
+var GitConfigOperationsPropsSchema = z120.object({
+  cwd: z120.string().min(1),
+  configStore: z120.custom((value) => typeof value === "object" && value !== null),
+  git: z120.custom((value) => typeof value === "object" && value !== null),
   configPolicy: ConfigOperationPolicySchema.default({ scopes: ["project", "local"], roots: [] }),
-  binPath: z119.string().default(process.argv[1] ?? ""),
-  agentEnv: z119.string().optional()
+  binPath: z120.string().default(process.argv[1] ?? ""),
+  agentEnv: z120.string().optional()
 });
 var LaunchConfigOperationDeniedError = class extends Error {
   name = "LaunchConfigOperationDeniedError";
@@ -15326,11 +15393,11 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["config", "set"],
         ConfigSetInputSchema,
-        z119.object({
-          key: z119.string(),
+        z120.object({
+          key: z120.string(),
           scope: ConfigScopeSchema,
-          path: z119.string(),
-          warning: z119.string().optional()
+          path: z120.string(),
+          warning: z120.string().optional()
         }),
         (input) => this.setConfig(input)
       ),
@@ -15340,7 +15407,7 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["config", "unset"],
         ConfigUnsetInputSchema,
-        z119.object({ key: z119.string(), scope: ConfigScopeSchema, path: z119.string() }),
+        z120.object({ key: z120.string(), scope: ConfigScopeSchema, path: z120.string() }),
         (input) => this.unsetConfig(input)
       ),
       this.descriptor(
@@ -15349,7 +15416,7 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "commit"],
         GitCommitInputSchema,
-        z119.object({ sha: z119.string(), message: z119.string(), amended: z119.boolean() }),
+        z120.object({ sha: z120.string(), message: z120.string(), amended: z120.boolean() }),
         (input) => this.commit(input)
       ),
       this.descriptor(
@@ -15358,10 +15425,10 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "checkout"],
         GitCheckoutInputSchema,
-        z119.object({
-          branch: z119.string(),
-          from: z119.string().nullable(),
-          renamedFrom: z119.string().nullable()
+        z120.object({
+          branch: z120.string(),
+          from: z120.string().nullable(),
+          renamedFrom: z120.string().nullable()
         }),
         (input) => this.checkout(input)
       ),
@@ -15371,7 +15438,7 @@ var DefaultGitConfigOperations = class {
         ["write", "network", "process"],
         ["git", "push"],
         GitPushInputSchema,
-        z119.object({ branch: z119.string(), remote: z119.string(), setUpstream: z119.boolean() }),
+        z120.object({ branch: z120.string(), remote: z120.string(), setUpstream: z120.boolean() }),
         (input) => this.push(input)
       ),
       this.descriptor(
@@ -15380,12 +15447,12 @@ var DefaultGitConfigOperations = class {
         ["write", "process"],
         ["git", "merge"],
         GitMergeInputSchema,
-        z119.object({
-          ref: z119.string().nullable(),
-          sha: z119.string(),
-          fastForward: z119.boolean(),
-          upToDate: z119.boolean(),
-          continued: z119.boolean()
+        z120.object({
+          ref: z120.string().nullable(),
+          sha: z120.string(),
+          fastForward: z120.boolean(),
+          upToDate: z120.boolean(),
+          continued: z120.boolean()
         }),
         (input) => this.merge(input)
       ),
@@ -15404,7 +15471,7 @@ var DefaultGitConfigOperations = class {
         ["read", "process"],
         ["branch-name"],
         BranchNameInputSchema,
-        z119.object({ branch: z119.string() }),
+        z120.object({ branch: z120.string() }),
         (input) => ({
           branch: branchNamer.name({
             type: input.type,
@@ -15562,27 +15629,27 @@ var DefaultGitConfigOperations = class {
 };
 
 // src/flight-rules/flight-rules.schema.ts
-var FlightRulesPropsSchema = z120.object({
-  cwd: z120.string().optional().describe("Directory used for config discovery; defaults to process.cwd()"),
-  env: z120.record(z120.string(), z120.string().optional()).optional().describe("Live environment record; defaults to process.env"),
-  configPath: z120.string().optional().describe("Explicit config file, taking precedence over FLIGHT_RULES_CONFIG and discovery"),
+var FlightRulesPropsSchema = z121.object({
+  cwd: z121.string().optional().describe("Directory used for config discovery; defaults to process.cwd()"),
+  env: z121.record(z121.string(), z121.string().optional()).optional().describe("Live environment record; defaults to process.env"),
+  configPath: z121.string().optional().describe("Explicit config file, taking precedence over FLIGHT_RULES_CONFIG and discovery"),
   host: NativeHostSchema.optional().describe(
     "Explicit configuration host; otherwise FLIGHT_RULES_HOST, the native package host, or Claude for compatibility"
   ),
-  configWritePolicy: z120.object({
-    scopes: z120.array(ConfigScopeSchema).optional(),
-    roots: z120.array(z120.string().min(1)).optional()
+  configWritePolicy: z121.object({
+    scopes: z121.array(ConfigScopeSchema).optional(),
+    roots: z121.array(z121.string().min(1)).optional()
   }).strict().optional()
 });
 
 // src/tasks/ticket-shape/jira-mapping-field-check.ts
-import { z as z122 } from "zod";
+import { z as z123 } from "zod";
 
 // src/tasks/ticket-shape/jira-project-field-scope.ts
-import { z as z121 } from "zod";
-var JiraProjectFieldScopePropsSchema = z121.object({
+import { z as z122 } from "zod";
+var JiraProjectFieldScopePropsSchema = z122.object({
   requester: JiraRequesterSchema,
-  signal: z121.custom((value) => value instanceof AbortSignal).optional()
+  signal: z122.custom((value) => value instanceof AbortSignal).optional()
 });
 var JiraProjectFieldScope = class {
   reader;
@@ -15638,10 +15705,10 @@ var JiraProjectFieldScope = class {
 // src/tasks/ticket-shape/jira-mapping-field-check.ts
 var checkName2 = "ticket-shape-fields";
 var mappingDocs = "see docs/ticket-shape-mappings.md";
-var JiraMappingFieldCheckPropsSchema = z122.object({
-  env: z122.record(z122.string(), z122.string().optional()),
-  timeoutMs: z122.int().positive().max(6e4).default(1e4),
-  connect: z122.custom((value) => typeof value === "function").default(() => (credentials) => new JiraClient(credentials))
+var JiraMappingFieldCheckPropsSchema = z123.object({
+  env: z123.record(z123.string(), z123.string().optional()),
+  timeoutMs: z123.int().positive().max(6e4).default(1e4),
+  connect: z123.custom((value) => typeof value === "function").default(() => (credentials) => new JiraClient(credentials))
 });
 var JiraMappingFieldCheck = class {
   env;
@@ -15815,18 +15882,18 @@ var JiraMappingFieldCheck = class {
 // src/bundled-docs/charter-catalog/charter-catalog.ts
 import { matchesGlob } from "node:path";
 import { parse as parseYaml6 } from "yaml";
-import { z as z123 } from "zod";
+import { z as z124 } from "zod";
 var coreCharterId = "coding-charter";
 var languageCharterPrefix = `${coreCharterId}-`;
-var LanguageFrontmatterSchema = z123.strictObject({
-  language: z123.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-  "applies-to": z123.array(z123.string().min(1)).min(1)
+var LanguageFrontmatterSchema = z124.strictObject({
+  language: z124.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  "applies-to": z124.array(z124.string().min(1)).min(1)
 }).transform(({ language, "applies-to": appliesTo }) => ({ language, appliesTo }));
-var FrontmatterSchema = z123.string().transform((contents, ctx) => {
+var FrontmatterSchema = z124.string().transform((contents, ctx) => {
   const block = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(contents)?.[1];
   if (block === void 0) {
     ctx.addIssue({ code: "custom", message: "missing YAML frontmatter" });
-    return z123.NEVER;
+    return z124.NEVER;
   }
   return parseYaml6(block);
 }).pipe(LanguageFrontmatterSchema);
@@ -15852,7 +15919,7 @@ var DocCharterCatalog = class {
   languageCharter(doc) {
     const parsed = FrontmatterSchema.safeParse(doc.contents);
     if (!parsed.success) {
-      throw new CharterFormatError(`Charter "${doc.id}" has invalid frontmatter: ${z123.prettifyError(parsed.error)}`);
+      throw new CharterFormatError(`Charter "${doc.id}" has invalid frontmatter: ${z124.prettifyError(parsed.error)}`);
     }
     const expectedId = `${languageCharterPrefix}${parsed.data.language}`;
     if (doc.id !== expectedId) {
@@ -15873,10 +15940,10 @@ var CharterFormatError = class extends Error {
 // src/bundled-docs/charter-catalog/repository-paths.ts
 import { execFile as execFile7 } from "node:child_process";
 import { promisify as promisify7 } from "node:util";
-import { z as z124 } from "zod";
+import { z as z125 } from "zod";
 var run2 = promisify7(execFile7);
-var BaseRefSchema = z124.string().regex(/^[^\s-]\S*$/, 'base must be a git ref or commit, and cannot start with "-"');
-var GitRepositoryPathsPropsSchema = z124.object({ cwd: z124.string().min(1) });
+var BaseRefSchema = z125.string().regex(/^[^\s-]\S*$/, 'base must be a git ref or commit, and cannot start with "-"');
+var GitRepositoryPathsPropsSchema = z125.object({ cwd: z125.string().min(1) });
 var GitRepositoryPaths = class {
   cwd;
   constructor(props) {
@@ -15917,23 +15984,23 @@ var RepositoryPathsError = class extends Error {
 };
 
 // src/operations/review-operations.ts
-import { z as z128 } from "zod";
+import { z as z129 } from "zod";
 
 // src/code-review/review-policy.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
 import { readFileSync as readFileSync14, realpathSync as realpathSync6 } from "node:fs";
 import { dirname as dirname14, join as join17, relative as relative4 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-import { z as z125 } from "zod";
-var ReviewPolicyPropsSchema = z125.strictObject({
-  home: z125.string().min(1).optional(),
-  env: z125.custom(
+import { z as z126 } from "zod";
+var ReviewPolicyPropsSchema = z126.strictObject({
+  home: z126.string().min(1).optional(),
+  env: z126.custom(
     (value) => typeof value === "object" && value !== null && !Array.isArray(value)
   ).optional()
 });
-var LoadPolicyPropsSchema = z125.strictObject({ paths: z125.array(z125.string()).optional() });
-var RepositoryContextPropsSchema = z125.strictObject({
-  cwd: z125.string().min(1),
+var LoadPolicyPropsSchema = z126.strictObject({ paths: z126.array(z126.string()).optional() });
+var RepositoryContextPropsSchema = z126.strictObject({
+  cwd: z126.string().min(1),
   trustedRef: HeadShaSchema,
   contextPath: ReviewPathSchema.min(1).default("CODE-REVIEW.md")
 });
@@ -16019,10 +16086,10 @@ var ReviewPolicyError = class extends Error {
 // src/code-review/github-review-verifier.ts
 import { execFile as execFile8 } from "node:child_process";
 import { promisify as promisify8 } from "node:util";
-import { z as z126 } from "zod";
-var GhReviewGitHubApiPropsSchema = z126.strictObject({
-  cwd: z126.string().min(1).optional(),
-  env: z126.custom(
+import { z as z127 } from "zod";
+var GhReviewGitHubApiPropsSchema = z127.strictObject({
+  cwd: z127.string().min(1).optional(),
+  env: z127.custom(
     (value) => typeof value === "object" && value !== null && !Array.isArray(value)
   ).optional()
 });
@@ -16058,29 +16125,29 @@ var GhReviewGitHubApi = class {
     return JSON.parse(stdout);
   }
 };
-var GitHubReviewVerifierPropsSchema = z126.strictObject({
-  repo: z126.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
-  prNumber: z126.number().int().positive(),
-  prAuthorId: z126.number().int().positive(),
-  owners: z126.record(z126.string(), z126.array(z126.string().min(1))).default({}),
-  requireMapping: z126.boolean().default(false)
+var GitHubReviewVerifierPropsSchema = z127.strictObject({
+  repo: z127.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+  prNumber: z127.number().int().positive(),
+  prAuthorId: z127.number().int().positive(),
+  owners: z127.record(z127.string(), z127.array(z127.string().min(1))).default({}),
+  requireMapping: z127.boolean().default(false)
 });
-var UserSchema = z126.looseObject({
-  id: z126.number(),
-  login: z126.string(),
-  type: z126.string()
+var UserSchema = z127.looseObject({
+  id: z127.number(),
+  login: z127.string(),
+  type: z127.string()
 });
-var CommentSchema2 = z126.looseObject({
-  id: z126.number(),
+var CommentSchema2 = z127.looseObject({
+  id: z127.number(),
   user: UserSchema,
-  issue_url: z126.string().optional(),
-  pull_request_url: z126.string().optional(),
-  body: z126.string()
+  issue_url: z127.string().optional(),
+  pull_request_url: z127.string().optional(),
+  body: z127.string()
 });
-var NotFoundErrorSchema = z126.looseObject({
-  status: z126.number().optional(),
-  message: z126.string().optional(),
-  stderr: z126.string().optional()
+var NotFoundErrorSchema = z127.looseObject({
+  status: z127.number().optional(),
+  message: z127.string().optional(),
+  stderr: z127.string().optional()
 }).transform(
   (error) => error.status === 404 || /\bHTTP 404\b/.test(`${error.stderr ?? ""}
 ${error.message ?? ""}`)
@@ -16108,10 +16175,10 @@ var GitHubReviewVerifier = class {
         `/repos/${this.props.repo}/check-runs/${evidence.check_run_id}`
       );
       if (raw === void 0) return false;
-      const check = z126.looseObject({
-        head_sha: z126.string(),
-        status: z126.string(),
-        conclusion: z126.string().nullable()
+      const check = z127.looseObject({
+        head_sha: z127.string(),
+        status: z127.string(),
+        conclusion: z127.string().nullable()
       }).parse(raw);
       return check.head_sha === headSha && check.status === "completed" && check.conclusion === "success";
     }
@@ -16135,7 +16202,7 @@ var GitHubReviewVerifier = class {
       );
     if (this.props.requireMapping || comment.user.id === this.props.prAuthorId)
       return false;
-    const permission = z126.looseObject({ permission: z126.string() }).parse(
+    const permission = z127.looseObject({ permission: z127.string() }).parse(
       await this.api.get(
         `/repos/${this.props.repo}/collaborators/${encodeURIComponent(comment.user.login)}/permission`
       )
@@ -16145,14 +16212,14 @@ var GitHubReviewVerifier = class {
   async dismissal(evidence) {
     if (evidence.kind !== "thread_resolution" || evidence.author_id === this.props.prAuthorId)
       return false;
-    const result = z126.looseObject({
-      data: z126.looseObject({
-        node: z126.looseObject({
-          isResolved: z126.boolean(),
-          resolvedBy: z126.looseObject({ databaseId: z126.number(), actorType: z126.string() }).nullable(),
-          pullRequest: z126.looseObject({
-            number: z126.number(),
-            repository: z126.looseObject({ nameWithOwner: z126.string() })
+    const result = z127.looseObject({
+      data: z127.looseObject({
+        node: z127.looseObject({
+          isResolved: z127.boolean(),
+          resolvedBy: z127.looseObject({ databaseId: z127.number(), actorType: z127.string() }).nullable(),
+          pullRequest: z127.looseObject({
+            number: z127.number(),
+            repository: z127.looseObject({ nameWithOwner: z127.string() })
           })
         }).nullable()
       })
@@ -16172,7 +16239,7 @@ var GitHubReviewVerifier = class {
       `/repos/${this.props.repo}/compare/${sha}...${headSha}`
     );
     if (raw === void 0) return false;
-    const comparison = z126.looseObject({ status: z126.string() }).parse(raw);
+    const comparison = z127.looseObject({ status: z127.string() }).parse(raw);
     return ["ahead", "identical"].includes(comparison.status);
   }
   /** True when `ref` has `path` as a file with at least `line` lines. */
@@ -16181,10 +16248,10 @@ var GitHubReviewVerifier = class {
       `/repos/${this.props.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`
     );
     if (raw === void 0) return false;
-    const file = z126.looseObject({
-      type: z126.string(),
-      encoding: z126.string(),
-      content: z126.string()
+    const file = z127.looseObject({
+      type: z127.string(),
+      encoding: z127.string(),
+      content: z127.string()
     }).parse(raw);
     if (file.type !== "file" || file.encoding !== "base64") return false;
     const text2 = Buffer.from(file.content, "base64").toString("utf8");
@@ -16224,7 +16291,7 @@ var GitHubReviewVerifier = class {
 
 // src/code-review/review-planner.ts
 import { randomBytes } from "node:crypto";
-import { z as z127 } from "zod";
+import { z as z128 } from "zod";
 var EvidenceReviewPlanner = class {
   verifier;
   constructor(props) {
@@ -16392,81 +16459,81 @@ var EvidenceReviewPlanner = class {
     return "APPROVED";
   }
 };
-var ValidatedEvidencePropsSchema = z127.strictObject({
-  verified: z127.array(z127.string()),
-  authorizedDecisions: z127.array(z127.string()),
-  dismissals: z127.array(z127.string())
+var ValidatedEvidencePropsSchema = z128.strictObject({
+  verified: z128.array(z128.string()),
+  authorizedDecisions: z128.array(z128.string()),
+  dismissals: z128.array(z128.string())
 });
 
 // src/operations/review-operations.ts
-var ReviewOperationsLaunchPropsSchema = z128.strictObject({
-  cwd: z128.string().min(1).optional(),
+var ReviewOperationsLaunchPropsSchema = z129.strictObject({
+  cwd: z129.string().min(1).optional(),
   trustedRef: HeadShaSchema.optional(),
-  owners: z128.record(z128.string(), z128.array(z128.string().min(1))).default({}),
-  requireMapping: z128.boolean().default(false)
+  owners: z129.record(z129.string(), z129.array(z129.string().min(1))).default({}),
+  requireMapping: z129.boolean().default(false)
 });
 var ReviewOperationsPropsSchema = ReviewOperationsLaunchPropsSchema.extend({
-  cwd: z128.string().min(1),
-  env: z128.custom(
+  cwd: z129.string().min(1),
+  env: z129.custom(
     (value) => typeof value === "object" && value !== null && !Array.isArray(value)
   ).optional(),
-  policy: z128.custom(
+  policy: z129.custom(
     (value) => typeof value === "object" && value !== null && "repository" in value && "load" in value
   ).optional(),
-  api: z128.custom(
+  api: z129.custom(
     (value) => typeof value === "object" && value !== null && "get" in value && "graphql" in value
   ).optional()
 });
-var JsonValueSchema = z128.json();
-var schemaInput = z128.strictObject({ transport: z128.boolean().default(false) });
-var reviewInput = z128.strictObject({ review: JsonValueSchema });
+var JsonValueSchema = z129.json();
+var schemaInput = z129.strictObject({ transport: z129.boolean().default(false) });
+var reviewInput = z129.strictObject({ review: JsonValueSchema });
 var reviewOutput = ReviewSchema;
-var stateInput = z128.strictObject({ state: JsonValueSchema });
-var stateOutput = z128.string();
-var contextInput = z128.strictObject({
-  contextPath: z128.string().min(1).default("CODE-REVIEW.md")
+var stateInput = z129.strictObject({ state: JsonValueSchema });
+var stateOutput = z129.string();
+var contextInput = z129.strictObject({
+  contextPath: z129.string().min(1).default("CODE-REVIEW.md")
 });
-var contextOutput = z128.object({
+var contextOutput = z129.object({
   trustedRef: HeadShaSchema,
-  contextPath: z128.string(),
-  sources: z128.array(z128.object({ path: z128.string(), contents: z128.string() })),
-  missing: z128.array(z128.string())
+  contextPath: z129.string(),
+  sources: z129.array(z129.object({ path: z129.string(), contents: z129.string() })),
+  missing: z129.array(z129.string())
 });
-var planInput = z128.strictObject({
-  number: z128.number().int().positive(),
-  repo: z128.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+var planInput = z129.strictObject({
+  number: z129.number().int().positive(),
+  repo: z129.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
   review: JsonValueSchema,
-  records: z128.array(JsonValueSchema)
+  records: z129.array(JsonValueSchema)
 });
-var renderInput = z128.strictObject({
+var renderInput = z129.strictObject({
   review: JsonValueSchema,
-  records: z128.array(FindingRecordSchema),
-  outcome: z128.string(),
-  problems: z128.array(z128.string()),
-  notes: z128.array(z128.string()).default([])
+  records: z129.array(FindingRecordSchema),
+  outcome: z129.string(),
+  problems: z129.array(z129.string()),
+  notes: z129.array(z129.string()).default([])
 });
-var renderOutput = z128.object({
-  headSha: z128.string(),
-  outcome: z128.string(),
-  problems: z128.array(z128.string()),
-  notes: z128.array(z128.string()),
-  findings: z128.array(
-    z128.object({
-      id: z128.string(),
-      status: z128.string(),
-      path: z128.string(),
-      line: z128.number(),
-      body: z128.string()
+var renderOutput = z129.object({
+  headSha: z129.string(),
+  outcome: z129.string(),
+  problems: z129.array(z129.string()),
+  notes: z129.array(z129.string()),
+  findings: z129.array(
+    z129.object({
+      id: z129.string(),
+      status: z129.string(),
+      path: z129.string(),
+      line: z129.number(),
+      body: z129.string()
     })
   )
 });
-var planOutput = z128.object({
+var planOutput = z129.object({
   review: ReviewSchema,
-  records: z128.array(FindingRecordSchema),
-  informational: z128.array(StoredFindingSchema),
-  outcome: z128.enum(["APPROVED", "CHANGES_NEEDED", "ESCALATE", "INCOMPLETE"]),
-  problems: z128.array(z128.string()),
-  notes: z128.array(z128.string())
+  records: z129.array(FindingRecordSchema),
+  informational: z129.array(StoredFindingSchema),
+  outcome: z129.enum(["APPROVED", "CHANGES_NEEDED", "ESCALATE", "INCOMPLETE"]),
+  problems: z129.array(z129.string()),
+  notes: z129.array(z129.string())
 });
 var MissingTrustedReviewRefError = class extends Error {
   name = "MissingTrustedReviewRefError";
@@ -16572,9 +16639,9 @@ var DefaultReviewOperations = class {
         planInput,
         planOutput,
         async ({ number, repo, review, records }) => {
-          const pullRequest = z128.looseObject({
-            head: z128.looseObject({ sha: HeadShaSchema }),
-            user: z128.looseObject({ id: z128.number().int().positive() })
+          const pullRequest = z129.looseObject({
+            head: z129.looseObject({ sha: HeadShaSchema }),
+            user: z129.looseObject({ id: z129.number().int().positive() })
           }).parse(await this.api.get(`/repos/${repo}/pulls/${number}`));
           const planner = new EvidenceReviewPlanner({
             verifier: new GitHubReviewVerifier({
@@ -16663,7 +16730,7 @@ var DefaultFlightRules = class {
   }
   cloneLocator() {
     if (this.locator === void 0) {
-      const { repositoryRoots, repositories } = z129.object({
+      const { repositoryRoots, repositories } = z130.object({
         repositoryRoots: ConfigSchema.shape.repositoryRoots,
         repositories: ConfigSchema.shape.repositories
       }).parse(this.configStore().inspect().values);
@@ -16824,7 +16891,7 @@ import { createHash as createHash3, randomBytes as randomBytes3 } from "node:cry
 import { mkdirSync as mkdirSync6, readdirSync as readdirSync7, readFileSync as readFileSync16, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
 import { join as join19 } from "node:path";
-import { z as z134 } from "zod";
+import { z as z135 } from "zod";
 
 // src/tasks/mission-run/mission-run-error.ts
 var MissionRunError = class extends Error {
@@ -16832,21 +16899,21 @@ var MissionRunError = class extends Error {
 };
 
 // src/tasks/mission-run/mission-run.schema.ts
-import { z as z133 } from "zod";
+import { z as z134 } from "zod";
 
 // src/hooks/mission-marker/mission-marker.schema.ts
-import { z as z132 } from "zod";
+import { z as z133 } from "zod";
 
 // src/hooks/subagent-status/subagent-status.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { closeSync, mkdirSync as mkdirSync5, openSync, readFileSync as readFileSync15, readSync, readdirSync as readdirSync6, renameSync, rmSync, statSync as statSync7, writeFileSync as writeFileSync5 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
 import { basename as basename6, dirname as dirname15, isAbsolute as isAbsolute5, join as join18, resolve as resolve12 } from "node:path";
-import { z as z131 } from "zod";
+import { z as z132 } from "zod";
 
 // src/shared/ticket-key-extractor.ts
-import { z as z130 } from "zod";
-var TicketKeySchema = z130.string().transform((value) => value.trim().toUpperCase()).pipe(z130.string().regex(/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$/));
+import { z as z131 } from "zod";
+var TicketKeySchema = z131.string().transform((value) => value.trim().toUpperCase()).pipe(z131.string().regex(/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$/));
 
 // src/hooks/subagent-status/subagent-status-wire-record.ts
 var SubagentStatusWireRecord = class _SubagentStatusWireRecord {
@@ -16874,50 +16941,50 @@ var SubagentStatusWireRecord = class _SubagentStatusWireRecord {
 };
 
 // src/hooks/subagent-status/subagent-status.ts
-var SubagentHarnessSchema = z131.enum(subagentHarnesses);
+var SubagentHarnessSchema = z132.enum(subagentHarnesses);
 var subagentStatusMaxAgeMs = 24 * 60 * 6e4;
 var transcriptHeadBytes = 64 * 1024;
-var HookPayloadSchema = z131.looseObject({
-  hook_event_name: z131.string().optional(),
-  session_id: z131.string().min(1),
-  agent_id: z131.string().optional(),
-  agent_type: z131.string().optional(),
-  cwd: z131.string().optional(),
-  transcript_path: z131.string().nullable().optional(),
-  agent_transcript_path: z131.string().nullable().optional(),
-  description: z131.string().optional(),
-  prompt: z131.string().optional(),
-  status: z131.string().optional(),
-  error: z131.unknown().optional(),
-  background_tasks: z131.array(z131.looseObject({ id: z131.string().optional(), status: z131.string().optional(), description: z131.string().optional() })).optional()
+var HookPayloadSchema = z132.looseObject({
+  hook_event_name: z132.string().optional(),
+  session_id: z132.string().min(1),
+  agent_id: z132.string().optional(),
+  agent_type: z132.string().optional(),
+  cwd: z132.string().optional(),
+  transcript_path: z132.string().nullable().optional(),
+  agent_transcript_path: z132.string().nullable().optional(),
+  description: z132.string().optional(),
+  prompt: z132.string().optional(),
+  status: z132.string().optional(),
+  error: z132.unknown().optional(),
+  background_tasks: z132.array(z132.looseObject({ id: z132.string().optional(), status: z132.string().optional(), description: z132.string().optional() })).optional()
 });
-var ClaudeSubagentMetaSchema = z131.looseObject({ agentType: z131.string().optional(), description: z131.string().optional() });
-var TranscriptLineSchema = z131.looseObject({
-  type: z131.string().optional(),
-  message: z131.looseObject({ role: z131.string().optional(), content: z131.unknown() }).optional()
+var ClaudeSubagentMetaSchema = z132.looseObject({ agentType: z132.string().optional(), description: z132.string().optional() });
+var TranscriptLineSchema = z132.looseObject({
+  type: z132.string().optional(),
+  message: z132.looseObject({ role: z132.string().optional(), content: z132.unknown() }).optional()
 });
-var SubagentFileNameSchema = z131.string().transform((value) => value.replaceAll(/[^A-Za-z0-9._-]/g, "_"));
+var SubagentFileNameSchema = z132.string().transform((value) => value.replaceAll(/[^A-Za-z0-9._-]/g, "_"));
 
 // src/hooks/mission-marker/mission-marker.schema.ts
-var MissionScopeSchema = z132.enum(["epic", "initiative"]);
-var MissionIdSchema = z132.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
-var MissionRepositorySchema = z132.object({
+var MissionScopeSchema = z133.enum(["epic", "initiative"]);
+var MissionIdSchema = z133.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+var MissionRepositorySchema = z133.object({
   repository: RepositorySlugSchema,
-  mainCheckout: z132.string().min(1)
+  mainCheckout: z133.string().min(1)
 });
-var MissionMarkerSchema = z132.looseObject({
-  v: z132.literal(1),
+var MissionMarkerSchema = z133.looseObject({
+  v: z133.literal(1),
   harness: SubagentHarnessSchema,
-  sessionId: z132.string().min(1),
+  sessionId: z133.string().min(1),
   scope: MissionScopeSchema,
   id: MissionIdSchema,
-  repositoryRoot: z132.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
-  launchDir: z132.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
-  trackerIdentity: z132.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
-  repositories: z132.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in, recorded by `worktree add --mission`; the guard and the sweep cover each."),
-  startedAt: z132.string(),
-  consecutiveBlocks: z132.number().int().nonnegative(),
-  lastFingerprint: z132.string().nullable()
+  repositoryRoot: z133.string().min(1).optional().describe("The main checkout the mission was started in; absent when it was started outside a repository."),
+  launchDir: z133.string().min(1).optional().describe("The directory the mission was started from; config and tracker are resolved from here."),
+  trackerIdentity: z133.string().min(1).optional().describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`; absent when it could not be resolved at start."),
+  repositories: z133.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in, recorded by `worktree add --mission`; the guard and the sweep cover each."),
+  startedAt: z133.string(),
+  consecutiveBlocks: z133.number().int().nonnegative(),
+  lastFingerprint: z133.string().nullable()
 });
 var MissionMarkerPatchSchema = MissionMarkerSchema.pick({
   consecutiveBlocks: true,
@@ -16929,26 +16996,26 @@ var runFields = {
   scope: MissionScopeSchema,
   id: MissionIdSchema,
   goAhead: missionGoAheadSchema,
-  settled: z133.array(missionSettledItemSchema).max(missionSettledLimit)
+  settled: z134.array(missionSettledItemSchema).max(missionSettledLimit)
 };
-var MissionRunSchema = z133.object({
-  v: z133.literal(2),
-  trackerIdentity: z133.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
-  repositories: z133.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in; `mission stop` sweeps each."),
+var MissionRunSchema = z134.object({
+  v: z134.literal(2),
+  trackerIdentity: z134.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
+  repositories: z134.array(MissionRepositorySchema).optional().describe("Every repository the mission has created a worktree in; `mission stop` sweeps each."),
   ...runFields
 });
-var LegacyMissionRunSchema = z133.object({
-  v: z133.literal(1),
-  repositoryRoot: z133.string().min(1),
+var LegacyMissionRunSchema = z134.object({
+  v: z134.literal(1),
+  repositoryRoot: z134.string().min(1),
   ...runFields
 });
 
 // src/tasks/mission-run/mission-run-store.ts
-var MissionRunStorePropsSchema = z134.object({
-  env: z134.record(z134.string(), z134.string().optional()).default(() => process.env),
-  home: z134.string().default(() => homedir7()),
-  flightRulesHome: z134.instanceof(FlightRulesHome).optional(),
-  trackerIdentity: z134.custom((value) => typeof value === "function").default(() => () => void 0)
+var MissionRunStorePropsSchema = z135.object({
+  env: z135.record(z135.string(), z135.string().optional()).default(() => process.env),
+  home: z135.string().default(() => homedir7()),
+  flightRulesHome: z135.instanceof(FlightRulesHome).optional(),
+  trackerIdentity: z135.custom((value) => typeof value === "function").default(() => () => void 0)
 });
 var MissionRunStore = class {
   env;
@@ -17077,9 +17144,9 @@ var MissionRunStore = class {
 // src/hooks/mission-marker/repository-root-finder.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
 import { isAbsolute as isAbsolute6 } from "node:path";
-import { z as z135 } from "zod";
-var GitRepositoryRootFinderPropsSchema = z135.object({
-  worktrees: z135.instanceof(WorktreeLocator).default(() => new WorktreeLocator())
+import { z as z136 } from "zod";
+var GitRepositoryRootFinderPropsSchema = z136.object({
+  worktrees: z136.instanceof(WorktreeLocator).default(() => new WorktreeLocator())
 });
 var GitRepositoryRootFinder = class {
   worktrees;
@@ -17108,19 +17175,19 @@ var GitRepositoryRootFinder = class {
 };
 
 // src/operations/tracker-read-operations.ts
-var propsSchema2 = z136.object({
-  getTracker: z136.custom((value) => typeof value === "function"),
-  getPrHost: z136.custom((value) => typeof value === "function").optional(),
-  getPrHostFor: z136.custom((value) => typeof value === "function").optional().describe("A pull request host for one owner/repo, so each ticket's pull requests are read from the repository it belongs to."),
-  getCloneLocator: z136.custom((value) => typeof value === "function").optional(),
-  getMergePolicySource: z136.custom((value) => typeof value === "function").optional(),
-  getConfig: z136.custom(
+var propsSchema2 = z137.object({
+  getTracker: z137.custom((value) => typeof value === "function"),
+  getPrHost: z137.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: z137.custom((value) => typeof value === "function").optional().describe("A pull request host for one owner/repo, so each ticket's pull requests are read from the repository it belongs to."),
+  getCloneLocator: z137.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: z137.custom((value) => typeof value === "function").optional(),
+  getConfig: z137.custom(
     (value) => typeof value === "function"
   ).optional(),
-  getTrackerIdentity: z136.custom((value) => typeof value === "function").optional().describe("The tracker identity a mission run is keyed by; without it `mission-status` reports no stored run."),
-  cwd: z136.string().min(1).default(() => process.cwd()),
-  missionRuns: z136.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
-  repositoryRoots: z136.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder())
+  getTrackerIdentity: z137.custom((value) => typeof value === "function").optional().describe("The tracker identity a mission run is keyed by; without it `mission-status` reports no stored run."),
+  cwd: z137.string().min(1).default(() => process.cwd()),
+  missionRuns: z137.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
+  repositoryRoots: z137.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder())
 });
 var sectionNames = [
   "problem-statement",
@@ -17138,66 +17205,66 @@ var sectionNames = [
   "reproduction-notes"
 ];
 var sectionNameSet = new Set(sectionNames);
-var sectionName = z136.string().refine(
+var sectionName = z137.string().refine(
   (value) => sectionNameSet.has(value),
   `unknown section \u2014 expected one of: ${sectionNames.join(", ")}`
 );
-var entityInput = z136.strictObject({ id: z136.string().min(1) });
+var entityInput = z137.strictObject({ id: z137.string().min(1) });
 var ticketInput = entityInput.extend({
   section: sectionName.optional()
 });
-var missionStatusInput = z136.strictObject({
-  scope: z136.enum(["epic", "initiative"]),
-  id: z136.string().min(1)
+var missionStatusInput = z137.strictObject({
+  scope: z137.enum(["epic", "initiative"]),
+  id: z137.string().min(1)
 });
-var bodyValidationResult = z136.object({
-  format: z136.enum(["layered-body", "bug-report"]),
-  ok: z136.boolean(),
-  problems: z136.array(z136.object({ section: z136.string(), message: z136.string() }))
+var bodyValidationResult = z137.object({
+  format: z137.enum(["layered-body", "bug-report"]),
+  ok: z137.boolean(),
+  problems: z137.array(z137.object({ section: z137.string(), message: z137.string() }))
 });
 var withBodyValidation = { bodyValidation: bodyValidationResult.optional() };
 var ticketResult = TicketSchema.extend(withBodyValidation).passthrough();
 var epicResult = EpicSchema.extend({
-  childIssues: z136.array(ticketResult),
+  childIssues: z137.array(ticketResult),
   ...withBodyValidation
 }).passthrough();
 var initiativeResult = InitiativeSchema.extend({
-  epics: z136.array(z136.object({ id: z136.string(), title: z136.string() }).passthrough()),
+  epics: z137.array(z137.object({ id: z137.string(), title: z137.string() }).passthrough()),
   ...withBodyValidation
 }).passthrough();
 var tddResult = TechnicalDesignSchema.passthrough();
-var sectionResult = z136.object({
-  id: z136.string(),
-  section: z136.string(),
-  format: z136.enum(["layered-body", "bug-report"]),
-  markdown: z136.string().nullable(),
-  items: z136.array(z136.object({ text: z136.string(), done: z136.boolean() })).optional()
+var sectionResult = z137.object({
+  id: z137.string(),
+  section: z137.string(),
+  format: z137.enum(["layered-body", "bug-report"]),
+  markdown: z137.string().nullable(),
+  items: z137.array(z137.object({ text: z137.string(), done: z137.boolean() })).optional()
 });
-var TrackerReviewPlanSchema = z136.object({
-  epic: z136.object({ id: z136.string(), title: z136.string() }).optional(),
-  initiative: z136.object({ id: z136.string(), title: z136.string() }).optional(),
-  defaultBranch: z136.string(),
-  route: z136.enum(["simple", "complex", "incomplete"]),
-  reasons: z136.array(z136.string()),
-  missing: z136.array(z136.string()),
-  blocked: z136.array(
-    z136.object({
-      ticketId: z136.string(),
-      title: z136.string(),
-      wave: z136.number(),
-      blockedBy: z136.array(z136.string()),
-      pr: z136.object({
-        number: z136.number(),
-        url: z136.string(),
-        headRefName: z136.string(),
-        baseRefName: z136.string()
+var TrackerReviewPlanSchema = z137.object({
+  epic: z137.object({ id: z137.string(), title: z137.string() }).optional(),
+  initiative: z137.object({ id: z137.string(), title: z137.string() }).optional(),
+  defaultBranch: z137.string(),
+  route: z137.enum(["simple", "complex", "incomplete"]),
+  reasons: z137.array(z137.string()),
+  missing: z137.array(z137.string()),
+  blocked: z137.array(
+    z137.object({
+      ticketId: z137.string(),
+      title: z137.string(),
+      wave: z137.number(),
+      blockedBy: z137.array(z137.string()),
+      pr: z137.object({
+        number: z137.number(),
+        url: z137.string(),
+        headRefName: z137.string(),
+        baseRefName: z137.string()
       }).nullable()
     })
   ),
-  unblocksOnMerge: z136.array(z136.string()),
-  crossEpicEdges: z136.array(edgeResult),
-  warnings: z136.array(z136.string()),
-  cycles: z136.array(z136.string())
+  unblocksOnMerge: z137.array(z137.string()),
+  crossEpicEdges: z137.array(edgeResult),
+  warnings: z137.array(z137.string()),
+  cycles: z137.array(z137.string())
 });
 var DefaultTrackerReadOperations = class {
   props;
@@ -17212,7 +17279,7 @@ var DefaultTrackerReadOperations = class {
         ["read", "network"],
         ["ticket", "get"],
         ticketInput,
-        z136.union([ticketResult, sectionResult]),
+        z137.union([ticketResult, sectionResult]),
         (input) => this.getTicket(input)
       ),
       this.descriptor(
@@ -17221,7 +17288,7 @@ var DefaultTrackerReadOperations = class {
         ["read", "network"],
         ["ticket", "transitions"],
         entityInput,
-        z136.object({ id: z136.string(), transitions: z136.array(z136.string()) }),
+        z137.object({ id: z137.string(), transitions: z137.array(z137.string()) }),
         async ({ id }) => ({ id, transitions: await this.props.getTracker().listTransitions(id) })
       ),
       this.descriptor(
@@ -17229,8 +17296,8 @@ var DefaultTrackerReadOperations = class {
         "List users available for tracker assignment.",
         ["read", "network"],
         ["users", "get"],
-        z136.strictObject({}),
-        z136.array(TrackerUserSchema.passthrough()),
+        z137.strictObject({}),
+        z137.array(TrackerUserSchema.passthrough()),
         () => this.props.getTracker().getUsers()
       ),
       this.descriptor(
@@ -17489,18 +17556,18 @@ var DefaultTrackerReadOperations = class {
 // src/operations/ticket-lifecycle-operations.ts
 import { existsSync as existsSync10, realpathSync as realpathSync7, statSync as statSync8 } from "node:fs";
 import { isAbsolute as isAbsolute7, relative as relative5, resolve as resolve13 } from "node:path";
-import { z as z139 } from "zod";
+import { z as z140 } from "zod";
 
 // src/tasks/ticket-lifecycle/ticket-lifecycle-advancer.ts
-import { z as z137 } from "zod";
-var propsSchema3 = z137.object({
-  tracker: z137.custom(
+import { z as z138 } from "zod";
+var propsSchema3 = z138.object({
+  tracker: z138.custom(
     (value) => typeof value === "object" && value !== null
   ),
-  inProgressStatus: z137.string().min(1).optional(),
-  inReviewStatus: z137.string().min(1).optional(),
-  verificationStatus: z137.string().min(1).optional(),
-  doneStatus: z137.string().min(1).optional()
+  inProgressStatus: z138.string().min(1).optional(),
+  inReviewStatus: z138.string().min(1).optional(),
+  verificationStatus: z138.string().min(1).optional(),
+  doneStatus: z138.string().min(1).optional()
 });
 var rank = { todo: 0, "in-progress": 1, "in-review": 2, verification: 3, done: 4 };
 var maxMoves = 3;
@@ -17603,80 +17670,80 @@ var TrackerTicketLifecycleAdvancer = class _TrackerTicketLifecycleAdvancer {
 };
 
 // src/tasks/ticket-lifecycle/ticket-lifecycle.schema.ts
-import { z as z138 } from "zod";
-var TicketLifecycleEventSchema = z138.enum(["started", "pr-opened", "merged"]);
-var TicketAdvanceResultSchema = z138.object({
-  id: z138.string(),
+import { z as z139 } from "zod";
+var TicketLifecycleEventSchema = z139.enum(["started", "pr-opened", "merged"]);
+var TicketAdvanceResultSchema = z139.object({
+  id: z139.string(),
   event: TicketLifecycleEventSchema,
-  outcome: z138.enum(["moved", "unchanged", "failed"]),
-  from: z138.string().nullable().describe("The status read before any move; null when it could not be read."),
-  moved: z138.array(z138.string()).describe("Statuses the ticket was moved through, in order."),
-  reason: z138.string().nullable().describe("Why nothing moved, or why a move failed.")
+  outcome: z139.enum(["moved", "unchanged", "failed"]),
+  from: z139.string().nullable().describe("The status read before any move; null when it could not be read."),
+  moved: z139.array(z139.string()).describe("Statuses the ticket was moved through, in order."),
+  reason: z139.string().nullable().describe("Why nothing moved, or why a move failed.")
 });
 
 // src/operations/ticket-lifecycle-operations.ts
-var propsSchema4 = z139.object({
-  getTracker: z139.custom((value) => typeof value === "function"),
-  getConfig: z139.custom(
+var propsSchema4 = z140.object({
+  getTracker: z140.custom((value) => typeof value === "function"),
+  getConfig: z140.custom(
     (value) => typeof value === "function"
   ).optional(),
-  cwd: z139.string().min(1),
-  trustedRoots: z139.array(z139.string().min(1)).default([])
+  cwd: z140.string().min(1),
+  trustedRoots: z140.array(z140.string().min(1)).default([])
 });
-var idSchema = z139.string().min(1);
-var blockInput = z139.object({ ticketId: idSchema, blockerId: idSchema, reason: z139.string().optional() }).strict();
-var ticketPairInput = z139.object({ ticketId: idSchema, blockerId: idSchema }).strict();
-var statusInput = z139.object({ id: idSchema, status: z139.string().min(1) }).strict();
-var advanceInput = z139.object({ id: idSchema, event: TicketLifecycleEventSchema }).strict();
-var commentInput = z139.object({
+var idSchema = z140.string().min(1);
+var blockInput = z140.object({ ticketId: idSchema, blockerId: idSchema, reason: z140.string().optional() }).strict();
+var ticketPairInput = z140.object({ ticketId: idSchema, blockerId: idSchema }).strict();
+var statusInput = z140.object({ id: idSchema, status: z140.string().min(1) }).strict();
+var advanceInput = z140.object({ id: idSchema, event: TicketLifecycleEventSchema }).strict();
+var commentInput = z140.object({
   id: idSchema,
-  body: z139.string(),
-  attach: z139.array(z139.string().min(1)).default([])
+  body: z140.string(),
+  attach: z140.array(z140.string().min(1)).default([])
 }).strict();
-var labelInput = z139.object({
+var labelInput = z140.object({
   id: idSchema,
-  add: z139.array(z139.string()).default([]),
-  remove: z139.array(z139.string()).default([])
+  add: z140.array(z140.string()).default([]),
+  remove: z140.array(z140.string()).default([])
 }).strict().refine((input) => input.add.length > 0 || input.remove.length > 0, {
   message: "ticket label needs at least one --add or --remove"
 });
-var blockResult = z139.object({
+var blockResult = z140.object({
   ticketId: idSchema,
   blockerId: idSchema,
   ticketEpic: idSchema.nullable(),
   blockerEpic: idSchema.nullable(),
-  crossEpic: z139.boolean(),
-  reasonRecorded: z139.boolean(),
-  warnings: z139.array(z139.string())
+  crossEpic: z140.boolean(),
+  reasonRecorded: z140.boolean(),
+  warnings: z140.array(z140.string())
 });
-var blockPartial = z139.object({
+var blockPartial = z140.object({
   ticketId: idSchema,
   blockerId: idSchema,
-  completedSteps: z139.array(z139.string())
+  completedSteps: z140.array(z140.string())
 });
-var ticketPairResult = z139.object({ ticketId: idSchema, blockerId: idSchema });
-var statusResult = z139.object({ id: idSchema, status: z139.string() });
-var commentPartial = z139.object({
+var ticketPairResult = z140.object({ ticketId: idSchema, blockerId: idSchema });
+var statusResult = z140.object({ id: idSchema, status: z140.string() });
+var commentPartial = z140.object({
   id: idSchema,
-  attachments: z139.array(
-    AttachmentSchema.extend({ path: z139.string(), caption: z139.string(), referenced: z139.boolean() })
+  attachments: z140.array(
+    AttachmentSchema.extend({ path: z140.string(), caption: z140.string(), referenced: z140.boolean() })
   ),
-  body: z139.string(),
-  completedSteps: z139.array(z139.string())
+  body: z140.string(),
+  completedSteps: z140.array(z140.string())
 });
-var commentResult = z139.union([CommentSchema, commentPartial]);
-var labelResult = z139.object({
+var commentResult = z140.union([CommentSchema, commentPartial]);
+var labelResult = z140.object({
   id: idSchema,
-  added: z139.array(z139.string()),
-  removed: z139.array(z139.string())
+  added: z140.array(z140.string()),
+  removed: z140.array(z140.string())
 });
-var labelPartial = z139.object({
+var labelPartial = z140.object({
   id: idSchema,
-  added: z139.array(z139.string()),
-  removed: z139.array(z139.string()),
-  requestedAdd: z139.array(z139.string()),
-  requestedRemove: z139.array(z139.string()),
-  completedSteps: z139.array(z139.string())
+  added: z140.array(z140.string()),
+  removed: z140.array(z140.string()),
+  requestedAdd: z140.array(z140.string()),
+  requestedRemove: z140.array(z140.string()),
+  completedSteps: z140.array(z140.string())
 });
 var DefaultTicketLifecycleOperations = class {
   props;
@@ -17694,7 +17761,7 @@ var DefaultTicketLifecycleOperations = class {
         ["write", "network"],
         ["ticket", "block"],
         blockInput,
-        z139.union([blockResult, blockPartial]),
+        z140.union([blockResult, blockPartial]),
         (input) => this.block(input)
       ),
       this.descriptor(
@@ -17739,7 +17806,7 @@ var DefaultTicketLifecycleOperations = class {
         ["write", "network"],
         ["ticket", "label"],
         labelInput,
-        z139.union([labelPartial, labelResult]),
+        z140.union([labelPartial, labelResult]),
         (input) => this.updateLabels(input)
       )
     ];
@@ -17930,82 +17997,82 @@ var DefaultTicketLifecycleOperations = class {
 };
 
 // src/operations/tracker-entity-operations.ts
-var labelListSchema = z140.array(z140.string()).transform((labels) => [...new Set(labels.map((label) => label.trim()).filter(Boolean))]);
+var labelListSchema = z141.array(z141.string()).transform((labels) => [...new Set(labels.map((label) => label.trim()).filter(Boolean))]);
 var labelsSchema = labelListSchema.default([]);
-var createEpicInput = z140.object({
+var createEpicInput = z141.object({
   ...CreateEpicInputSchema.shape,
   labels: labelsSchema,
-  allowLocalPaths: z140.boolean().default(false),
-  skipBodyValidation: z140.boolean().default(false)
+  allowLocalPaths: z141.boolean().default(false),
+  skipBodyValidation: z141.boolean().default(false)
 }).strict();
-var updateEpicInput = z140.object({
+var updateEpicInput = z141.object({
   ...UpdateEpicInputSchema.shape,
   labels: labelListSchema.optional(),
-  allowLocalPaths: z140.boolean().default(false),
-  skipBodyValidation: z140.boolean().default(false)
+  allowLocalPaths: z141.boolean().default(false),
+  skipBodyValidation: z141.boolean().default(false)
 }).strict();
 var createInitiativeInput = CreateInitiativeInputSchema.extend({
-  allowLocalPaths: z140.boolean().default(false),
-  skipBodyValidation: z140.boolean().default(false)
+  allowLocalPaths: z141.boolean().default(false),
+  skipBodyValidation: z141.boolean().default(false)
 }).strict();
 var updateInitiativeInput = UpdateInitiativeInputSchema.extend({
-  allowLocalPaths: z140.boolean().default(false),
-  skipBodyValidation: z140.boolean().default(false)
+  allowLocalPaths: z141.boolean().default(false),
+  skipBodyValidation: z141.boolean().default(false)
 }).strict();
-var createTicketInput = z140.object({
+var createTicketInput = z141.object({
   ...CreateTicketInputSchema.shape,
   labels: labelsSchema,
-  kindInferred: z140.never().optional(),
-  allowLocalPaths: z140.boolean().default(false),
-  skipBodyValidation: z140.boolean().default(false)
+  kindInferred: z141.never().optional(),
+  allowLocalPaths: z141.boolean().default(false),
+  skipBodyValidation: z141.boolean().default(false)
 }).strict();
-var updateTicketInput = z140.object({
+var updateTicketInput = z141.object({
   ...UpdateTicketInputSchema.shape,
-  body: z140.string().optional(),
+  body: z141.string().optional(),
   repository: RepositorySlugSchema.optional(),
   labels: labelListSchema.optional(),
-  allowLocalPaths: z140.boolean().default(false),
-  skipBodyValidation: z140.boolean().default(false),
-  attach: z140.array(z140.string().min(1)).default([])
+  allowLocalPaths: z141.boolean().default(false),
+  skipBodyValidation: z141.boolean().default(false),
+  attach: z141.array(z141.string().min(1)).default([])
 }).strict();
 var createTddInput = CreateTechnicalDesignInputSchema.extend({
-  allowLocalPaths: z140.boolean().default(false),
-  attach: z140.array(z140.string().min(1)).default([])
+  allowLocalPaths: z141.boolean().default(false),
+  attach: z141.array(z141.string().min(1)).default([])
 }).strict();
 var updateTddInput = UpdateTechnicalDesignInputSchema.extend({
-  allowLocalPaths: z140.boolean().default(false),
-  attach: z140.array(z140.string().min(1)).default([])
+  allowLocalPaths: z141.boolean().default(false),
+  attach: z141.array(z141.string().min(1)).default([])
 }).strict();
-var entityId = z140.string().min(1);
-var commentTddInput = z140.object({ id: entityId, body: z140.string(), allowLocalPaths: z140.boolean().default(false) }).strict();
-var linkInput = z140.object({ epicId: entityId, initiativeId: entityId }).strict();
-var partialTicketEdit = z140.object({
+var entityId = z141.string().min(1);
+var commentTddInput = z141.object({ id: entityId, body: z141.string(), allowLocalPaths: z141.boolean().default(false) }).strict();
+var linkInput = z141.object({ epicId: entityId, initiativeId: entityId }).strict();
+var partialTicketEdit = z141.object({
   id: entityId,
-  attachments: z140.array(AttachmentSchema),
-  body: z140.string().optional(),
-  completedSteps: z140.array(z140.enum(["body-updated", "repository-updated"])).optional().describe("Writes that landed before the failure.")
+  attachments: z141.array(AttachmentSchema),
+  body: z141.string().optional(),
+  completedSteps: z141.array(z141.enum(["body-updated", "repository-updated"])).optional().describe("Writes that landed before the failure.")
 });
-var ticketEditResult = z140.union([TicketSchema, partialTicketEdit]);
-var partialTicketCreate = z140.object({ id: entityId, title: z140.string() });
-var ticketCreateResult = z140.union([TicketSchema, partialTicketCreate]);
-var partialEntityWrite = z140.object({
+var ticketEditResult = z141.union([TicketSchema, partialTicketEdit]);
+var partialTicketCreate = z141.object({ id: entityId, title: z141.string() });
+var ticketCreateResult = z141.union([TicketSchema, partialTicketCreate]);
+var partialEntityWrite = z141.object({
   id: entityId,
-  title: z140.string().optional(),
-  body: z140.string().optional()
+  title: z141.string().optional(),
+  body: z141.string().optional()
 });
-var partialTddCreate = z140.object({ id: entityId, epicId: entityId, body: z140.string() });
-var propsSchema5 = z140.object({
-  getTracker: z140.custom((value) => typeof value === "function"),
-  getPrHost: z140.custom((value) => typeof value === "function").optional(),
-  getPrHostFor: z140.custom((value) => typeof value === "function").optional(),
-  getCloneLocator: z140.custom((value) => typeof value === "function").optional(),
-  getMergePolicySource: z140.custom((value) => typeof value === "function").optional(),
-  getConfig: z140.custom(
+var partialTddCreate = z141.object({ id: entityId, epicId: entityId, body: z141.string() });
+var propsSchema5 = z141.object({
+  getTracker: z141.custom((value) => typeof value === "function"),
+  getPrHost: z141.custom((value) => typeof value === "function").optional(),
+  getPrHostFor: z141.custom((value) => typeof value === "function").optional(),
+  getCloneLocator: z141.custom((value) => typeof value === "function").optional(),
+  getMergePolicySource: z141.custom((value) => typeof value === "function").optional(),
+  getConfig: z141.custom(
     (value) => typeof value === "function"
   ).optional(),
-  getTrackerIdentity: z140.custom((value) => typeof value === "function").optional(),
-  cwd: z140.string().min(1),
-  trustedRoots: z140.array(z140.string().min(1)).default([])
+  getTrackerIdentity: z141.custom((value) => typeof value === "function").optional(),
+  cwd: z141.string().min(1),
+  trustedRoots: z141.array(z141.string().min(1)).default([])
 });
 var DefaultTrackerEntityOperations = class {
   props;
@@ -18039,7 +18106,7 @@ var DefaultTrackerEntityOperations = class {
         ["write", "network"],
         ["epic", "create"],
         createEpicInput,
-        z140.union([EpicSchema, partialEntityWrite]),
+        z141.union([EpicSchema, partialEntityWrite]),
         (input) => this.createEpic(input)
       ),
       this.descriptor(
@@ -18047,8 +18114,8 @@ var DefaultTrackerEntityOperations = class {
         "Update an epic description, title, or labels.",
         ["write", "network"],
         ["epic", "edit"],
-        z140.object({ id: entityId, ...updateEpicInput.shape }).strict(),
-        z140.union([EpicSchema, partialEntityWrite]),
+        z141.object({ id: entityId, ...updateEpicInput.shape }).strict(),
+        z141.union([EpicSchema, partialEntityWrite]),
         ({ id, ...input }) => this.editEpic(id, input)
       ),
       this.descriptor(
@@ -18056,8 +18123,8 @@ var DefaultTrackerEntityOperations = class {
         "Close an epic whose tickets are all done.",
         ["write", "network"],
         ["epic", "close"],
-        z140.object({ id: entityId }).strict(),
-        z140.object({ id: entityId }),
+        z141.object({ id: entityId }).strict(),
+        z141.object({ id: entityId }),
         async ({ id }) => {
           await this.props.getTracker().closeEpic(id);
           return { id };
@@ -18069,7 +18136,7 @@ var DefaultTrackerEntityOperations = class {
         ["write", "network"],
         ["epic", "link-initiative"],
         linkInput,
-        z140.object({ epicId: entityId, initiativeId: entityId }),
+        z141.object({ epicId: entityId, initiativeId: entityId }),
         async ({ epicId, initiativeId }) => {
           await this.props.getTracker().linkEpicToInitiative(epicId, initiativeId);
           return { epicId, initiativeId };
@@ -18081,7 +18148,7 @@ var DefaultTrackerEntityOperations = class {
         ["write", "network"],
         ["initiative", "create"],
         createInitiativeInput,
-        z140.union([InitiativeSchema, partialEntityWrite]),
+        z141.union([InitiativeSchema, partialEntityWrite]),
         (input) => this.createInitiative(input)
       ),
       this.descriptor(
@@ -18089,8 +18156,8 @@ var DefaultTrackerEntityOperations = class {
         "Update an initiative description or title.",
         ["write", "network"],
         ["initiative", "edit"],
-        z140.object({ id: entityId, ...updateInitiativeInput.shape }).strict(),
-        z140.union([InitiativeSchema, partialEntityWrite]),
+        z141.object({ id: entityId, ...updateInitiativeInput.shape }).strict(),
+        z141.union([InitiativeSchema, partialEntityWrite]),
         ({ id, ...input }) => this.editInitiative(id, input)
       ),
       this.descriptor(
@@ -18107,7 +18174,7 @@ var DefaultTrackerEntityOperations = class {
         "Update a ticket and attach local evidence files.",
         ["write", "network"],
         ["ticket", "edit"],
-        z140.object({ id: entityId, ...updateTicketInput.shape }).strict(),
+        z141.object({ id: entityId, ...updateTicketInput.shape }).strict(),
         ticketEditResult,
         ({ id, ...input }) => this.editTicket(id, input)
       ),
@@ -18117,7 +18184,7 @@ var DefaultTrackerEntityOperations = class {
         ["write", "network"],
         ["tdd", "create"],
         createTddInput,
-        z140.union([TechnicalDesignSchema, partialTddCreate]),
+        z141.union([TechnicalDesignSchema, partialTddCreate]),
         (input) => this.createTdd(input)
       ),
       this.descriptor(
@@ -18134,8 +18201,8 @@ var DefaultTrackerEntityOperations = class {
         "Update a technical design's title and/or body.",
         ["write", "network"],
         ["tdd", "edit"],
-        z140.object({ id: entityId, ...updateTddInput.shape }).strict(),
-        z140.union([TechnicalDesignSchema, partialEntityWrite]),
+        z141.object({ id: entityId, ...updateTddInput.shape }).strict(),
+        z141.union([TechnicalDesignSchema, partialEntityWrite]),
         ({ id, ...input }) => this.editTdd(id, input)
       )
     ];
@@ -18556,21 +18623,21 @@ var DefaultTrackerEntityOperations = class {
 };
 
 // src/operations/repository-operations.ts
-import { z as z142 } from "zod";
+import { z as z143 } from "zod";
 
 // src/git/clone-locator/clone-locator.schema.ts
-import { z as z141 } from "zod";
-var CloneLocationSchema = z141.object({
-  repository: z141.string().describe("The owner/repo that was looked up"),
-  status: z141.enum(["found", "missing", "ambiguous"]).describe("found: exactly one clone; missing: none; ambiguous: several clones, or a configured path that is not a clone of the repository"),
-  paths: z141.array(z141.string()).describe("Absolute paths of the matching clones, or the configured path that did not match"),
-  reason: z141.string().optional().describe("Why a configured path was not trusted")
+import { z as z142 } from "zod";
+var CloneLocationSchema = z142.object({
+  repository: z142.string().describe("The owner/repo that was looked up"),
+  status: z142.enum(["found", "missing", "ambiguous"]).describe("found: exactly one clone; missing: none; ambiguous: several clones, or a configured path that is not a clone of the repository"),
+  paths: z142.array(z142.string()).describe("Absolute paths of the matching clones, or the configured path that did not match"),
+  reason: z142.string().optional().describe("Why a configured path was not trusted")
 });
 
 // src/operations/repository-operations.ts
-var RepositoryLocateInputSchema = z142.object({ repository: RepositorySlugSchema }).strict();
-var PropsSchema11 = z142.object({
-  getCloneLocator: z142.custom((value) => typeof value === "function")
+var RepositoryLocateInputSchema = z143.object({ repository: RepositorySlugSchema }).strict();
+var PropsSchema11 = z143.object({
+  getCloneLocator: z143.custom((value) => typeof value === "function")
 });
 var DefaultRepositoryOperations = class {
   props;
@@ -18594,131 +18661,131 @@ var DefaultRepositoryOperations = class {
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync9, statSync as statSync10 } from "node:fs";
 import { isAbsolute as isAbsolute9, relative as relative7, resolve as resolve15 } from "node:path";
-import { z as z143 } from "zod";
-var propsSchema6 = z143.strictObject({
-  cwd: z143.string().min(1),
-  getHost: z143.custom((value) => typeof value === "function"),
-  getMergePolicySource: z143.custom((value) => typeof value === "function").optional(),
-  getAdvancer: z143.custom((value) => typeof value === "function").optional().describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is.")
+import { z as z144 } from "zod";
+var propsSchema6 = z144.strictObject({
+  cwd: z144.string().min(1),
+  getHost: z144.custom((value) => typeof value === "function"),
+  getMergePolicySource: z144.custom((value) => typeof value === "function").optional(),
+  getAdvancer: z144.custom((value) => typeof value === "function").optional().describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is.")
 });
-var createInput = z143.strictObject({
+var createInput = z144.strictObject({
   type: SemanticTypeSchema,
-  scope: z143.string().min(1),
-  description: z143.string().min(1),
-  why: z143.string().min(1),
-  what: z143.array(z143.string().min(1).max(256)).min(1).max(5),
-  ots: z143.string().min(1).optional(),
-  base: z143.string().min(1),
-  head: z143.string().min(1),
-  ticketId: z143.string().min(1).optional(),
-  ticketUrl: z143.url().optional(),
-  closes: z143.array(z143.string().min(1)).default([]),
-  reviewer: z143.array(z143.string()).default([]),
-  label: z143.array(z143.string()).default([]),
-  attach: z143.array(z143.string()).default([])
+  scope: z144.string().min(1),
+  description: z144.string().min(1),
+  why: z144.string().min(1),
+  what: z144.array(z144.string().min(1).max(256)).min(1).max(5),
+  ots: z144.string().min(1).optional(),
+  base: z144.string().min(1),
+  head: z144.string().min(1),
+  ticketId: z144.string().min(1).optional(),
+  ticketUrl: z144.url().optional(),
+  closes: z144.array(z144.string().min(1)).default([]),
+  reviewer: z144.array(z144.string()).default([]),
+  label: z144.array(z144.string()).default([]),
+  attach: z144.array(z144.string()).default([])
 });
-var commentInput2 = z143.strictObject({
-  number: z143.number().int().positive(),
-  body: z143.string(),
-  attach: z143.array(z143.string()).default([])
+var commentInput2 = z144.strictObject({
+  number: z144.number().int().positive(),
+  body: z144.string(),
+  attach: z144.array(z144.string()).default([])
 });
-var editInput = z143.strictObject({
-  number: z143.number().int().positive(),
-  title: z143.string().trim().min(1).optional(),
-  body: z143.string().min(1).optional()
+var editInput = z144.strictObject({
+  number: z144.number().int().positive(),
+  title: z144.string().trim().min(1).optional(),
+  body: z144.string().min(1).optional()
 }).refine((input) => input.title !== void 0 || input.body !== void 0, { message: "give a title, a body or both" });
-var editResultSchema = z143.object({ number: z143.number().int().positive(), url: z143.string() });
-var listInput = z143.strictObject({ ticket: z143.array(z143.string().min(1)).min(1) });
-var reviewInput2 = z143.strictObject({
-  number: z143.number().int().positive(),
-  reviewer: z143.array(z143.string().min(1)).min(1)
+var editResultSchema = z144.object({ number: z144.number().int().positive(), url: z144.string() });
+var listInput = z144.strictObject({ ticket: z144.array(z144.string().min(1)).min(1) });
+var reviewInput2 = z144.strictObject({
+  number: z144.number().int().positive(),
+  reviewer: z144.array(z144.string().min(1)).min(1)
 });
-var threadsInput = z143.strictObject({
-  number: z143.number().int().positive(),
-  trustedAuthors: z143.array(z143.string().min(1)).default([])
+var threadsInput = z144.strictObject({
+  number: z144.number().int().positive(),
+  trustedAuthors: z144.array(z144.string().min(1)).default([])
 });
-var threadReplyInput = z143.strictObject({
-  threadId: z143.string().min(1),
-  body: z143.string().min(1)
+var threadReplyInput = z144.strictObject({
+  threadId: z144.string().min(1),
+  body: z144.string().min(1)
 });
-var threadReplyResultSchema = z143.strictObject({ id: z143.string(), url: z143.string() });
-var threadCommentSchema = z143.strictObject({
-  id: z143.string(),
-  url: z143.string(),
-  authorLogin: z143.string(),
-  authorType: z143.enum(["User", "Bot"]),
-  body: z143.string(),
-  createdAt: z143.string()
+var threadReplyResultSchema = z144.strictObject({ id: z144.string(), url: z144.string() });
+var threadCommentSchema = z144.strictObject({
+  id: z144.string(),
+  url: z144.string(),
+  authorLogin: z144.string(),
+  authorType: z144.enum(["User", "Bot"]),
+  body: z144.string(),
+  createdAt: z144.string()
 });
-var reviewThreadSchema = z143.strictObject({
-  id: z143.string(),
-  path: z143.string(),
-  line: z143.number().nullable(),
-  originalLine: z143.number().nullable(),
-  isResolved: z143.boolean(),
-  isOutdated: z143.boolean(),
-  commentsTruncated: z143.boolean(),
-  comments: z143.array(threadCommentSchema),
+var reviewThreadSchema = z144.strictObject({
+  id: z144.string(),
+  path: z144.string(),
+  line: z144.number().nullable(),
+  originalLine: z144.number().nullable(),
+  isResolved: z144.boolean(),
+  isOutdated: z144.boolean(),
+  commentsTruncated: z144.boolean(),
+  comments: z144.array(threadCommentSchema),
   finding: FindingRecordSchema.nullable(),
-  markerError: z143.string().nullable()
+  markerError: z144.string().nullable()
 });
-var pullRequestThreadsSchema = z143.strictObject({
-  pullRequest: z143.strictObject({
-    number: z143.number(),
-    url: z143.string(),
-    title: z143.string(),
-    body: z143.string(),
-    headRefName: z143.string(),
-    headRefOid: z143.string(),
-    baseRefName: z143.string(),
-    authorLogin: z143.string()
+var pullRequestThreadsSchema = z144.strictObject({
+  pullRequest: z144.strictObject({
+    number: z144.number(),
+    url: z144.string(),
+    title: z144.string(),
+    body: z144.string(),
+    headRefName: z144.string(),
+    headRefOid: z144.string(),
+    baseRefName: z144.string(),
+    authorLogin: z144.string()
   }),
-  threads: z143.array(reviewThreadSchema)
+  threads: z144.array(reviewThreadSchema)
 });
-var mergeStatusInput = z143.strictObject({ number: z143.number().int().positive() });
-var mergeInput = mergeStatusInput.extend({ ticketId: z143.string().min(1).optional() });
-var mergePolicySummarySchema = z143.strictObject({
-  mode: z143.enum(["never", "when-ready"]),
-  method: z143.enum(["squash", "merge", "rebase"]),
-  reviewer: z143.string().nullable()
+var mergeStatusInput = z144.strictObject({ number: z144.number().int().positive() });
+var mergeInput = mergeStatusInput.extend({ ticketId: z144.string().min(1).optional() });
+var mergePolicySummarySchema = z144.strictObject({
+  mode: z144.enum(["never", "when-ready"]),
+  method: z144.enum(["squash", "merge", "rebase"]),
+  reviewer: z144.string().nullable()
 });
-var mergeStatusSchema = z143.strictObject({
-  number: z143.number().int().positive(),
+var mergeStatusSchema = z144.strictObject({
+  number: z144.number().int().positive(),
   decision: MergeDecisionSchema,
   policy: mergePolicySummarySchema,
-  warning: z143.string().nullable().describe("Set when the policy file could not be trusted and merging fell back to disabled.")
+  warning: z144.string().nullable().describe("Set when the policy file could not be trusted and merging fell back to disabled.")
 });
 var mergeResultSchema = mergeStatusSchema.extend({
-  result: z143.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged."),
+  result: z144.enum(["merged", "queued", "auto-merge-enabled"]).nullable().describe("Where the merge landed, read from the pull request after the call; null when blocked and nothing was merged."),
   ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move, present when a ticket id was given and the PR merged."),
-  ticketWarning: z143.string().optional().describe("Set when the PR merged but the linked ticket did not move.")
+  ticketWarning: z144.string().optional().describe("Set when the PR merged but the linked ticket did not move.")
 });
-var createdSchema = z143.object({
-  number: z143.number().int().positive(),
-  url: z143.string().url(),
+var createdSchema = z144.object({
+  number: z144.number().int().positive(),
+  url: z144.string().url(),
   ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move to in review, present when a ticket id was given."),
-  warning: z143.string().optional()
+  warning: z144.string().optional()
 });
-var commentResultSchema = z143.object({ url: z143.string() });
-var openPullRequestSchema = z143.object({
-  ticket: z143.string(),
-  number: z143.number(),
-  url: z143.string(),
-  headRefName: z143.string(),
-  baseRefName: z143.string(),
-  title: z143.string()
+var commentResultSchema = z144.object({ url: z144.string() });
+var openPullRequestSchema = z144.object({
+  ticket: z144.string(),
+  number: z144.number(),
+  url: z144.string(),
+  headRefName: z144.string(),
+  baseRefName: z144.string(),
+  title: z144.string()
 });
-var rerunReviewResultSchema = z143.object({
-  number: z143.number().int().positive(),
-  headSha: z143.string(),
-  runId: z143.number().int().positive(),
-  checkName: z143.string(),
-  attempt: z143.number().int().positive()
+var rerunReviewResultSchema = z144.object({
+  number: z144.number().int().positive(),
+  headSha: z144.string(),
+  runId: z144.number().int().positive(),
+  checkName: z144.string(),
+  attempt: z144.number().int().positive()
 });
-var reviewerResultSchema = z143.object({
-  number: z143.number().int().positive(),
-  requested: z143.array(z143.string()),
-  failed: z143.array(z143.object({ login: z143.string(), error: z143.string() }))
+var reviewerResultSchema = z144.object({
+  number: z144.number().int().positive(),
+  requested: z144.array(z144.string()),
+  failed: z144.array(z144.object({ login: z144.string(), error: z144.string() }))
 });
 var PullRequestAttachmentPathError = class extends Error {
   name = "PullRequestAttachmentPathError";
@@ -18789,7 +18856,7 @@ var DefaultPrOperations = class {
           ...input.body === void 0 ? {} : { body: input.body }
         })
       ),
-      this.descriptor("pr-list", "List open pull requests matched to ticket identifiers.", ["read", "network", "process"], ["pr", "list"], listInput, z143.array(openPullRequestSchema), (input) => this.getHost().listOpenPullRequestsForTickets(input.ticket)),
+      this.descriptor("pr-list", "List open pull requests matched to ticket identifiers.", ["read", "network", "process"], ["pr", "list"], listInput, z144.array(openPullRequestSchema), (input) => this.getHost().listOpenPullRequestsForTickets(input.ticket)),
       this.descriptor("pr-threads", "List a pull request's review threads with trusted finding markers.", ["read", "network", "process"], ["pr", "threads"], threadsInput, pullRequestThreadsSchema, (input) => this.getHost().listReviewThreads(input.number, { trustedAuthors: input.trustedAuthors })),
       this.descriptor("pr-thread-reply", "Reply in an existing pull request review thread.", ["write", "network", "process"], ["pr", "thread-reply"], threadReplyInput, threadReplyResultSchema, (input) => this.getHost().replyToReviewThread(input.threadId, input.body)),
       this.descriptor("pr-request-review", "Request reviewers for a pull request and preserve each outcome.", effects, ["pr", "request-review"], reviewInput2, reviewerResultSchema, async (input) => {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { JiraIssue } from "../jira-interfaces.js";
+import type { MediaLookup } from "../markdown-adf.js";
 import type { MappedTicketLoader, MappedTicketTarget } from "./mapped-ticket-loader.js";
 export interface MappedWritePlan {
     fields: Record<string, unknown>;
@@ -14,7 +15,7 @@ export interface MappedNewTicket {
     supplied: readonly string[];
 }
 export interface MappedTicketWriter {
-    planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined>;
+    planEdit(issue: JiraIssue, body: string, description: string, media?: MediaLookup): Promise<MappedWritePlan | undefined>;
     planCreate(ticket: MappedNewTicket): Promise<MappedWritePlan | undefined>;
 }
 declare const MappedTicketWriterPropsSchema: z.ZodObject<{
@@ -42,7 +43,7 @@ export declare class FieldMappedTicketWriter implements MappedTicketWriter {
     private readonly splitter;
     private readonly encoder;
     constructor(props: MappedTicketWriterProps);
-    planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined>;
+    planEdit(issue: JiraIssue, body: string, description: string, media?: MediaLookup): Promise<MappedWritePlan | undefined>;
     planCreate(ticket: MappedNewTicket): Promise<MappedWritePlan | undefined>;
     /** A required field is typed when Jira's catalog lists it as a kind the encoder cannot write, whether or not a section maps to it. */
     private typedFieldIds;
