@@ -5,6 +5,7 @@ const upload = vi.hoisted(() => vi.fn())
 const locationFor = vi.hoisted(() => vi.fn())
 vi.mock('../jira-client.js', () => ({
   JiraClient: class {
+    request = vi.fn()
     upload = upload
     locationFor = locationFor
   },

@@ -2,7 +2,9 @@ import { z } from "zod";
 import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.js";
 import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
 import type { JiraIssue } from "../jira-interfaces.js";
-import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver, type JiraRequester } from "../jira-field-resolver.js";
+import type { JiraRequester } from "../../ticket-shape/jira-requester.js";
+import { JiraRequesterSchema } from "../../ticket-shape/jira-requester.schema.js";
+import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver } from "../jira-field-resolver.js";
 import { mappedSectionReferences } from "./mapped-section-references.js";
 import { mappedSectionComposer, type MappedSectionComposer, type MappedSections } from "./mapped-section-composer.js";
 
@@ -25,8 +27,10 @@ export interface MappedTicketLoader {
   load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined>;
 }
 
+const IssueFieldsSchema = z.object({ fields: z.record(z.string(), z.unknown()).nullish() });
+
 const MappedTicketLoaderPropsSchema = z.object({
-  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null),
+  client: JiraRequesterSchema,
   site: z.string().min(1).describe("The Jira host the shape mappings are keyed by"),
   store: z.custom<TicketShapeStore>((value) => typeof value === "object" && value !== null),
 });
@@ -95,9 +99,9 @@ export class FieldMappedTicketLoader implements MappedTicketLoader {
   }
 
   private async values(key: string, ids: string[]): Promise<Record<string, unknown>> {
-    const issue = await this.client.request<{ fields?: Record<string, unknown> }>("GET", `/issue/${key}`, undefined, {
-      fields: ids.join(","),
-    });
+    const issue = IssueFieldsSchema.parse(
+      await this.client.request("GET", `/issue/${key}`, undefined, { fields: ids.join(",") }),
+    );
 
     return issue.fields ?? {};
   }

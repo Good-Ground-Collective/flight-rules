@@ -2,7 +2,8 @@ import { z } from "zod";
 import { sectionHeadingCatalog } from "../../body-sections/section-heading-catalog.js";
 import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.js";
 import type { JiraIssue } from "../jira-interfaces.js";
-import type { JiraField, JiraRequester } from "../jira-field-resolver.js";
+import { JiraRequesterSchema } from "../../ticket-shape/jira-requester.schema.js";
+import type { JiraField } from "../jira-field-resolver.js";
 import { JiraCreateFieldRequirements, type CreateFieldRequirements } from "./create-field-requirements.js";
 import { mappedSectionReferences } from "./mapped-section-references.js";
 import { mappedBodySplitter, type MappedBodySplitter } from "./mapped-body-splitter.js";
@@ -33,7 +34,7 @@ export interface MappedTicketWriter {
 
 const MappedTicketWriterPropsSchema = z.object({
   loader: z.custom<MappedTicketLoader>((value) => typeof value === "object" && value !== null),
-  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null),
+  client: JiraRequesterSchema,
 });
 export type MappedTicketWriterProps = z.input<typeof MappedTicketWriterPropsSchema>;
 

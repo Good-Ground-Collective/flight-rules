@@ -1,31 +1,14 @@
 import { z } from "zod";
-import { JiraCreateFieldSchema, type JiraCreateField } from "./jira-field.js";
+import type { JiraCreateField } from "./jira-field.js";
+import { JiraCreateMetaReader, type JiraIssueTypeRef } from "./jira-create-meta-reader.js";
 import type { JiraIssueTypeFields, JiraProjectFields } from "./jira-project-fields.js";
-import type { JiraRequester } from "./jira-requester.js";
-
-const pageSize = 100;
+import { JiraRequesterSchema } from "./jira-requester.schema.js";
 
 const JiraProjectFieldScopePropsSchema = z.object({
-  requester: z.custom<JiraRequester>(
-    (value) => typeof value === "object" && value !== null && "request" in value,
-    { message: "expected a Jira requester" },
-  ),
+  requester: JiraRequesterSchema,
   signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
 });
 export type JiraProjectFieldScopeProps = z.input<typeof JiraProjectFieldScopePropsSchema>;
-
-const IssueTypePageSchema = z
-  .object({
-    issueTypes: z.array(z.object({ id: z.string(), name: z.string() })),
-    total: z.number().optional(),
-  })
-  .transform((page) => ({ items: page.issueTypes, total: page.total }));
-
-const CreateFieldPageSchema = z
-  .object({ fields: z.array(JiraCreateFieldSchema), total: z.number().optional() })
-  .transform((page) => ({ items: page.fields, total: page.total }));
-
-type JiraIssueTypeRef = { id: string; name: string };
 
 /**
  * The fields a Jira project accepts, read from
@@ -37,15 +20,13 @@ type JiraIssueTypeRef = { id: string; name: string };
  * instance.
  */
 export class JiraProjectFieldScope {
-  private readonly requester: JiraRequester;
-  private readonly signal: AbortSignal | undefined;
+  private readonly reader: JiraCreateMetaReader;
   private readonly issueTypeLists = new Map<string, Promise<JiraIssueTypeRef[]>>();
   private readonly createFieldLists = new Map<string, Promise<JiraCreateField[]>>();
 
   constructor(props: JiraProjectFieldScopeProps) {
     const parsed = JiraProjectFieldScopePropsSchema.parse(props);
-    this.requester = parsed.requester;
-    this.signal = parsed.signal;
+    this.reader = new JiraCreateMetaReader({ requester: parsed.requester, signal: parsed.signal });
   }
 
   async fieldsFor(project: string, issueTypes: string[] | undefined): Promise<JiraProjectFields> {
@@ -80,7 +61,7 @@ export class JiraProjectFieldScope {
     const key = project.toLowerCase();
     let list = this.issueTypeLists.get(key);
     if (list === undefined) {
-      list = this.pages(base, IssueTypePageSchema);
+      list = this.reader.issueTypes(base);
       this.issueTypeLists.set(key, list);
     }
     return list;
@@ -90,26 +71,9 @@ export class JiraProjectFieldScope {
     const key = `${project.toLowerCase()}\u0000${typeId}`;
     let list = this.createFieldLists.get(key);
     if (list === undefined) {
-      list = this.pages(`${base}/${encodeURIComponent(typeId)}`, CreateFieldPageSchema);
+      list = this.reader.offeredFields(`${base}/${encodeURIComponent(typeId)}`);
       this.createFieldLists.set(key, list);
     }
     return list;
-  }
-
-  private async pages<T>(
-    path: string,
-    schema: z.ZodType<{ items: T[]; total: number | undefined }, unknown>,
-  ): Promise<T[]> {
-    const items: T[] = [];
-    let startAt = 0;
-
-    for (;;) {
-      const page = schema.parse(
-        await this.requester.request("GET", path, undefined, { startAt, maxResults: pageSize }, this.signal),
-      );
-      items.push(...page.items);
-      startAt += page.items.length;
-      if (page.items.length === 0 || page.total === undefined || startAt >= page.total) return items;
-    }
   }
 }

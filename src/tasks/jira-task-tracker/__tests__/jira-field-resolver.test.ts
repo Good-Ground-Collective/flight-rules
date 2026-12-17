@@ -27,3 +27,14 @@ describe("RestJiraFieldResolver", () => {
     expect(await resolver.find("Twin")).toBeUndefined();
   });
 });
+
+describe("RestJiraFieldResolver after a failed read", () => {
+  it("reads the field list again on the next lookup", async () => {
+    const request = vi.fn().mockRejectedValueOnce(new Error("Jira is down")).mockResolvedValueOnce(catalog);
+    const resolver = new RestJiraFieldResolver({ client: { request } });
+
+    await expect(resolver.find("Impact")).rejects.toThrow("Jira is down");
+    expect((await resolver.find("Impact"))?.id).toBe("customfield_90001");
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { JiraRequester } from "../../jira-field-resolver.js";
+import type { JiraRequester } from "../../../ticket-shape/jira-requester.js";
 import { JiraCreateFieldRequirements } from "../create-field-requirements.js";
 
 const meta = (fieldId: string, extra: Record<string, unknown> = {}) => ({ fieldId, name: `Name ${fieldId}`, required: true, ...extra });
