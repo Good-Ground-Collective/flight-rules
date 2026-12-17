@@ -11,15 +11,6 @@ export declare const QuestionFileSchema: z.ZodObject<{
         expiresAt: z.ZodISODateTime;
     }, z.core.$strip>>;
     agentId: z.ZodOptional<z.ZodString>;
-    links: z.ZodOptional<z.ZodObject<{
-        repository: z.ZodOptional<z.ZodString>;
-        branch: z.ZodOptional<z.ZodString>;
-        ticket: z.ZodOptional<z.ZodString>;
-        pullRequest: z.ZodOptional<z.ZodString>;
-    }, z.core.$strip>>;
-    artifacts: z.ZodOptional<z.ZodArray<z.ZodObject<{
-        artifactId: z.ZodUUID;
-    }, z.core.$strip>>>;
     questions: z.ZodArray<z.ZodObject<{
         question: z.ZodString;
         header: z.ZodString;
@@ -35,6 +26,15 @@ export declare const QuestionFileSchema: z.ZodObject<{
         }, z.core.$strip>>;
         recommended: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>;
+    links: z.ZodOptional<z.ZodObject<{
+        repository: z.ZodOptional<z.ZodString>;
+        branch: z.ZodOptional<z.ZodString>;
+        ticket: z.ZodOptional<z.ZodString>;
+        pullRequest: z.ZodOptional<z.ZodString>;
+    }, z.core.$strip>>;
+    artifacts: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        artifactId: z.ZodUUID;
+    }, z.core.$strip>>>;
     toolUseId: z.ZodOptional<z.ZodString>;
     blocking: z.ZodDefault<z.ZodBoolean>;
     terminalOnly: z.ZodDefault<z.ZodBoolean>;
@@ -54,15 +54,6 @@ declare const SendPropsSchema: z.ZodObject<{
             expiresAt: z.ZodISODateTime;
         }, z.core.$strip>>;
         agentId: z.ZodOptional<z.ZodString>;
-        links: z.ZodOptional<z.ZodObject<{
-            repository: z.ZodOptional<z.ZodString>;
-            branch: z.ZodOptional<z.ZodString>;
-            ticket: z.ZodOptional<z.ZodString>;
-            pullRequest: z.ZodOptional<z.ZodString>;
-        }, z.core.$strip>>;
-        artifacts: z.ZodOptional<z.ZodArray<z.ZodObject<{
-            artifactId: z.ZodUUID;
-        }, z.core.$strip>>>;
         questions: z.ZodArray<z.ZodObject<{
             question: z.ZodString;
             header: z.ZodString;
@@ -78,6 +69,15 @@ declare const SendPropsSchema: z.ZodObject<{
             }, z.core.$strip>>;
             recommended: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>>;
+        links: z.ZodOptional<z.ZodObject<{
+            repository: z.ZodOptional<z.ZodString>;
+            branch: z.ZodOptional<z.ZodString>;
+            ticket: z.ZodOptional<z.ZodString>;
+            pullRequest: z.ZodOptional<z.ZodString>;
+        }, z.core.$strip>>;
+        artifacts: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            artifactId: z.ZodUUID;
+        }, z.core.$strip>>>;
         toolUseId: z.ZodOptional<z.ZodString>;
         blocking: z.ZodDefault<z.ZodBoolean>;
         terminalOnly: z.ZodDefault<z.ZodBoolean>;

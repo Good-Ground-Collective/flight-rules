@@ -11826,7 +11826,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.53.0";
+var appVersion = false ? devAppVersion : "3.54.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 import { z as z98 } from "zod";
@@ -15429,11 +15429,34 @@ var LaunchTrackerIdentity = class {
 };
 
 // src/tasks/mission-run/mission-run-store.ts
-import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync5, readFileSync as readFileSync14, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { readdirSync as readdirSync5, readFileSync as readFileSync14, rmSync as rmSync3 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 import { z as z126 } from "zod";
+
+// src/tasks/mission-run/mission-state-file.ts
+import { createHash as createHash3, randomBytes as randomBytes2 } from "node:crypto";
+import { mkdirSync as mkdirSync5, renameSync, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join16 } from "node:path";
+var MissionStateFile = class {
+  /** The file name for the key parts, `<digest>.json`. */
+  fileName(parts) {
+    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
+    return `${digest.slice(0, 32)}.json`;
+  }
+  /** Writes `value` as JSON to `file` in `folder` through a temporary file, so a reader never sees half a file. */
+  write(folder, file, value) {
+    mkdirSync5(folder, { recursive: true, mode: 448 });
+    const temp = join16(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
+    try {
+      writeFileSync5(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
+      renameSync(temp, file);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
+    }
+  }
+};
 
 // src/tasks/mission-run/mission-run-error.ts
 var MissionRunError = class extends Error {
@@ -15447,10 +15470,10 @@ import { z as z125 } from "zod";
 import { z as z124 } from "zod";
 
 // src/hooks/subagent-status/subagent-status.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
-import { closeSync, mkdirSync as mkdirSync5, openSync, readFileSync as readFileSync13, readSync, readdirSync as readdirSync4, renameSync, rmSync, statSync as statSync6, writeFileSync as writeFileSync5 } from "node:fs";
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { closeSync, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync13, readSync, readdirSync as readdirSync4, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync6, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join16, resolve as resolve10 } from "node:path";
+import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join17, resolve as resolve10 } from "node:path";
 import { z as z123 } from "zod";
 
 // src/shared/ticket-key-extractor.ts
@@ -15564,6 +15587,7 @@ var MissionRunStore = class {
   home;
   flightRulesHome;
   trackerIdentity;
+  stateFile = new MissionStateFile();
   constructor(props = {}) {
     const parsed = MissionRunStorePropsSchema.parse(props);
     this.env = parsed.env;
@@ -15591,30 +15615,21 @@ var MissionRunStore = class {
   }
   write(run3) {
     const valid = MissionRunSchema.parse(run3);
-    const folder = this.folder();
-    mkdirSync6(folder, { recursive: true, mode: 448 });
-    const temp = join17(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
-    try {
-      writeFileSync6(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
-      renameSync2(temp, this.pathFor(valid));
-    } catch (error) {
-      rmSync2(temp, { force: true });
-      throw error;
-    }
+    this.stateFile.write(this.folder(), this.pathFor(valid), valid);
   }
   /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
   remove(key, legacyRoot) {
-    rmSync2(this.pathFor(key), { force: true });
+    rmSync3(this.pathFor(key), { force: true });
     if (legacyRoot === void 0) return;
-    for (const folder of this.folders()) rmSync2(join17(folder, this.legacyFileName(legacyRoot, key)), { force: true });
+    for (const folder of this.folders()) rmSync3(join18(folder, this.legacyFileName(legacyRoot, key)), { force: true });
   }
   folders() {
     return [this.folder(), this.legacyFolder()];
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join17(this.home, ".local", "state");
-    return join17(base, "flight-rules", "missions", "runs");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join18(this.home, ".local", "state");
+    return join18(base, "flight-rules", "missions", "runs");
   }
   adoptLegacy(key, legacyRoot) {
     const matches = this.legacyMatches(key, legacyRoot);
@@ -15629,11 +15644,11 @@ var MissionRunStore = class {
     const { scope, id, goAhead, settled } = match.run;
     const adopted = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled };
     this.write(adopted);
-    for (const file of matches.map((entry) => entry.file)) rmSync2(file, { force: true });
+    for (const file of matches.map((entry) => entry.file)) rmSync3(file, { force: true });
     return adopted;
   }
   legacyMatches(key, legacyRoot) {
-    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join17(folder, this.legacyFileName(legacyRoot, key)));
+    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join18(folder, this.legacyFileName(legacyRoot, key)));
     const hintedMatches = this.matching(hinted, key);
     if (hintedMatches.length > 0) return hintedMatches;
     return this.matching(this.folders().flatMap((folder) => this.filesIn(folder)), key);
@@ -15650,7 +15665,7 @@ var MissionRunStore = class {
   }
   filesIn(folder) {
     try {
-      return readdirSync5(folder).filter((name) => name.endsWith(".json")).map((name) => join17(folder, name));
+      return readdirSync5(folder).filter((name) => name.endsWith(".json")).map((name) => join18(folder, name));
     } catch {
       return [];
     }
@@ -15672,14 +15687,13 @@ var MissionRunStore = class {
     }
   }
   pathFor(key) {
-    return join17(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
+    return join18(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
   }
   legacyFileName(repositoryRoot, key) {
     return this.fileName([repositoryRoot, key.scope, key.id]);
   }
   fileName(parts) {
-    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
-    return `${digest.slice(0, 32)}.json`;
+    return this.stateFile.fileName(parts);
   }
 };
 
@@ -17393,7 +17407,7 @@ var agentFrontmatterParser = new YamlAgentFrontmatterParser();
 
 // src/agents/agent-registry/agent-registry.ts
 import { readFileSync as readFileSync15, readdirSync as readdirSync6 } from "node:fs";
-import { basename as basename5, join as join18 } from "node:path";
+import { basename as basename5, join as join19 } from "node:path";
 import { z as z134 } from "zod";
 var AgentNameSchema = AgentFrontmatterSchema.shape.name;
 var AgentVariantSchema = z134.strictObject({
@@ -17410,7 +17424,7 @@ var InvalidAgentDefinitionError = class extends Error {
 var FileAgentRegistry = class {
   load(directory) {
     const agents = readdirSync6(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync15(join18(directory, entry.name), "utf8");
+      const markdown = readFileSync15(join19(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename5(entry.name, ".md") || body.trim() === "") {
@@ -17420,7 +17434,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync15(join18(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync15(join19(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -17550,10 +17564,10 @@ import {
   readFileSync as readFileSync16,
   readdirSync as readdirSync7,
   realpathSync as realpathSync8,
-  rmSync as rmSync3,
+  rmSync as rmSync4,
   writeFileSync as writeFileSync7
 } from "node:fs";
-import { join as join19, resolve as resolve14 } from "node:path";
+import { join as join20, resolve as resolve14 } from "node:path";
 import { createHash as createHash4 } from "node:crypto";
 import { z as z137 } from "zod";
 var NativePluginCompilerPropsSchema = z137.strictObject({ sourceDir: z137.string().min(1) });
@@ -17585,22 +17599,22 @@ var NativePluginCompiler = class {
       "hooks",
       "bin"
     ]) {
-      this.validateSource(join19(this.sourceDir, resource));
+      this.validateSource(join20(this.sourceDir, resource));
     }
     const identity = PluginIdentitySchema.parse(
-      JSON.parse(readFileSync16(join19(this.sourceDir, "adapters/plugin.json"), "utf8"))
+      JSON.parse(readFileSync16(join20(this.sourceDir, "adapters/plugin.json"), "utf8"))
     );
     const { version } = PackageVersionSchema.parse(
-      JSON.parse(readFileSync16(join19(this.sourceDir, "package.json"), "utf8"))
+      JSON.parse(readFileSync16(join20(this.sourceDir, "package.json"), "utf8"))
     );
-    const definitions = new FileAgentRegistry().load(join19(this.sourceDir, "agents"));
+    const definitions = new FileAgentRegistry().load(join20(this.sourceDir, "agents"));
     const models = JSON.parse(
-      readFileSync16(join19(this.sourceDir, "adapters", target, "model-tiers.json"), "utf8")
+      readFileSync16(join20(this.sourceDir, "adapters", target, "model-tiers.json"), "utf8")
     );
     const codexEmitter = target === "codex" ? new TomlCodexAgentEmitter({
       models,
       reasoning: JSON.parse(
-        readFileSync16(join19(this.sourceDir, "adapters/codex/reasoning-tiers.json"), "utf8")
+        readFileSync16(join20(this.sourceDir, "adapters/codex/reasoning-tiers.json"), "utf8")
       )
     }) : void 0;
     const emitter = codexEmitter ?? new MarkdownClaudeAgentEmitter({ models });
@@ -17615,32 +17629,32 @@ var NativePluginCompiler = class {
         "Claude commit hooks are omitted; Codex gets the sub-agent status, mission marker and mission stop hooks, which run once trusted through /hooks."
       );
     for (const executable of ["flight-rules", "flight-rules.mjs"]) {
-      if (!existsSync11(join19(this.sourceDir, "bin", executable))) {
+      if (!existsSync11(join20(this.sourceDir, "bin", executable))) {
         throw new InvalidPluginSourceError(
           `Build the CLI before native assembly: missing bin/${executable}`
         );
       }
     }
-    const directory = join19(this.sourceDir, "dist", target);
-    if (existsSync11(join19(this.sourceDir, "dist")) && lstatSync3(join19(this.sourceDir, "dist")).isSymbolicLink()) {
+    const directory = join20(this.sourceDir, "dist", target);
+    if (existsSync11(join20(this.sourceDir, "dist")) && lstatSync3(join20(this.sourceDir, "dist")).isSymbolicLink()) {
       throw new InvalidPluginSourceError("Native output cannot use a symlinked dist directory");
     }
-    rmSync3(directory, { recursive: true, force: true });
+    rmSync4(directory, { recursive: true, force: true });
     mkdirSync7(directory, { recursive: true });
     const resources = target === "claude" ? ["skills", "docs", "hooks", "bin"] : ["skills", "docs", "bin"];
     for (const resource of resources)
-      this.copyDirectory(join19(this.sourceDir, resource), join19(directory, resource));
+      this.copyDirectory(join20(this.sourceDir, resource), join20(directory, resource));
     this.copyDirectory(
-      join19(this.sourceDir, "agents"),
-      join19(directory, "bin", "resources", "agents")
+      join20(this.sourceDir, "agents"),
+      join20(directory, "bin", "resources", "agents")
     );
-    const agentDirectory = target === "claude" ? join19(directory, "agents") : join19(directory, ".codex", "agents");
+    const agentDirectory = target === "claude" ? join20(directory, "agents") : join20(directory, ".codex", "agents");
     mkdirSync7(agentDirectory, { recursive: true });
     const extension = target === "claude" ? "md" : "toml";
     for (const agent of agents)
-      writeFileSync7(join19(agentDirectory, `${agent.name}.${extension}`), agent.contents);
+      writeFileSync7(join20(agentDirectory, `${agent.name}.${extension}`), agent.contents);
     writeFileSync7(
-      join19(directory, "flight-rules-install.json"),
+      join20(directory, "flight-rules-install.json"),
       JSON.stringify(
         {
           host: target,
@@ -17654,22 +17668,22 @@ var NativePluginCompiler = class {
         2
       ) + "\n"
     );
-    mkdirSync7(join19(directory, "adapters", target), { recursive: true });
+    mkdirSync7(join20(directory, "adapters", target), { recursive: true });
     copyFileSync(
-      join19(this.sourceDir, "adapters", target, "model-tiers.json"),
-      join19(directory, "adapters", target, "model-tiers.json")
+      join20(this.sourceDir, "adapters", target, "model-tiers.json"),
+      join20(directory, "adapters", target, "model-tiers.json")
     );
     if (target === "codex") {
       copyFileSync(
-        join19(this.sourceDir, "adapters/codex/reasoning-tiers.json"),
-        join19(directory, "adapters/codex/reasoning-tiers.json")
+        join20(this.sourceDir, "adapters/codex/reasoning-tiers.json"),
+        join20(directory, "adapters/codex/reasoning-tiers.json")
       );
-      mkdirSync7(join19(directory, "hooks"), { recursive: true });
-      copyFileSync(join19(this.sourceDir, "adapters/codex/hooks.json"), join19(directory, "hooks", "hooks.json"));
+      mkdirSync7(join20(directory, "hooks"), { recursive: true });
+      copyFileSync(join20(this.sourceDir, "adapters/codex/hooks.json"), join20(directory, "hooks", "hooks.json"));
     }
     for (const executable of ["flight-rules", "flight-rules.mjs"])
-      chmodSync(join19(directory, "bin", executable), 493);
-    const manifestDirectory = join19(
+      chmodSync(join20(directory, "bin", executable), 493);
+    const manifestDirectory = join20(
       directory,
       target === "claude" ? ".claude-plugin" : ".codex-plugin"
     );
@@ -17680,11 +17694,11 @@ var NativePluginCompiler = class {
       skills: "./skills/",
       agents: agents.map((agent) => `./agents/${agent.name}.md`)
     } : { ...identity, version, skills: "./skills/" };
-    writeFileSync7(join19(manifestDirectory, "plugin.json"), JSON.stringify(manifest, null, 2) + "\n");
+    writeFileSync7(join20(manifestDirectory, "plugin.json"), JSON.stringify(manifest, null, 2) + "\n");
     if (target === "codex") {
-      writeFileSync7(join19(directory, ".codex", "config.toml"), "[agents]\nenabled = true\n");
+      writeFileSync7(join20(directory, ".codex", "config.toml"), "[agents]\nenabled = true\n");
       writeFileSync7(
-        join19(directory, "diagnostics.json"),
+        join20(directory, "diagnostics.json"),
         JSON.stringify(diagnostics, null, 2) + "\n"
       );
     }
@@ -17698,14 +17712,14 @@ var NativePluginCompiler = class {
       );
     }
     if (stat2.isDirectory()) {
-      for (const entry of readdirSync7(path)) this.validateSource(join19(path, entry));
+      for (const entry of readdirSync7(path)) this.validateSource(join20(path, entry));
     }
   }
   copyDirectory(source, destination) {
     mkdirSync7(destination, { recursive: true });
     for (const entry of readdirSync7(source, { withFileTypes: true })) {
-      const from = join19(source, entry.name);
-      const to = join19(destination, entry.name);
+      const from = join20(source, entry.name);
+      const to = join20(destination, entry.name);
       if (entry.isDirectory()) this.copyDirectory(from, to);
       else copyFileSync(from, to);
     }

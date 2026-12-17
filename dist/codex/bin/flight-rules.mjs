@@ -55015,7 +55015,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.53.0";
+var appVersion = false ? devAppVersion : "3.54.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -58592,10 +58592,33 @@ var LaunchTrackerIdentity = class {
 };
 
 // src/tasks/mission-run/mission-run-store.ts
-import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync5, readFileSync as readFileSync14, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { readdirSync as readdirSync5, readFileSync as readFileSync14, rmSync as rmSync3 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
+
+// src/tasks/mission-run/mission-state-file.ts
+import { createHash as createHash3, randomBytes as randomBytes2 } from "node:crypto";
+import { mkdirSync as mkdirSync5, renameSync, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join16 } from "node:path";
+var MissionStateFile = class {
+  /** The file name for the key parts, `<digest>.json`. */
+  fileName(parts) {
+    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
+    return `${digest.slice(0, 32)}.json`;
+  }
+  /** Writes `value` as JSON to `file` in `folder` through a temporary file, so a reader never sees half a file. */
+  write(folder, file2, value) {
+    mkdirSync5(folder, { recursive: true, mode: 448 });
+    const temp = join16(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
+    try {
+      writeFileSync5(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
+      renameSync(temp, file2);
+    } catch (error62) {
+      rmSync(temp, { force: true });
+      throw error62;
+    }
+  }
+};
 
 // src/tasks/mission-run/mission-run-error.ts
 var MissionRunError = class extends Error {
@@ -58603,10 +58626,10 @@ var MissionRunError = class extends Error {
 };
 
 // src/hooks/subagent-status/subagent-status.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
-import { closeSync, mkdirSync as mkdirSync5, openSync, readFileSync as readFileSync13, readSync, readdirSync as readdirSync4, renameSync, rmSync, statSync as statSync6, writeFileSync as writeFileSync5 } from "node:fs";
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { closeSync, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync13, readSync, readdirSync as readdirSync4, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync6, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join16, resolve as resolve10 } from "node:path";
+import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join17, resolve as resolve10 } from "node:path";
 
 // src/shared/ticket-key-extractor.ts
 var TicketKeySchema = external_exports.string().transform((value) => value.trim().toUpperCase()).pipe(external_exports.string().regex(/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$/));
@@ -58736,8 +58759,8 @@ var SubagentStatusRecorder = class {
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join16(this.home, ".local", "state");
-    return join16(base, "flight-rules", "agents");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join17(this.home, ".local", "state");
+    return join17(base, "flight-rules", "agents");
   }
   /** Routes a hook payload by its `hook_event_name`. */
   handle(harness, payload) {
@@ -58751,7 +58774,7 @@ var SubagentStatusRecorder = class {
     const records = [];
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const record2 = this.readPath(join16(this.folder(), name));
+      const record2 = this.readPath(join17(this.folder(), name));
       if (record2 !== void 0) records.push(record2);
     }
     return records;
@@ -58759,13 +58782,13 @@ var SubagentStatusRecorder = class {
   prune() {
     const cutoff = this.now() - subagentStatusMaxAgeMs;
     for (const name of this.entries()) {
-      const path5 = join16(this.folder(), name);
+      const path5 = join17(this.folder(), name);
       if (this.isRecordName(name)) {
         if (!this.expired(path5, cutoff)) continue;
-        for (const marker of this.markers(path5)) rmSync(marker, { force: true });
-        rmSync(path5, { force: true });
+        for (const marker of this.markers(path5)) rmSync2(marker, { force: true });
+        rmSync2(path5, { force: true });
       } else if (this.mtime(path5) < cutoff) {
-        rmSync(path5, { force: true });
+        rmSync2(path5, { force: true });
       }
     }
   }
@@ -58805,7 +58828,7 @@ var SubagentStatusRecorder = class {
     const agent = input2.agent_id;
     if (agent === void 0) return;
     const path5 = this.pathFor(harness, input2.session_id, agent);
-    for (const marker of this.markers(path5)) rmSync(marker, { force: true });
+    for (const marker of this.markers(path5)) rmSync2(marker, { force: true });
     const at = this.timestamp();
     const base = this.readPath(path5) ?? this.fresh(harness, input2, agent, at);
     this.commit(path5, this.enrich({ ...base, status: "working", updatedAt: at, endedAt: null }, input2));
@@ -58835,7 +58858,7 @@ var SubagentStatusRecorder = class {
     const at = this.timestamp();
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const path5 = join16(this.folder(), name);
+      const path5 = join17(this.folder(), name);
       const record2 = this.readPath(path5);
       if (record2 === void 0 || record2.harness !== harness || record2.sessionId !== session || record2.status !== "working") continue;
       this.commit(path5, { ...record2, ...this.end(path5, "done", at), updatedAt: at });
@@ -58852,8 +58875,8 @@ var SubagentStatusRecorder = class {
    */
   end(path5, status, at) {
     try {
-      mkdirSync5(dirname14(path5), { recursive: true, mode: 448 });
-      writeFileSync5(this.markerPath(path5, status), at, { flag: "wx", mode: 384 });
+      mkdirSync6(dirname14(path5), { recursive: true, mode: 448 });
+      writeFileSync6(this.markerPath(path5, status), at, { flag: "wx", mode: 384 });
     } catch {
       return this.terminal(path5) ?? { status, endedAt: at };
     }
@@ -58880,7 +58903,7 @@ var SubagentStatusRecorder = class {
     }
   }
   markerPath(path5, status) {
-    return join16(dirname14(path5), `.${basename4(path5)}.${status}`);
+    return join17(dirname14(path5), `.${basename4(path5)}.${status}`);
   }
   markers(path5) {
     return [this.markerPath(path5, "done"), this.markerPath(path5, "error")];
@@ -58954,7 +58977,7 @@ var SubagentStatusRecorder = class {
     const dir = this.claudeSubagentsDir(input2);
     if (dir === void 0) return void 0;
     try {
-      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync13(join16(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
+      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync13(join17(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -58962,7 +58985,7 @@ var SubagentStatusRecorder = class {
   }
   firstPrompt(input2, agent) {
     const dir = this.claudeSubagentsDir(input2);
-    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join16(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
+    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join17(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
     if (path5 === void 0 || path5 === null) return void 0;
     const head = this.readHead(path5);
     if (head === void 0) return void 0;
@@ -58982,10 +59005,10 @@ var SubagentStatusRecorder = class {
     if (input2.agent_transcript_path !== void 0 && input2.agent_transcript_path !== null) return dirname14(input2.agent_transcript_path);
     const transcript = input2.transcript_path;
     if (transcript === void 0 || transcript === null || !transcript.endsWith(".jsonl")) return void 0;
-    return join16(transcript.slice(0, -".jsonl".length), "subagents");
+    return join17(transcript.slice(0, -".jsonl".length), "subagents");
   }
   pathFor(harness, session, agent) {
-    return join16(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
+    return join17(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
   }
   readPath(path5) {
     try {
@@ -59001,13 +59024,13 @@ var SubagentStatusRecorder = class {
     const wire = SubagentStatusWireRecord.toWire(record2);
     if (!this.followsStandards(wire)) return false;
     const folder = this.folder();
-    mkdirSync5(folder, { recursive: true, mode: 448 });
-    const temp = join16(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
+    mkdirSync6(folder, { recursive: true, mode: 448 });
+    const temp = join17(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
     try {
-      writeFileSync5(temp, JSON.stringify(wire, null, 2) + "\n", { mode: 384 });
-      renameSync(temp, path5);
+      writeFileSync6(temp, JSON.stringify(wire, null, 2) + "\n", { mode: 384 });
+      renameSync2(temp, path5);
     } catch (error62) {
-      rmSync(temp, { force: true });
+      rmSync2(temp, { force: true });
       throw error62;
     }
     return true;
@@ -59066,7 +59089,7 @@ var GitHeadReader = class {
   branch(cwd) {
     let dir = resolve10(cwd);
     for (; ; ) {
-      const dotGit = join16(dir, ".git");
+      const dotGit = join17(dir, ".git");
       const isDirectory = this.isDirectory(dotGit);
       if (isDirectory !== void 0) return this.headBranch(dir, dotGit, isDirectory);
       const parent = dirname14(dir);
@@ -59086,7 +59109,7 @@ var GitHeadReader = class {
       const pointer = isDirectory ? void 0 : /^gitdir:\s*(.+)$/m.exec(readFileSync13(dotGit, "utf-8"))?.[1]?.trim();
       const gitDir = isDirectory ? dotGit : pointer !== void 0 ? resolve10(dir, pointer) : void 0;
       if (gitDir === void 0) return void 0;
-      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync13(join16(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
+      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync13(join17(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
     } catch {
       return void 0;
     }
@@ -59150,6 +59173,7 @@ var MissionRunStore = class {
   home;
   flightRulesHome;
   trackerIdentity;
+  stateFile = new MissionStateFile();
   constructor(props = {}) {
     const parsed = MissionRunStorePropsSchema.parse(props);
     this.env = parsed.env;
@@ -59177,30 +59201,21 @@ var MissionRunStore = class {
   }
   write(run4) {
     const valid = MissionRunSchema.parse(run4);
-    const folder = this.folder();
-    mkdirSync6(folder, { recursive: true, mode: 448 });
-    const temp = join17(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
-    try {
-      writeFileSync6(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
-      renameSync2(temp, this.pathFor(valid));
-    } catch (error62) {
-      rmSync2(temp, { force: true });
-      throw error62;
-    }
+    this.stateFile.write(this.folder(), this.pathFor(valid), valid);
   }
   /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
   remove(key, legacyRoot) {
-    rmSync2(this.pathFor(key), { force: true });
+    rmSync3(this.pathFor(key), { force: true });
     if (legacyRoot === void 0) return;
-    for (const folder of this.folders()) rmSync2(join17(folder, this.legacyFileName(legacyRoot, key)), { force: true });
+    for (const folder of this.folders()) rmSync3(join18(folder, this.legacyFileName(legacyRoot, key)), { force: true });
   }
   folders() {
     return [this.folder(), this.legacyFolder()];
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join17(this.home, ".local", "state");
-    return join17(base, "flight-rules", "missions", "runs");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join18(this.home, ".local", "state");
+    return join18(base, "flight-rules", "missions", "runs");
   }
   adoptLegacy(key, legacyRoot) {
     const matches = this.legacyMatches(key, legacyRoot);
@@ -59215,11 +59230,11 @@ var MissionRunStore = class {
     const { scope, id, goAhead, settled } = match.run;
     const adopted = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled };
     this.write(adopted);
-    for (const file2 of matches.map((entry) => entry.file)) rmSync2(file2, { force: true });
+    for (const file2 of matches.map((entry) => entry.file)) rmSync3(file2, { force: true });
     return adopted;
   }
   legacyMatches(key, legacyRoot) {
-    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join17(folder, this.legacyFileName(legacyRoot, key)));
+    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join18(folder, this.legacyFileName(legacyRoot, key)));
     const hintedMatches = this.matching(hinted, key);
     if (hintedMatches.length > 0) return hintedMatches;
     return this.matching(this.folders().flatMap((folder) => this.filesIn(folder)), key);
@@ -59236,7 +59251,7 @@ var MissionRunStore = class {
   }
   filesIn(folder) {
     try {
-      return readdirSync5(folder).filter((name) => name.endsWith(".json")).map((name) => join17(folder, name));
+      return readdirSync5(folder).filter((name) => name.endsWith(".json")).map((name) => join18(folder, name));
     } catch {
       return [];
     }
@@ -59258,14 +59273,13 @@ var MissionRunStore = class {
     }
   }
   pathFor(key) {
-    return join17(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
+    return join18(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
   }
   legacyFileName(repositoryRoot, key) {
     return this.fileName([repositoryRoot, key.scope, key.id]);
   }
   fileName(parts) {
-    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
-    return `${digest.slice(0, 32)}.json`;
+    return this.stateFile.fileName(parts);
   }
 };
 
@@ -61352,9 +61366,9 @@ var RegistryCommandOperationClient = class {
 
 // src/hooks/mission-marker/mission-marker-store.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
-import { mkdirSync as mkdirSync7, readFileSync as readFileSync16, renameSync as renameSync3, rmSync as rmSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync16, renameSync as renameSync3, rmSync as rmSync4, writeFileSync as writeFileSync7 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 var MissionMarkerStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
   home: external_exports.string().default(() => homedir8()),
@@ -61380,13 +61394,13 @@ var MissionMarkerStore = class {
     const valid = MissionMarkerSchema.parse(marker);
     const folder = this.folder();
     mkdirSync7(folder, { recursive: true, mode: 448 });
-    const temp = join18(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
+    const temp = join19(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
     try {
       writeFileSync7(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
       renameSync3(temp, this.pathFor(valid.harness, valid.sessionId));
-      rmSync3(this.legacyPathFor(valid.harness, valid.sessionId), { force: true });
+      rmSync4(this.legacyPathFor(valid.harness, valid.sessionId), { force: true });
     } catch (error62) {
-      rmSync3(temp, { force: true });
+      rmSync4(temp, { force: true });
       throw error62;
     }
   }
@@ -61404,13 +61418,13 @@ var MissionMarkerStore = class {
     return next;
   }
   remove(harness, sessionId) {
-    rmSync3(this.pathFor(harness, sessionId), { force: true });
-    rmSync3(this.legacyPathFor(harness, sessionId), { force: true });
+    rmSync4(this.pathFor(harness, sessionId), { force: true });
+    rmSync4(this.legacyPathFor(harness, sessionId), { force: true });
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join18(this.home, ".local", "state");
-    return join18(base, "flight-rules", "missions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join19(this.home, ".local", "state");
+    return join19(base, "flight-rules", "missions");
   }
   readFile(file2) {
     try {
@@ -61421,10 +61435,10 @@ var MissionMarkerStore = class {
     }
   }
   pathFor(harness, sessionId) {
-    return join18(this.folder(), this.fileName(harness, sessionId));
+    return join19(this.folder(), this.fileName(harness, sessionId));
   }
   legacyPathFor(harness, sessionId) {
-    return join18(this.legacyFolder(), this.fileName(harness, sessionId));
+    return join19(this.legacyFolder(), this.fileName(harness, sessionId));
   }
   fileName(harness, sessionId) {
     return `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`;
@@ -61467,20 +61481,157 @@ var MissionSweepTargets = class {
   }
 };
 
-// src/git/repository-lease/repository-lease-store.ts
-import { createHash as createHash4, randomBytes as randomBytes5 } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync6, readFileSync as readFileSync18, renameSync as renameSync4, rmSync as rmSync4, statSync as statSync10, writeFileSync as writeFileSync8 } from "node:fs";
+// src/tasks/mission-question/mission-question-store.ts
+import { readFileSync as readFileSync17, rmSync as rmSync5 } from "node:fs";
 import { join as join20 } from "node:path";
 
+// src/tasks/mission-question/mission-question-error.ts
+var MissionQuestionError = class extends Error {
+  name = "MissionQuestionError";
+};
+
+// src/tasks/mission-question/mission-question.schema.ts
+var missionQuestionLimit = 200;
+var missionQuestionAsksLength = 500;
+var MissionQuestionSchema = external_exports.object({
+  questionId: external_exports.string().min(1).max(200).regex(/^\S+$/).describe("The id `ask_human` or `flight-rules ask` gave the question."),
+  route: external_exports.enum(["tools", "commands"]).describe("How the question was asked, named as docs/human-interaction.md names the routes."),
+  ticket: external_exports.string().min(1).max(missionIdLimit).regex(/^\S+$/).nullable().describe("The ticket the question is about; null when it is about the whole mission."),
+  asks: external_exports.string().min(1).max(missionQuestionAsksLength).describe("What was asked, in a sentence or two."),
+  sessionId: external_exports.string().min(1).nullable().describe("The host session that asked; the commands route finds an answer only from that session."),
+  askedAt: external_exports.iso.datetime().describe("When the question was asked, in UTC.")
+});
+var MissionQuestionFileSchema = external_exports.object({
+  v: external_exports.literal(1),
+  trackerIdentity: external_exports.string().min(1).describe("The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased."),
+  scope: MissionScopeSchema,
+  id: MissionIdSchema,
+  questions: external_exports.array(MissionQuestionSchema).max(missionQuestionLimit)
+});
+
+// src/tasks/mission-question/mission-question-store.ts
+var MissionQuestionStorePropsSchema = external_exports.object({
+  flightRulesHome: external_exports.instanceof(FlightRulesHome).default(() => new FlightRulesHome())
+});
+var MissionQuestionStore = class {
+  flightRulesHome;
+  stateFile = new MissionStateFile();
+  constructor(props = {}) {
+    this.flightRulesHome = MissionQuestionStorePropsSchema.parse(props).flightRulesHome;
+  }
+  folder() {
+    return this.flightRulesHome.path("missions", "questions");
+  }
+  /** The open questions, oldest first. */
+  list(key) {
+    return this.read(key);
+  }
+  /** Records a question. Adding a `questionId` that is already recorded replaces that entry, so the list never holds an id twice. */
+  add(key, question) {
+    const questions = [...this.read(key).filter((existing) => existing.questionId !== question.questionId), question];
+    if (questions.length > missionQuestionLimit) {
+      throw new MissionQuestionError(`a mission keeps at most ${missionQuestionLimit} open questions; close the ones that are answered or dropped`);
+    }
+    this.write(key, questions);
+    return questions;
+  }
+  /** Removes a question that was answered or dropped; an id that is not recorded is an error. */
+  close(key, questionId) {
+    const questions = this.read(key);
+    const closed = questions.find((existing) => existing.questionId === questionId);
+    if (closed === void 0) throw new MissionQuestionError(`no open question ${questionId} is recorded for ${key.scope} ${key.id}`);
+    const remaining = questions.filter((existing) => existing.questionId !== questionId);
+    if (remaining.length === 0) rmSync5(this.pathFor(key), { force: true });
+    else this.write(key, remaining);
+    return closed;
+  }
+  read(key) {
+    const file2 = this.pathFor(key);
+    let text6;
+    try {
+      text6 = readFileSync17(file2, "utf-8");
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
+      throw new MissionQuestionError(`cannot read the open questions in ${file2}: ${error62 instanceof Error ? error62.message : String(error62)}`);
+    }
+    try {
+      const stored = MissionQuestionFileSchema.parse(JSON.parse(text6));
+      if (stored.trackerIdentity !== key.trackerIdentity || stored.scope !== key.scope || stored.id !== key.id) {
+        throw new Error(`it records the questions of ${stored.scope} ${stored.id} on ${stored.trackerIdentity}`);
+      }
+      return stored.questions;
+    } catch (error62) {
+      throw new MissionQuestionError(`the open questions in ${file2} are unreadable (${error62 instanceof Error ? error62.message : String(error62)}); fix or delete the file`);
+    }
+  }
+  write(key, questions) {
+    const valid = MissionQuestionFileSchema.parse({ v: 1, ...key, questions });
+    this.stateFile.write(this.folder(), this.pathFor(key), valid);
+  }
+  pathFor(key) {
+    return join20(this.folder(), this.stateFile.fileName([key.trackerIdentity, key.scope, key.id]));
+  }
+};
+
+// src/tasks/commands/mission/mission-question-command.ts
+var MissionQuestionCommandPropsSchema = external_exports.object({
+  questions: external_exports.instanceof(MissionQuestionStore),
+  session: external_exports.custom((value) => typeof value === "object" && value !== null),
+  env: external_exports.custom((value) => typeof value === "object" && value !== null),
+  runKey: external_exports.custom((value) => typeof value === "function"),
+  missionId: external_exports.custom((value) => typeof value === "function"),
+  timestamp: external_exports.custom((value) => typeof value === "function")
+});
+var MissionQuestionCommand = class {
+  props;
+  constructor(props) {
+    this.props = MissionQuestionCommandPropsSchema.parse(props);
+  }
+  /** Adds the `question` group to the `mission` command. */
+  attach(mission) {
+    const { questions, session, env, runKey, missionId, timestamp: timestamp2 } = this.props;
+    const question = mission.command("question").description("record, list and close the questions this mission has put to a person, so a question that is still open is not asked twice");
+    question.command("add").description("record a question that was just asked; adding an id that is already recorded replaces its entry").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").argument("<question-id>", "the id `ask_human` or `flight-rules ask` gave the question").addOption(new Option("--route <route>", "how the question was asked").choices(MissionQuestionSchema.shape.route.options).makeOptionMandatory()).requiredOption("--asks <text>", `what was asked, at most ${missionQuestionAsksLength} characters`).option("--ticket <ticket>", "the ticket the question is about; leave out for a question about the whole mission").option("--session <id>", "host session that asked; defaults to the host's environment").exitOverride().action((scope, id, questionId, opts) => {
+      const key = runKey(scope, missionId(id));
+      const asking = session.resolve({ flag: opts.session, env: { ...env } });
+      const entry = MissionQuestionSchema.safeParse({
+        questionId,
+        route: opts.route,
+        ticket: opts.ticket === void 0 ? null : opts.ticket.trim(),
+        asks: opts.asks.trim(),
+        sessionId: asking?.sessionId ?? null,
+        askedAt: timestamp2()
+      });
+      if (!entry.success) throw new MissionQuestionError(`invalid question: ${entry.error.issues.map((issue2) => `${issue2.path.join(".")} ${issue2.message}`).join("; ")}`);
+      questions.add(key, entry.data);
+      process.stdout.write(JSON.stringify({ question: "recorded", scope, id: key.id, entry: entry.data }) + "\n");
+    });
+    question.command("list").description("print the open questions recorded for the mission, oldest first, as JSON").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").exitOverride().action((scope, id) => {
+      const key = runKey(scope, missionId(id));
+      process.stdout.write(JSON.stringify({ questions: questions.list(key), scope, id: key.id }) + "\n");
+    });
+    question.command("close").description("remove a question that was answered or dropped; fails when the id is not recorded").addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options)).argument("<id>", "the epic or initiative id").argument("<question-id>", "the id the question was recorded under").exitOverride().action((scope, id, questionId) => {
+      const key = runKey(scope, missionId(id));
+      const closed = questions.close(key, questionId);
+      process.stdout.write(JSON.stringify({ question: "closed", scope, id: key.id, entry: closed }) + "\n");
+    });
+  }
+};
+
+// src/git/repository-lease/repository-lease-store.ts
+import { createHash as createHash4, randomBytes as randomBytes5 } from "node:crypto";
+import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync6, readFileSync as readFileSync19, renameSync as renameSync4, rmSync as rmSync6, statSync as statSync10, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join22 } from "node:path";
+
 // src/git/common-dir-reader/git-common-dir-reader.ts
-import { readFileSync as readFileSync17, statSync as statSync9 } from "node:fs";
-import { dirname as dirname15, isAbsolute as isAbsolute8, join as join19, resolve as resolve14 } from "node:path";
+import { readFileSync as readFileSync18, statSync as statSync9 } from "node:fs";
+import { dirname as dirname15, isAbsolute as isAbsolute8, join as join21, resolve as resolve14 } from "node:path";
 var GitCommonDirReader = class {
   find(cwd) {
     if (!isAbsolute8(cwd)) return void 0;
     let directory = resolve14(cwd);
     for (; ; ) {
-      const dotGit = join19(directory, ".git");
+      const dotGit = join21(directory, ".git");
       const kind = this.kindOf(dotGit);
       if (kind !== void 0) return kind === "directory" ? dotGit : this.fromPointer(directory, dotGit);
       const parent = dirname15(directory);
@@ -61497,7 +61648,7 @@ var GitCommonDirReader = class {
   }
   fromPointer(directory, dotGit) {
     try {
-      const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync17(dotGit, "utf-8"))?.[1]?.trim();
+      const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync18(dotGit, "utf-8"))?.[1]?.trim();
       if (pointer === void 0) return void 0;
       const gitDir = resolve14(directory, pointer);
       const common = this.readCommonDir(gitDir);
@@ -61508,7 +61659,7 @@ var GitCommonDirReader = class {
   }
   readCommonDir(gitDir) {
     try {
-      const text6 = readFileSync17(join19(gitDir, "commondir"), "utf-8").trim();
+      const text6 = readFileSync18(join21(gitDir, "commondir"), "utf-8").trim();
       return text6 === "" ? void 0 : text6;
     } catch {
       return void 0;
@@ -61588,7 +61739,7 @@ var RepositoryLeaseStore = class {
       const created = this.create(file2, this.fresh(key, holder, ttlMs));
       const taken = created !== void 0 ? { acquired: true, lease: created } : this.underGuard(file2, () => this.claim(file2, key, holder, ttlMs));
       if (taken === void 0) continue;
-      if (taken.acquired && earlier !== void 0) rmSync4(earlier.file, { force: true });
+      if (taken.acquired && earlier !== void 0) rmSync6(earlier.file, { force: true });
       return taken;
     }
     throw new RepositoryLeaseBusyError(`another session is changing the lease at ${file2}; try again`);
@@ -61614,7 +61765,7 @@ var RepositoryLeaseStore = class {
       const removed = this.underGuard(file2, () => {
         const existing = this.parse(this.readText(file2));
         if (existing === void 0 || !this.isHeldBy(existing, holder)) return false;
-        rmSync4(file2, { force: true });
+        rmSync6(file2, { force: true });
         return true;
       });
       released = released || removed;
@@ -61632,10 +61783,10 @@ var RepositoryLeaseStore = class {
   /** Every scope lease in the flight-rules home and in the repository `cwd` is in, without creating a folder; none costs two failed directory reads. */
   listScopes(cwd) {
     const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
-    const folders = [this.homeFolder(), ...commonDir === void 0 ? [] : [join20(commonDir, "flight-rules", "leases")]];
+    const folders = [this.homeFolder(), ...commonDir === void 0 ? [] : [join22(commonDir, "flight-rules", "leases")]];
     return folders.flatMap(
       (folder) => this.scopeFileNames(folder).flatMap((name) => {
-        const lease = this.parse(this.readText(join20(folder, name)));
+        const lease = this.parse(this.readText(join22(folder, name)));
         return lease === void 0 || lease.kind !== "scope" ? [] : [lease];
       })
     );
@@ -61686,7 +61837,7 @@ var RepositoryLeaseStore = class {
     throw new RepositoryLeaseBusyError(`another session is changing the lease at ${file2}; try again`);
   }
   removeIfContent(file2, content3) {
-    if (this.readText(file2) === content3) rmSync4(file2, { force: true });
+    if (this.readText(file2) === content3) rmSync6(file2, { force: true });
   }
   fresh(key, holder, ttlMs) {
     const now = Date.now();
@@ -61718,7 +61869,7 @@ var RepositoryLeaseStore = class {
       if (this.errorCode(error62) === "EEXIST") return void 0;
       return this.createExclusive(file2, JSON.stringify(lease, null, 2) + "\n") ? lease : void 0;
     } finally {
-      rmSync4(temp, { force: true });
+      rmSync6(temp, { force: true });
     }
   }
   createExclusive(file2, content3) {
@@ -61736,13 +61887,13 @@ var RepositoryLeaseStore = class {
       writeFileSync8(temp, JSON.stringify(lease, null, 2) + "\n", { mode: 384 });
       renameSync4(temp, file2);
     } catch (error62) {
-      rmSync4(temp, { force: true });
+      rmSync6(temp, { force: true });
       throw error62;
     }
   }
   readText(file2) {
     try {
-      return readFileSync18(file2, "utf-8");
+      return readFileSync19(file2, "utf-8");
     } catch {
       return void 0;
     }
@@ -61779,16 +61930,16 @@ var RepositoryLeaseStore = class {
     const valid = LeaseKeySchema.parse(key);
     if (valid.kind === "scope" && valid.trackerIdentity !== void 0) {
       mkdirSync8(this.homeFolder(), { recursive: true });
-      return join20(this.homeFolder(), this.homeNameFor(valid.trackerIdentity, valid.scope, valid.id));
+      return join22(this.homeFolder(), this.homeNameFor(valid.trackerIdentity, valid.scope, valid.id));
     }
     const folder = this.commonDirFolder(cwd);
     if (folder === void 0) throw new RepositoryLeaseLocationError(`${cwd ?? "no directory"} is not inside a git repository, so there is nowhere to keep a lease`);
     mkdirSync8(folder, { recursive: true });
-    return join20(folder, this.nameFor(valid));
+    return join22(folder, this.nameFor(valid));
   }
   commonDirFolder(cwd) {
     const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
-    return commonDir === void 0 ? void 0 : join20(commonDir, "flight-rules", "leases");
+    return commonDir === void 0 ? void 0 : join22(commonDir, "flight-rules", "leases");
   }
   earlierLease(cwd, key) {
     const file2 = this.earlierFile(cwd, key);
@@ -61798,7 +61949,7 @@ var RepositoryLeaseStore = class {
   earlierFile(cwd, key) {
     if (key.kind !== "scope" || key.trackerIdentity === void 0) return void 0;
     const folder = this.commonDirFolder(cwd);
-    return folder === void 0 ? void 0 : join20(folder, this.nameFor({ kind: "scope", scope: key.scope, id: key.id }));
+    return folder === void 0 ? void 0 : join22(folder, this.nameFor({ kind: "scope", scope: key.scope, id: key.id }));
   }
   filesFor(cwd, key) {
     const earlier = this.earlierFile(cwd, key);
@@ -61845,8 +61996,8 @@ var SessionLeaseHolders = class {
 // src/git/worktree-registry/git-dir-worktree-registry.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync as existsSync11, mkdirSync as mkdirSync9, readFileSync as readFileSync19, renameSync as renameSync5, rmSync as rmSync5, statSync as statSync11, writeFileSync as writeFileSync9 } from "node:fs";
-import { dirname as dirname16, join as join21, relative as relative6, resolve as resolve15 } from "node:path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync9, readFileSync as readFileSync20, renameSync as renameSync5, rmSync as rmSync7, statSync as statSync11, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname16, join as join23, relative as relative6, resolve as resolve15 } from "node:path";
 
 // src/git/worktree-registry/worktree-registry.schema.ts
 var maxRegisteredWorktrees = 200;
@@ -61951,7 +62102,7 @@ var GitDirWorktreeRegistry = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join21(commonDir, "flight-rules", "worktrees.json");
+      return join23(commonDir, "flight-rules", "worktrees.json");
     } catch (cause) {
       throw new WorktreeRegistryRepositoryError({ cwd: this.cwd, cause });
     }
@@ -61975,7 +62126,7 @@ var GitDirWorktreeRegistry = class {
     try {
       return action();
     } finally {
-      if (this.readLock(lock) === token) rmSync5(lock, { force: true });
+      if (this.readLock(lock) === token) rmSync7(lock, { force: true });
     }
   }
   /** Removes a stale lock only while holding a guard and only if it is still the lock that was seen stale. */
@@ -61984,15 +62135,15 @@ var GitDirWorktreeRegistry = class {
     const guard = `${lock}.break`;
     if (!this.createLock(guard, "")) {
       const guardAge = this.ageMs(guard);
-      if (guardAge !== void 0 && guardAge > this.staleMs) rmSync5(guard, { force: true });
+      if (guardAge !== void 0 && guardAge > this.staleMs) rmSync7(guard, { force: true });
       else this.sleep(this.retryMs);
       return;
     }
     try {
       const age = this.ageMs(lock);
-      if (observed !== void 0 && this.readLock(lock) === observed && age !== void 0 && age > this.staleMs) rmSync5(lock, { force: true });
+      if (observed !== void 0 && this.readLock(lock) === observed && age !== void 0 && age > this.staleMs) rmSync7(lock, { force: true });
     } finally {
-      rmSync5(guard, { force: true });
+      rmSync7(guard, { force: true });
     }
   }
   createLock(path5, contents) {
@@ -62006,7 +62157,7 @@ var GitDirWorktreeRegistry = class {
   }
   readLock(path5) {
     try {
-      return readFileSync19(path5, "utf8");
+      return readFileSync20(path5, "utf8");
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
       throw error62;
@@ -62029,7 +62180,7 @@ var GitDirWorktreeRegistry = class {
     const file2 = this.path();
     if (!existsSync11(file2)) return [];
     try {
-      return StoredWorktreesSchema.parse(JSON.parse(readFileSync19(file2, "utf8"))).worktrees;
+      return StoredWorktreesSchema.parse(JSON.parse(readFileSync20(file2, "utf8"))).worktrees;
     } catch (cause) {
       throw new WorktreeRegistryCorruptError({ file: file2, cause });
     }
@@ -62049,9 +62200,9 @@ import { relative as relative7, resolve as resolve16, isAbsolute as isAbsolute10
 
 // src/hooks/session-presence/session-presence-store.ts
 import { randomBytes as randomBytes6 } from "node:crypto";
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync20, readdirSync as readdirSync7, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync21, readdirSync as readdirSync7, renameSync as renameSync6, rmSync as rmSync8, writeFileSync as writeFileSync10 } from "node:fs";
 import { homedir as homedir9 } from "node:os";
-import { isAbsolute as isAbsolute9, join as join22 } from "node:path";
+import { isAbsolute as isAbsolute9, join as join24 } from "node:path";
 var sessionPresenceWindowMs = 30 * 6e4;
 var sessionPresenceTouchIntervalMs = 3e4;
 var maxAgeMs = 24 * 60 * 6e4;
@@ -62086,8 +62237,8 @@ var SessionPresenceStore = class {
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join22(this.home, ".local", "state");
-    return join22(base, "flight-rules", "sessions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join24(this.home, ".local", "state");
+    return join24(base, "flight-rules", "sessions");
   }
   handle(harness, payload) {
     try {
@@ -62099,7 +62250,7 @@ var SessionPresenceStore = class {
         return;
       }
       if (input2.hook_event_name === "SubagentStop") {
-        if (input2.agent_id !== void 0) rmSync6(this.pathFor(harness, input2.session_id, input2.agent_id), { force: true });
+        if (input2.agent_id !== void 0) rmSync8(this.pathFor(harness, input2.session_id, input2.agent_id), { force: true });
         return;
       }
       if (input2.cwd === void 0 || !isAbsolute9(input2.cwd)) return;
@@ -62121,33 +62272,33 @@ var SessionPresenceStore = class {
     const record2 = { v: 1, ...entry, updatedAt: new Date(this.now()).toISOString() };
     const folder = this.folder();
     mkdirSync10(folder, { recursive: true, mode: 448 });
-    const temp = join22(folder, `.${randomBytes6(6).toString("hex")}.tmp`);
+    const temp = join24(folder, `.${randomBytes6(6).toString("hex")}.tmp`);
     try {
       writeFileSync10(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
       renameSync6(temp, path5);
     } catch (error62) {
-      rmSync6(temp, { force: true });
+      rmSync8(temp, { force: true });
       throw error62;
     }
   }
   forget(harness, sessionId) {
     for (const name of this.names()) {
-      const path5 = join22(this.folder(), name);
+      const path5 = join24(this.folder(), name);
       const record2 = this.readPath(path5);
-      if (record2 !== void 0 && record2.harness === harness && record2.sessionId === sessionId) rmSync6(path5, { force: true });
+      if (record2 !== void 0 && record2.harness === harness && record2.sessionId === sessionId) rmSync8(path5, { force: true });
     }
   }
   prune() {
     const cutoff = this.now() - maxAgeMs;
     for (const name of this.names()) {
-      const path5 = join22(this.folder(), name);
+      const path5 = join24(this.folder(), name);
       const record2 = this.readPath(path5);
-      if (record2 === void 0 || Date.parse(record2.updatedAt) < cutoff) rmSync6(path5, { force: true });
+      if (record2 === void 0 || Date.parse(record2.updatedAt) < cutoff) rmSync8(path5, { force: true });
     }
   }
   records() {
     return this.names().flatMap((name) => {
-      const record2 = this.readPath(join22(this.folder(), name));
+      const record2 = this.readPath(join24(this.folder(), name));
       return record2 === void 0 ? [] : [record2];
     });
   }
@@ -62159,11 +62310,11 @@ var SessionPresenceStore = class {
     }
   }
   pathFor(harness, sessionId, agentId) {
-    return join22(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}-${agentId ?? "main"}`)}.json`);
+    return join24(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}-${agentId ?? "main"}`)}.json`);
   }
   readPath(path5) {
     try {
-      const parsed = SessionPresenceSchema.safeParse(JSON.parse(readFileSync20(path5, "utf-8")));
+      const parsed = SessionPresenceSchema.safeParse(JSON.parse(readFileSync21(path5, "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -62319,6 +62470,7 @@ var MissionCycleError = class extends Error {
 };
 var MissionCommandLocalPropsSchema = external_exports.object({
   runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
+  questions: external_exports.instanceof(MissionQuestionStore).default(() => new MissionQuestionStore()),
   repositoryRoots: external_exports.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
   trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => () => createFlightRules().trackerIdentity()).describe("The tracker a mission is keyed by, `github:owner/repo` or `jira:<host>`"),
   directoryTrackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => (directory) => new LaunchTrackerIdentity().resolve(directory)).describe("The tracker a directory reads, used to key the mission of a marker written before markers recorded their tracker"),
@@ -62497,6 +62649,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
     local.runs.write({ ...run4, settled });
     process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
   });
+  new MissionQuestionCommand({ questions: local.questions, session: local.session, env: local.env, runKey, missionId, timestamp: timestamp2 }).attach(mission);
   mission.command("stop").description("end the mission: remove the run stored for the scope, or the run this session started when no scope is given, and announce the end to this session").addArgument(new Argument("[scope]", "epic or initiative").choices(MissionScopeSchema.options)).argument("[id]", "the epic or initiative id").option("--session <id>", "host session id that holds the lease; defaults to the host's environment").exitOverride().action(async (scope, id, opts) => {
     const holder = stopHolder(opts.session);
     if (scope !== void 0 && id === void 0) throw new MissionRunError("give both the scope and its id, or neither");
@@ -62548,7 +62701,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
 }
 
 // src/session-mailbox/commands/ask/command.ts
-import { readFileSync as readFileSync23 } from "node:fs";
+import { readFileSync as readFileSync24 } from "node:fs";
 import { homedir as homedir10 } from "node:os";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/mailbox-errors.js
@@ -62565,7 +62718,7 @@ var readerLeaseSchema = external_exports.object({
 });
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
-import { readdirSync as readdirSync8, readFileSync as readFileSync21 } from "node:fs";
+import { readdirSync as readdirSync8, readFileSync as readFileSync22 } from "node:fs";
 import path4 from "node:path";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
@@ -62693,7 +62846,7 @@ var ReaderLeases = class _ReaderLeases {
   }
   static isFresh(file2, now) {
     try {
-      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync21(file2, "utf8")));
+      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync22(file2, "utf8")));
       return lease.success && Date.parse(lease.data.expiresAt) > now.getTime();
     } catch {
       return false;
@@ -62711,24 +62864,24 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 // src/session-mailbox/mailbox-files/mailbox-files.ts
 import { randomBytes as randomBytes7 } from "node:crypto";
-import { existsSync as existsSync13, mkdirSync as mkdirSync11, readFileSync as readFileSync22, renameSync as renameSync7, rmSync as rmSync7, statSync as statSync12, writeFileSync as writeFileSync11 } from "node:fs";
-import { dirname as dirname17, join as join23 } from "node:path";
+import { existsSync as existsSync13, mkdirSync as mkdirSync11, readFileSync as readFileSync23, renameSync as renameSync7, rmSync as rmSync9, statSync as statSync12, writeFileSync as writeFileSync11 } from "node:fs";
+import { dirname as dirname17, join as join25 } from "node:path";
 var AtomicMailboxFiles = class {
   write(path5, contents) {
     const folder = dirname17(path5);
     mkdirSync11(folder, { recursive: true, mode: 448 });
-    const temp = join23(folder, `.${randomBytes7(6).toString("hex")}.tmp`);
+    const temp = join25(folder, `.${randomBytes7(6).toString("hex")}.tmp`);
     try {
       writeFileSync11(temp, contents, { mode: 384 });
       renameSync7(temp, path5);
     } catch (error62) {
-      rmSync7(temp, { force: true });
+      rmSync9(temp, { force: true });
       throw error62;
     }
   }
   read(path5) {
     try {
-      return readFileSync22(path5, "utf-8");
+      return readFileSync23(path5, "utf-8");
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
       throw error62;
@@ -62738,7 +62891,7 @@ var AtomicMailboxFiles = class {
     return existsSync13(path5);
   }
   remove(path5) {
-    rmSync7(path5, { force: true });
+    rmSync9(path5, { force: true });
   }
   createExclusive(path5, contents = "") {
     mkdirSync11(dirname17(path5), { recursive: true, mode: 448 });
@@ -62806,7 +62959,7 @@ var answerWaiter = new PollingAnswerWaiter();
 
 // src/session-mailbox/artifact-index/artifact-index.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { join as join24 } from "node:path";
+import { join as join26 } from "node:path";
 
 // src/session-mailbox/errors.ts
 var ExitCodeError = class extends Error {
@@ -62929,7 +63082,7 @@ var FileArtifactIndex = class {
     }
   }
   file(target) {
-    return join24(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
+    return join26(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
   }
   read(target) {
     const file2 = this.file(target);
@@ -63116,7 +63269,7 @@ var AskCommandFile = class {
   static read(path5) {
     let json2;
     try {
-      json2 = JSON.parse(readFileSync23(path5, "utf-8"));
+      json2 = JSON.parse(readFileSync24(path5, "utf-8"));
     } catch (error62) {
       throw new AskUsageError(`Cannot read question file ${path5}: ${error62 instanceof Error ? error62.message : String(error62)}`);
     }
@@ -63155,7 +63308,7 @@ var artifactFileKinds = new ExtensionArtifactFileKinds();
 
 // src/session-mailbox/artifact-publisher/artifact-publisher.ts
 import { createHash as createHash5, randomUUID as randomUUID4 } from "node:crypto";
-import { readFileSync as readFileSync24 } from "node:fs";
+import { readFileSync as readFileSync25 } from "node:fs";
 var PublishPropsSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1),
@@ -63191,7 +63344,7 @@ var MailboxArtifactPublisher = class {
     if (title === void 0) throw new ShowUsageError("--title is required for the first version of an artifact");
     let content3;
     try {
-      content3 = readFileSync24(parsed.path);
+      content3 = readFileSync25(parsed.path);
     } catch (error62) {
       throw new ShowUsageError(`Cannot read ${parsed.path}: ${error62 instanceof Error ? error62.message : String(error62)}`);
     }
@@ -63273,7 +63426,7 @@ import { homedir as homedir12 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
 import { readdirSync as readdirSync9 } from "node:fs";
-import { basename as basename5, join as join25 } from "node:path";
+import { basename as basename5, join as join27 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1)
@@ -63301,7 +63454,7 @@ var MailboxCommentInbox = class {
     const comments = [];
     const skipped = [];
     for (const name of this.commentFileNames(mailbox.inboxDirectory)) {
-      const path5 = join25(mailbox.inboxDirectory, name);
+      const path5 = join27(mailbox.inboxDirectory, name);
       const raw = this.files.read(path5);
       if (raw === void 0) continue;
       const envelope = CommentFileSchema.safeParse(raw);
@@ -63380,9 +63533,9 @@ function createCommentsCommand(props = {}) {
 }
 
 // src/tasks/commands/resolve-body.ts
-import { readFileSync as readFileSync25 } from "node:fs";
+import { readFileSync as readFileSync26 } from "node:fs";
 function resolveBody(opts) {
-  if (opts.bodyFile !== void 0) return readFileSync25(opts.bodyFile, "utf8");
+  if (opts.bodyFile !== void 0) return readFileSync26(opts.bodyFile, "utf8");
   if (opts.body !== void 0) return opts.body;
   throw new Error("one of --body or --body-file is required");
 }
@@ -63823,7 +63976,7 @@ function createUsersCommand(getTracker, registry2) {
 import { text as text5 } from "node:stream/consumers";
 
 // src/hooks/commit-guard/commit-guard.ts
-import { readFileSync as readFileSync26 } from "node:fs";
+import { readFileSync as readFileSync27 } from "node:fs";
 
 // src/shared/shell-git-argv/git-argv.ts
 import { isAbsolute as isAbsolute11, resolve as resolve18 } from "node:path";
@@ -64292,7 +64445,7 @@ var CommitGuard = class {
   isCliMessage(file2) {
     if (!file2.resolved) return false;
     try {
-      return /^Flight-Rules-Version: /m.test(readFileSync26(file2.path, "utf8"));
+      return /^Flight-Rules-Version: /m.test(readFileSync27(file2.path, "utf8"));
     } catch {
       return false;
     }
@@ -64305,8 +64458,8 @@ import { resolve as resolve21 } from "node:path";
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { mkdirSync as mkdirSync12, readFileSync as readFileSync27, rmSync as rmSync8, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname18, join as join26 } from "node:path";
+import { mkdirSync as mkdirSync12, readFileSync as readFileSync28, rmSync as rmSync10, writeFileSync as writeFileSync12 } from "node:fs";
+import { dirname as dirname18, join as join28 } from "node:path";
 
 // src/git/force-grant/force-grant-errors.ts
 var ForceGrantRepositoryError = class extends Error {
@@ -64344,7 +64497,7 @@ var GitDirForceGrantStore = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join26(commonDir, "flight-rules", "force-grant.json");
+      return join28(commonDir, "flight-rules", "force-grant.json");
     } catch (cause) {
       throw new ForceGrantRepositoryError({ cwd: this.cwd, cause });
     }
@@ -64360,12 +64513,12 @@ var GitDirForceGrantStore = class {
   revoke() {
     const file2 = this.path();
     const existed = this.isLive();
-    rmSync8(file2, { force: true });
+    rmSync10(file2, { force: true });
     return existed;
   }
   isLive() {
     try {
-      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync27(this.path(), "utf8")));
+      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync28(this.path(), "utf8")));
       const now = Date.now();
       return stored.expiresAt > now && stored.expiresAt - now <= maxGrantLifetimeMs;
     } catch {
@@ -64531,13 +64684,13 @@ var ForceGate = class {
 };
 
 // src/hooks/main-checkout-guard/dot-git-main-checkout-detector.ts
-import { readFileSync as readFileSync28, statSync as statSync13 } from "node:fs";
-import { dirname as dirname19, join as join27, resolve as resolve20 } from "node:path";
+import { readFileSync as readFileSync29, statSync as statSync13 } from "node:fs";
+import { dirname as dirname19, join as join29, resolve as resolve20 } from "node:path";
 var DotGitMainCheckoutDetector = class {
   mainCheckoutOf(dir) {
     let current = resolve20(dir);
     for (; ; ) {
-      const kind = this.kindOf(join27(current, ".git"));
+      const kind = this.kindOf(join29(current, ".git"));
       if (kind === "directory") return current;
       if (kind === "file") return void 0;
       const parent = dirname19(current);
@@ -64549,7 +64702,7 @@ var DotGitMainCheckoutDetector = class {
     try {
       const stat2 = statSync13(path5);
       if (stat2.isDirectory()) return "directory";
-      return /^gitdir:/.test(readFileSync28(path5, "utf-8")) ? "file" : void 0;
+      return /^gitdir:/.test(readFileSync29(path5, "utf-8")) ? "file" : void 0;
     } catch {
       return void 0;
     }
@@ -65346,12 +65499,12 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
 
 // src/git/commands/worktree/command.ts
 import { existsSync as existsSync15 } from "node:fs";
-import { join as join29, resolve as resolve22 } from "node:path";
+import { join as join31, resolve as resolve22 } from "node:path";
 
 // src/git/package-installer/lockfile-package-installer.ts
 import { execFile as execFile9 } from "node:child_process";
-import { existsSync as existsSync14, readFileSync as readFileSync29 } from "node:fs";
-import { join as join28 } from "node:path";
+import { existsSync as existsSync14, readFileSync as readFileSync30 } from "node:fs";
+import { join as join30 } from "node:path";
 import { promisify as promisify9 } from "node:util";
 
 // src/git/package-installer/package-installer-errors.ts
@@ -65392,7 +65545,7 @@ var LockfilePackageInstaller = class {
     this.timeoutMs = parsed.timeoutMs;
   }
   async install(directory) {
-    const present = lockfiles.filter((lockfile) => existsSync14(join28(directory, lockfile.file)));
+    const present = lockfiles.filter((lockfile) => existsSync14(join30(directory, lockfile.file)));
     if (present.length === 0) return "skipped";
     const declared = this.declaredManager(directory);
     const chosen = present.find((lockfile) => lockfile.manager === declared?.manager) ?? present[0];
@@ -65407,7 +65560,7 @@ var LockfilePackageInstaller = class {
   }
   declaredManager(directory) {
     try {
-      const { packageManager } = PackageJsonSchema.parse(JSON.parse(readFileSync29(join28(directory, "package.json"), "utf8")));
+      const { packageManager } = PackageJsonSchema.parse(JSON.parse(readFileSync30(join30(directory, "package.json"), "utf8")));
       const [name, version2] = (packageManager ?? "").split("@");
       const manager = ManagerSchema.safeParse(name);
       if (!manager.success || version2 === void 0 || version2 === "") return void 0;
@@ -65423,7 +65576,7 @@ var LockfilePackageInstaller = class {
   }
   isYarnBerry(directory, declaredVersion) {
     if (declaredVersion !== void 0) return !declaredVersion.startsWith("1.");
-    return readFileSync29(join28(directory, "yarn.lock"), "utf8").includes("__metadata:");
+    return readFileSync30(join30(directory, "yarn.lock"), "utf8").includes("__metadata:");
   }
 };
 
@@ -65637,7 +65790,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
       return;
     }
     const root = resolve22(main, getConfig().worktreeRoot ?? defaultWorktreeRoot2);
-    const path5 = join29(root, ticket);
+    const path5 = join31(root, ticket);
     const git = gitIn(main);
     let branch;
     let createWorktree;
@@ -65711,7 +65864,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
 }
 
 // src/git/commands/commit/command.ts
-import { readFileSync as readFileSync31 } from "node:fs";
+import { readFileSync as readFileSync32 } from "node:fs";
 
 // src/git/git-passthrough/git-passthrough.ts
 import { spawn as spawn2 } from "node:child_process";
@@ -65746,9 +65899,9 @@ var NodeGitPassthrough = class {
 };
 
 // src/git/raw-git-invocation/raw-git-invocation.ts
-import { mkdtempSync, readFileSync as readFileSync30, rmSync as rmSync9, writeFileSync as writeFileSync13 } from "node:fs";
+import { mkdtempSync, readFileSync as readFileSync31, rmSync as rmSync11, writeFileSync as writeFileSync13 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join30 } from "node:path";
+import { join as join32 } from "node:path";
 
 // src/git/raw-git-invocation/raw-git-errors.ts
 var RawGitMessageFileError = class extends Error {
@@ -65780,7 +65933,7 @@ var RawGitInvocationPropsSchema = external_exports.object({
   args: external_exports.array(external_exports.string()).min(1, "git arguments are required"),
   reason: RawGitReasonSchema,
   cwd: external_exports.string().min(1).default(() => process.cwd()),
-  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync30(0, "utf8"))
+  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync31(0, "utf8"))
 });
 var trailerKey = "Flight-Rules-Raw";
 var RawGitInvocation = class {
@@ -65856,8 +66009,8 @@ var RawGitInvocation = class {
 ${this.trailer()}
 ` : `${stripped}
 `;
-    this.tempDirectory ??= mkdtempSync(join30(tmpdir2(), "flight-rules-raw-"));
-    const target = join30(this.tempDirectory, `message-${this.copyCount++}.txt`);
+    this.tempDirectory ??= mkdtempSync(join32(tmpdir2(), "flight-rules-raw-"));
+    const target = join32(this.tempDirectory, `message-${this.copyCount++}.txt`);
     writeFileSync13(target, text6);
     return target;
   }
@@ -65873,7 +66026,7 @@ ${this.trailer()}
   readMessageFile(argv, value) {
     const path5 = argv.resolveMessagePath(value) ?? value;
     try {
-      return readFileSync30(path5, "utf8");
+      return readFileSync31(path5, "utf8");
     } catch (cause) {
       throw new RawGitMessageFileError({ messageFile: path5, cause });
     }
@@ -65883,7 +66036,7 @@ ${this.trailer()}
   }
   cleanup() {
     if (this.tempDirectory === void 0) return;
-    rmSync9(this.tempDirectory, { recursive: true, force: true });
+    rmSync11(this.tempDirectory, { recursive: true, force: true });
     this.tempDirectory = void 0;
   }
 };
@@ -65990,7 +66143,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
             type: opts.type,
             scope: opts.scope,
             description: opts.description,
-            body: opts.bodyFile !== void 0 ? readFileSync31(opts.bodyFile, "utf8") : opts.body,
+            body: opts.bodyFile !== void 0 ? readFileSync32(opts.bodyFile, "utf8") : opts.body,
             footers: opts.footer,
             model: opts.model
           },
@@ -66013,7 +66166,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
         ...opts.type === void 0 ? {} : { type: opts.type },
         ...opts.scope === void 0 ? {} : { scope: opts.scope },
         ...opts.description === void 0 ? {} : { description: opts.description },
-        body: opts.bodyFile !== void 0 ? readFileSync31(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync32(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model,
         files: opts.file,
@@ -66118,9 +66271,9 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
 }
 
 // src/git/commands/message/command.ts
-import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync32, writeFileSync as writeFileSync14 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync33, writeFileSync as writeFileSync14 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join31 } from "node:path";
+import { join as join33 } from "node:path";
 function createCommitMessageCommand(registry2) {
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   return new Command("commit-message").description(
@@ -66140,13 +66293,13 @@ function createCommitMessageCommand(registry2) {
         type: opts.type,
         scope: opts.scope,
         description: opts.description,
-        body: opts.bodyFile !== void 0 ? readFileSync32(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync33(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model
       },
       external_exports.object({ message: external_exports.string() })
     );
-    const path5 = opts.out ?? join31(mkdtempSync2(join31(tmpdir3(), "flight-rules-commit-")), "message.txt");
+    const path5 = opts.out ?? join33(mkdtempSync2(join33(tmpdir3(), "flight-rules-commit-")), "message.txt");
     writeFileSync14(path5, `${message}
 `);
     process.stdout.write(JSON.stringify({ path: path5, message }) + "\n");
@@ -66537,6 +66690,21 @@ var excludedRoutes = [
     reason: "Releases the scope lease the calling shell's host session holds; an MCP call has no host session."
   },
   {
+    path: ["mission", "question", "add"],
+    aliases: [],
+    reason: "Writes the session's own record of a question it just asked a person in the local state folder; an MCP call has no host session."
+  },
+  {
+    path: ["mission", "question", "list"],
+    aliases: [],
+    reason: "Reads the session's own record of open questions from the local state folder; it is bookkeeping, not a tracker operation."
+  },
+  {
+    path: ["mission", "question", "close"],
+    aliases: [],
+    reason: "Removes a question from the session's own record in the local state folder once it is answered or dropped; it is bookkeeping, not a tracker operation."
+  },
+  {
     path: ["agents", "status"],
     aliases: [],
     reason: "Inspects native Codex registration files on the local host."
@@ -66628,7 +66796,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
 });
 
 // src/mcp/command.ts
-import { readFileSync as readFileSync36 } from "node:fs";
+import { readFileSync as readFileSync37 } from "node:fs";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create2 = Object.create;
@@ -81397,7 +81565,7 @@ function toError(value) {
 }
 
 // src/mcp/mcp-server.ts
-import { existsSync as existsSync17, readFileSync as readFileSync35, realpathSync as realpathSync12, statSync as statSync16 } from "node:fs";
+import { existsSync as existsSync17, readFileSync as readFileSync36, realpathSync as realpathSync12, statSync as statSync16 } from "node:fs";
 import { dirname as dirname21, isAbsolute as isAbsolute16, relative as relative10, resolve as resolve25, sep as sep6 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
@@ -81760,13 +81928,13 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync16, readFileSync as readFileSync34, readdirSync as readdirSync11, realpathSync as realpathSync11, statSync as statSync15 } from "node:fs";
-import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join33, relative as relative9, resolve as resolve24, sep as sep5 } from "node:path";
+import { existsSync as existsSync16, readFileSync as readFileSync35, readdirSync as readdirSync11, realpathSync as realpathSync11, statSync as statSync15 } from "node:fs";
+import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join35, relative as relative9, resolve as resolve24, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync33, readdirSync as readdirSync10 } from "node:fs";
-import { basename as basename6, join as join32 } from "node:path";
+import { readFileSync as readFileSync34, readdirSync as readdirSync10 } from "node:fs";
+import { basename as basename6, join as join34 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 var import_yaml6 = __toESM(require_dist(), 1);
@@ -81804,7 +81972,7 @@ var InvalidAgentDefinitionError = class extends Error {
 var FileAgentRegistry = class {
   load(directory) {
     const agents = readdirSync10(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync33(join32(directory, entry.name), "utf8");
+      const markdown = readFileSync34(join34(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename6(entry.name, ".md") || body.trim() === "") {
@@ -81814,7 +81982,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync33(join32(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync34(join34(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -81878,22 +82046,22 @@ var FileInstructionCatalog = class {
       "agents",
       "resources/agents"
     ]);
-    this.safePath(join33(this.agentDir, "variants.json"), this.agentDir);
+    this.safePath(join35(this.agentDir, "variants.json"), this.agentDir);
     this.agents = new Map(
       new FileAgentRegistry().load(this.agentDir).map((agent) => [agent.frontmatter.name, agent])
     );
   }
   listSkills() {
-    return readdirSync11(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join33(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync11(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join35(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
     if (!parsed.success) throw new UnsafeInstructionPathError(`Invalid skill name: ${name}`);
-    const path5 = join33(this.skillDir, parsed.data, "SKILL.md");
+    const path5 = join35(this.skillDir, parsed.data, "SKILL.md");
     return {
       name: parsed.data,
       path: this.safePath(path5, this.skillDir),
-      contents: readFileSync34(this.safePath(path5, this.skillDir), "utf8")
+      contents: readFileSync35(this.safePath(path5, this.skillDir), "utf8")
     };
   }
   listAgents() {
@@ -81978,7 +82146,7 @@ var LaunchBoundQaFileSystem = class {
   }
   readFile(path5) {
     this.requireInsideLaunch(path5);
-    return readFileSync35(path5, "utf8");
+    return readFileSync36(path5, "utf8");
   }
   isInsideLaunch(path5) {
     const absolute = resolve25(path5);
@@ -82244,7 +82412,7 @@ function createMcpCommand() {
   ).action(async (options) => {
     const parsed = CommandOptionsSchema.parse(options);
     const owners = parsed.reviewOwnersFile === void 0 ? {} : ReviewOperationsLaunchPropsSchema.shape.owners.parse(
-      JSON.parse(readFileSync36(parsed.reviewOwnersFile, "utf8"))
+      JSON.parse(readFileSync37(parsed.reviewOwnersFile, "utf8"))
     );
     await new StdioFlightRulesMcpTransport({
       cwd: process.cwd(),

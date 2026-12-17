@@ -7115,6 +7115,21 @@ var excludedRoutes = [
     reason: "Releases the scope lease the calling shell's host session holds; an MCP call has no host session."
   },
   {
+    path: ["mission", "question", "add"],
+    aliases: [],
+    reason: "Writes the session's own record of a question it just asked a person in the local state folder; an MCP call has no host session."
+  },
+  {
+    path: ["mission", "question", "list"],
+    aliases: [],
+    reason: "Reads the session's own record of open questions from the local state folder; it is bookkeeping, not a tracker operation."
+  },
+  {
+    path: ["mission", "question", "close"],
+    aliases: [],
+    reason: "Removes a question from the session's own record in the local state folder once it is answered or dropped; it is bookkeeping, not a tracker operation."
+  },
+  {
     path: ["agents", "status"],
     aliases: [],
     reason: "Inspects native Codex registration files on the local host."
@@ -16887,11 +16902,34 @@ var LaunchTrackerIdentity = class {
 };
 
 // src/tasks/mission-run/mission-run-store.ts
-import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync7, readFileSync as readFileSync16, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { readdirSync as readdirSync7, readFileSync as readFileSync16, rmSync as rmSync3 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { join as join19 } from "node:path";
+import { join as join20 } from "node:path";
 import { z as z135 } from "zod";
+
+// src/tasks/mission-run/mission-state-file.ts
+import { createHash as createHash3, randomBytes as randomBytes2 } from "node:crypto";
+import { mkdirSync as mkdirSync5, renameSync, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join18 } from "node:path";
+var MissionStateFile = class {
+  /** The file name for the key parts, `<digest>.json`. */
+  fileName(parts) {
+    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
+    return `${digest.slice(0, 32)}.json`;
+  }
+  /** Writes `value` as JSON to `file` in `folder` through a temporary file, so a reader never sees half a file. */
+  write(folder, file, value) {
+    mkdirSync5(folder, { recursive: true, mode: 448 });
+    const temp = join18(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
+    try {
+      writeFileSync5(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
+      renameSync(temp, file);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
+    }
+  }
+};
 
 // src/tasks/mission-run/mission-run-error.ts
 var MissionRunError = class extends Error {
@@ -16905,10 +16943,10 @@ import { z as z134 } from "zod";
 import { z as z133 } from "zod";
 
 // src/hooks/subagent-status/subagent-status.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
-import { closeSync, mkdirSync as mkdirSync5, openSync, readFileSync as readFileSync15, readSync, readdirSync as readdirSync6, renameSync, rmSync, statSync as statSync7, writeFileSync as writeFileSync5 } from "node:fs";
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { closeSync, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync15, readSync, readdirSync as readdirSync6, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync7, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename6, dirname as dirname15, isAbsolute as isAbsolute5, join as join18, resolve as resolve12 } from "node:path";
+import { basename as basename6, dirname as dirname15, isAbsolute as isAbsolute5, join as join19, resolve as resolve12 } from "node:path";
 import { z as z132 } from "zod";
 
 // src/shared/ticket-key-extractor.ts
@@ -17022,6 +17060,7 @@ var MissionRunStore = class {
   home;
   flightRulesHome;
   trackerIdentity;
+  stateFile = new MissionStateFile();
   constructor(props = {}) {
     const parsed = MissionRunStorePropsSchema.parse(props);
     this.env = parsed.env;
@@ -17049,30 +17088,21 @@ var MissionRunStore = class {
   }
   write(run3) {
     const valid = MissionRunSchema.parse(run3);
-    const folder = this.folder();
-    mkdirSync6(folder, { recursive: true, mode: 448 });
-    const temp = join19(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
-    try {
-      writeFileSync6(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
-      renameSync2(temp, this.pathFor(valid));
-    } catch (error) {
-      rmSync2(temp, { force: true });
-      throw error;
-    }
+    this.stateFile.write(this.folder(), this.pathFor(valid), valid);
   }
   /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
   remove(key, legacyRoot) {
-    rmSync2(this.pathFor(key), { force: true });
+    rmSync3(this.pathFor(key), { force: true });
     if (legacyRoot === void 0) return;
-    for (const folder of this.folders()) rmSync2(join19(folder, this.legacyFileName(legacyRoot, key)), { force: true });
+    for (const folder of this.folders()) rmSync3(join20(folder, this.legacyFileName(legacyRoot, key)), { force: true });
   }
   folders() {
     return [this.folder(), this.legacyFolder()];
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join19(this.home, ".local", "state");
-    return join19(base, "flight-rules", "missions", "runs");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join20(this.home, ".local", "state");
+    return join20(base, "flight-rules", "missions", "runs");
   }
   adoptLegacy(key, legacyRoot) {
     const matches = this.legacyMatches(key, legacyRoot);
@@ -17087,11 +17117,11 @@ var MissionRunStore = class {
     const { scope, id, goAhead, settled } = match.run;
     const adopted = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled };
     this.write(adopted);
-    for (const file of matches.map((entry) => entry.file)) rmSync2(file, { force: true });
+    for (const file of matches.map((entry) => entry.file)) rmSync3(file, { force: true });
     return adopted;
   }
   legacyMatches(key, legacyRoot) {
-    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join19(folder, this.legacyFileName(legacyRoot, key)));
+    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join20(folder, this.legacyFileName(legacyRoot, key)));
     const hintedMatches = this.matching(hinted, key);
     if (hintedMatches.length > 0) return hintedMatches;
     return this.matching(this.folders().flatMap((folder) => this.filesIn(folder)), key);
@@ -17108,7 +17138,7 @@ var MissionRunStore = class {
   }
   filesIn(folder) {
     try {
-      return readdirSync7(folder).filter((name) => name.endsWith(".json")).map((name) => join19(folder, name));
+      return readdirSync7(folder).filter((name) => name.endsWith(".json")).map((name) => join20(folder, name));
     } catch {
       return [];
     }
@@ -17130,14 +17160,13 @@ var MissionRunStore = class {
     }
   }
   pathFor(key) {
-    return join19(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
+    return join20(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
   }
   legacyFileName(repositoryRoot, key) {
     return this.fileName([repositoryRoot, key.scope, key.id]);
   }
   fileName(parts) {
-    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
-    return `${digest.slice(0, 32)}.json`;
+    return this.stateFile.fileName(parts);
   }
 };
 

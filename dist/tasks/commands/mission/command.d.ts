@@ -9,6 +9,8 @@ import { type HostSession } from "../../../session-mailbox/host-session/host-ses
 import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 import { MissionRunError } from "../../mission-run/mission-run-error.js";
+import { MissionQuestionStore } from "../../mission-question/mission-question-store.js";
+import { MissionQuestionError } from "../../mission-question/mission-question-error.js";
 import { RepositoryLeaseStore } from "../../../git/repository-lease/repository-lease-store.js";
 export declare class InvalidMissionIdError extends Error {
     name: string;
@@ -16,9 +18,10 @@ export declare class InvalidMissionIdError extends Error {
 export declare class MissionCycleError extends Error {
     name: string;
 }
-export { MissionRunError };
+export { MissionRunError, MissionQuestionError };
 declare const MissionCommandLocalPropsSchema: z.ZodObject<{
     runs: z.ZodDefault<z.ZodInstanceOf<MissionRunStore>>;
+    questions: z.ZodDefault<z.ZodInstanceOf<MissionQuestionStore>>;
     repositoryRoots: z.ZodDefault<z.ZodInstanceOf<GitRepositoryRootFinder>>;
     trackerIdentity: z.ZodDefault<z.ZodCustom<() => string, () => string>>;
     directoryTrackerIdentity: z.ZodDefault<z.ZodCustom<(directory: string) => string | undefined, (directory: string) => string | undefined>>;
@@ -39,7 +42,9 @@ export declare const missingSessionIdMessage = "no session id; run this from a C
  * `mission status` prints a mission's classified state as JSON, with the run
  * stored for it. `mission start` records the go-ahead for the
  * scope, or with `--resume` reads back the one already stored. `mission settle` records an item the run has given up on.
- * `mission stop` removes the stored run itself, so a stop clears it even where
+ * `mission question` records, lists and closes the questions put to a person
+ * while the mission runs, in a file of their own that `start` and `stop` leave
+ * alone. `mission stop` removes the stored run itself, so a stop clears it even where
  * no hook fires, such as in a sub-agent. The session's mission-marker hook sees
  * `mission start` and `mission stop` in the shell payload and records or clears
  * the session's marker, so a skill never handles a session id. `mission start`

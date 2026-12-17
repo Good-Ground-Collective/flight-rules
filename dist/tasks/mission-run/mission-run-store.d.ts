@@ -33,6 +33,7 @@ export declare class MissionRunStore {
     private readonly home;
     private readonly flightRulesHome;
     private readonly trackerIdentity;
+    private readonly stateFile;
     constructor(props?: MissionRunStoreProps);
     folder(): string;
     /** `legacyRoot` is the main checkout the caller is in, where a run stored under the earlier key is looked for first. */

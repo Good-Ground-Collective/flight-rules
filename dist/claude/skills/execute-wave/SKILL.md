@@ -28,7 +28,7 @@ with no mission worktrees left, and the user is holding a report they can act on
 
 Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration`. This is a caller-level driver. It dispatches a **ticket subagent** per ticket: a general subagent, not a registered agent, that loads `execute-work` and runs it in its own worktree. The ticket subagent exists for isolation and concurrency. Before each dispatch, initialize the ticket's distinct run ID/task ID and attempt 1 in the caller and retain the chosen base. The brief is the one in `orchestrate`'s "The ticket subagent" section: read it with the `orchestrate` skill, and give each subagent the same contents, including the ticket's own repository, clone root and base. A ticket subagent sits two levels below this caller, since it dispatches its own implementer and verifier; stop before the go-ahead if the host cannot nest that deep. At most `maxTicketsInFlight` ticket subagents run at once (default 3; set with `flight-rules config set maxTicketsInFlight <n>`). That is the explicit caller bound the orchestration docs require when the host does not expose its capacity; never exceed it or the host's own limits.
 
-Human questions require invocation-level `allowHumanQuestions: true` and available `ask`, inherited by sibling skills. Otherwise return `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE` with the unresolved question at a decision boundary; do not prompt or infer approval. When opted in, wait for an actual answer, reusing existing answers that already authorize the selected work. Use the native harness for worker dispatch and scheduling. Report a missing named worker or an actual access/capacity failure with its remedy.
+Human questions require invocation-level `allowHumanQuestions: true` and available `ask`, inherited by sibling skills. Otherwise return `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE` with the unresolved question at a decision boundary; do not prompt or infer approval. When opted in, ask by the route order in `flight-rules doc human-interaction`, as `orchestrate`'s step 6 says (read it with the brief below), and wait for an actual answer inside the turn, reusing existing answers that already authorize the selected work. Use the native harness for worker dispatch and scheduling. Report a missing named worker or an actual access/capacity failure with its remedy.
 
 ## Preconditions
 
@@ -81,8 +81,9 @@ Name them to the user. A scope whose tickets name no repository has one, config 
 the rest of this step runs once. Locate each repository's clone with
 `flight-rules repository locate <owner/repo>`. A `missing` or `ambiguous` repository, and
 every ticket reporting `repository-no-clone`, `repository-ambiguous-clone` or
-`repository-unset`, is a `human` question: report it and ask before the go-ahead in step 5,
-and never clone anything. Those tickets are not worked until it is answered.
+`repository-unset`, is a `human` question: ask it as step 5 says, before the go-ahead,
+showing the repositories and tickets it affects, and never clone anything. Those tickets are
+not worked until it is answered.
 
 Then, for each repository with a single clone, run from that clone, one repository at a time:
 
@@ -93,7 +94,7 @@ flight-rules check --workflow execute-wave
 Confirm its main checkout is clean (`git status --porcelain` is empty — plain
 read-only `git` is fine here).
 
-Compare its tracker configuration with the directory tracker commands run from. Run `flight-rules config show` in the clone and in that directory (the launch directory, or the clone when the launch directory resolves no tracker in a single-repository mission, where the comparison is trivially satisfied), and compare `tracker`, the tracker `repo` (GitHub), `jiraHost` and the status names. Any difference is a `human` question before the go-ahead: move the tracker config to user scope, or align it.
+Compare its tracker configuration with the directory tracker commands run from. Run `flight-rules config show` in the clone and in that directory (the launch directory, or the clone when the launch directory resolves no tracker in a single-repository mission, where the comparison is trivially satisfied), and compare `tracker`, the tracker `repo` (GitHub), `jiraHost` and the status names. Any difference is a `human` question before the go-ahead, asked as step 5 says: move the tracker config to user scope, or align it.
 
 Then forget and sweep worktrees a crashed session left behind in that repository, before any dispatch:
 
@@ -109,8 +110,7 @@ its bare name; every ticket of that repository in the wave branches from `origin
 which `flight-rules worktree add` fetches. `origin/<base>` appears only in the `--from` value
 you pass `execute-work`.
 
-If a base branch is not that repository's default branch, say so and confirm before
-continuing. Draining a wave onto a feature branch is legitimate but rarely what
+If a base branch is not that repository's default branch, say so and confirm it with the go-ahead in step 5. Draining a wave onto a feature branch is legitimate but rarely what
 someone means.
 
 ### 3. Plan the graph
@@ -191,9 +191,28 @@ and the user needs to know which one they have:
 
 ### 5. Confirm before spending
 
-Show the user the wave: each ticket id, its title, its repository, and the count, with each repository's base branch. List what you
-dropped and why. Then ask for a go-ahead, with the question written per "Write a
-question people can scan" in `flight-rules doc human-interaction`.
+Show the wave plan and ask for the go-ahead in the same step, the way `orchestrate`'s step 3
+does, by the route order of `flight-rules doc human-interaction`. That order applies here
+although no mission has started, so nothing on the host redirects the question.
+
+Write the plan as a markdown file in a temporary folder, never in a checkout. It holds each
+ticket's id, its title and its repository, the count, each repository's base branch and
+what you dropped and why. Publish it, and ask with it attached. Check pinned comments with
+the answer.
+
+Record, collect and wait as `orchestrate`'s step 6 says, recording the go-ahead with
+`mission question add` and no `--ticket`. Build the key file, the digest and `--asks` as
+`orchestrate`'s step 3 says, with these differences: the first line is `skill execute-wave`,
+the repository line is `repository <owner/repo> base <branch>` with no merge part, there are
+no `trust` lines, and `--asks` is `execute-wave go-ahead, plan <digest>, <N> tickets`. A
+recorded go-ahead counts by the whole-text rule in `orchestrate`'s step 3, so an
+`orchestrate` go-ahead is not this one. Close the record with `mission question close` on
+every exit path, once the question is answered or dropped. This skill stores no run, so it
+settles nothing.
+
+The preflight questions in step 2 and the reviewer question in step 9 are asked the same
+way, each with what it needs shown in the same step. On the `complex` route the PR list is
+shown with the question.
 
 **Past five tickets, make the cost explicit** before asking. Each ticket runs an
 implement/verify loop of up to three iterations with two agents per iteration,
@@ -201,7 +220,7 @@ and up to `maxTicketsInFlight` tickets run at once. A twelve-ticket wave is a ve
 large spend. Each ticket's transcript stays in its ticket subagent and this session
 holds only its report. Offer to work a subset in that case, and let the user pick.
 
-Never start draining without an explicit go-ahead.
+Never start draining without an explicit go-ahead. With `allowHumanQuestions` false, publish nothing and return the go-ahead question as `QUESTIONS_DISABLED`.
 
 ### 6. Drain, up to the cap
 
@@ -323,14 +342,14 @@ Read `route`, `reasons`, `missing`, `blocked` and `unblocksOnMerge`. Each `block
 The route is `incomplete` if any blocked ticket has no open PR. Otherwise it is `complex` if the PR set spans more than one wave, if any PR's base is not the default branch, or if it has more than 4 PRs, and `simple` if none of those hold.
 
 - **`incomplete`:** report the tickets in `missing` as "in review with no open PR found" and stop routing. Request nothing until those PRs exist.
-- **`simple`:** ask the human once, for the whole set, which reviewer logins to request. Nothing is requested before they answer. Then, for each blocked PR that has a `pr`:
+- **`simple`:** ask the human once, for the whole set, which reviewer logins to request, as step 5 describes. Nothing is requested before they answer. Then, for each blocked PR that has a `pr`:
 
   ```bash
   flight-rules --repository <owner/repo> pr request-review <number> --reviewer <login>
   ```
 
   Name the ticket's repository in `--repository`, and run it from that repository's clone root. Pass `--reviewer` once per login. Record `requested` and `failed` for each PR. If a call exits non-zero, carry on with the remaining PRs and logins, then list every failed login and its PR in the report. Never fall back to raw `gh pr edit`.
-- **`complex`:** show the `reasons` and the ordered PR list from `blocked`, then ask the human which reviewer logins to request for each PR, in wave order, and request them with the same `pr request-review` command as the simple path, or stop, as they choose.
+- **`complex`:** show the `reasons` and the ordered PR list from `blocked` and, in the same step, ask the human which reviewer logins to request for each PR, in wave order. Then request them with the same `pr request-review` command as the simple path, or stop, as they choose.
 
 ### 10. Report
 
@@ -340,7 +359,7 @@ Give the user, in this order:
 - **Wave size** — how many tickets were startable, out of how many open.
 - **Per ticket, one line each**: id, outcome, iterations used, PR URL.
 - **Parked tickets** — for each, why it parked, the park branch holding the work, and the verifier's final evidence.
-- **Every `charterConcerns` and `openQuestions`** raised across every ticket, verbatim and unanswered.
+- **Every `charterConcerns` and `openQuestions`** raised across every ticket, verbatim and unanswered. Tickets' `openQuestions` stay in the report and are not asked during the wave.
 - **Cross-epic edges** — every entry in `crossEpicEdges`, with its justification or "no justification recorded".
 - **What unblocks on merge** — read `waves[1]` from the plan and name those tickets. This is what the user gets by reviewing, and it is the reason to stop here rather than push on.
 - **Review routing** — the block from step 9: the route taken (`simple`, `complex` or `incomplete`), reasons, per-PR request results, every failed login with its PR, and tickets in review with no open PR found.
@@ -355,7 +374,7 @@ Give the user, in this order:
 - **Never re-drive a ticket that is in-progress or in-review.** It already has a branch, and probably a PR.
 - **Never merge.** This skill opens PRs and stops, exactly as `execute-work` does. Only `orchestrate` merges, and only through `flight-rules pr merge`.
 - **The review hand-off requests review only.** It never merges, never starts the next wave, and requests nothing without the human's confirmation. Blocked tickets with no matching PR are reported, not guessed, and a failed review request never stops the rest of the set.
-- **Never start without an explicit go-ahead** from step 5.
+- **Never start without an explicit go-ahead** from step 5, shown with the wave plan and asked in the same step.
 - **Hold the scope lease for the whole drain.** Take it with `flight-rules mission lease acquire <scope> <id>` before the first dispatch, stop if another session holds it, and release it with `flight-rules mission lease release <scope> <id>` on every exit path after every ticket subagent has returned. Never use `mission start`; it arms the Stop hook past the wave boundary.
 - **Each ticket runs in its own repository's clone,** wherever this session was launched, and its `flight-rules pr` commands name that repository with `--repository`. A missing or ambiguous clone is a `human` question; never clone one.
 - **`flight-rules worktree prune` runs in each repository's preflight, before any dispatch.**
@@ -373,7 +392,7 @@ Give the user, in this order:
 - **Another session holds the scope lease** → stop before any dispatch, name the holder `mission lease acquire` reported, and tell the user to wait for it to expire or stop that session.
 - **Dirty main checkout at preflight** → stop before any mutation. Report the repository and the dirty paths and ask the user to commit or stash.
 - **`flight-rules check` fails** in any repository → stop and show the report.
-- **A repository has no single clone, or a ticket's repository is unset in a mixed scope** → queue a `human` question before the go-ahead, work nothing in it, and never clone.
+- **A repository has no single clone, or a ticket's repository is unset in a mixed scope** → ask a `human` question as step 5 says before the go-ahead, work nothing in it, and never clone.
 - **`repo` missing from config and no ticket names a repository** → settle it now, before the first ticket. Confirm the value with the user and write it into the config file.
 - **Nothing startable** → not an error. Report which of the three causes applies. When everything in wave 0 is in-review, run the review hand-off (step 9) first, then stop.
 - **A ticket parks** → record it, sweep its worktree per step 7, continue with the other tickets.

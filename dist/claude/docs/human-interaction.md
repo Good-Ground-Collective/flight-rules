@@ -1,6 +1,6 @@
 # Human interaction
 
-How a skill asks a person a question, shows them something, and collects what they say. `new`, `break-down-work`, `execute-work` and `verify-ticket` follow this document; any skill that talks to a person can. `verify-ticket` only shows and never asks or reads comments.
+How a skill asks a person a question, shows them something, and collects what they say. `new`, `break-down-work`, `execute-work`, `verify-ticket`, `orchestrate` and `execute-wave` follow this document; any skill that talks to a person can. `verify-ticket` only shows and never asks or reads comments.
 
 A session may have tools for this: `ask_human`, `get_answer` and `publish_artifact`. They come first, and the `flight-rules ask`, `show` and `comments` commands are the backup for sessions without them, such as Codex.
 
