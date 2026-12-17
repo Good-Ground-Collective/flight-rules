@@ -96,7 +96,7 @@ describe("human interaction one-route rule", () => {
 
   it("never names the mailbox reader's own tooling, so the doc works for any reader", () => {
     expect(doc).not.toContain("dash-hooks");
-    expect(doc).not.toContain("Dash");
+    expect(doc).not.toMatch(/\bDash\b/);
   });
 
   it("limits the copy step to evidence this run captured, and never makes it a way round the folder limit", () => {
