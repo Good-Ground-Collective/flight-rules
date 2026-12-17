@@ -23,6 +23,12 @@ describe("MissionCommandDetector", () => {
     ["flight-rules mission start epic 352 --trust reviewer --trust 'bot[bot]' --base main --subset 353,354", { kind: "start", scope: "epic", id: "352" }],
     ["flight-rules mission start initiative 9 --resume", { kind: "start", scope: "initiative", id: "9" }],
     ["flight-rules mission stop initiative 11", { kind: "stop", target: { scope: "initiative", id: "11" } }],
+    ["flight-rules mission stop --session abc", { kind: "stop", session: "abc" }],
+    ["flight-rules mission stop --session=abc", { kind: "stop", session: "abc" }],
+    ["flight-rules mission stop epic 5 --session abc", { kind: "stop", target: { scope: "epic", id: "5" }, session: "abc" }],
+    ["flight-rules mission stop epic 5 --session=abc", { kind: "stop", target: { scope: "epic", id: "5" }, session: "abc" }],
+    ["flight-rules mission stop --session abc epic 5", { kind: "stop", target: { scope: "epic", id: "5" }, session: "abc" }],
+    ["flight-rules mission stop --session 'abc' && echo ok", { kind: "stop", session: "abc" }],
   ])("detects %s", (line, expected) => {
     expect(detector.detect(line)).toEqual([expected]);
   });
@@ -35,6 +41,13 @@ describe("MissionCommandDetector", () => {
     "flight-rules mission stop now",
     "flight-rules mission stop sprint 1",
     "flight-rules mission stop epic 1 extra",
+    "flight-rules mission stop --session",
+    "flight-rules mission stop --session=",
+    "flight-rules mission stop --session --other",
+    "flight-rules mission stop --session a --session b",
+    "flight-rules mission stop --session abc extra",
+    "flight-rules mission stop epic --session abc",
+    "flight-rules mission stop --session abc | cat",
     'echo "flight-rules mission stop"',
     "echo 'x; flight-rules mission stop'",
     "cat <<'EOF'\nflight-rules mission stop\nEOF",

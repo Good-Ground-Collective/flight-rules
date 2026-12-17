@@ -155,7 +155,8 @@ export class MissionMarkerHook {
     launchDir: string | undefined,
     command: Extract<MissionCommand, { kind: "stop" }>,
   ): void {
-    const marker = this.store.read(harness, sessionId);
+    const stoppedSession = command.session ?? sessionId;
+    const marker = this.store.read(harness, stoppedSession);
     if (marker === undefined) return;
 
     const target = command.target;
@@ -176,10 +177,10 @@ export class MissionMarkerHook {
       this.leases.release(
         marker.repositoryRoot ?? marker.launchDir,
         { kind: "scope", trackerIdentity, scope: marker.scope, id: marker.id },
-        this.holders.forSession(harness, sessionId),
+        this.holders.forSession(harness, stoppedSession),
       );
     }
-    this.store.remove(harness, sessionId);
+    this.store.remove(harness, stoppedSession);
   }
 
   private markerDirectoryIdentity(marker: MissionMarker): string | undefined {
