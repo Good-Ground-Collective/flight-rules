@@ -357,4 +357,36 @@ describe("JiraMappingFieldCheck", () => {
       await checker(partial).inspect({ config: jiraConfig, mappings: [mapping({ symptom: "customfield_90001" })] }),
     ).toEqual([expect.objectContaining({ ok: true })]);
   });
+
+  describe("unusual Jira responses", () => {
+    const skipsFor = async (jira: FakeJira) => {
+      const checks = await checker(jira).inspect({ config: jiraConfig, mappings: [mapping({ symptom: "customfield_90001" })] });
+      return checks.map((check) => check.detail);
+    };
+    const onlySymptom = { fieldId: "customfield_90001", name: "Symptom", schema: text };
+
+    it("skips when a site field has a schema without a type", async () => {
+      const jira = new FakeJira({ fields: [{ id: "customfield_90009", name: "Odd", schema: {} }], onProject: { "9001": [onlySymptom] } });
+
+      expect((await skipsFor(jira))[0]).toContain("skipped: tracker.example.test could not be queried");
+    });
+
+    it("skips when a create field has a malformed schema", async () => {
+      const jira = new FakeJira({
+        fields: [{ id: "customfield_90001", name: "Symptom", schema: text }],
+        onProject: { "9001": [{ ...onlySymptom, schema: {} }] },
+      });
+
+      expect((await skipsFor(jira))[0]).toContain("skipped: tracker.example.test could not be queried");
+    });
+
+    it("does not read required or hasDefaultValue on create fields", async () => {
+      const jira = new FakeJira({
+        fields: [{ id: "customfield_90001", name: "Symptom", schema: text }],
+        onProject: { "9001": [{ ...onlySymptom, required: "yes", hasDefaultValue: 4 }] },
+      });
+
+      expect(await skipsFor(jira)).toEqual(["1 mapped field found in Jira"]);
+    });
+  });
 });

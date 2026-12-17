@@ -95,7 +95,7 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
     requester: JiraRequester,
     signal: AbortSignal,
   ): Promise<ReadinessCheck[]> {
-    const resolver = new JiraFieldResolver({ requester, signal });
+    const resolver = new JiraFieldResolver({ requester, signal, requireFieldTypes: true });
     const scope = new JiraProjectFieldScope({ requester, signal });
     const problems: ReadinessCheck[] = [];
     let checked = 0;
@@ -191,13 +191,13 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
 
   /** Rich text, plain text, select, multi-select, date, URL, user and number fields. */
   private isRendered(type: JiraFieldType | undefined): boolean {
-    if (type === undefined) return false;
+    if (type?.type === undefined) return false;
     if (type.type === "array") return type.items === "option";
     return ["string", "option", "date", "user", "number"].includes(type.type);
   }
 
   private describe(type: JiraFieldType | undefined): string {
-    if (type === undefined) return "unknown";
+    if (type?.type === undefined) return "unknown";
     return type.items === undefined ? type.type : `${type.type} of ${type.items}`;
   }
 
