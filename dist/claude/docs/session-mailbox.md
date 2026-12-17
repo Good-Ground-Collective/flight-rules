@@ -4,6 +4,8 @@
 
 ## Route order
 
+These commands are the backup route, for sessions without the `ask_human` and `publish_artifact` tools. [human-interaction](./human-interaction.md) sets the full order and the rule to stay on one route.
+
 1. The session mailbox, when the host session id is known and a mailbox reader holds a fresh lease.
 2. The host's question mechanism.
 3. Terminal text, when the host has no question mechanism.

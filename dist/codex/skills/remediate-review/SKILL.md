@@ -15,7 +15,7 @@ This skill runs the shared review-remediation procedure against a pull request t
 
 Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration` before dispatch. Initialize one run context with the PR number, the ticket id when one is found, a unique run ID, the active checkout root, working directory, the PR head branch as the fixed base and attempt 1. Select agents by registry name through `dispatch`, validate each role report with its original request identity, and retain the paired receipts across retries. An unavailable dispatch is a named stop, never inline replacement work.
 
-Human questions require invocation-level `allowHumanQuestions: true` and supported `ask`; otherwise every instruction below to ask means return `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE` with the unresolved question. The default is that human questions are disabled, because the first consumer runs unattended. Without them the run never waits for an answer: it escalates in the thread (step 6) and reports in the summary (step 7). When opted in, wait for an actual answer before dependent work.
+Human questions require invocation-level `allowHumanQuestions: true` and supported `ask`; otherwise every instruction below to ask means return `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE` with the unresolved question. The default is that human questions are disabled, because the first consumer runs unattended. Without them the run never calls `ask_human` and never waits for an answer: it escalates in the thread (step 6) and reports in the summary (step 7). When opted in, wait for an actual answer before dependent work.
 
 ## Inputs
 
