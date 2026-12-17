@@ -236,6 +236,22 @@ describe("MissionMarkerHook", () => {
     expect(leases.read(repository, key)?.holder.sessionId).toBe("other");
   });
 
+  it("releases the scope lease of the session named by --session, run from another session, and not one another session holds", () => {
+    const { hook, repository, leases } = setup();
+    const holders = new SessionLeaseHolders();
+    const key = { kind: "scope", trackerIdentity: tracker, scope: "epic", id: "352" } as const;
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    leases.acquire(repository, key, holders.forSession("claude-code", "session-1"), 60_000);
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop --session session-1", { session_id: "terminal" }));
+    expect(leases.read(repository, key)).toBeUndefined();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    leases.acquire(repository, key, holders.forSession("claude-code", "session-2"), 60_000);
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop --session session-1", { session_id: "terminal" }));
+    expect(leases.read(repository, key)?.holder.sessionId).toBe("session-2");
+  });
+
   it("keeps the session's marker and run when a stop names another scope or runs against another tracker, and clears them when it names this one", () => {
     const { store, runs, hook, repository, trackerIdentity } = setup();
     const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };

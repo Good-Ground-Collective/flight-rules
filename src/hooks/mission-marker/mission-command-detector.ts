@@ -64,6 +64,7 @@ export class MissionCommandDetector {
       if (session !== undefined || value === undefined || value === "" || value.startsWith("--")) return undefined;
       session = value;
     }
+
     const sessionPart = session === undefined ? {} : { session };
     if (positional.length === 0) return { kind: "stop", ...sessionPart };
     const target = positional.length === 2 ? this.scopeAndId(positional) : undefined;

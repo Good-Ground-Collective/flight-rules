@@ -112,13 +112,14 @@ Before missions were keyed by tracker, a run (`"v": 1`, with a `repositoryRoot` 
 
 Other tools may read a session's marker to learn whether it is running a mission.
 
-- **Where:** `missions/markers/<harness>-<session_id>.json` in the flight-rules home (`FLIGHT_RULES_HOME`, default `~/.flight-rules`), the name built as described above.
-- **Missing file means no mission.** A session with no marker is not running one. A marker is removed by `mission stop` in every form, including `--session`, and when the mission completes. It is kept when the session ends, so a resumed session is recognised; a leftover marker affects only the session it names.
+- **Where:** `missions/markers/<harness>-<session_id>.json` in the flight-rules home (`FLIGHT_RULES_HOME`, default `~/.flight-rules`), the name built as described above. A marker written before the move may still be in `$XDG_STATE_HOME/flight-rules/missions/` (default `~/.local/state/flight-rules/missions/`), under the same file name, until the next write moves it.
+- **Missing file means no mission.** A session with no marker is not running one. The hook removes the marker when the session's own shell call runs a stop it recognises (any argument form, including `--session`), and when the mission completes. It is kept when the session ends, so a resumed session is recognised; a leftover marker affects only the session it names.
+- **A marker can outlive its mission.** A stop run in a plain terminal, in a subagent, in a pipeline or another command line the hook ignores (see below), or with `--session` given as an unexpanded shell variable leaves the marker in place. Treat a marker as a strong hint, not proof; `flight-rules mission status` is the check.
 - **Stable fields:** `v`, `harness`, `sessionId`, `scope`, `id` and `startedAt`. A reader may rely on their names and meaning while `v` is `1`.
 - **Ignore unknown fields.** Fields can be added without a new `v`. The other fields in the example above (`repositoryRoot`, `launchDir`, `trackerIdentity`, `repositories`) are not part of this contract.
 - **Internal fields:** `consecutiveBlocks` and `lastFingerprint` are the Stop hook's loop guard. Do not read or write them; they can change at any time.
 - **Subagents:** a subagent carries its parent's session ID, so it finds the parent's marker. The marker says the session is running a mission, not that the caller is the session itself; a reader that must tell them apart uses the payload's `agent_id`. A mission's ticket agents are subagents, so a reader may treat a subagent of a session with a marker as part of that mission.
-- Read only: tools must never write or remove a marker. Only the hook does.
+- **Read only:** tools must never write or remove a marker. Only the hook does.
 
 ## What writes and removes it
 
