@@ -7,6 +7,8 @@ export interface EncodedFieldValue {
 }
 
 export interface MappedFieldValueEncoder {
+  /** Whether flight-rules writes this kind of field at all. */
+  writes(field: JiraField): boolean;
   encode(field: JiraField, text: string): EncodedFieldValue | undefined;
   describeUnwritable(field: JiraField): string;
 }
@@ -24,6 +26,10 @@ const richTextSystemFields = ["description", "environment"];
  */
 export class SchemaMappedFieldValueEncoder implements MappedFieldValueEncoder {
   private readonly converter: MarkdownAdfConverter = markdownAdfConverter;
+
+  writes(field: JiraField): boolean {
+    return this.kindOf(field) !== undefined;
+  }
 
   encode(field: JiraField, text: string): EncodedFieldValue | undefined {
     const kind = this.kindOf(field);

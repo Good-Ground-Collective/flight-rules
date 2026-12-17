@@ -547,4 +547,39 @@ describe("JiraTaskTracker body format signals on a mapped project", () => {
     await expect(makeTracker(store).getNewTicketBodyFormat({ kind: "bug" })).resolves.toBe("bug-report");
     await expect(makeTracker(store).getNewTicketBodyFormat({ kind: "story" })).resolves.toBeUndefined();
   });
+
+  it("fetches the field catalog once when a required typed field fails the create", async () => {
+    installFakeJira({ required: [{ fieldId: "customfield_90006", name: "Team", required: true }] });
+
+    await makeTracker(storeOf([mapping()]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(request.mock.calls.filter(([verb, path]) => verb === "GET" && path === "/field")).toHaveLength(1);
+  });
+
+  it("places each of a typed field and an unmapped text field in its own part of one message", async () => {
+    installFakeJira({
+      required: [
+        { fieldId: "customfield_90003", name: "Impact", required: true },
+        { fieldId: "customfield_90004", name: "Expected", required: true },
+      ],
+    });
+
+    const failure = await makeTracker(storeOf([mapping()]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(UnwritableRequiredFieldError);
+    expect((failure as UnwritableRequiredFieldError).fields).toEqual([
+      { id: "customfield_90003", name: "Impact" },
+      { id: "customfield_90004", name: "Expected" },
+    ]);
+    const message = (failure as Error).message;
+    expect(message).toContain('flight-rules cannot write "Impact" (customfield_90003)');
+    expect(message).toContain('has no section that writes "Expected" (customfield_90004)');
+    const typedPart = message.slice(message.indexOf("flight-rules cannot write"), message.indexOf("The ticket shape mapping"));
+    expect(typedPart).not.toContain("Expected");
+    expect(calls("POST")).toHaveLength(0);
+  });
 });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { sectionHeadingCatalog } from "../../body-sections/section-heading-catalog.js";
 import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.js";
 import type { JiraIssue } from "../jira-interfaces.js";
-import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver, type JiraRequester } from "../jira-field-resolver.js";
+import type { JiraField, JiraRequester } from "../jira-field-resolver.js";
 import { JiraCreateFieldRequirements, type CreateFieldRequirements } from "./create-field-requirements.js";
 import { mappedSectionReferences } from "./mapped-section-references.js";
 import { mappedBodySplitter, type MappedBodySplitter } from "./mapped-body-splitter.js";
@@ -64,7 +64,6 @@ interface SectionKnowledge {
 export class FieldMappedTicketWriter implements MappedTicketWriter {
   private readonly loader: MappedTicketLoader;
   private readonly requirements: CreateFieldRequirements;
-  private readonly catalog: JiraFieldResolver;
   private readonly splitter: MappedBodySplitter = mappedBodySplitter;
   private readonly encoder: MappedFieldValueEncoder = mappedFieldValueEncoder;
 
@@ -72,7 +71,6 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     const parsed = MappedTicketWriterPropsSchema.parse(props);
     this.loader = parsed.loader;
     this.requirements = new JiraCreateFieldRequirements({ client: parsed.client });
-    this.catalog = new RestJiraFieldResolver({ client: parsed.client });
   }
 
   async planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined> {
@@ -130,8 +128,8 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     const typed = new Set<string>();
 
     for (const { id } of required) {
-      const field = await this.catalog.find(id);
-      if (field !== undefined && this.encoder.encode(field, "") === undefined) typed.add(id);
+      const field = await this.loader.findField(id);
+      if (field !== undefined && !this.encoder.writes(field)) typed.add(id);
     }
 
     return typed;
@@ -143,7 +141,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
 
     for (const [slug, mapped] of Object.entries(mapping.sections)) {
       const field = typeof mapped === "string" ? fields.get(mapped) : undefined;
-      if (field !== undefined && field.id !== descriptionFieldId && this.encoder.encode(field, "") !== undefined) sectionOf.set(field.id, slug);
+      if (field !== undefined && field.id !== descriptionFieldId && this.encoder.writes(field)) sectionOf.set(field.id, slug);
     }
 
     return sectionOf;
