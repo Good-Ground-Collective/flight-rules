@@ -1,6 +1,6 @@
 import type { JiraField } from "../jira-field-resolver.js";
 import { mappedFieldSchemaLabeler } from "./mapped-field-schema-labeler.js";
-import { markdownAdfConverter, type MarkdownAdfConverter } from "../markdown-adf.js";
+import { markdownAdfConverter, type MarkdownAdfConverter, type MediaLookup } from "../markdown-adf.js";
 
 export interface EncodedFieldValue {
   value: unknown;
@@ -9,7 +9,7 @@ export interface EncodedFieldValue {
 export interface MappedFieldValueEncoder {
   /** Whether flight-rules writes this kind of field at all. */
   writes(field: JiraField): boolean;
-  encode(field: JiraField, text: string): EncodedFieldValue | undefined;
+  encode(field: JiraField, text: string, media?: MediaLookup): EncodedFieldValue | undefined;
   describeUnwritable(field: JiraField): string;
 }
 
@@ -31,12 +31,12 @@ export class SchemaMappedFieldValueEncoder implements MappedFieldValueEncoder {
     return this.kindOf(field) !== undefined;
   }
 
-  encode(field: JiraField, text: string): EncodedFieldValue | undefined {
+  encode(field: JiraField, text: string, media: MediaLookup = {}): EncodedFieldValue | undefined {
     const kind = this.kindOf(field);
     if (kind === undefined) return undefined;
     if (text.length === 0) return { value: null };
 
-    return { value: kind === "rich-text" ? this.converter.toAdf(text) : text };
+    return { value: kind === "rich-text" ? this.converter.toAdf(text, media) : text };
   }
 
   describeUnwritable(field: JiraField): string {

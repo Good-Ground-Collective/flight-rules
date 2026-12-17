@@ -179,7 +179,9 @@ Mapped constructs:
   the lookup is empty; a `media` node Jira authored with `type: 'external'` reads
   back as `![alt](url)`. Local paths normalize to the `attachment:` form:
   `![BEFORE](./before.png)` → `![BEFORE](attachment:before.png)`. An external or
-  unresolved image stays literal text on write.
+  unresolved image stays literal text on write. Jira comments and body edits
+  resolve against the files already attached to the issue, the newest when several
+  share a filename.
 - **Thematic breaks** (`---`) → `rule`.
 - **`<details>`/`<summary>` pairs** → `expand`, the summary as `attrs.title`;
   nested details nest.
