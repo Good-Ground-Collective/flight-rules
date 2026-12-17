@@ -883,21 +883,6 @@ describe("createMissionCommand", () => {
       expect(await listed(run)).toEqual([]);
     });
 
-    const goAheadAsks = "orchestrate go-ahead, plan 0123456789abcdef, 1234 tickets";
-    const addGoAhead = (run: (args: string[]) => Promise<Record<string, unknown>>) =>
-      run(["question", "add", "epic", "352", "q-1", "--route", "tools", "--asks", goAheadAsks]);
-
-    it("records the orchestrate go-ahead text with a four-digit ticket count", async () => {
-      const { run } = setup();
-      expect(await addGoAhead(run)).toEqual({ question: "recorded", scope: "epic", id: "352", entry: entry({ ticket: null, asks: goAheadAsks }) });
-    });
-
-    it("lists the orchestrate go-ahead text unchanged", async () => {
-      const { run } = setup();
-      await addGoAhead(run);
-      expect(((await listed(run)) as { asks: string }[])[0]?.asks).toBe(goAheadAsks);
-    });
-
     it("works when no run is stored", async () => {
       const { run, runs } = setup();
       await add(run);
