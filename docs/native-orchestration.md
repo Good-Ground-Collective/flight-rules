@@ -37,7 +37,7 @@ Validate every report and restore input order. Partial output is not a completed
 
 ## Questions and independence
 
-`allowHumanQuestions` is an invocation choice, inherited by sibling skills. In unattended reproduction/verification it is always false. Return unresolved `needs`/`openQuestions` instead of asking. In an opted-in invocation, ask by the route order in [human-interaction](./human-interaction.md) (an `ask_human` tool when the session has one, the mailbox, then the current host’s question mechanism, then terminal text) and wait for an actual reply before dependent work. Reuse existing applicable decisions and authorizations; a timeout or default selection is not an answer.
+`allowHumanQuestions` is an invocation choice, inherited by sibling skills. In unattended reproduction/verification it is always false. Return unresolved `needs`/`openQuestions` instead of asking. In an opted-in invocation, ask following the route order in [human-interaction](./human-interaction.md) (an `ask_human` tool when the session has one, the mailbox, then the current host’s question mechanism, then terminal text) and wait for an actual reply before dependent work. Reuse existing applicable decisions and authorizations; a timeout or default selection is not an answer.
 
 The verifier needs a fresh context on every attempt. On Codex’s spawn surface, select the installed `code-verifier` role and use `fork_turns: "none"` when exposed. On Claude, start a new named Agent call instead of resuming an implementer or prior verifier. If the surface cannot provide this separation, return `DISPATCH_UNAVAILABLE`. Give the verifier only the criteria and changed paths, preserving the dispatch options with its brief.
 

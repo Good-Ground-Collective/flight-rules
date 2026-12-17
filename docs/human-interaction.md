@@ -13,7 +13,7 @@ When opted in, wait for an actual answer before dependent work. Reuse answers an
 ## Route order
 
 1. **The tools.** An `ask_human` tool, when this session has one, listed or loadable. Use `publish_artifact` to show something.
-2. **The mailbox commands.** `flight-rules ask` and `flight-rules show`, when a mailbox reader such as Dash holds a fresh lease.
+2. **The mailbox commands.** `flight-rules ask` and `flight-rules show`, when a mailbox reader holds a fresh lease.
 3. **The host's question mechanism.**
 4. **Terminal text,** when the host has no question mechanism.
 
@@ -27,7 +27,7 @@ The `ask_human` tool here is not the SDK's `flight_rules_ask_human`, which belon
 
 An agent type with its own `tools` list can't call the tools. The agents in `agents/` have one, so they return their question to the agent that started them. A general subagent can call the tools.
 
-When a tool is missing, or a call fails outright (for example, the tool server is not running), nothing was sent: go on to route 2. A result that came back, even a rejected, queued or invalid one, means the tools route is in use: stay on it. The one exception is an `ask_human` result saying nothing on the machine can deliver the question: ask in the terminal if you need the answer now.
+When a tool is missing, or a call fails outright (for example, the tool server is not running), nothing was sent: go on to route 2. A result that came back, even a rejected, queued or invalid one, means the tools route is in use: stay on it. The one exception is an `ask_human` result saying nothing on the machine can deliver the question: ask in the terminal if you need the answer now. Use plain terminal text there, not the host's question mechanism: something on the machine may take over that mechanism and hold the question for the same reader that can't be reached.
 
 ## Stay on one route
 
@@ -42,7 +42,7 @@ Whatever published an artifact or asked a question also revises it, attaches it,
 - **`ask_human`** takes one to four questions, two to four options each, and one to four artifacts per question. Free text is always offered, so never list "Other". It returns `{ questionId }` at once and never waits. An invalid call lists every problem and sends nothing; fix them all and ask again. The one exception to staying on the tools route is described under Route order.
 - **`get_answer`** reads the reply: `open`, or `closed` with an outcome of answered, withdrawn, cancelled or refused. Withdrawn and cancelled are not an answer: there is no reply. Refused means the question never reached the person: fix it and ask again. Reading doesn't remove the reply, and polling it is wasted work.
 - **`publish_artifact`** takes a path (or one to four `variants`), a kind, a title, an `audience` and, to revise, the `artifactId` and the comments the new version answers in `addresses`. A revision replaces every variant, so repeat the ones to keep. The result is one of three. `accepted` (with a link when there is one) is the only result that means the person can see it. `rejected` gives reasons: fix the file and publish again under the same `artifactId`. `queued` means not visible yet and possibly still refused: never say it is available, and never publish it again as a new artifact.
-- **Where it can publish from.** The working folder, the git checkout that contains it and temporary folders. `flight-rules qa evidence-dir` prints a folder in the main checkout when the run is in a linked worktree, which can be outside all three. Copy the file to a temporary folder and publish the copy.
+- **Where it can publish from.** The working folder, the git checkout that contains it and temporary folders. `flight-rules qa evidence-dir` prints a folder in the main checkout when the run is in a linked worktree, which can be outside all three. The limit is deliberate. For evidence this run captured itself in the folder `qa evidence-dir` printed, copy the file to a temporary folder and publish the copy. For any other file the tool refuses because of where it is, don't move it, copy it or switch routes to publish it: ask the owner when questions are on, or leave it out and say so when they are off.
 
 ## Write a question people can scan
 
@@ -101,7 +101,7 @@ When `show` prints `route: host`, there is no artifact id: it prints only the ro
 
 ## Showing for the record
 
-An artifact is for the record unless you say it is for the owner. Evidence such as QA screenshots and verdicts is for the record: with `publish_artifact`, set `audience` to `record`, or leave it out. Set `owner` only for something made for the person to look at, such as a preview that a question depends on. The commands have no audience, so nothing else changes on that route.
+An artifact is for the record unless you say it is for the owner. Evidence such as QA screenshots and verdicts is for the record: with `publish_artifact`, set `audience` to `record`, or leave it out. Set `audience` to `owner` only for something made for the person to look at, such as a preview that a question depends on. The commands have no audience, so nothing else changes on that route.
 
 ## Pinned comments
 
