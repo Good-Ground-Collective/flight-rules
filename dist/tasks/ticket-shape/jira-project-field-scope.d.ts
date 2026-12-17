@@ -1,8 +1,7 @@
 import { z } from "zod";
 import type { JiraProjectFields } from "./jira-project-fields.js";
-import type { JiraRequester } from "./jira-requester.js";
 declare const JiraProjectFieldScopePropsSchema: z.ZodObject<{
-    requester: z.ZodCustom<JiraRequester, JiraRequester>;
+    requester: z.ZodCustom<import("./jira-requester.js").JiraRequester, import("./jira-requester.js").JiraRequester>;
     signal: z.ZodOptional<z.ZodCustom<AbortSignal, AbortSignal>>;
 }, z.core.$strip>;
 export type JiraProjectFieldScopeProps = z.input<typeof JiraProjectFieldScopePropsSchema>;
@@ -16,14 +15,12 @@ export type JiraProjectFieldScopeProps = z.input<typeof JiraProjectFieldScopePro
  * instance.
  */
 export declare class JiraProjectFieldScope {
-    private readonly requester;
-    private readonly signal;
+    private readonly reader;
     private readonly issueTypeLists;
     private readonly createFieldLists;
     constructor(props: JiraProjectFieldScopeProps);
     fieldsFor(project: string, issueTypes: string[] | undefined): Promise<JiraProjectFields>;
     private issueTypesOf;
     private createFieldsOf;
-    private pages;
 }
 export {};

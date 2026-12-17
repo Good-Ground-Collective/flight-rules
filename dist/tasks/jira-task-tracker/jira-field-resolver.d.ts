@@ -1,36 +1,25 @@
 import { z } from "zod";
-export interface JiraRequester {
-    request<T>(method: string, path: string, body?: unknown, params?: Record<string, string | number>): Promise<T>;
-}
-declare const JiraFieldSchema: z.ZodObject<{
-    id: z.ZodString;
-    name: z.ZodString;
-    schema: z.ZodDefault<z.ZodObject<{
-        type: z.ZodOptional<z.ZodString>;
-        items: z.ZodOptional<z.ZodString>;
-        custom: z.ZodOptional<z.ZodString>;
-        system: z.ZodOptional<z.ZodString>;
-    }, z.core.$strip>>;
-}, z.core.$strip>;
-export type JiraField = z.infer<typeof JiraFieldSchema>;
+import type { JiraField as SiteField } from "../ticket-shape/jira-field.js";
+export type JiraField = Omit<SiteField, "schema"> & {
+    schema: NonNullable<SiteField["schema"]>;
+};
 export interface JiraFieldResolver {
     find(reference: string): Promise<JiraField | undefined>;
 }
 declare const JiraFieldCatalogPropsSchema: z.ZodObject<{
-    client: z.ZodCustom<JiraRequester, JiraRequester>;
+    client: z.ZodCustom<import("../ticket-shape/jira-requester.js").JiraRequester, import("../ticket-shape/jira-requester.js").JiraRequester>;
 }, z.core.$strip>;
 export type JiraFieldCatalogProps = z.input<typeof JiraFieldCatalogPropsSchema>;
 /**
- * Looks a Jira field up by id, or failing that by name, among the fields the
- * site lists at `GET /rest/api/3/field`. The list is fetched once per instance.
- * A name shared by several fields resolves to none of them, because guessing
- * which one the project meant would read the wrong content.
+ * Looks a mapped Jira field up by id, or failing that by name, for reads and
+ * writes of tickets. A name shared by several fields resolves to none of them,
+ * because guessing which one the project meant would read the wrong content.
+ * A field Jira lists without a schema is given an empty one, and a failed read
+ * of the field list is retried on the next lookup.
  */
 export declare class RestJiraFieldResolver implements JiraFieldResolver {
-    private readonly client;
-    private fields;
+    private readonly resolver;
     constructor(props: JiraFieldCatalogProps);
     find(reference: string): Promise<JiraField | undefined>;
-    private list;
 }
 export {};

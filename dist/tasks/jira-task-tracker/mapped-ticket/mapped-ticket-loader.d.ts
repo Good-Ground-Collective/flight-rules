@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.js";
 import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
 import type { JiraIssue } from "../jira-interfaces.js";
-import { type JiraField, type JiraRequester } from "../jira-field-resolver.js";
+import type { JiraRequester } from "../../ticket-shape/jira-requester.js";
+import { type JiraField } from "../jira-field-resolver.js";
 import { type MappedSections } from "./mapped-section-composer.js";
 export interface MappedTicketTarget {
     project: string;

@@ -9,10 +9,11 @@ export type MissionCommand = {
         scope: MissionScope;
         id: string;
     };
+    session?: string;
 };
 /**
  * Finds `flight-rules mission start <scope> <id> [--options]` and
- * `flight-rules mission stop [<scope> <id>]` in a shell command line, in command order. Only the overall exit
+ * `flight-rules mission stop [<scope> <id>] [--session <id>]` in a shell command line, in command order. Only the overall exit
  * status is known, so a command counts only when its success is implied by
  * it: no `||` anywhere, and only `&&` between it and the end of the line.
  * Words inside quotes and heredoc bodies are never commands.
@@ -20,6 +21,8 @@ export type MissionCommand = {
 export declare class MissionCommandDetector {
     detect(commandLine: string): MissionCommand[];
     private match;
+    /** `stop` takes no arguments or a scope and an ID, and `--session <id>` or `--session=<id>` before, between or after them. */
+    private matchStop;
     private scopeAndId;
     private withoutLeadingAssignments;
     private withoutRedirects;

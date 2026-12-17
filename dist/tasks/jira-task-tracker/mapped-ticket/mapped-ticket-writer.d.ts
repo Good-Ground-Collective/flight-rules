@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { JiraIssue } from "../jira-interfaces.js";
-import type { JiraRequester } from "../jira-field-resolver.js";
 import type { MappedTicketLoader, MappedTicketTarget } from "./mapped-ticket-loader.js";
 export interface MappedWritePlan {
     fields: Record<string, unknown>;
@@ -20,7 +19,7 @@ export interface MappedTicketWriter {
 }
 declare const MappedTicketWriterPropsSchema: z.ZodObject<{
     loader: z.ZodCustom<MappedTicketLoader, MappedTicketLoader>;
-    client: z.ZodCustom<JiraRequester, JiraRequester>;
+    client: z.ZodCustom<import("../../ticket-shape/jira-requester.js").JiraRequester, import("../../ticket-shape/jira-requester.js").JiraRequester>;
 }, z.core.$strip>;
 export type MappedTicketWriterProps = z.input<typeof MappedTicketWriterPropsSchema>;
 /**

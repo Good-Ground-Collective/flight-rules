@@ -17,11 +17,13 @@ export type MissionMarkerHookProps = z.input<typeof MissionMarkerHookPropsSchema
 /**
  * PostToolUse handler that arms and disarms a session's mission marker, from
  * inside a repository or outside one; the marker records the directory the
- * mission was launched from and the tracker it reads. On stop it also removes
- * the run stored for the marker's tracker and scope and releases the scope lease
- * the session holds. A stop that names another scope, or runs against another
- * tracker, leaves the session's marker and run alone. It acts only on a successful `flight-rules mission start` or `mission stop`
- * run by the session itself; a sub-agent, any other command, a failed one or
+ * mission was launched from and the tracker it reads. A stop acts on the
+ * session named by `--session`, or on the calling session when none is named:
+ * it removes that session's marker and the run stored for the marker's tracker
+ * and scope, and releases the scope lease that session holds. A stop that names
+ * another scope, or runs against another tracker, leaves the marker and run
+ * alone. It acts only on a successful `flight-rules mission start` or `mission stop`
+ * run by a session; a sub-agent, any other command, a failed one or
  * a malformed payload changes nothing. It never throws.
  */
 export declare class MissionMarkerHook {

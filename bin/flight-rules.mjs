@@ -52162,41 +52162,106 @@ var FileTicketShapeStore = class {
   }
 };
 
-// src/tasks/jira-task-tracker/jira-field-resolver.ts
+// src/tasks/ticket-shape/jira-requester.schema.ts
+var JiraRequesterSchema = external_exports.custom(
+  (value) => typeof value === "object" && value !== null && "request" in value,
+  { message: "expected a Jira requester" }
+);
+
+// src/tasks/ticket-shape/jira-field.ts
+var JiraFieldTypeSchema = external_exports.object({
+  type: external_exports.string().describe("Jira's type name for the field, such as string, option or array"),
+  items: external_exports.string().optional().describe("For an array field, the type of each element"),
+  custom: external_exports.string().optional().describe("For a custom field, the plugin key that defines it")
+});
+var JiraLenientFieldTypeSchema = external_exports.object({
+  type: external_exports.string().optional().describe("Jira's type name for the field, absent when Jira does not report one"),
+  items: external_exports.string().optional().describe("For an array field, the type of each element"),
+  custom: external_exports.string().optional().describe("For a custom field, the plugin key that defines it"),
+  system: external_exports.string().optional().describe("For a built-in field, the name Jira gives it")
+});
 var JiraFieldSchema = external_exports.object({
   id: external_exports.string(),
   name: external_exports.string(),
-  schema: external_exports.object({
-    type: external_exports.string().optional(),
-    items: external_exports.string().optional(),
-    custom: external_exports.string().optional(),
-    system: external_exports.string().optional()
-  }).default({})
+  schema: JiraLenientFieldTypeSchema.optional()
 });
-var JiraFieldsSchema = external_exports.array(JiraFieldSchema);
-var JiraFieldCatalogPropsSchema = external_exports.object({
-  client: external_exports.custom((value) => typeof value === "object" && value !== null)
+var JiraFieldListSchema = external_exports.array(JiraFieldSchema);
+var JiraTypedFieldListSchema = external_exports.array(
+  external_exports.object({
+    id: external_exports.string(),
+    name: external_exports.string(),
+    schema: JiraFieldTypeSchema.optional()
+  })
+);
+var JiraCreateFieldSchema = external_exports.object({
+  fieldId: external_exports.string(),
+  name: external_exports.string(),
+  schema: JiraFieldTypeSchema.optional()
+}).describe("A field a project's issue type accepts when creating an issue");
+var JiraCreateRequirementSchema = external_exports.object({
+  fieldId: external_exports.string(),
+  name: external_exports.string(),
+  required: external_exports.boolean().default(false),
+  hasDefaultValue: external_exports.boolean().default(false)
+}).describe("A field a project's issue type accepts when creating an issue, with whether Jira insists on it");
+
+// src/tasks/ticket-shape/jira-field-resolver.ts
+var SiteJiraFieldResolverPropsSchema = external_exports.object({
+  requester: JiraRequesterSchema,
+  signal: external_exports.custom((value) => value instanceof AbortSignal).optional(),
+  requireFieldTypes: external_exports.boolean().default(false).describe("Reject a site field list in which any field reports a schema without a type"),
+  retryAfterFailure: external_exports.boolean().default(false).describe("Read the field list again on the next lookup after a read failed, instead of keeping the failure")
 });
-var RestJiraFieldResolver = class {
-  client;
+var SiteJiraFieldResolver = class {
+  requester;
+  signal;
+  requireFieldTypes;
+  retryAfterFailure;
   fields;
   constructor(props) {
-    this.client = JiraFieldCatalogPropsSchema.parse(props).client;
+    const parsed = SiteJiraFieldResolverPropsSchema.parse(props);
+    this.requester = parsed.requester;
+    this.signal = parsed.signal;
+    this.requireFieldTypes = parsed.requireFieldTypes;
+    this.retryAfterFailure = parsed.retryAfterFailure;
   }
-  async find(reference) {
-    const fields2 = await this.list();
+  async resolve(reference) {
+    const fields2 = await this.allFields();
     const wanted = reference.trim();
     const byId = fields2.find((field) => field.id === wanted);
-    if (byId !== void 0) return byId;
+    if (byId !== void 0) return { kind: "found", field: byId };
     const byName = fields2.filter((field) => field.name.toLowerCase() === wanted.toLowerCase());
-    return byName.length === 1 ? byName[0] : void 0;
+    const [only] = byName;
+    if (only === void 0) return { kind: "missing" };
+    return byName.length === 1 ? { kind: "found", field: only } : { kind: "ambiguous", fields: byName };
   }
-  list() {
-    this.fields ??= this.client.request("GET", "/field").then((response) => JiraFieldsSchema.parse(response)).catch((error62) => {
-      this.fields = void 0;
+  allFields() {
+    this.fields ??= this.readFields().catch((error62) => {
+      if (this.retryAfterFailure) this.fields = void 0;
       throw error62;
     });
     return this.fields;
+  }
+  async readFields() {
+    const body = this.signal === void 0 ? await this.requester.request("GET", "/field") : await this.requester.request("GET", "/field", void 0, void 0, this.signal);
+    return this.requireFieldTypes ? JiraTypedFieldListSchema.parse(body) : JiraFieldListSchema.parse(body);
+  }
+};
+
+// src/tasks/jira-task-tracker/jira-field-resolver.ts
+var JiraFieldCatalogPropsSchema = external_exports.object({
+  client: JiraRequesterSchema
+});
+var RestJiraFieldResolver = class {
+  resolver;
+  constructor(props) {
+    const parsed = JiraFieldCatalogPropsSchema.parse(props);
+    this.resolver = new SiteJiraFieldResolver({ requester: parsed.client, retryAfterFailure: true });
+  }
+  async find(reference) {
+    const resolution = await this.resolver.resolve(reference);
+    if (resolution.kind !== "found") return void 0;
+    return { ...resolution.field, schema: resolution.field.schema ?? {} };
   }
 };
 
@@ -52352,8 +52417,9 @@ ${text6}` : `**${label}:** ${text6}`;
 var mappedSectionComposer = new LabelledMappedSectionComposer();
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-loader.ts
+var IssueFieldsSchema = external_exports.object({ fields: external_exports.record(external_exports.string(), external_exports.unknown()).nullish() });
 var MappedTicketLoaderPropsSchema = external_exports.object({
-  client: external_exports.custom((value) => typeof value === "object" && value !== null),
+  client: JiraRequesterSchema,
   site: external_exports.string().min(1).describe("The Jira host the shape mappings are keyed by"),
   store: external_exports.custom((value) => typeof value === "object" && value !== null)
 });
@@ -52402,9 +52468,9 @@ var FieldMappedTicketLoader = class {
     return { mapping, fields: fields2, composed: this.composer.compose({ sections: mapping.sections, fields: fields2, values }) };
   }
   async values(key, ids) {
-    const issue2 = await this.client.request("GET", `/issue/${key}`, void 0, {
-      fields: ids.join(",")
-    });
+    const issue2 = IssueFieldsSchema.parse(
+      await this.client.request("GET", `/issue/${key}`, void 0, { fields: ids.join(",") })
+    );
     return issue2.fields ?? {};
   }
 };
@@ -52532,49 +52598,72 @@ var FieldMappedTicketReader = class {
   }
 };
 
-// src/tasks/jira-task-tracker/mapped-ticket/create-field-requirements.ts
+// src/tasks/ticket-shape/jira-create-meta-reader.ts
 var pageSize = 100;
-var alwaysSuppliedFields = ["project", "issuetype", "reporter"];
-var CreateMetaFieldSchema = external_exports.object({
-  fieldId: external_exports.string(),
-  name: external_exports.string(),
-  required: external_exports.boolean().default(false),
-  hasDefaultValue: external_exports.boolean().default(false)
+var JiraCreateMetaReaderPropsSchema = external_exports.object({
+  requester: JiraRequesterSchema,
+  signal: external_exports.custom((value) => value instanceof AbortSignal).optional()
 });
-var CreateMetaPageSchema = external_exports.object({
-  fields: external_exports.array(CreateMetaFieldSchema).optional(),
-  values: external_exports.array(CreateMetaFieldSchema).optional(),
+var IssueTypePageSchema = external_exports.object({
+  issueTypes: external_exports.array(external_exports.object({ id: external_exports.string(), name: external_exports.string() })),
   total: external_exports.number().optional()
-});
+}).transform((page) => ({ items: page.issueTypes, total: page.total }));
+var OfferedFieldPageSchema = external_exports.object({ fields: external_exports.array(JiraCreateFieldSchema), total: external_exports.number().optional() }).transform((page) => ({ items: page.fields, total: page.total }));
+var RequirementPageSchema = external_exports.object({
+  fields: external_exports.array(JiraCreateRequirementSchema).optional(),
+  values: external_exports.array(JiraCreateRequirementSchema).optional(),
+  total: external_exports.number().optional()
+}).transform((page) => ({ items: page.fields ?? page.values ?? [], total: page.total }));
+var JiraCreateMetaReader = class {
+  requester;
+  signal;
+  constructor(props) {
+    const parsed = JiraCreateMetaReaderPropsSchema.parse(props);
+    this.requester = parsed.requester;
+    this.signal = parsed.signal;
+  }
+  issueTypes(path5) {
+    return this.collect(path5, IssueTypePageSchema);
+  }
+  offeredFields(path5) {
+    return this.collect(path5, OfferedFieldPageSchema);
+  }
+  requirementFields(path5) {
+    return this.collect(path5, RequirementPageSchema, (field) => field.fieldId);
+  }
+  async collect(path5, schema, distinctBy) {
+    const found = [];
+    let startAt = 0;
+    for (; ; ) {
+      const page = schema.parse(await this.fetchPage(path5, startAt));
+      const taken = distinctBy === void 0 ? page.items : page.items.filter((item) => !found.some((known) => distinctBy(known) === distinctBy(item)));
+      found.push(...taken);
+      startAt = distinctBy === void 0 ? startAt + taken.length : found.length;
+      if (taken.length === 0 || page.total === void 0 || startAt >= page.total) return found;
+    }
+  }
+  fetchPage(path5, startAt) {
+    const params = { startAt, maxResults: pageSize };
+    return this.signal === void 0 ? this.requester.request("GET", path5, void 0, params) : this.requester.request("GET", path5, void 0, params, this.signal);
+  }
+};
+
+// src/tasks/jira-task-tracker/mapped-ticket/create-field-requirements.ts
+var alwaysSuppliedFields = ["project", "issuetype", "reporter"];
 var CreateFieldRequirementsPropsSchema = external_exports.object({
-  client: external_exports.custom((value) => typeof value === "object" && value !== null)
+  client: JiraRequesterSchema
 });
 var JiraCreateFieldRequirements = class {
-  client;
+  reader;
   constructor(props) {
-    this.client = CreateFieldRequirementsPropsSchema.parse(props).client;
+    this.reader = new JiraCreateMetaReader({ requester: CreateFieldRequirementsPropsSchema.parse(props).client });
   }
   async unfilled(query) {
     const covered = /* @__PURE__ */ new Set([...alwaysSuppliedFields, ...query.supplied]);
-    const fields2 = await this.listFields(query.project, query.issueTypeId);
+    const fields2 = await this.reader.requirementFields(
+      `/issue/createmeta/${query.project}/issuetypes/${query.issueTypeId}`
+    );
     return fields2.filter((field) => field.required && !field.hasDefaultValue && !covered.has(field.fieldId)).map((field) => ({ id: field.fieldId, name: field.name }));
-  }
-  async listFields(project, issueTypeId) {
-    const found = [];
-    for (let startAt = 0; ; startAt = found.length) {
-      const response = await this.client.request(
-        "GET",
-        `/issue/createmeta/${project}/issuetypes/${issueTypeId}`,
-        void 0,
-        { startAt, maxResults: pageSize }
-      );
-      const page = CreateMetaPageSchema.parse(response);
-      const entries = (page.fields ?? page.values ?? []).filter(
-        (entry) => !found.some((known) => known.fieldId === entry.fieldId)
-      );
-      found.push(...entries);
-      if (entries.length === 0 || page.total === void 0 || found.length >= page.total) return found;
-    }
   }
 };
 
@@ -52736,7 +52825,7 @@ var EmptyRequiredSectionError = class extends Error {
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-writer.ts
 var MappedTicketWriterPropsSchema = external_exports.object({
   loader: external_exports.custom((value) => typeof value === "object" && value !== null),
-  client: external_exports.custom((value) => typeof value === "object" && value !== null)
+  client: JiraRequesterSchema
 });
 var descriptionFieldId = "description";
 var FieldMappedTicketWriter = class {
@@ -54860,7 +54949,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.52.0";
+var appVersion = false ? devAppVersion : "3.52.1";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -55710,80 +55799,18 @@ var BlankQaRecipeError = class extends Error {
   name = "BlankQaRecipeError";
 };
 
-// src/tasks/ticket-shape/jira-field.ts
-var JiraFieldTypeSchema = external_exports.object({
-  type: external_exports.string().describe("Jira's type name for the field, such as string, option or array"),
-  items: external_exports.string().optional().describe("For an array field, the type of each element"),
-  custom: external_exports.string().optional().describe("For a custom field, the plugin key that defines it")
-});
-var JiraFieldSchema2 = external_exports.object({
-  id: external_exports.string(),
-  name: external_exports.string(),
-  schema: JiraFieldTypeSchema.optional()
-});
-var JiraFieldListSchema = external_exports.array(JiraFieldSchema2);
-var JiraCreateFieldSchema = external_exports.object({
-  fieldId: external_exports.string(),
-  name: external_exports.string(),
-  schema: JiraFieldTypeSchema.optional()
-}).describe("A field a project's issue type accepts when creating an issue");
-
-// src/tasks/ticket-shape/jira-field-resolver.ts
-var JiraFieldResolverPropsSchema = external_exports.object({
-  requester: external_exports.custom(
-    (value) => typeof value === "object" && value !== null && "request" in value,
-    { message: "expected a Jira requester" }
-  ),
-  signal: external_exports.custom((value) => value instanceof AbortSignal).optional()
-});
-var JiraFieldResolver = class {
-  requester;
-  signal;
-  fields;
-  constructor(props) {
-    const parsed = JiraFieldResolverPropsSchema.parse(props);
-    this.requester = parsed.requester;
-    this.signal = parsed.signal;
-  }
-  async resolve(reference) {
-    const fields2 = await this.allFields();
-    const wanted = reference.trim();
-    const byId = fields2.find((field) => field.id === wanted);
-    if (byId !== void 0) return { kind: "found", field: byId };
-    const byName = fields2.filter((field) => field.name.toLowerCase() === wanted.toLowerCase());
-    const [only] = byName;
-    if (only === void 0) return { kind: "missing" };
-    return byName.length === 1 ? { kind: "found", field: only } : { kind: "ambiguous", fields: byName };
-  }
-  allFields() {
-    this.fields ??= this.requester.request("GET", "/field", void 0, void 0, this.signal).then((body) => JiraFieldListSchema.parse(body));
-    return this.fields;
-  }
-};
-
 // src/tasks/ticket-shape/jira-project-field-scope.ts
-var pageSize2 = 100;
 var JiraProjectFieldScopePropsSchema = external_exports.object({
-  requester: external_exports.custom(
-    (value) => typeof value === "object" && value !== null && "request" in value,
-    { message: "expected a Jira requester" }
-  ),
+  requester: JiraRequesterSchema,
   signal: external_exports.custom((value) => value instanceof AbortSignal).optional()
 });
-var IssueTypePageSchema = external_exports.object({
-  issueTypes: external_exports.array(external_exports.object({ id: external_exports.string(), name: external_exports.string() })),
-  total: external_exports.number().optional()
-}).transform((page) => ({ items: page.issueTypes, total: page.total }));
-var CreateFieldPageSchema = external_exports.object({ fields: external_exports.array(JiraCreateFieldSchema), total: external_exports.number().optional() }).transform((page) => ({ items: page.fields, total: page.total }));
 var JiraProjectFieldScope = class {
-  requester;
-  signal;
+  reader;
   issueTypeLists = /* @__PURE__ */ new Map();
   createFieldLists = /* @__PURE__ */ new Map();
   constructor(props) {
     const parsed = JiraProjectFieldScopePropsSchema.parse(props);
-    this.requester = parsed.requester;
-    this.signal = parsed.signal;
+    this.reader = new JiraCreateMetaReader({ requester: parsed.requester, signal: parsed.signal });
   }
   async fieldsFor(project, issueTypes) {
     const base = `/issue/createmeta/${encodeURIComponent(project)}/issuetypes`;
@@ -55812,7 +55839,7 @@ var JiraProjectFieldScope = class {
     const key = project.toLowerCase();
     let list2 = this.issueTypeLists.get(key);
     if (list2 === void 0) {
-      list2 = this.pages(base, IssueTypePageSchema);
+      list2 = this.reader.issueTypes(base);
       this.issueTypeLists.set(key, list2);
     }
     return list2;
@@ -55821,22 +55848,10 @@ var JiraProjectFieldScope = class {
     const key = `${project.toLowerCase()}\0${typeId}`;
     let list2 = this.createFieldLists.get(key);
     if (list2 === void 0) {
-      list2 = this.pages(`${base}/${encodeURIComponent(typeId)}`, CreateFieldPageSchema);
+      list2 = this.reader.offeredFields(`${base}/${encodeURIComponent(typeId)}`);
       this.createFieldLists.set(key, list2);
     }
     return list2;
-  }
-  async pages(path5, schema) {
-    const items = [];
-    let startAt = 0;
-    for (; ; ) {
-      const page = schema.parse(
-        await this.requester.request("GET", path5, void 0, { startAt, maxResults: pageSize2 }, this.signal)
-      );
-      items.push(...page.items);
-      startAt += page.items.length;
-      if (page.items.length === 0 || page.total === void 0 || startAt >= page.total) return items;
-    }
   }
 };
 
@@ -55898,7 +55913,7 @@ var JiraMappingFieldCheck = class {
     }
   }
   async checkMappings(mappings, requester, signal) {
-    const resolver2 = new JiraFieldResolver({ requester, signal });
+    const resolver2 = new SiteJiraFieldResolver({ requester, signal, requireFieldTypes: true });
     const scope = new JiraProjectFieldScope({ requester, signal });
     const problems = [];
     let checked = 0;
@@ -55974,12 +55989,12 @@ var JiraMappingFieldCheck = class {
   }
   /** Rich text, plain text, select, multi-select, date, URL, user and number fields. */
   isRendered(type) {
-    if (type === void 0) return false;
+    if (type?.type === void 0) return false;
     if (type.type === "array") return type.items === "option";
     return ["string", "option", "date", "user", "number"].includes(type.type);
   }
   describe(type) {
-    if (type === void 0) return "unknown";
+    if (type?.type === void 0) return "unknown";
     return type.items === void 0 ? type.type : `${type.type} of ${type.items}`;
   }
   problem(mapping, message) {
@@ -64670,16 +64685,35 @@ var MissionCommandDetector = class {
   match(words) {
     const [binary, noun, verb, ...rest] = this.withoutRedirects(this.withoutLeadingAssignments(words));
     if (binary === void 0 || !commandName.test(binary) || noun !== "mission") return void 0;
-    if (verb === "stop") {
-      if (rest.length === 0) return { kind: "stop" };
-      const target = rest.length === 2 ? this.scopeAndId(rest) : void 0;
-      return target === void 0 ? void 0 : { kind: "stop", target };
-    }
+    if (verb === "stop") return this.matchStop(rest);
     if (verb !== "start" || rest.length < 2) return void 0;
     if (rest.length > 2 && !(rest[2] ?? "").startsWith("--")) return void 0;
     const scope = MissionScopeSchema.safeParse(rest[0]);
     const id = MissionIdSchema.safeParse(rest[1]);
     return scope.success && id.success ? { kind: "start", scope: scope.data, id: id.data } : void 0;
+  }
+  /** `stop` takes no arguments or a scope and an ID, and `--session <id>` or `--session=<id>` before, between or after them. */
+  matchStop(args) {
+    const positional = [];
+    let session;
+    for (let index2 = 0; index2 < args.length; index2 += 1) {
+      const word = args[index2] ?? "";
+      let value;
+      if (word === "--session") {
+        value = args[++index2];
+      } else if (word.startsWith("--session=")) {
+        value = word.slice("--session=".length);
+      } else {
+        positional.push(word);
+        continue;
+      }
+      if (session !== void 0 || value === void 0 || value === "" || value.startsWith("--")) return void 0;
+      session = value;
+    }
+    const sessionPart = session === void 0 ? {} : { session };
+    if (positional.length === 0) return { kind: "stop", ...sessionPart };
+    const target = positional.length === 2 ? this.scopeAndId(positional) : void 0;
+    return target === void 0 ? void 0 : { kind: "stop", target, ...sessionPart };
   }
   scopeAndId(words) {
     const scope = MissionScopeSchema.safeParse(words[0]);
@@ -64915,7 +64949,8 @@ var MissionMarkerHook = class {
     return merged;
   }
   applyStop(harness, sessionId, launchDir, command) {
-    const marker = this.store.read(harness, sessionId);
+    const stoppedSession = command.session ?? sessionId;
+    const marker = this.store.read(harness, stoppedSession);
     if (marker === void 0) return;
     const target = command.target;
     const here = launchDir === void 0 ? void 0 : this.trackerIdentity(launchDir);
@@ -64931,10 +64966,10 @@ var MissionMarkerHook = class {
       this.leases.release(
         marker.repositoryRoot ?? marker.launchDir,
         { kind: "scope", trackerIdentity, scope: marker.scope, id: marker.id },
-        this.holders.forSession(harness, sessionId)
+        this.holders.forSession(harness, stoppedSession)
       );
     }
-    this.store.remove(harness, sessionId);
+    this.store.remove(harness, stoppedSession);
   }
   markerDirectoryIdentity(marker) {
     const directory = marker.launchDir ?? marker.repositoryRoot;

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { JiraRequester } from "../jira-field-resolver.js";
 export interface RequiredField {
     id: string;
     name: string;
@@ -13,7 +12,7 @@ export interface CreateFieldRequirements {
     unfilled(query: CreateFieldRequirementsQuery): Promise<RequiredField[]>;
 }
 declare const CreateFieldRequirementsPropsSchema: z.ZodObject<{
-    client: z.ZodCustom<JiraRequester, JiraRequester>;
+    client: z.ZodCustom<import("../../ticket-shape/jira-requester.js").JiraRequester, import("../../ticket-shape/jira-requester.js").JiraRequester>;
 }, z.core.$strip>;
 export type CreateFieldRequirementsProps = z.input<typeof CreateFieldRequirementsPropsSchema>;
 /**
@@ -23,9 +22,8 @@ export type CreateFieldRequirementsProps = z.input<typeof CreateFieldRequirement
  * that the create request already carries is not left unfilled.
  */
 export declare class JiraCreateFieldRequirements implements CreateFieldRequirements {
-    private readonly client;
+    private readonly reader;
     constructor(props: CreateFieldRequirementsProps);
     unfilled(query: CreateFieldRequirementsQuery): Promise<RequiredField[]>;
-    private listFields;
 }
 export {};
