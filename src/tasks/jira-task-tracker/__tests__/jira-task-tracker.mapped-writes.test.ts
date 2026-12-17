@@ -172,7 +172,7 @@ describe("JiraTaskTracker.updateTicketDescription on a mapped project", () => {
     expect(putBody().fields).not.toHaveProperty("customfield_90002");
   });
 
-  it("returns text before the first heading to the description and drops the hidden stale copy of a mapped section", async () => {
+  it("returns text before the first heading to the description and keeps the hidden copy of a mapped section in place", async () => {
     installFakeJira({ description: doc("Intro line.\n\n## Symptom\n\nStale copy\n\n## Solution\n\nFix it.") });
     const tracker = makeTracker(storeOf([mapping()]));
     const read = await tracker.getTicket("SMP-1");
@@ -182,7 +182,7 @@ describe("JiraTaskTracker.updateTicketDescription on a mapped project", () => {
 
     const sent = putBody().fields;
     expect(sent["customfield_90001"]).toEqual(adfOf("Fresh symptom"));
-    expect(sent["description"]).toEqual(jiraAdfMetadataService.splice(adfOf("Intro line.\n\n## Solution\n\nFix it."), {}));
+    expect(sent["description"]).toEqual(jiraAdfMetadataService.splice(adfOf("Intro line.\n\n## Symptom\n\nStale copy\n\n## Solution\n\nFix it."), {}));
   });
 
   it("writes a section whose field Jira no longer lists to the description", async () => {
@@ -264,6 +264,109 @@ describe("JiraTaskTracker.updateTicketDescription on a mapped project", () => {
       fields: { description: jiraAdfMetadataService.splice(adfOf("## Symptom\n\nNew"), { repository: "acme/widgets" }) },
     });
     expect(request.mock.calls.filter(([, path]) => path === "/field")).toHaveLength(0);
+  });
+});
+
+describe("JiraTaskTracker on a mapped ticket kept in its description", () => {
+  const sections: JiraMapping["sections"] = {
+    symptom: "customfield_90001",
+    "steps-to-reproduce": "customfield_90002",
+    environment: { Impact: "customfield_90003", Expected: "customfield_90004" },
+  };
+  const description = "## Symptom\n\nOld symptom\n\n## Environment\n\nStaging, build 7\n\n## Fixed When\n\n- [ ] done";
+
+  beforeEach(() => {
+    request.mockReset();
+    for (const key of Object.keys(fieldValues)) Reflect.deleteProperty(fieldValues, key);
+  });
+
+  const edit = async (from: string, change: (body: string) => string) => {
+    installFakeJira({ description: doc(from) });
+    const tracker = makeTracker(storeOf([mapping({ sections })]));
+    const read = await tracker.getTicket("SMP-1");
+    await tracker.updateTicketDescription("SMP-1", { body: change(read.body) });
+    return read;
+  };
+  const writtenDescription = (markdown: string) => jiraAdfMetadataService.splice(adfOf(markdown), {});
+
+  it("reads sections whose fields are empty from the description, with no warning", async () => {
+    installFakeJira({ description: doc(description) });
+
+    const ticket = await makeTracker(storeOf([mapping({ sections })])).getTicket("SMP-1");
+
+    expect(ticket.body).toContain("## Symptom\n\nOld symptom");
+    expect(ticket.body).toContain("## Environment\n\nStaging, build 7");
+    expect(ticket.body.match(/## Symptom/g)).toHaveLength(1);
+    expect(ticket).not.toHaveProperty("warnings");
+  });
+
+  it("falls back section by section when only some fields are filled", async () => {
+    fieldValues["customfield_90003"] = { value: "High" };
+    installFakeJira({ description: doc(description) });
+
+    const ticket = await makeTracker(storeOf([mapping({ sections })])).getTicket("SMP-1");
+
+    expect(ticket.body).toContain("## Symptom\n\nOld symptom");
+    expect(ticket.body).toContain("## Environment\n\n**Impact:** High");
+    expect(ticket.warnings).toEqual([
+      'Section "Environment" has different text in its mapped fields and in the description; the fields are shown. Remove the old copy from the description in Jira once it is no longer needed',
+    ]);
+  });
+
+  it("writes edited sections back to the description they were read from, several-field ones included", async () => {
+    await edit(description, (body) => body.replace("Old symptom", "New symptom").replace("build 7", "build 8"));
+
+    expect(putBody().fields).toEqual({
+      description: writtenDescription(description.replace("Old symptom", "New symptom").replace("build 7", "build 8")),
+    });
+  });
+
+  it("writes a section empty in both places to its text field, or to the description when it has none", async () => {
+    await edit("## Fixed When\n\n- [ ] done", () => "## Symptom\n\nNew\n\n## Environment\n\nStaging\n\n## Fixed When\n\n- [ ] done");
+
+    expect(putBody().fields).toEqual({
+      customfield_90001: adfOf("New"),
+      description: writtenDescription("## Environment\n\nStaging\n\n## Fixed When\n\n- [ ] done"),
+    });
+  });
+
+  it("leaves no empty headings in the description when an unfilled ticket is passed back", async () => {
+    await edit("## Fixed When\n\n- [ ] done", (body) => body);
+
+    expect(putBody().fields).toEqual({ description: writtenDescription("## Fixed When\n\n- [ ] done") });
+  });
+
+  it("keeps the description's copy behind filled fields when another section is edited", async () => {
+    fieldValues["customfield_90003"] = { value: "High" };
+
+    await edit(description, (body) => body.replace("Old symptom", "New symptom"));
+
+    expect(putBody().fields).toEqual({ description: writtenDescription(description.replace("Old symptom", "New symptom")) });
+  });
+
+  it("drops the description's copy when the edit empties the section, so it does not come back", async () => {
+    fieldValues["customfield_90001"] = doc("Field symptom");
+
+    await edit(description, (body) => body.replace("Field symptom", ""));
+
+    expect(putBody().fields).toEqual({
+      customfield_90001: null,
+      description: writtenDescription("## Environment\n\nStaging, build 7\n\n## Fixed When\n\n- [ ] done"),
+    });
+  });
+
+  it("keeps an image in a hidden copy as inline media", async () => {
+    fieldValues["customfield_90001"] = doc("Field symptom");
+    const uuid = "11111111-1111-1111-1111-111111111111";
+    const image = `![Shot](attachment:${uuid})`;
+    installFakeJira({ description: markdownAdfConverter.toAdf(`## Symptom\n\n${image}`, { [uuid]: { mediaUuid: uuid, collection: "" } }) });
+    const tracker = makeTracker(storeOf([mapping({ sections })]));
+    const read = await tracker.getTicket("SMP-1");
+    expect(read.body).not.toContain(uuid);
+
+    await tracker.updateTicketDescription("SMP-1", { body: read.body.replace("Field symptom", "Newer") });
+
+    expect(JSON.stringify(putBody().fields["description"])).toContain("mediaSingle");
   });
 });
 
@@ -549,16 +652,23 @@ describe("JiraTaskTracker.createTicket on a mapped project", () => {
     expect(calls("POST")).toHaveLength(0);
   });
 
-  it("refuses a new ticket whose body fills a several-field section", async () => {
+  it("writes a new ticket's several-field and typed sections to the description", async () => {
     installFakeJira();
-    const sections = { "expected-vs-actual": { Expected: "customfield_90004", Actual: "customfield_90005" } };
+    const sections = {
+      symptom: "customfield_90001",
+      environment: "customfield_90003",
+      "expected-vs-actual": { Expected: "customfield_90004", Actual: "customfield_90005" },
+    };
+    const unwritable = "## Environment\n\nStaging\n\n## Expected vs Actual\n\n**Expected:** x";
 
-    const failure = await makeTracker(storeOf([mapping({ sections })]))
-      .createTicket({ title: "T", body: "## Expected vs Actual\n\n**Expected:** x", labels: [] })
-      .catch((error: unknown) => error);
+    await makeTracker(storeOf([mapping({ sections })])).createTicket({ title: "T", body: `## Symptom\n\nIt crashes\n\n${unwritable}`, labels: [] });
 
-    expect(failure).toBeInstanceOf(ReadOnlyMappedSectionError);
-    expect(calls("POST")).toHaveLength(0);
+    const [, , created] = calls("POST")[0] ?? [];
+    expect(created.fields).toMatchObject({
+      customfield_90001: adfOf("It crashes"),
+      description: jiraAdfMetadataService.splice(adfOf(unwritable), {}),
+    });
+    expect(Object.keys(created.fields).filter((id) => id.startsWith("customfield_"))).toEqual(["customfield_90001"]);
   });
 
   it("creates on an unmapped project exactly as before, without asking for create metadata fields", async () => {

@@ -30,7 +30,7 @@ export class MarkdownMappedBodyRenderer implements MappedBodyRenderer {
     const blocks = this.splitter
       .split(input.description)
       .filter((block) => block.slug === undefined || input.sections[block.slug] === undefined);
-    const intro = blocks.filter((block) => block.slug === undefined && !this.startsOwnBlock(block.markdown));
+    const intro = blocks.filter((block) => block.slug === undefined && !this.splitter.startsSection(block.markdown));
     const rest = blocks.filter((block) => !intro.includes(block));
 
     return [...intro, ...mapped.map((markdown) => ({ markdown })), ...rest]
@@ -47,11 +47,6 @@ export class MarkdownMappedBodyRenderer implements MappedBodyRenderer {
     }
 
     return text.length > 0 ? `## ${heading}\n\n${text}` : `## ${heading}`;
-  }
-
-  /** Text before the first section has no heading of its own, so it must not trail a mapped section. */
-  private startsOwnBlock(markdown: string): boolean {
-    return /^(##\s|<details)/i.test(markdown);
   }
 }
 

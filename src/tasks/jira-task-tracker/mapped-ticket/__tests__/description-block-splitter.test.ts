@@ -31,3 +31,13 @@ describe("MarkdownDescriptionBlockSplitter", () => {
     expect(blocks[0]?.slug).toBe("solution");
   });
 });
+
+describe("MarkdownDescriptionBlockSplitter.textOf", () => {
+  it.each([
+    ["## Symptom", ""],
+    ["## Symptom\n\nIt breaks\n\nBadly", "It breaks\n\nBadly"],
+    ["<details><summary>Reproduction Notes</summary>\n\ntrace\n\n</details>", "trace"],
+  ])("drops the heading or wrapper of %j", (markdown, text) => {
+    expect(descriptionBlockSplitter.textOf(markdown)).toBe(text);
+  });
+});

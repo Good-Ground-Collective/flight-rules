@@ -811,12 +811,15 @@ export class JiraTaskTracker implements TaskTracker {
     const plan = mapped
       ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description), media)
       : undefined;
+    const descriptionMedia = plan?.keepsHiddenText === true
+      ? { ...media, ...(await this.media.resolveShown(plan.description, issue.fields.attachment ?? [])) }
+      : media;
     // Preserve the entity-metadata block: rebuild the description from the new
     // body, then splice the metadata carried on the existing description back in
     // (an edited body, read back via `get`, never carries it), so the same
     // markdown→ADF path as create runs without clobbering the LLM Context expand.
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(plan?.description ?? input.body, media),
+      this.bodyFormat.toAdf(plan?.description ?? input.body, descriptionMedia),
       this.parseMetadata(issue),
     );
     const fields: Record<string, unknown> = { ...plan?.fields, description };

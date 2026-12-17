@@ -35,7 +35,7 @@ export class FieldMappedTicketReader implements MappedTicketReader {
   }
 
   async read(issue: JiraIssue, description: string): Promise<MappedTicketBody | undefined> {
-    const loaded = await this.loader.load(issue);
+    const loaded = await this.loader.load(issue, description);
     if (loaded === undefined) return undefined;
 
     return {
