@@ -271,6 +271,11 @@ describe("orchestrate records and looks up open questions", () => {
       "six",
       "The host's question mechanism and terminal text give no id, so there is nothing to record on those two routes.",
     ],
+    [
+      "runs question add and close one at a time",
+      "six",
+      "Run `mission question add` and `mission question close` one at a time, never in parallel with each other",
+    ],
     ["keeps the record across mission start and stop", "six", "`mission start` and `mission stop` leave it alone"],
     ["leaves the recorded questions alone at mission stop", "seven", "It leaves the recorded questions alone."],
   ]);
@@ -284,6 +289,12 @@ describe("orchestrate records and looks up open questions", () => {
 
   it("does not say that the commands route reads an answer only once", () => {
     expect(steps.six()).not.toContain("read the reply of each recorded question once");
+  });
+});
+
+describe("orchestrate guardrails on questions", () => {
+  it("treats a go-ahead for a changed plan as a different question", () => {
+    expect(steps.guardrails()).toContain("A go-ahead for a changed plan is a different question.");
   });
 });
 
@@ -418,8 +429,20 @@ describe("orchestrate shows the plan with the go-ahead", () => {
       "That order applies here too, although the mission has not started: nothing on the host redirects this question yet",
     ],
     ["checks pinned comments with the answer", "three", "Check pinned comments with the answer."],
-    ["records the go-ahead question without a ticket", "three", "Record the question with `mission question add`, without `--ticket` (step 6)."],
-    ["collects an open go-ahead question instead of asking again", "three", "A recorded go-ahead question that is still open is collected, not asked again."],
+    ["records the go-ahead question without a ticket", "three", "Record the question with `mission question add`, without `--ticket` (step 6),"],
+    ["names this skill and the plan in --asks", "three", "let `--asks` name this skill and the plan: its tickets, bases and review logins."],
+    [
+      "counts a recorded go-ahead only for this skill and an unchanged plan",
+      "three",
+      "A recorded go-ahead counts only when this skill asked it and its plan is unchanged; it is then collected, not asked again.",
+    ],
+    [
+      "drops any other open whole-mission go-ahead without applying its answer",
+      "three",
+      "Any other open go-ahead question for the whole mission, such as one from `execute-wave` or for an older plan, is dropped as step 6 says, without applying its answer,",
+    ],
+    ["asks again with the current plan attached", "three", "and the go-ahead is asked again with the current plan attached."],
+    ["treats a changed plan as a different question", "three", "A changed plan is a different question, so this does not ask the same question twice."],
     ["waits for the go-ahead inside the turn", "three", "Wait for the answer inside the turn, as step 6 says."],
     ["keeps the one go-ahead", "three", "Ask for **one go-ahead covering the whole scope**."],
     ["keeps the cost note", "three", "Past five startable tickets, make the cost explicit."],

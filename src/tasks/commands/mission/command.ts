@@ -30,7 +30,7 @@ import { MissionSweepTargets, type MissionSweepTarget } from "../../mission-run/
 import { MissionRunError } from "../../mission-run/mission-run-error.js";
 import { MissionQuestionStore } from "../../mission-question/mission-question-store.js";
 import { MissionQuestionError } from "../../mission-question/mission-question-error.js";
-import { MissionQuestionSchema, missionQuestionAsksLength, type MissionQuestion } from "../../mission-question/mission-question.schema.js";
+import { MissionQuestionCommand } from "./mission-question-command.js";
 import { LaunchTrackerIdentity } from "../../../hooks/mission-marker/launch-tracker-identity.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
 import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
@@ -318,60 +318,7 @@ export function createMissionCommand(
       process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
     });
 
-  const question = mission.command("question").description("record, list and close the questions this mission has put to a person, so a question that is still open is not asked twice");
-  const questionKey = (scope: MissionScope, id: string): MissionRunKey => runKey(scope, missionId(id));
-
-  question
-    .command("add")
-    .description("record a question that was just asked; adding an id that is already recorded replaces its entry")
-    .addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options))
-    .argument("<id>", "the epic or initiative id")
-    .argument("<question-id>", "the id `ask_human` or `flight-rules ask` gave the question")
-    .addOption(new Option("--route <route>", "how the question was asked").choices(MissionQuestionSchema.shape.route.options).makeOptionMandatory())
-    .requiredOption("--asks <text>", `what was asked, at most ${missionQuestionAsksLength} characters`)
-    .option("--ticket <ticket>", "the ticket the question is about; leave out for a question about the whole mission")
-    .option("--session <id>", "host session that asked; defaults to the host's environment")
-    .exitOverride()
-    .action((scope: MissionScope, id: string, questionId: string, opts: { route: MissionQuestion["route"]; asks: string; ticket?: string; session?: string }) => {
-      const key = questionKey(scope, id);
-      const session = local.session.resolve({ flag: opts.session, env: { ...local.env } });
-      const entry = MissionQuestionSchema.safeParse({
-        questionId,
-        route: opts.route,
-        ticket: opts.ticket === undefined ? null : opts.ticket.trim(),
-        asks: opts.asks.trim(),
-        sessionId: session?.sessionId ?? null,
-        askedAt: timestamp(),
-      });
-      if (!entry.success) throw new MissionQuestionError(`invalid question: ${entry.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`);
-
-      local.questions.add(key, entry.data);
-      process.stdout.write(JSON.stringify({ question: "recorded", scope, id: key.id, entry: entry.data }) + "\n");
-    });
-
-  question
-    .command("list")
-    .description("print the open questions recorded for the mission, oldest first, as JSON")
-    .addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options))
-    .argument("<id>", "the epic or initiative id")
-    .exitOverride()
-    .action((scope: MissionScope, id: string) => {
-      const key = questionKey(scope, id);
-      process.stdout.write(JSON.stringify({ questions: local.questions.list(key), scope, id: key.id }) + "\n");
-    });
-
-  question
-    .command("close")
-    .description("remove a question that was answered or dropped; fails when the id is not recorded")
-    .addArgument(new Argument("<scope>", "epic or initiative").choices(MissionScopeSchema.options))
-    .argument("<id>", "the epic or initiative id")
-    .argument("<question-id>", "the id the question was recorded under")
-    .exitOverride()
-    .action((scope: MissionScope, id: string, questionId: string) => {
-      const key = questionKey(scope, id);
-      const closed = local.questions.close(key, questionId);
-      process.stdout.write(JSON.stringify({ question: "closed", scope, id: key.id, entry: closed }) + "\n");
-    });
+  new MissionQuestionCommand({ questions: local.questions, session: local.session, env: local.env, runKey, missionId, timestamp }).attach(mission);
 
   mission
     .command("stop")

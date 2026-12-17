@@ -1,16 +1,13 @@
-import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { FlightRulesHome } from '../../shared/flight-rules-home/flight-rules-home.js'
+import { MissionStateFile } from '../mission-run/mission-state-file.js'
 import { MissionQuestionError } from './mission-question-error.js'
 import { MissionQuestionFileSchema, missionQuestionLimit, type MissionQuestion, type MissionQuestionKey } from './mission-question.schema.js'
 
 const MissionQuestionStorePropsSchema = z.object({
-  env: z.record(z.string(), z.string().optional()).default(() => process.env),
-  home: z.string().default(() => homedir()),
-  flightRulesHome: z.instanceof(FlightRulesHome).optional(),
+  flightRulesHome: z.instanceof(FlightRulesHome).default(() => new FlightRulesHome()),
 })
 export type MissionQuestionStoreProps = z.input<typeof MissionQuestionStorePropsSchema>
 
@@ -28,10 +25,10 @@ export type MissionQuestionStoreProps = z.input<typeof MissionQuestionStoreProps
  */
 export class MissionQuestionStore {
   private readonly flightRulesHome: FlightRulesHome
+  private readonly stateFile = new MissionStateFile()
 
   constructor(props: MissionQuestionStoreProps = {}) {
-    const parsed = MissionQuestionStorePropsSchema.parse(props)
-    this.flightRulesHome = parsed.flightRulesHome ?? new FlightRulesHome({ env: props.env, home: props.home })
+    this.flightRulesHome = MissionQuestionStorePropsSchema.parse(props).flightRulesHome
   }
 
   folder(): string {
@@ -88,21 +85,10 @@ export class MissionQuestionStore {
 
   private write(key: MissionQuestionKey, questions: MissionQuestion[]): void {
     const valid = MissionQuestionFileSchema.parse({ v: 1, ...key, questions })
-    const folder = this.folder()
-    mkdirSync(folder, { recursive: true, mode: 0o700 })
-
-    const temp = join(folder, `.${randomBytes(6).toString('hex')}.tmp`)
-    try {
-      writeFileSync(temp, JSON.stringify(valid, null, 2) + '\n', { mode: 0o600 })
-      renameSync(temp, this.pathFor(key))
-    } catch (error) {
-      rmSync(temp, { force: true })
-      throw error
-    }
+    this.stateFile.write(this.folder(), this.pathFor(key), valid)
   }
 
   private pathFor(key: MissionQuestionKey): string {
-    const digest = createHash('sha256').update(JSON.stringify([key.trackerIdentity, key.scope, key.id])).digest('hex')
-    return join(this.folder(), `${digest.slice(0, 32)}.json`)
+    return join(this.folder(), this.stateFile.fileName([key.trackerIdentity, key.scope, key.id]))
   }
 }

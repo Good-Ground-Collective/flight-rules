@@ -1,9 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { FlightRulesHome } from '../../shared/flight-rules-home/flight-rules-home.js'
+import { MissionStateFile } from './mission-state-file.js'
 import { MissionRunError } from './mission-run-error.js'
 import { LegacyMissionRunSchema, MissionRunSchema, type LegacyMissionRun, type MissionRun, type MissionRunKey } from './mission-run.schema.js'
 
@@ -42,6 +42,7 @@ export class MissionRunStore {
   private readonly home: string
   private readonly flightRulesHome: FlightRulesHome
   private readonly trackerIdentity: (repositoryRoot: string) => string | undefined
+  private readonly stateFile = new MissionStateFile()
 
   constructor(props: MissionRunStoreProps = {}) {
     const parsed = MissionRunStorePropsSchema.parse(props)
@@ -74,17 +75,7 @@ export class MissionRunStore {
 
   write(run: MissionRun): void {
     const valid = MissionRunSchema.parse(run)
-    const folder = this.folder()
-    mkdirSync(folder, { recursive: true, mode: 0o700 })
-
-    const temp = join(folder, `.${randomBytes(6).toString('hex')}.tmp`)
-    try {
-      writeFileSync(temp, JSON.stringify(valid, null, 2) + '\n', { mode: 0o600 })
-      renameSync(temp, this.pathFor(valid))
-    } catch (error) {
-      rmSync(temp, { force: true })
-      throw error
-    }
+    this.stateFile.write(this.folder(), this.pathFor(valid), valid)
   }
 
   /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
@@ -178,7 +169,6 @@ export class MissionRunStore {
   }
 
   private fileName(parts: string[]): string {
-    const digest = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
-    return `${digest.slice(0, 32)}.json`
+    return this.stateFile.fileName(parts)
   }
 }

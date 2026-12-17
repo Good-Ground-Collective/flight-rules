@@ -316,10 +316,16 @@ host's question mechanism because no mission is running. Check pinned comments w
 answer. Write the question itself as that doc says: the short question first, then a blank
 line and a few bullets on what the go-ahead covers.
 
-Record the question with `mission question add`, without `--ticket` (step 6). A recorded
-go-ahead question that is still open is collected, not asked again. Wait for the answer
-inside the turn, as step 6 says. With `allowHumanQuestions` false, publish nothing and
-return the go-ahead question as `QUESTIONS_DISABLED`.
+Record the question with `mission question add`, without `--ticket` (step 6), and let
+`--asks` name this skill and the plan: its tickets, bases and review logins. A recorded
+go-ahead counts only when this skill asked it and its plan is unchanged; it is then
+collected, not asked again. Any other open
+go-ahead question for the whole mission, such as one from `execute-wave` or for an older
+plan, is dropped as step 6 says, without applying its answer, and the go-ahead is asked
+again with the current plan attached. A changed plan is a different question, so this does
+not ask the same question twice. Wait for the answer inside the turn, as step 6 says. With
+`allowHumanQuestions` false, publish nothing and return the go-ahead question as
+`QUESTIONS_DISABLED`.
 
 Never start without that go-ahead. Then record it and announce the mission, with one
 `--trust` per confirmed login, the base branches from step 2, and `--subset` only when the
@@ -724,7 +730,9 @@ Questions come from a sibling's `openQuestions` or `QUESTIONS_DISABLED` result, 
    out for a question about the whole mission. The record needs no stored run, and
    `mission start` and `mission stop` leave it alone, so the next run on this id finds an
    open question instead of asking it again. The host's question mechanism and terminal
-   text give no id, so there is nothing to record on those two routes.
+   text give no id, so there is nothing to record on those two routes. Run
+   `mission question add` and `mission question close` one at a time, never in parallel with
+   each other, so that no record is lost.
 3. **Collect answers first on every pass.** For a question whose background wait has ended,
    read the reply as `flight-rules doc human-interaction` says for its route and apply it.
    An item that was only waiting for the answer, such as a pull request whose design was in
@@ -846,7 +854,7 @@ Show the report: publish it as made for the person to look at, with no question 
 - **Every exit path runs `flight-rules mission stop <scope> <id>`.**
 - **`mission start` and `mission stop` run as bare commands.** No pipe, redirection or chained command; hosts read the exact command. Options go after the id.
 - **Ticket subagents and siblings run with questions disabled.** Only this skill asks, and it asks by step 6, as soon as a question comes up.
-- **Never ask a question that is already open,** also after compaction or in a resumed session. Record each question with `mission question add` and look in `mission question list` first.
+- **Never ask a question that is already open,** also after compaction or in a resumed session. A go-ahead for a changed plan is a different question. Record each question with `mission question add` and look in `mission question list` first.
 - **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`, or on the terminal-text route as step 6 says. An open question is waited for inside the turn.
 - **Never run more than `maxTicketsInFlight` ticket subagents at once**, and never two for the same ticket.
 - **Never check out a branch, merge or fast-forward the base in any main checkout.** It only gets fetched. Every branch lives in a worktree created by `flight-rules worktree add`.

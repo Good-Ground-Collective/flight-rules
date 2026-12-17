@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { FlightRulesHome } from '../../../shared/flight-rules-home/flight-rules-home.js'
 import { MissionQuestionStore } from '../mission-question-store.js'
 import { MissionQuestionError } from '../mission-question-error.js'
 import { missionQuestionLimit, type MissionQuestion } from '../mission-question.schema.js'
@@ -14,7 +15,7 @@ afterEach(() => {
 const storeInFolder = (): { store: MissionQuestionStore; root: string } => {
   const root = mkdtempSync(join(tmpdir(), 'flight-rules-mission-question-'))
   directories.push(root)
-  return { store: new MissionQuestionStore({ env: { FLIGHT_RULES_HOME: root } }), root }
+  return { store: new MissionQuestionStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: root } }) }), root }
 }
 
 const key = { trackerIdentity: 'github:acme/widgets', scope: 'epic', id: '352' } as const
@@ -90,6 +91,14 @@ describe('MissionQuestionStore', () => {
     store.add(key, question())
     store.close(key, 'q-1')
     expect(store.list(key)).toEqual([])
+  })
+
+  it('refuses a stored file whose askedAt is not a date', () => {
+    const { store } = storeInFolder()
+    store.add(key, question())
+    const file = onlyFile(store)
+    writeFileSync(file, readFileSync(file, 'utf-8').replace('2026-12-07T10:00:00Z', 'yesterday'))
+    expect(() => store.list(key)).toThrow(MissionQuestionError)
   })
 
   it('refuses to close an id that is not recorded', () => {

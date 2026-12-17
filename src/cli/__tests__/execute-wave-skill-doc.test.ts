@@ -45,6 +45,13 @@ describe("execute-wave shows its plan and asks in the same step", () => {
     ["checks pinned comments with the answer", "five", "Check pinned comments with the answer."],
     ["points to orchestrate's step 6 for recording, collecting and waiting", "five", "Record, collect and wait as `orchestrate`'s step 6 says"],
     ["records the go-ahead without a ticket", "five", "`mission question add` and no `--ticket`"],
+    ["names this skill and the wave plan in --asks", "five", "let `--asks` name this skill and the wave plan."],
+    ["follows orchestrate's rule for which recorded go-ahead counts", "five", "A recorded go-ahead counts by the rule in `orchestrate`'s step 3, and an `orchestrate` go-ahead is not this one."],
+    [
+      "closes its go-ahead record on every exit path",
+      "five",
+      "Close the record with `mission question close` on every exit path, once the question is answered or dropped.",
+    ],
     ["settles nothing, because it stores no run", "five", "This skill stores no run, so it settles nothing."],
     ["keeps the cost note", "five", "**Past five tickets, make the cost explicit** before asking."],
     ["keeps the subset offer", "five", "Offer to work a subset in that case, and let the user pick."],

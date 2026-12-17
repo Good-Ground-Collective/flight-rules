@@ -70,7 +70,7 @@ const setup = () => {
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state }, trackerIdentity: () => tracker });
   const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
-  const questions = new MissionQuestionStore({ env: { FLIGHT_RULES_HOME: state } });
+  const questions = new MissionQuestionStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
   const leases = new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
   const world = { cwd: repository, head: "a".repeat(40), tracker, env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
   const tickets: MissionTicket[] = [
@@ -984,6 +984,11 @@ describe("createMissionCommand", () => {
     it("refuses an empty question text", async () => {
       const { run } = setup();
       await expect(run(["question", "add", "epic", "352", "q-1", "--route", "tools", "--asks", "  "])).rejects.toThrow(/invalid question/);
+    });
+
+    it("refuses a ticket with whitespace in it", async () => {
+      const { run } = setup();
+      await expect(add(run, "q-1", ["--ticket", "353 354"])).rejects.toThrow(/invalid question/);
     });
 
     it("refuses a route that is neither tools nor commands", async () => {
