@@ -169,6 +169,43 @@ describe("MissionMarkerHook", () => {
     expect(store.read("claude-code", "session-1")).toBeUndefined();
   });
 
+  it.each([
+    ["flight-rules mission stop --session session-1"],
+    ["flight-rules mission stop --session=session-1"],
+    ["flight-rules mission stop epic 352 --session session-1"],
+    ["flight-rules mission stop epic 352 --session=session-1"],
+  ])("removes the named session's marker on %s", (command) => {
+    const { store, hook, repository } = setup();
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+
+    hook.handle("claude-code", payload(repository, command, { session_id: "terminal" }));
+
+    expect(store.read("claude-code", "session-1")).toBeUndefined();
+  });
+
+  it("keeps a session's marker when the stop names another session or another mission", () => {
+    const { store, hook, repository } = setup();
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop --session session-2"));
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop epic 352 --session session-2"));
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop initiative 11 --session session-1"));
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop epic 353 --session=session-1"));
+
+    expect(store.read("claude-code", "session-1")).toMatchObject({ scope: "epic", id: "352" });
+  });
+
+  it("removes only the named session's marker, not the calling session's", () => {
+    const { store, hook, repository } = setup();
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352", { session_id: "session-2" }));
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop --session session-2"));
+
+    expect(store.read("claude-code", "session-1")).toBeDefined();
+    expect(store.read("claude-code", "session-2")).toBeUndefined();
+  });
+
   it("removes the run stored for the marker's checkout and scope on stop, and no other run", () => {
     const { store, runs, hook, repository } = setup();
     const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };
@@ -197,6 +234,22 @@ describe("MissionMarkerHook", () => {
     leases.acquire(repository, key, holders.forSession("codex", "other"), 60_000);
     hook.handle("claude-code", payload(repository, "flight-rules mission stop"));
     expect(leases.read(repository, key)?.holder.sessionId).toBe("other");
+  });
+
+  it("releases the scope lease of the session named by --session, run from another session, and not one another session holds", () => {
+    const { hook, repository, leases } = setup();
+    const holders = new SessionLeaseHolders();
+    const key = { kind: "scope", trackerIdentity: tracker, scope: "epic", id: "352" } as const;
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    leases.acquire(repository, key, holders.forSession("claude-code", "session-1"), 60_000);
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop --session session-1", { session_id: "terminal" }));
+    expect(leases.read(repository, key)).toBeUndefined();
+
+    hook.handle("claude-code", payload(repository, "flight-rules mission start epic 352"));
+    leases.acquire(repository, key, holders.forSession("claude-code", "session-2"), 60_000);
+    hook.handle("claude-code", payload(repository, "flight-rules mission stop --session session-1", { session_id: "terminal" }));
+    expect(leases.read(repository, key)?.holder.sessionId).toBe("session-2");
   });
 
   it("keeps the session's marker and run when a stop names another scope or runs against another tracker, and clears them when it names this one", () => {

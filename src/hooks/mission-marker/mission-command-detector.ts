@@ -2,7 +2,7 @@ import { MissionIdSchema, MissionScopeSchema, type MissionScope } from "./missio
 
 export type MissionCommand =
   | { kind: "start"; scope: MissionScope; id: string }
-  | { kind: "stop"; target?: { scope: MissionScope; id: string } };
+  | { kind: "stop"; target?: { scope: MissionScope; id: string }; session?: string };
 
 type Segment = { words: string[]; operator: string | undefined };
 
@@ -13,7 +13,7 @@ const redirectAwaitingTarget = /^\d*(?:>>?|<)$/;
 
 /**
  * Finds `flight-rules mission start <scope> <id> [--options]` and
- * `flight-rules mission stop [<scope> <id>]` in a shell command line, in command order. Only the overall exit
+ * `flight-rules mission stop [<scope> <id>] [--session <id>]` in a shell command line, in command order. Only the overall exit
  * status is known, so a command counts only when its success is implied by
  * it: no `||` anywhere, and only `&&` between it and the end of the line.
  * Words inside quotes and heredoc bodies are never commands.
@@ -37,17 +37,38 @@ export class MissionCommandDetector {
   private match(words: string[]): MissionCommand | undefined {
     const [binary, noun, verb, ...rest] = this.withoutRedirects(this.withoutLeadingAssignments(words));
     if (binary === undefined || !commandName.test(binary) || noun !== "mission") return undefined;
-    if (verb === "stop") {
-      if (rest.length === 0) return { kind: "stop" };
-      const target = rest.length === 2 ? this.scopeAndId(rest) : undefined;
-      return target === undefined ? undefined : { kind: "stop", target };
-    }
+    if (verb === "stop") return this.matchStop(rest);
     if (verb !== "start" || rest.length < 2) return undefined;
     if (rest.length > 2 && !(rest[2] ?? "").startsWith("--")) return undefined;
 
     const scope = MissionScopeSchema.safeParse(rest[0]);
     const id = MissionIdSchema.safeParse(rest[1]);
     return scope.success && id.success ? { kind: "start", scope: scope.data, id: id.data } : undefined;
+  }
+
+  /** `stop` takes no arguments or a scope and an ID, and `--session <id>` or `--session=<id>` before, between or after them. */
+  private matchStop(args: string[]): MissionCommand | undefined {
+    const positional: string[] = [];
+    let session: string | undefined;
+    for (let index = 0; index < args.length; index += 1) {
+      const word = args[index] ?? "";
+      let value: string | undefined;
+      if (word === "--session") {
+        value = args[++index];
+      } else if (word.startsWith("--session=")) {
+        value = word.slice("--session=".length);
+      } else {
+        positional.push(word);
+        continue;
+      }
+      if (session !== undefined || value === undefined || value === "" || value.startsWith("--")) return undefined;
+      session = value;
+    }
+
+    const sessionPart = session === undefined ? {} : { session };
+    if (positional.length === 0) return { kind: "stop", ...sessionPart };
+    const target = positional.length === 2 ? this.scopeAndId(positional) : undefined;
+    return target === undefined ? undefined : { kind: "stop", target, ...sessionPart };
   }
 
   private scopeAndId(words: string[]): { scope: MissionScope; id: string } | undefined {
