@@ -27,7 +27,7 @@ The `ask_human` tool here is not the SDK's `flight_rules_ask_human`, which belon
 
 An agent type with its own `tools` list can't call the tools. The agents in `agents/` have one, so they return their question to the agent that started them. A general subagent can call the tools.
 
-When a tool is missing, or a call fails outright (for example, the tool server is not running), nothing was sent: go on to route 2. A result that came back, even a rejected, queued or invalid one, means the tools route is in use: stay on it.
+When a tool is missing, or a call fails outright (for example, the tool server is not running), nothing was sent: go on to route 2. A result that came back, even a rejected, queued or invalid one, means the tools route is in use: stay on it. The one exception is an `ask_human` result saying nothing on the machine can deliver the question: ask in the terminal if you need the answer now.
 
 ## Stay on one route
 
@@ -39,7 +39,7 @@ Whatever published an artifact or asked a question also revises it, attaches it,
 
 ## The tools
 
-- **`ask_human`** takes one to four questions, two to four options each, and one to four artifacts per question. Free text is always offered, so never list "Other". It returns `{ questionId }` at once and never waits. An invalid call lists every problem and sends nothing; fix them all and ask again. When the result says nothing on the machine can deliver the question, ask in the terminal if you need the answer now.
+- **`ask_human`** takes one to four questions, two to four options each, and one to four artifacts per question. Free text is always offered, so never list "Other". It returns `{ questionId }` at once and never waits. An invalid call lists every problem and sends nothing; fix them all and ask again. The one exception to staying on the tools route is described under Route order.
 - **`get_answer`** reads the reply: `open`, or `closed` with an outcome of answered, withdrawn, cancelled or refused. Withdrawn and cancelled are not an answer: there is no reply. Refused means the question never reached the person: fix it and ask again. Reading doesn't remove the reply, and polling it is wasted work.
 - **`publish_artifact`** takes a path (or one to four `variants`), a kind, a title, an `audience` and, to revise, the `artifactId` and the comments the new version answers in `addresses`. A revision replaces every variant, so repeat the ones to keep. The result is one of three. `accepted` (with a link when there is one) is the only result that means the person can see it. `rejected` gives reasons: fix the file and publish again under the same `artifactId`. `queued` means not visible yet and possibly still refused: never say it is available, and never publish it again as a new artifact.
 - **Where it can publish from.** The working folder, the git checkout that contains it and temporary folders. `flight-rules qa evidence-dir` prints a folder in the main checkout when the run is in a linked worktree, which can be outside all three. Copy the file to a temporary folder and publish the copy.

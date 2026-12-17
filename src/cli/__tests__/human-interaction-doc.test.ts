@@ -49,7 +49,7 @@ describe("human interaction route order", () => {
 
   it("points the other docs at the same order instead of keeping their own", () => {
     expect(flat(read("docs", "native-orchestration.md"))).toContain(
-      "the tools, then the mailbox, then the available question mechanism",
+      "an `ask_human` tool when the session has one, then the mailbox, then the available question mechanism",
     );
     expect(flat(read("docs", "session-mailbox.md"))).toContain(
       "[human-interaction](./human-interaction.md)",
@@ -230,7 +230,9 @@ describe("tool failures and results", () => {
     const missing = order.indexOf("nothing was sent: go on to route 2");
     expect(missing).toBeGreaterThan(-1);
     expect(order.indexOf("A result that came back")).toBeGreaterThan(missing);
-    expect(order).toContain("stay on it");
+    expect(order).toContain(
+      "stay on it. The one exception is an `ask_human` result saying nothing on the machine can deliver the question: ask in the terminal if you need the answer now.",
+    );
   });
 
   it("explains accepted, rejected and queued once, in the publish_artifact entry of the tools section", () => {
@@ -264,7 +266,9 @@ describe("tool failures and results", () => {
       expect(text).toContain(
         "`not shown: rejected, <reasons>` for a `rejected` one",
       );
-      expect(text).toContain("Report an `accepted` artifact by its id");
+      expect(text).toContain(
+        "Report an artifact by its id when `publish_artifact` returns `accepted` or `show` prints `route: mailbox` with an `artifactId`",
+      );
     },
   );
 });
