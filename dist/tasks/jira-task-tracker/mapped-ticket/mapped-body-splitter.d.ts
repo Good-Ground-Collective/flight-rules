@@ -35,6 +35,5 @@ export declare class MarkdownMappedBodySplitter implements MappedBodySplitter {
     private blocksOf;
     private sealUntouchedSections;
     private sealIn;
-    private textOf;
 }
 export declare const mappedBodySplitter: MappedBodySplitter;

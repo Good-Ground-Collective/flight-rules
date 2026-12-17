@@ -19,7 +19,5 @@ export declare class MarkdownMappedBodyRenderer implements MappedBodyRenderer {
     render(input: MappedBodyInput): string;
     /** One mapped section exactly as {@link render} places it in a body, heading included. */
     renderSection(slug: string, text: string): string;
-    /** Text before the first section has no heading of its own, so it must not trail a mapped section. */
-    private startsOwnBlock;
 }
 export declare const mappedBodyRenderer: MappedBodyRenderer;

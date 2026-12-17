@@ -12231,6 +12231,153 @@ var RestJiraFieldResolver = class {
   }
 };
 
+// src/tasks/body-sections/section-heading-catalog.ts
+var headingBySectionKey = {
+  problemStatement: { heading: "Problem Statement", block: "heading" },
+  solution: { heading: "Solution", block: "heading" },
+  acceptanceCriteria: { heading: "Acceptance Criteria", block: "heading" },
+  technicalWriteup: { heading: "High-level technical writeup", block: "heading" },
+  guidedWalkthrough: { heading: "Guided Walkthrough", block: "details" },
+  symptom: { heading: "Symptom", block: "heading" },
+  environment: { heading: "Environment", block: "heading" },
+  stepsToReproduce: { heading: "Steps To Reproduce", block: "heading" },
+  expectedVsActual: { heading: "Expected vs Actual", block: "heading" },
+  rootCause: { heading: "Root Cause", block: "heading" },
+  fixedWhen: { heading: "Fixed When", block: "heading" },
+  evidence: { heading: "Evidence", block: "heading" },
+  reproductionNotes: { heading: "Reproduction Notes", block: "details" }
+};
+var FormatSectionHeadingCatalog = class {
+  forSlug(slug) {
+    const key = sectionFields[slug];
+    if (key === void 0) {
+      throw new Error(`unknown section "${slug}" \u2014 expected one of: ${Object.keys(sectionFields).join(", ")}`);
+    }
+    return { slug, ...headingBySectionKey[key] };
+  }
+  forHeadingText(text) {
+    const wanted = text.trim().toLowerCase();
+    const slug = Object.keys(sectionFields).find(
+      (candidate) => this.forSlug(candidate).heading.toLowerCase() === wanted
+    );
+    return slug === void 0 ? void 0 : this.forSlug(slug);
+  }
+};
+var sectionHeadingCatalog = new FormatSectionHeadingCatalog();
+
+// src/tasks/jira-task-tracker/mapped-ticket/description-block-splitter.ts
+var levelTwoHeading = /^##\s+(.+?)\s*#*\s*$/;
+var detailsSummary = /^<details>\s*(?:<summary>(.*?)<\/summary>)?/i;
+var summaryLine = /^\s*<summary>(.*?)<\/summary>/i;
+var detailsOpening = /^<details[^>]*>\s*(?:<summary>[\s\S]*?<\/summary>)?/i;
+var detailsClosing = /<\/details>\s*$/i;
+var sectionStart = /^(##\s|<details)/i;
+var fenceStart = /^\s*(```|~~~)/;
+var MarkdownDescriptionBlockSplitter = class {
+  split(markdown) {
+    const lines = markdown.replaceAll("\r\n", "\n").split("\n");
+    const blocks = [{ slug: void 0, lines: [] }];
+    let fence;
+    let detailsDepth = 0;
+    lines.forEach((line, index) => {
+      const marker = fenceStart.exec(line)?.[1];
+      if (marker !== void 0) fence = fence === void 0 ? marker : fence === marker ? void 0 : fence;
+      if (fence === void 0 && marker === void 0 && detailsDepth === 0) {
+        const opening = this.openingSlug(line, lines[index + 1]);
+        if (opening.starts) blocks.push({ slug: opening.slug, lines: [] });
+      }
+      blocks[blocks.length - 1]?.lines.push(line);
+      if (fence === void 0) detailsDepth = this.nextDetailsDepth(detailsDepth, line);
+    });
+    return blocks.map((block) => ({ slug: block.slug, markdown: block.lines.join("\n").trim() })).filter((block) => block.markdown.length > 0);
+  }
+  /** A block's text without its heading line or its `<details>` wrapper. */
+  textOf(markdown) {
+    if (/^<details/i.test(markdown)) return markdown.replace(detailsOpening, "").replace(detailsClosing, "").trim();
+    const lineEnd2 = markdown.indexOf("\n");
+    return lineEnd2 === -1 ? "" : markdown.slice(lineEnd2 + 1).trim();
+  }
+  /** False only for text before the first section, which has no heading or wrapper of its own. */
+  startsSection(markdown) {
+    return sectionStart.test(markdown);
+  }
+  openingSlug(line, next) {
+    const heading = levelTwoHeading.exec(line)?.[1];
+    if (heading !== void 0) return { starts: true, slug: sectionHeadingCatalog.forHeadingText(heading)?.slug };
+    const details = detailsSummary.exec(line);
+    if (details === null) return { starts: false };
+    const summary = details[1] ?? (next === void 0 ? void 0 : summaryLine.exec(next)?.[1]);
+    return { starts: true, slug: summary === void 0 ? void 0 : sectionHeadingCatalog.forHeadingText(summary)?.slug };
+  }
+  nextDetailsDepth(depth, line) {
+    const opened = (line.match(/<details[\s>]/gi) ?? []).length;
+    const closed = (line.match(/<\/details>/gi) ?? []).length;
+    return Math.max(0, depth + opened - closed);
+  }
+};
+var descriptionBlockSplitter = new MarkdownDescriptionBlockSplitter();
+
+// src/tasks/jira-task-tracker/mapped-ticket/description-fallback.ts
+var SectionDescriptionFallback = class {
+  splitter = descriptionBlockSplitter;
+  choose(composed, description) {
+    const described = this.describedSections(description);
+    const sections = {};
+    const hidden = [];
+    const warnings = [];
+    for (const [slug, text] of Object.entries(composed)) {
+      const copy = described.get(slug);
+      if (copy === void 0) {
+        sections[slug] = text;
+        continue;
+      }
+      if (text.trim().length === 0) continue;
+      sections[slug] = text;
+      hidden.push(slug);
+      if (copy !== text.trim()) {
+        const { heading } = sectionHeadingCatalog.forSlug(slug);
+        warnings.push(`Section "${heading}" has different text in its mapped fields and in the description; the fields are shown. Remove the old copy from the description in Jira once it is no longer needed`);
+      }
+    }
+    return { sections, hidden, warnings };
+  }
+  /** Puts the original description's blocks for the hidden sections back, each after the block it used to follow. */
+  restore(written, original, hidden) {
+    if (hidden.length === 0) return written;
+    const blocks = this.splitter.split(written);
+    const originals = this.splitter.split(original);
+    originals.forEach((block, index) => {
+      if (block.slug === void 0 || !hidden.includes(block.slug)) return;
+      blocks.splice(this.positionAfter(blocks, originals.slice(0, index)), 0, block);
+    });
+    return blocks.map((block) => block.markdown).join("\n\n");
+  }
+  positionAfter(blocks, preceding) {
+    for (const earlier of preceding.toReversed()) {
+      const at = blocks.findLastIndex(
+        (block) => earlier.slug === void 0 ? block.markdown === earlier.markdown : block.slug === earlier.slug
+      );
+      if (at !== -1) return at + 1;
+    }
+    const opensWithText = blocks[0] !== void 0 && !this.splitter.startsSection(blocks[0].markdown);
+    return opensWithText ? 1 : 0;
+  }
+  describedSections(description) {
+    const described = /* @__PURE__ */ new Map();
+    for (const block of this.splitter.split(description)) {
+      if (block.slug === void 0) continue;
+      const text = this.splitter.textOf(block.markdown);
+      if (text.length === 0) continue;
+      const earlier = described.get(block.slug);
+      described.set(block.slug, earlier === void 0 ? text : `${earlier}
+
+${text}`);
+    }
+    return described;
+  }
+};
+var descriptionFallback = new SectionDescriptionFallback();
+
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-section-references.ts
 var FieldListMappedSectionReferences = class {
   referencesOf(mapped) {
@@ -12395,6 +12542,7 @@ var FieldMappedTicketLoader = class {
   store;
   fields;
   composer = mappedSectionComposer;
+  fallback = descriptionFallback;
   constructor(props) {
     const parsed = MappedTicketLoaderPropsSchema.parse(props);
     this.client = parsed.client;
@@ -12421,7 +12569,7 @@ var FieldMappedTicketLoader = class {
   findField(reference) {
     return this.fields.find(reference);
   }
-  async load(issue) {
+  async load(issue, description) {
     const mapping = this.mappingFor({
       project: issue.key.slice(0, issue.key.lastIndexOf("-")),
       issueTypeName: issue.fields.issuetype?.name,
@@ -12431,7 +12579,9 @@ var FieldMappedTicketLoader = class {
     const fields2 = await this.resolveFields(mapping);
     const ids = [...new Set([...fields2.values()].map((field) => field.id))];
     const values = ids.length === 0 ? {} : await this.values(issue.key, ids);
-    return { mapping, fields: fields2, composed: this.composer.compose({ sections: mapping.sections, fields: fields2, values }) };
+    const composed = this.composer.compose({ sections: mapping.sections, fields: fields2, values });
+    const { sections, hidden, warnings } = this.fallback.choose(composed.sections, description);
+    return { mapping, fields: fields2, composed: { sections, warnings: [...composed.warnings, ...warnings] }, hidden };
   }
   async values(key, ids) {
     const issue = IssueFieldsSchema.parse(
@@ -12444,86 +12594,13 @@ var FieldMappedTicketLoader = class {
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-ticket-reader.ts
 import { z as z106 } from "zod";
 
-// src/tasks/body-sections/section-heading-catalog.ts
-var headingBySectionKey = {
-  problemStatement: { heading: "Problem Statement", block: "heading" },
-  solution: { heading: "Solution", block: "heading" },
-  acceptanceCriteria: { heading: "Acceptance Criteria", block: "heading" },
-  technicalWriteup: { heading: "High-level technical writeup", block: "heading" },
-  guidedWalkthrough: { heading: "Guided Walkthrough", block: "details" },
-  symptom: { heading: "Symptom", block: "heading" },
-  environment: { heading: "Environment", block: "heading" },
-  stepsToReproduce: { heading: "Steps To Reproduce", block: "heading" },
-  expectedVsActual: { heading: "Expected vs Actual", block: "heading" },
-  rootCause: { heading: "Root Cause", block: "heading" },
-  fixedWhen: { heading: "Fixed When", block: "heading" },
-  evidence: { heading: "Evidence", block: "heading" },
-  reproductionNotes: { heading: "Reproduction Notes", block: "details" }
-};
-var FormatSectionHeadingCatalog = class {
-  forSlug(slug) {
-    const key = sectionFields[slug];
-    if (key === void 0) {
-      throw new Error(`unknown section "${slug}" \u2014 expected one of: ${Object.keys(sectionFields).join(", ")}`);
-    }
-    return { slug, ...headingBySectionKey[key] };
-  }
-  forHeadingText(text) {
-    const wanted = text.trim().toLowerCase();
-    const slug = Object.keys(sectionFields).find(
-      (candidate) => this.forSlug(candidate).heading.toLowerCase() === wanted
-    );
-    return slug === void 0 ? void 0 : this.forSlug(slug);
-  }
-};
-var sectionHeadingCatalog = new FormatSectionHeadingCatalog();
-
-// src/tasks/jira-task-tracker/mapped-ticket/description-block-splitter.ts
-var levelTwoHeading = /^##\s+(.+?)\s*#*\s*$/;
-var detailsSummary = /^<details>\s*(?:<summary>(.*?)<\/summary>)?/i;
-var summaryLine = /^\s*<summary>(.*?)<\/summary>/i;
-var fenceStart = /^\s*(```|~~~)/;
-var MarkdownDescriptionBlockSplitter = class {
-  split(markdown) {
-    const lines = markdown.replaceAll("\r\n", "\n").split("\n");
-    const blocks = [{ slug: void 0, lines: [] }];
-    let fence;
-    let detailsDepth = 0;
-    lines.forEach((line, index) => {
-      const marker = fenceStart.exec(line)?.[1];
-      if (marker !== void 0) fence = fence === void 0 ? marker : fence === marker ? void 0 : fence;
-      if (fence === void 0 && marker === void 0 && detailsDepth === 0) {
-        const opening = this.openingSlug(line, lines[index + 1]);
-        if (opening.starts) blocks.push({ slug: opening.slug, lines: [] });
-      }
-      blocks[blocks.length - 1]?.lines.push(line);
-      if (fence === void 0) detailsDepth = this.nextDetailsDepth(detailsDepth, line);
-    });
-    return blocks.map((block) => ({ slug: block.slug, markdown: block.lines.join("\n").trim() })).filter((block) => block.markdown.length > 0);
-  }
-  openingSlug(line, next) {
-    const heading = levelTwoHeading.exec(line)?.[1];
-    if (heading !== void 0) return { starts: true, slug: sectionHeadingCatalog.forHeadingText(heading)?.slug };
-    const details = detailsSummary.exec(line);
-    if (details === null) return { starts: false };
-    const summary = details[1] ?? (next === void 0 ? void 0 : summaryLine.exec(next)?.[1]);
-    return { starts: true, slug: summary === void 0 ? void 0 : sectionHeadingCatalog.forHeadingText(summary)?.slug };
-  }
-  nextDetailsDepth(depth, line) {
-    const opened = (line.match(/<details[\s>]/gi) ?? []).length;
-    const closed = (line.match(/<\/details>/gi) ?? []).length;
-    return Math.max(0, depth + opened - closed);
-  }
-};
-var descriptionBlockSplitter = new MarkdownDescriptionBlockSplitter();
-
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-body-renderer.ts
 var MarkdownMappedBodyRenderer = class {
   splitter = descriptionBlockSplitter;
   render(input) {
     const mapped = Object.keys(sectionFields).filter((slug) => input.sections[slug] !== void 0).map((slug) => this.renderSection(slug, input.sections[slug] ?? ""));
     const blocks = this.splitter.split(input.description).filter((block) => block.slug === void 0 || input.sections[block.slug] === void 0);
-    const intro = blocks.filter((block) => block.slug === void 0 && !this.startsOwnBlock(block.markdown));
+    const intro = blocks.filter((block) => block.slug === void 0 && !this.splitter.startsSection(block.markdown));
     const rest = blocks.filter((block) => !intro.includes(block));
     return [...intro, ...mapped.map((markdown) => ({ markdown })), ...rest].map((block) => block.markdown).filter((markdown) => markdown.length > 0).join("\n\n");
   }
@@ -12539,10 +12616,6 @@ ${text}${text.length > 0 ? "\n\n" : ""}</details>`;
 
 ${text}` : `## ${heading}`;
   }
-  /** Text before the first section has no heading of its own, so it must not trail a mapped section. */
-  startsOwnBlock(markdown) {
-    return /^(##\s|<details)/i.test(markdown);
-  }
 };
 var mappedBodyRenderer = new MarkdownMappedBodyRenderer();
 
@@ -12557,7 +12630,7 @@ var FieldMappedTicketReader = class {
     this.loader = MappedTicketReaderPropsSchema.parse(props).loader;
   }
   async read(issue, description) {
-    const loaded = await this.loader.load(issue);
+    const loaded = await this.loader.load(issue, description);
     if (loaded === void 0) return void 0;
     return {
       body: this.renderer.render({ sections: loaded.composed.sections, description }),
@@ -12644,8 +12717,6 @@ var JiraCreateFieldRequirements = class {
 };
 
 // src/tasks/jira-task-tracker/mapped-ticket/mapped-body-splitter.ts
-var detailsOpening = /^<details[^>]*>\s*(?:<summary>[\s\S]*?<\/summary>)?/i;
-var detailsClosing = /<\/details>\s*$/i;
 var MarkdownMappedBodySplitter = class {
   splitter = descriptionBlockSplitter;
   renderer = mappedBodyRenderer;
@@ -12665,7 +12736,7 @@ var MarkdownMappedBodySplitter = class {
         open = void 0;
         continue;
       }
-      sections[block.slug] = this.joined(sections[block.slug], block.sealedText ?? this.textOf(block.markdown));
+      sections[block.slug] = this.joined(sections[block.slug], block.sealedText ?? this.splitter.textOf(block.markdown));
       open = block.slug;
     }
     return { sections, description: description.join("\n\n") };
@@ -12716,11 +12787,6 @@ ${text}`;
       from = piece.text.indexOf(rendered, from + 1);
     }
     return [piece];
-  }
-  textOf(markdown) {
-    if (/^<details/i.test(markdown)) return markdown.replace(detailsOpening, "").replace(detailsClosing, "").trim();
-    const lineEnd2 = markdown.indexOf("\n");
-    return lineEnd2 === -1 ? "" : markdown.slice(lineEnd2 + 1).trim();
   }
 };
 var mappedBodySplitter = new MarkdownMappedBodySplitter();
@@ -12809,16 +12875,17 @@ var FieldMappedTicketWriter = class {
   requirements;
   splitter = mappedBodySplitter;
   encoder = mappedFieldValueEncoder;
+  fallback = descriptionFallback;
   constructor(props) {
     const parsed = MappedTicketWriterPropsSchema.parse(props);
     this.loader = parsed.loader;
     this.requirements = new JiraCreateFieldRequirements({ client: parsed.client });
   }
   async planEdit(issue, body, description, media = {}) {
-    const loaded = await this.loader.load(issue);
+    const loaded = await this.loader.load(issue, description);
     if (loaded === void 0) return void 0;
     return this.plan(
-      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections), media },
+      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections), hidden: loaded.hidden, media },
       body
     );
   }
@@ -12827,7 +12894,7 @@ var FieldMappedTicketWriter = class {
     if (mapping === void 0) return void 0;
     const fields2 = await this.loader.resolveFields(mapping);
     const slugs = Object.entries(mapping.sections).filter(([, mapped]) => mappedSectionReferences.referencesOf(mapped).some((reference) => fields2.has(reference))).map(([slug]) => slug);
-    const plan = this.plan({ mapping, fields: fields2, current: {}, slugs }, ticket.body);
+    const plan = this.plan({ mapping, fields: fields2, current: {}, slugs, hidden: [] }, ticket.body);
     const unfilled = await this.requirements.unfilled({
       project: ticket.target.project,
       issueTypeId: ticket.target.issueTypeId,
@@ -12875,14 +12942,12 @@ var FieldMappedTicketWriter = class {
     return sectionOf;
   }
   plan(known, body) {
-    const split = this.splitter.split(
-      body,
-      known.slugs,
-      known.description === void 0 ? void 0 : { sections: known.current, description: known.description }
-    );
+    const first = this.split(known, body, known.slugs);
+    const slugs = known.slugs.filter((slug) => !this.belongsInDescription(known, slug, first.sections[slug]));
+    const split = slugs.length === known.slugs.length ? first : this.split(known, body, slugs);
     const fields2 = {};
     const refused = [];
-    for (const slug of known.slugs) {
+    for (const slug of slugs) {
       const next = this.normalized(split.sections[slug] ?? "");
       if (next === this.normalized(known.current[slug] ?? "")) continue;
       const target = this.writeTarget(known, slug, next);
@@ -12890,7 +12955,27 @@ var FieldMappedTicketWriter = class {
       else fields2[target.fieldId] = target.value;
     }
     if (refused.length > 0) throw new ReadOnlyMappedSectionError({ sections: refused });
-    return { fields: fields2, description: split.description };
+    const kept = known.hidden.filter((slug) => this.normalized(split.sections[slug] ?? "").length > 0);
+    return {
+      fields: fields2,
+      description: this.fallback.restore(split.description, known.description ?? "", kept),
+      keepsHiddenText: kept.length > 0
+    };
+  }
+  split(known, body, slugs) {
+    return this.splitter.split(
+      body,
+      slugs,
+      known.description === void 0 ? void 0 : { sections: known.current, description: known.description }
+    );
+  }
+  /** New text for a section no field holds yet and flight-rules cannot write to its fields. */
+  belongsInDescription(known, slug, text) {
+    if (this.normalized(text ?? "").length === 0 || this.normalized(known.current[slug] ?? "").length > 0) return false;
+    const mapped = known.mapping.sections[slug];
+    if (typeof mapped !== "string") return true;
+    const field = known.fields.get(mapped);
+    return field !== void 0 && field.id !== descriptionFieldId && !this.encoder.writes(field);
   }
   writeTarget(known, slug, text) {
     const mapped = known.mapping.sections[slug];
@@ -13528,8 +13613,9 @@ var JiraTaskTracker = class {
     });
     const media = await this.media.resolveShown(input.body, issue.fields.attachment ?? []);
     const plan = mapped ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description), media) : void 0;
+    const descriptionMedia = plan?.keepsHiddenText === true ? { ...media, ...await this.media.resolveShown(plan.description, issue.fields.attachment ?? []) } : media;
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(plan?.description ?? input.body, media),
+      this.bodyFormat.toAdf(plan?.description ?? input.body, descriptionMedia),
       this.parseMetadata(issue)
     );
     const fields2 = { ...plan?.fields, description };

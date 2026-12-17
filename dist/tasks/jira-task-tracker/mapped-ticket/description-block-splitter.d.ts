@@ -4,6 +4,8 @@ export interface DescriptionBlock {
 }
 export interface DescriptionBlockSplitter {
     split(markdown: string): DescriptionBlock[];
+    textOf(markdown: string): string;
+    startsSection(markdown: string): boolean;
 }
 /**
  * Cuts a ticket description into the blocks the flight-rules formats are made
@@ -14,6 +16,10 @@ export interface DescriptionBlockSplitter {
  */
 export declare class MarkdownDescriptionBlockSplitter implements DescriptionBlockSplitter {
     split(markdown: string): DescriptionBlock[];
+    /** A block's text without its heading line or its `<details>` wrapper. */
+    textOf(markdown: string): string;
+    /** False only for text before the first section, which has no heading or wrapper of its own. */
+    startsSection(markdown: string): boolean;
     private openingSlug;
     private nextDetailsDepth;
 }
