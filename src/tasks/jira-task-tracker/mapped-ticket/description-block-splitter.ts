@@ -8,6 +8,7 @@ export interface DescriptionBlock {
 export interface DescriptionBlockSplitter {
   split(markdown: string): DescriptionBlock[];
   textOf(markdown: string): string;
+  startsSection(markdown: string): boolean;
 }
 
 const levelTwoHeading = /^##\s+(.+?)\s*#*\s*$/;
@@ -15,6 +16,7 @@ const detailsSummary = /^<details>\s*(?:<summary>(.*?)<\/summary>)?/i;
 const summaryLine = /^\s*<summary>(.*?)<\/summary>/i;
 const detailsOpening = /^<details[^>]*>\s*(?:<summary>[\s\S]*?<\/summary>)?/i;
 const detailsClosing = /<\/details>\s*$/i;
+const sectionStart = /^(##\s|<details)/i;
 const fenceStart = /^\s*(```|~~~)/;
 
 /**
@@ -55,6 +57,11 @@ export class MarkdownDescriptionBlockSplitter implements DescriptionBlockSplitte
 
     const lineEnd = markdown.indexOf("\n");
     return lineEnd === -1 ? "" : markdown.slice(lineEnd + 1).trim();
+  }
+
+  /** False only for text before the first section, which has no heading or wrapper of its own. */
+  startsSection(markdown: string): boolean {
+    return sectionStart.test(markdown);
   }
 
   private openingSlug(line: string, next: string | undefined): { starts: boolean; slug?: string | undefined } {

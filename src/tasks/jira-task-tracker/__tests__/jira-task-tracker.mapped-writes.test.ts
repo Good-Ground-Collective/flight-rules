@@ -309,7 +309,7 @@ describe("JiraTaskTracker on a mapped ticket kept in its description", () => {
     expect(ticket.body).toContain("## Symptom\n\nOld symptom");
     expect(ticket.body).toContain("## Environment\n\n**Impact:** High");
     expect(ticket.warnings).toEqual([
-      'Section "Environment" has different text in its mapped fields and in the description; the fields are shown',
+      'Section "Environment" has different text in its mapped fields and in the description; the fields are shown. Remove the old copy from the description in Jira once it is no longer needed',
     ]);
   });
 

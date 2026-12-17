@@ -44,8 +44,8 @@ export type MappedTicketLoaderProps = z.input<typeof MappedTicketLoaderPropsSche
  * both reading and writing it need: the Jira fields each mapped reference
  * resolves to and, for an existing ticket, the section text those fields
  * currently hold. A section whose fields are all empty is left to the
- * description when the description has it. A ticket no mapping covers loads as undefined, with no
- * request made.
+ * description when the description has it. A ticket no mapping covers loads as
+ * undefined, with no request made.
  */
 export class FieldMappedTicketLoader implements MappedTicketLoader {
   private readonly client: JiraRequester;

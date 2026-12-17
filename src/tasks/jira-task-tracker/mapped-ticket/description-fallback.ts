@@ -43,7 +43,7 @@ export class SectionDescriptionFallback implements DescriptionFallback {
       hidden.push(slug);
       if (copy !== text.trim()) {
         const { heading } = sectionHeadingCatalog.forSlug(slug);
-        warnings.push(`Section "${heading}" has different text in its mapped fields and in the description; the fields are shown`);
+        warnings.push(`Section "${heading}" has different text in its mapped fields and in the description; the fields are shown. Remove the old copy from the description in Jira once it is no longer needed`);
       }
     }
 
@@ -74,7 +74,7 @@ export class SectionDescriptionFallback implements DescriptionFallback {
       if (at !== -1) return at + 1;
     }
 
-    const opensWithText = blocks[0] !== undefined && !/^(##\s|<details)/i.test(blocks[0].markdown);
+    const opensWithText = blocks[0] !== undefined && !this.splitter.startsSection(blocks[0].markdown);
     return opensWithText ? 1 : 0;
   }
 
