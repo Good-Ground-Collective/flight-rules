@@ -15,6 +15,7 @@ import { FlightRulesHome } from "../../../../shared/flight-rules-home/flight-rul
 import { SessionLeaseHolders } from "../../../../git/repository-lease/session-lease-holders.js";
 import { RepositoryLeaseStore } from "../../../../git/repository-lease/repository-lease-store.js";
 import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
+import { MissionQuestionStore } from "../../../mission-question/mission-question-store.js";
 import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
 import { MissionClassifier, type MissionClassifierInput, type MissionPullRequest, type MissionTicket } from "../../../mission-status/mission-classifier.js";
 import { missionBaseLimit, missionRepositoryEntryLength, missionSnapshotSchema, type MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
@@ -69,6 +70,7 @@ const setup = () => {
   execFileSync("git", ["init", "--quiet"], { cwd: repository });
   const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state }, trackerIdentity: () => tracker });
   const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
+  const questions = new MissionQuestionStore({ env: { FLIGHT_RULES_HOME: state } });
   const leases = new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
   const world = { cwd: repository, head: "a".repeat(40), tracker, env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
   const tickets: MissionTicket[] = [
@@ -109,6 +111,7 @@ const setup = () => {
     try {
       const command = createMissionCommand(unused, unused, () => ({}), registry, {
         runs,
+        questions,
         markers,
         leases,
         trackerIdentity: () => world.tracker,
@@ -138,7 +141,7 @@ const setup = () => {
       lastFingerprint: null,
     });
   };
-  return { run, runs, leases, markers, state, repository, world, markSession };
+  return { run, runs, questions, leases, markers, state, repository, world, markSession };
 };
 
 describe("createMissionCommand", () => {
@@ -847,6 +850,145 @@ describe("createMissionCommand", () => {
       expect(await run(["lease", "release", "epic", "352"])).toEqual({ action: "released", scope: "epic", id: "352" });
       world.env = { CODEX_SESSION_ID: "session-2" };
       expect((await run(["lease", "acquire", "epic", "352"]))["action"]).toBe("acquired");
+    });
+  });
+
+  describe("mission question", () => {
+    const entry = (overrides: Record<string, unknown> = {}) => ({
+      questionId: "q-1",
+      route: "tools",
+      ticket: "353",
+      asks: "Which cache?",
+      sessionId: "session-1",
+      askedAt: "2026-12-07T10:00:00Z",
+      ...overrides,
+    });
+    const add = (run: (args: string[]) => Promise<Record<string, unknown>>, questionId = "q-1", extra: string[] = ["--ticket", "353"]) =>
+      run(["question", "add", "epic", "352", questionId, "--route", "tools", "--asks", "Which cache?", ...extra]);
+    const listed = async (run: (args: string[]) => Promise<Record<string, unknown>>) => (await run(["question", "list", "epic", "352"]))["questions"];
+
+    it("records a question and prints it", async () => {
+      const { run } = setup();
+      expect(await add(run)).toEqual({ question: "recorded", scope: "epic", id: "352", entry: entry() });
+    });
+
+    it("lists the recorded questions with the mission", async () => {
+      const { run } = setup();
+      await add(run);
+      expect(await run(["question", "list", "epic", "352"])).toEqual({ questions: [entry()], scope: "epic", id: "352" });
+    });
+
+    it("lists nothing for a mission with no questions", async () => {
+      const { run } = setup();
+      expect(await listed(run)).toEqual([]);
+    });
+
+    it("works when no run is stored", async () => {
+      const { run, runs } = setup();
+      await add(run);
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" })).toBeUndefined();
+    });
+
+    it("records a question about the whole mission with a null ticket", async () => {
+      const { run } = setup();
+      await add(run, "q-1", []);
+      expect(((await listed(run)) as { ticket: string | null }[])[0]?.ticket).toBeNull();
+    });
+
+    it("records the session id from the environment", async () => {
+      const { run } = setup();
+      await add(run);
+      expect(((await listed(run)) as { sessionId: string }[])[0]?.sessionId).toBe("session-1");
+    });
+
+    it("records the session id given with --session ahead of the environment", async () => {
+      const { run } = setup();
+      await add(run, "q-1", ["--session", "session-9"]);
+      expect(((await listed(run)) as { sessionId: string }[])[0]?.sessionId).toBe("session-9");
+    });
+
+    it("records a null session id when the host gives none", async () => {
+      const { run, world } = setup();
+      world.env = {};
+      await add(run);
+      expect(((await listed(run)) as { sessionId: string | null }[])[0]?.sessionId).toBeNull();
+    });
+
+    it("records the time in UTC without milliseconds", async () => {
+      const { run } = setup();
+      await add(run);
+      expect(((await listed(run)) as { askedAt: string }[])[0]?.askedAt).toBe("2026-12-07T10:00:00Z");
+    });
+
+    it("replaces the entry when the same id is added again", async () => {
+      const { run } = setup();
+      await add(run);
+      await run(["question", "add", "epic", "352", "q-1", "--route", "commands", "--asks", "Changed", "--ticket", "354"]);
+      expect(await listed(run)).toEqual([entry({ route: "commands", asks: "Changed", ticket: "354" })]);
+    });
+
+    it("keeps the questions of another mission out of the list", async () => {
+      const { run } = setup();
+      await add(run);
+      expect((await run(["question", "list", "initiative", "352"]))["questions"]).toEqual([]);
+    });
+
+    it("closes a question and prints it", async () => {
+      const { run } = setup();
+      await add(run);
+      expect(await run(["question", "close", "epic", "352", "q-1"])).toEqual({ question: "closed", scope: "epic", id: "352", entry: entry() });
+    });
+
+    it("leaves an empty list after the last question is closed", async () => {
+      const { run } = setup();
+      await add(run);
+      await run(["question", "close", "epic", "352", "q-1"]);
+      expect(await listed(run)).toEqual([]);
+    });
+
+    it("fails to close an id that is not recorded", async () => {
+      const { run } = setup();
+      await add(run);
+      await expect(run(["question", "close", "epic", "352", "other"])).rejects.toThrow(/no open question other/);
+    });
+
+    it("keeps the questions across mission start", async () => {
+      const { run } = setup();
+      await add(run);
+      await run(["start", "epic", "352"]);
+      expect(await listed(run)).toEqual([entry()]);
+    });
+
+    it("keeps the questions across mission stop", async () => {
+      const { run } = setup();
+      await run(["start", "epic", "352"]);
+      await add(run);
+      await run(["stop", "epic", "352"]);
+      expect(await listed(run)).toEqual([entry()]);
+    });
+
+    it("fails with the file name when the stored file is corrupt", async () => {
+      const { run, questions } = setup();
+      await add(run);
+      const [name] = readdirSync(questions.folder());
+      const file = join(questions.folder(), name ?? "");
+      writeFileSync(file, "{broken");
+      await expect(listed(run)).rejects.toThrow(file);
+    });
+
+    it("refuses a question text over 500 characters", async () => {
+      const { run } = setup();
+      await expect(run(["question", "add", "epic", "352", "q-1", "--route", "tools", "--asks", "x".repeat(501)])).rejects.toThrow(/invalid question/);
+    });
+
+    it("refuses an empty question text", async () => {
+      const { run } = setup();
+      await expect(run(["question", "add", "epic", "352", "q-1", "--route", "tools", "--asks", "  "])).rejects.toThrow(/invalid question/);
+    });
+
+    it("refuses a route that is neither tools nor commands", async () => {
+      const { run } = setup();
+      await expect(run(["question", "add", "epic", "352", "q-1", "--route", "host", "--asks", "x"])).rejects.toThrow();
     });
   });
 });
