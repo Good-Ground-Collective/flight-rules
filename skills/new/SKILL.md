@@ -1,6 +1,6 @@
 ---
 name: new
-description: "Starts new work, or adds to existing work, by interviewing the human until you both agree on what is being built. Takes an idea, a file, or a tracker node (initiative, epic or ticket). Questions Socratically, one at a time with a recommended answer, and opens an interactive page with diagrams, mocks and toggle-or-free-text questions when there are many unknowns, publishing pages and previews and collecting answers and pinned comments through the session mailbox when a reader is present. Sizes the work, then writes the agreed result into the tracker as a layered body at that size. Use when someone wants to build something new or extend an existing initiative, epic or ticket."
+description: "Starts new work, or adds to existing work, by interviewing the human until you both agree on what is being built. Takes an idea, a file, or a tracker node (initiative, epic or ticket). Questions Socratically, one at a time with a recommended answer, and opens an interactive page with diagrams, mocks and toggle-or-free-text questions when there are many unknowns, publishing pages and previews and collecting answers and pinned comments through the `ask_human` and `publish_artifact` tools, or the session mailbox when a reader is present. Sizes the work, then writes the agreed result into the tracker as a layered body at that size. Use when someone wants to build something new or extend an existing initiative, epic or ticket."
 ---
 
 # New
@@ -13,7 +13,7 @@ This replaces the RFC as the usual way to start work. The RFC still exists for w
 
 ## Asking the human
 
-Run `flight-rules doc human-interaction` and read the full output. Questions require invocation-level `allowHumanQuestions: true` and a supported way to ask; without that opt-in, return `QUESTIONS_DISABLED` with the unresolved question, and return `QUESTIONS_UNAVAILABLE` when the host cannot ask. Everything below that says to ask, show or publish follows that document's route order: the mailbox when a reader is present, otherwise the host's question mechanism, otherwise terminal text. With no reader present, behave as you would without the mailbox.
+Run `flight-rules doc human-interaction` and read the full output. Questions require invocation-level `allowHumanQuestions: true` and a supported way to ask; without that opt-in, return `QUESTIONS_DISABLED` with the unresolved question (never call `ask_human` or publish anything meant to draw an answer to get around it), and return `QUESTIONS_UNAVAILABLE` when the host cannot ask. Everything below that says to ask, show or publish follows that document's route order: the tools first, then the mailbox commands, the host's question mechanism and terminal text, on one route per question or artifact. The commands below are the backup for sessions without the tools. Without the tools and with no reader present, behave as you would without the mailbox.
 
 ## Inputs
 
@@ -34,13 +34,13 @@ Run each repository-specific command from the target repository root. If the ses
 
 ## How to question
 
-- **One question at a time.** Send each question with `flight-rules ask`, and wait for its answer with `ask --wait` before asking the next one. A question that depends on an earlier answer waits until that answer exists.
+- **One question at a time.** Send each question and wait for its answer before asking the next one. A question that depends on an earlier answer waits until that answer exists.
 - **Recommend an answer every time.** Give your best guess and one line on why. The human corrects a guess faster than they write from nothing, and your guess shows what you already assume.
 - **Socratic, not a form.** Ask the question that exposes the assumption under the last answer. "Who hits this first?", "What happens today when that fails?" and "What would make you call this done?" do more than "Any requirements?"
 - **Push back.** Name it when an answer is a solution posing as a problem, when it is too vague to build, when it carries two problems at once, or when it contradicts something said earlier. Keep asking until the answer holds up.
 - **Read the code instead of asking.** If the codebase can answer a question (what exists, which pattern is used, where a seam lives), go and look. Bring back what you found and ask only what the code cannot tell you. Keep this light. The deep, code-grounded research belongs to `break-down-work`.
 - **Walk the design tree.** Settle the decisions other decisions depend on first, then follow each branch to its end before starting the next.
-- **Keep a running ledger** of what is decided, deferred, still open, and the traps you have found. Keep it as a markdown file, show it with `flight-rules show` every few questions, or whenever the human asks where you are, and republish it with `show --artifact` as it changes.
+- **Keep a running ledger** of what is decided, deferred, still open, and the traps you have found. Keep it as a markdown file, show it every few questions, or whenever the human asks where you are, and republish it as it changes. On the commands route that is `flight-rules show` and `show --artifact`.
 
 Don't stop at the first plausible answer, and don't drag it out. Stop when you can state the whole thing back and the human agrees with every line.
 
@@ -73,11 +73,18 @@ Some work has too much unknown to settle in a chat: a flow across several system
 - Question cards. Each card holds the question, your recommended answer with its reason, a control (a toggle, a choice of options, or a short select) set to your recommendation, and a free-text box for anything the control can't say. Every card accepts free text.
 - The ledger: decided, deferred, open and traps.
 
-**Publishing and asking.** The page is a self-contained HTML file. Publish it with `flight-rules show --file page.html --title "<title>"`, and republish it with `show --artifact` as decisions land. Put each card's question to the human with `flight-rules ask --file <question json> --artifact <page id>`, attached to the page and carrying your recommendation. Collect answers with `ask --wait`.
+**Publishing and asking.** The page is a self-contained HTML file. Publish it, and republish it as decisions land. Put each card's question to the human attached to the page and carrying your recommendation, and collect the answers. On the commands route:
 
-**Comments.** After every `ask --wait`, run `flight-rules comments`. Each pinned comment is a change request: revise the page, republish it with `show --artifact`, then run `flight-rules comments --handled <id>`.
+```bash
+flight-rules show --file page.html --title "<title>"
+flight-rules show --file page.html --artifact <page id>
+flight-rules ask --file <question json> --artifact <page id>
+flight-rules ask --wait <id>
+```
 
-**Host fallback.** When `show` or `ask` prints `route: host`, no reader is present. Every page then has a **Copy answers** button that copies a compact plain-text block (one line per card: the question id, the chosen value, any free text) for the human to paste into the session, and these mechanics apply:
+**Comments.** After every answer, run `flight-rules comments`. Each pinned comment is a change request: revise the page, republish it on the route that published it, then run `flight-rules comments --handled <id>`.
+
+**Host fallback.** When `show` or `ask` prints `route: host`, no reader is present (this never happens on the tools route). Every page then has a **Copy answers** button that copies a compact plain-text block (one line per card: the question id, the chosen value, any free text) for the human to paste into the session, and these mechanics apply:
 
 - **Claude Code:** publish the page with the Artifact tool, following its design guidance. Republish to the same URL as decisions land, so the page stays the current picture.
 - **Codex, or any host without a page tool:** write a single self-contained HTML file in a scratch directory outside the repository and give the human its absolute path to open. Rewrite the same file as things change.
@@ -87,7 +94,7 @@ The page is a thinking tool. It is never the record: every decision it settles g
 
 ## Play it back
 
-When the ledger has no open items that matter, write an **alignment brief** as markdown, short enough to read in a minute, and publish it with `show`:
+When the ledger has no open items that matter, write an **alignment brief** as markdown, short enough to read in a minute, and publish it:
 
 - Problem, one sentence.
 - What gets built, a few bullets.
@@ -96,7 +103,7 @@ When the ledger has no open items that matter, write an **alignment brief** as m
 - Done.
 - Decisions, each with its reason.
 
-Ask the human whether anything is wrong or missing, with `flight-rules ask --file <question json> --artifact <brief id>`, attached to the brief. Check `flight-rules comments` after the answer. Fix it, republish with `show --artifact`, and play it back again until they say it's right.
+Ask the human whether anything is wrong or missing, attached to the brief. Check `flight-rules comments` after the answer. Fix it, republish it, and play it back again until they say it's right.
 
 ## Size the work
 
@@ -140,7 +147,7 @@ Show what will change before writing. For an edit, show each changed section bef
 
 ## Preview, then write
 
-Creating or editing tracker nodes is visible to everyone and hard to take back. Publish the title and full body of each node with `show` as markdown, then ask *"Good to write this, or adjust?"* with `flight-rules ask --file <question json> --artifact <node preview id>`, attached to it, and wait for a clear yes. Check `flight-rules comments` after the answer, and revise and republish before writing.
+Creating or editing tracker nodes is visible to everyone and hard to take back. Publish the title and full body of each node as markdown, then ask *"Good to write this, or adjust?"* attached to it, and wait for a clear yes. Check `flight-rules comments` after the answer, and revise and republish before writing.
 
 Then check the environment and write through the CLI only:
 
@@ -196,9 +203,9 @@ Suggest `/draft-request-for-comments` when the work needs comments from people o
 - One question at a time, each with a recommended answer.
 - Read the code rather than ask what the code can answer.
 - Never write to the tracker without showing the body and getting a clear yes.
-- Never ask or publish without the question opt-in.
+- Never ask, call `ask_human` or publish anything meant to draw an answer without the question opt-in.
 - Never put a decision only in the conversation or on the interactive page; it goes in the body, and no artifact link goes into a body.
-- Check `flight-rules comments` after every `ask --wait`.
+- Check `flight-rules comments` after every answer.
 - In additive mode, change only what the human asked to change, and keep their existing words.
 - Don't break the work down or implement anything. One node, or one node plus the new children the human asked for, then stop.
 
