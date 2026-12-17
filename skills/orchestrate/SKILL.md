@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: "Runs an epic or initiative to the end. It starts a mission, then loops on flight-rules mission status, and resumes from the stored go-ahead after compaction or in a new session. Each pass builds startable tickets in parallel ticket subagents, each in its own worktree and up to maxTicketsInFlight at once, fixes blocked PRs with remediate-review, merges ready PRs through flight-rules pr merge, and closes merged tickets. Merges only where the repository's merge policy allows it, and asks its questions in one batch only when nothing else can move. Use when you want an agent to carry a whole epic or initiative from to-do to merged without a human saying keep going."
+description: "Runs an epic or initiative to the end. It starts a mission, then loops on flight-rules mission status, and resumes from the stored go-ahead after compaction or in a new session. Each pass builds startable tickets in parallel ticket subagents, each in its own worktree and up to maxTicketsInFlight at once, fixes blocked PRs with remediate-review, merges ready PRs through flight-rules pr merge, and closes merged tickets. Merges only where the repository's merge policy allows it, shows its plan with the go-ahead question, and asks each other question as soon as it comes up while the tickets that do not depend on it keep moving. Use when you want an agent to carry a whole epic or initiative from to-do to merged without a human saying keep going."
 ---
 
 # Orchestrate
@@ -14,8 +14,9 @@ what to do next.
 You act on what it says, and you decide nothing else.
 
 **The hard rule: keep going until `mission status` says `complete`, or only human items
-remain. Merge only through `flight-rules pr merge`.** You never ask "shall I continue?"
-between actions. You never merge with any other command. You never pass `--admin`. The
+remain and no question is open. Merge only through `flight-rules pr merge`.** You never
+ask "shall I continue?" between actions; a question that needs a person goes through
+step 6. You never merge with any other command. You never pass `--admin`. The
 merge policy file on the default branch of the ticket's repository is the only merge
 authority.
 
@@ -24,7 +25,8 @@ repository, the subset and the settled items live with the mission, not in this 
 `flight-rules mission status` returns them as its `run` field. Whenever you are unsure of
 them, such as after the host compacts the context or in a resumed session, re-read
 `mission status` and take them from `run`. Never ask for the go-ahead again while `run`
-is set.
+is set. The questions asked and not yet answered are kept the same way, in
+`flight-rules mission question list <scope> <id>` (step 6).
 
 **Terminal state:** `flight-rules mission stop <scope> <id>` has run, every involved
 repository's main checkout is clean and on its base branch, and no mission worktrees are
@@ -53,9 +55,9 @@ asks pauses this whole skill, and in the SDK runtime a sibling's ask fails its p
 this skill asks.
 
 Human questions need invocation-level `allowHumanQuestions: true` and an available `ask`.
-Otherwise return the queued questions as `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`
-at a decision boundary. Do not prompt or infer approval. When opted in, wait for an actual
-answer, reusing answers that already authorize the work. A timeout is not an answer.
+Otherwise keep the questions and return them as `QUESTIONS_DISABLED` or
+`QUESTIONS_UNAVAILABLE` at a decision boundary. Do not prompt or infer approval. When opted
+in, step 6 says how to ask and wait; reuse answers that already authorize the work.
 
 ## Preconditions
 
@@ -183,12 +185,14 @@ mission whose tickets name no repository has one, config `repo`, and the rest of
 runs once.
 
 For each repository, find its clone with `flight-rules repository locate <owner/repo>`
-(Preconditions). `missing` and `ambiguous` are not clones: queue a `human` question naming
-the repository, the status and its `paths` or `reason`, and clone nothing. Items reporting
+(Preconditions). `missing` and `ambiguous` are not clones: ask a `human` question by step 6
+naming the repository, the status and its `paths` or `reason`, and clone nothing. Items reporting
 `repository-no-clone`, `repository-ambiguous-clone` or `repository-unset` are `human`
-items and get the same question. Ask these questions before the go-ahead in step 3, which
-cannot name a base for a repository with no clone. Their tickets stay `human` items until
-the user answers, and the go-ahead may go ahead without them when the user says so.
+items and get the same question. Step 6 asks each one straight away and shows the
+repositories and tickets it affects, while the preflight of the other repositories carries
+on. They are still answered before the go-ahead in step 3, which cannot name a base for a
+repository with no clone. Their tickets stay `human` items until the user answers, and the
+go-ahead may go ahead without them when the user says so.
 
 Then, for each repository that has a single clone, run these from that clone, one
 repository at a time:
@@ -209,9 +213,10 @@ flight-rules config show
 ```
 
 Compare `tracker`, the tracker `repo` (GitHub), `jiraHost` and the status names. Any
-difference is a `human` question before the go-ahead: move the tracker config to user
-scope, or align it. A single-repository mission whose launch directory resolves no tracker
-compares the clone with itself, so it never raises this question.
+difference is a `human` question, asked by step 6 straight away and answered before the
+go-ahead: move the tracker config to user scope, or align it. The question shows the
+repositories and settings that differ. A single-repository mission whose launch directory
+resolves no tracker compares the clone with itself, so it never raises this question.
 
 The CLI moves tickets itself: `worktree add` moves a
 ticket to `inProgressStatus`, `pr create` to `inReviewStatus`, and a merge to
@@ -269,7 +274,8 @@ flight-rules mission start <scope> <id> --resume
 
 Take each repository's base from `run.goAhead.bases`, then `run.goAhead.baseBranch`, then
 the branch its main checkout is on when both are empty. Run the preflight in step 2 for
-every repository in scope, confirm each main checkout is clean, and go to step 4. Never
+every repository in scope, confirm each main checkout is clean, collect the recorded
+questions as step 6 says, and go to step 4. Never
 check a base out to do this; a main checkout stays where it is. A resume never widens the go-ahead. Worktrees from the earlier
 session can still exist: `flight-rules worktree list` shows them, run from each repository's clone. Before dispatching
 anything, sweep or settle every ticket worktree the earlier session left with
@@ -295,9 +301,53 @@ agents per iteration, and up to `maxTicketsInFlight` tickets run at the same tim
 spend and pull requests for review arrive in parallel. Each ticket's transcript stays in
 its ticket subagent; this session holds only each ticket's report. Offer to work a subset.
 
-Write the go-ahead per "Write a question people can scan" in
-`flight-rules doc human-interaction`: the short question first, then a blank line and a few
-bullets on what it covers.
+**Show the plan and ask in the same step.** Write the mission plan as a markdown file in a
+temporary folder, never in a checkout. It holds:
+
+- the tickets, with their titles;
+- their order, as a Mermaid `flowchart` of what blocks what;
+- each repository, with its base branch and whether its merge policy lets this skill merge;
+- the review logins to trust.
+
+Publish it, and ask for the go-ahead with it attached in the same step, by the route order
+in `flight-rules doc human-interaction`. That order applies here too, although the mission
+has not started: nothing on the host redirects this question yet, so do not skip to the
+host's question mechanism because no mission is running. Check pinned comments with the
+answer. Write the question itself as that doc says: the short question first, then a blank
+line and a few bullets on what the go-ahead covers.
+
+Beside the plan file, in the same temporary folder, write a key file with one fact per line
+and nothing else: no titles, order, times or current status. Its lines are:
+
+- `skill orchestrate`
+- `ticket <id> <owner/repo>` for each ticket in the plan, with the repository it belongs to
+- `repository <owner/repo> base <branch> merge <yes|no>` for each repository
+- `trust <login>` for each review login
+
+Write repository names and logins in lower case. The digest is the first 16 hex digits of
+the sha256 of the sorted, de-duplicated lines, so an unchanged plan made again gives the same
+digest, and a changed ticket, repository, base, merge rule or login gives another one:
+
+```bash
+LC_ALL=C sort -u "<key file>" | shasum -a 256 | cut -c1-16
+```
+
+Use `sha256sum` in place of `shasum -a 256` where `shasum` is missing. When the key file is
+missing or empty, or the output is not 16 hex digits, fix that first: such a digest would be
+the same for every plan, so never record or collect a go-ahead with it.
+
+Record the question with `mission question add`, without `--ticket` (step 6), and set
+`--asks` to exactly `orchestrate go-ahead, plan <digest>, <N> tickets`, where `<N>` is the
+number of tickets in the plan. That text stays short for a plan of any size. To collect a
+recorded go-ahead, make the key file and digest again from the current plan the same way, and
+collect it only when its whole `asks` text equals the text just built. Any other open
+go-ahead for the whole mission, whether from another skill, for another plan or recorded
+without a digest, is dropped as step 6 says, without applying its answer, and the go-ahead
+is asked again with the current plan attached. A changed plan is a different question, so
+this does not ask the same question twice. A question for the whole mission that is not a
+go-ahead is not dropped by this rule. Wait for the answer inside the turn, as step 6 says.
+With `allowHumanQuestions` false, publish nothing and return the go-ahead question as
+`QUESTIONS_DISABLED`.
 
 Never start without that go-ahead. Then record it and announce the mission, with one
 `--trust` per confirmed login, the base branches from step 2, and `--subset` only when the
@@ -324,8 +374,9 @@ from here ends with `flight-rules mission stop <scope> <id>`, including errors.
 
 ### 4. Loop on mission status
 
-After every action, re-read `flight-rules mission status <scope> <id>`. If its `run` is
-`null`, the mission was stopped elsewhere: go to step 7.
+Start every pass by collecting answers (step 6). After every action, re-read
+`flight-rules mission status <scope> <id>`. If its `run` is `null`, the mission was stopped
+elsewhere: go to step 7.
 
 **Settle what this run gave up on.** `mission status` does not know what this run already
 tried, so without a record an item can return to `next` forever. Settle an item when:
@@ -336,6 +387,7 @@ tried, so without a record an item can return to `next` forever. Settle an item 
   `Check-Fix:` line in the branch's commit messages names a check that is failing again
   (a check-fix pass runs at most once per PR head, and a named check gets no second pass);
 - `pr merge` returned `queued` or `auto-merge-enabled` for that PR head;
+- a person answered its question and that leaves you nothing to do on it (step 6);
 - its close failed;
 - a bound in "Re-run the review" ran out, or `pr rerun-review` failed.
 
@@ -499,7 +551,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
      7. Settle last. If a pass pushed, do not settle: the new head reruns CI and review.
         If the thread pass owes a re-run of the review ("Re-run the review"), do not
         settle until that re-run has run and finished. Otherwise, if any check is noted
-        from steps 3 to 5, settle the item with the head from step 1 and queue a question
+        from steps 3 to 5, settle the item with the head from step 1 and ask a question
         naming the PR, each noted check and the reason detail. If nothing is noted, do not
         settle.
 
@@ -508,7 +560,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
      at step 7 with a question. The `remediate-review` pass also runs at most once per PR
      head.
    - `conflicting` or `draft` with no review threads: `remediate-review` only works
-     review threads, so it cannot clear these. Settle the item, and queue a question
+     review threads, so it cannot clear these. Settle the item, and ask a question
      naming the PR and the reason.
    - `merge-state-blocked` next to other reasons: branch protection reports `BLOCKED` while
      checks run or threads stay open. Work the other reasons; it is not a question yet.
@@ -530,7 +582,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
 5. **`wait`**: nothing to fix yet; time clears it. Read each item's reasons on every pass:
    a `reviewer-usage-limit` reason is worked as in "Re-run the review", so a reset
    that has passed is acted on while other work continues. Otherwise see step 5.
-6. **`human`**: queue a question for the item. See step 6.
+6. **`human`**: ask a question for the item. See step 6.
 
 **Re-run the review.** Re-running the review bot's workflow run on the PR head is owed in
 two cases, decided below:
@@ -543,8 +595,8 @@ It prints the run it re-ran and the attempt it started, and needs no worktree: r
 the `gh` commands below, from the ticket's worktree when it has one, else its clone root. It fails
 with a named error when the head has no reviewer run or has reviewer runs with different
 check names (runs with the same names re-run the newest), and then you settle the item
-with the action it reports (`wait` or `remediate`) and its head, queue a question naming
-the PR and the error, and never retry.
+with the action it reports (`wait` or `remediate`) and its head, ask a question (step 6)
+naming the PR and the error, and never retry.
 
 Every bound below is read from GitHub, never counted in this conversation, so compaction
 cannot reset it. Take the run id from the review check's link (`/actions/runs/<id>/`),
@@ -564,10 +616,10 @@ Decide in this order; the first line that applies wins:
 
 1. `status` is not `completed`, or `pr rerun-review` printed an attempt above `attempt`:
    a re-run is running. Treat the item as a `wait` item, so step 5 waits for it and its
-   fifteen-wait cap applies; at the cap, settle it with its action and head and queue a
+   fifteen-wait cap applies; at the cap, settle it with its action and head and ask a
    question. Right after `pr rerun-review`, wait before reading the run again.
 2. `attempt` is 4 or more: start no re-run. Settle the item with its action and head and
-   queue a question. Both cases share this cap.
+   ask a question. Both cases share this cap.
 3. A `reviewer-usage-limit` reason means the bot hit its Claude usage limit on this head,
    and its detail gives the reset time. Read it on `wait` and `remediate` items alike.
    Take the reset time as:
@@ -578,12 +630,12 @@ Decide in this order; the first line that applies wins:
    - `reset time unknown`: unknown.
 
    Then: an unknown reset waits in steps of about thirty minutes until three hours after
-   the review check's `completedAt`, and after that settle the item and queue a question.
+   the review check's `completedAt`, and after that settle the item and ask a question.
    A known reset that has not passed waits for it, and these waits do not count toward
    step 5's fifteen. A known reset that has passed with `startedAt` before it is due:
    run `pr rerun-review`. A known reset that has passed with `startedAt` at or after it
    means the latest attempt finished after the reset and the limit is still reported, so
-   it failed, was cancelled or posted nothing: settle the item and queue a question. A
+   it failed, was cancelled or posted nothing: settle the item and ask a question. A
    re-run that hit the limit again brings a later reset, which waits as above.
 4. No usage limit, and the thread pass owes the review a re-run: `remediate-review`
    replied to every open thread it worked with a fix or an explanation, pushed nothing,
@@ -625,14 +677,14 @@ without finishing, run `flight-rules worktree sweep --ticket <ticket>` from the 
 clone root. It parks
 uncommitted work on a local `chore/<ticket>-park-<timestamp>` branch, keeps any branch
 with unpushed commits, removes the worktree and never forces. Never push the park branch,
-leave the ticket's status as it is, and keep going. Queue any `openQuestions` and
-`QUESTIONS_DISABLED` result from the subagent instead of acting on it. Never re-drive a
-parked ticket in the same run.
+leave the ticket's status as it is, and keep going. Ask any `openQuestions` and any
+`QUESTIONS_DISABLED` result from the subagent by step 6 instead of acting on them. Never re-drive a parked ticket in the same run.
 
 A parked ticket stays in progress and keeps occupying one `maxTicketsInFlight` slot until a
 human resumes it. When parked tickets fill the cap and nothing else can move, `wip-limit`
 items are not an error. Report them under dropped or skipped items and under parked
-tickets, then exit through step 7 instead of waiting or looping.
+tickets, then exit through step 7 instead of waiting or looping, unless a question is open
+(step 7).
 
 **One epic in flight.** On an initiative, work only the tickets `mission status` marks
 `start`; it already restricts them to `epicInFlight`. Never open a second epic by hand.
@@ -647,32 +699,106 @@ return. Sweep a subagent's worktree only after that subagent has returned or bee
 When the unsettled `next` is empty but `wait` items exist, or ticket subagents are still
 running with nothing else to work, or the only `next` items are `remediate` items waiting
 on a re-run or a reset ("Re-run the review"), wait a bounded time (for example two
-minutes), then re-read `mission status`. Wait inside the turn, with a timed
-command or the host's background wait that notifies you. Never end the turn to wait: the
-Stop hook allows a stop when `next` is empty, so the mission would stall with its marker
+minutes), then collect answers and re-read `mission status`. Wait inside the turn, with a
+timed command or the host's background wait that notifies you. Never end the turn to wait:
+the Stop hook allows a stop when `next` is empty, so the mission would stall with its marker
 left behind. Allow at most fifteen waits in a row without any change in the status. After
-that, treat the waiting items as human items and queue a question for each. A known
-usage-limit reset is the exception: wait for it in steps of at most thirty minutes that
-count toward nothing, while other `wait` items and an unfinished re-run still reach their
-cap. An unknown reset waits the same way until three hours after the limited check's
+that, treat the waiting items as human items: an item at the cap gets a question by step 6.
+A known usage-limit reset is the exception: wait for it in steps of at most thirty minutes
+that count toward nothing, while other `wait` items and an unfinished re-run still reach
+their cap. An unknown reset waits the same way until three hours after the limited check's
 `completedAt`. A known reset that has passed with the latest attempt started at or after
 it is settled, not waited on. Use a background wait that notifies you, and never end the
 turn for either: with only a usage-limit item left, `next` is empty and the Stop hook
-allows a stop.
+allows a stop. When the only thing left to wait for is an open question, step 6 says how to
+wait, and the fifteen-wait cap does not apply to it.
 
-### 6. Ask, once, when nothing else can move
+### 6. Ask when a question comes up
 
-Queue a question from each source: a sibling's `openQuestions` or `QUESTIONS_DISABLED`
-result, and each `human` item from `mission status`. Queued questions never stall
-independent work. Keep working every other item first.
+This step holds the mechanics of asking, recording, collecting and waiting, and every other
+step points here. `flight-rules doc human-interaction` holds the route order, the
+one-route rule, how to write a question, and how to attach an artifact and read pinned
+comments. Follow it; this step does not repeat it.
 
-When the unsettled `next` is empty, no `wait` items are left, and the queue is non-empty,
-ask the whole queue in one batch through
-the host's question mechanism. Write each one per "Write a question people can scan" in
-`flight-rules doc human-interaction`. Reuse answers that already authorize the work. Apply
-each answer, then re-read `mission status`. With `allowHumanQuestions` false, skip the ask and
-return the queue as `QUESTIONS_DISABLED`. With no way to ask, return it as
-`QUESTIONS_UNAVAILABLE`.
+Questions come from a sibling's `openQuestions` or `QUESTIONS_DISABLED` result, from each
+`human` item in `mission status`, and from the steps above that point here.
+
+1. **Ask as soon as it comes up.** When questions are allowed, ask each question as soon as
+   it comes up, each on its own, whatever the rest of the loop is doing. Then go on
+   with the loop. Nothing that depends on the answer starts. That includes an item already
+   in `next`: do not merge a pull request whose design the answer could change, but leave
+   that item alone while the question is open, although `next` still names it. Work that
+   does not depend on the answer carries on. Say in the question what it holds up, and
+   write it so that a person who has not followed this session can answer it. The host's
+   question mechanism returns the answer itself and holds up the turn, so on that route
+   finish the current pass first, so that ticket subagents are running while the question
+   waits. On terminal text, put the question in your message and go on with the loop;
+   point 6 says how its answer arrives.
+2. **Look before asking, and record after.** Before asking, list the open questions:
+
+   ```bash
+   flight-rules mission question list <scope> <id>
+   ```
+
+   When the same question about that item is already open, do not ask it again; collect it
+   as in point 3. Right after asking, record the question under its id:
+
+   ```bash
+   flight-rules mission question add <scope> <id> <question-id> --route <tools|commands> --asks "<what was asked>" --ticket <ticket>
+   ```
+
+   `<question-id>` is the `questionId` that `ask_human` returned, or the id that
+   `flight-rules ask` printed, and `--route` names which of the two sent it. Leave `--ticket`
+   out for a question about the whole mission. The record needs no stored run, and
+   `mission start` and `mission stop` leave it alone, so the next run on this id finds an
+   open question instead of asking it again. The host's question mechanism and terminal
+   text give no id, so there is nothing to record on those two routes. Run
+   `mission question add` and `mission question close` one at a time, never in parallel with
+   each other, so that no record is lost.
+3. **Collect answers first on every pass.** For a question whose background wait has ended,
+   read the reply as `flight-rules doc human-interaction` says for its route and apply it.
+   An item that was only waiting for the answer, such as a pull request whose design was in
+   question, is free again: work it as `mission status` reports it. An item the answer
+   leaves you nothing to do on, such as one that still reports `human` or one at step 5's
+   cap, is settled as in step 4 with the answer as the reason, so it is not asked about
+   again after compaction. When the answer came before the mission started (step 2), settle
+   the item right after `mission start`. Then close the record and re-read
+   `mission status`:
+
+   ```bash
+   flight-rules mission question close <scope> <id> <question-id>
+   ```
+
+   A timed-out wait is no answer: start the wait again. An answer that arrives in the
+   conversation counts the same; then withdraw or ignore the other copy as the doc says,
+   and close the record. A question whose item has moved on, so that its answer no longer
+   matters, is dropped the same way.
+4. **After compaction, or in a resumed or new session,** run
+   `flight-rules mission question list <scope> <id>` and handle each recorded question by
+   its `route`. On the tools route, read it with `get_answer`, which finds it from any
+   session, and start the background wait again if it is still open. On the commands route,
+   start `flight-rules ask --wait <questionId> --session <sessionId>` again in the
+   background with the recorded values; it ends at once when the answer is already there.
+5. **Show what the person needs, and attach it in the same step.** For a design choice from
+   a ticket's `openQuestions`, show the options side by side with a recommendation, as
+   `variants` of one artifact, or on one page on the commands route. For a stuck item, show
+   the evidence and what it holds up: the failing check with the relevant log lines, the
+   review thread, or the blocked pull request with its reasons. Attach the artifact to the
+   question as the doc says.
+6. **When nothing else can move and a question is open, wait inside the turn for an
+   answer.** Never end the turn: the Stop hook allows a stop in that state, so the mission
+   would stall. Wait in steps of at most five minutes, because the scope lease lapses after
+   ten minutes without a tool call, and collect answers and re-read `mission status` after
+   each step. There is no cap on these waits, and step 5's fifteen-wait cap does not apply
+   to them. Terminal text is the one exception: its answer can only arrive as the person's
+   next message, so there, and only when nothing else can move, end the turn with the
+   mission still started. The stored run resumes it.
+7. **An answer never reopens** a parked ticket or a settled item in this run. Post the
+   decision as a comment on that ticket with `flight-rules ticket comment <ticket>
+   --body-file <path>`, so the next run has it, and report it.
+8. **With `allowHumanQuestions` false,** send and publish nothing: keep the questions and
+   return them as `QUESTIONS_DISABLED`. With no way to ask, return them as
+   `QUESTIONS_UNAVAILABLE`.
 
 An item whose reasons include `outdated-threads` becomes this question: "resolve the
 outdated threads on #N, or say which still apply." `remediate-review` skips outdated
@@ -688,9 +814,16 @@ yourself, never merge outside `flight-rules pr merge`, and never pass `--admin`.
 Exit when one of these holds:
 
 - `mission status` reports `complete`.
-- Only `human`, `none` or settled items remain, and no question can be asked or answered.
-- Parked tickets fill `maxTicketsInFlight` and only `wip-limit` items remain besides them.
-- The environment is untrustworthy (step 4).
+- Only `human`, `none` or settled items remain, and no question is open: every `human` item
+  has had its question answered, or questions are disabled or unavailable and are returned
+  as step 6 says.
+- Parked tickets fill `maxTicketsInFlight`, only `wip-limit` items remain besides them, and
+  no question is open.
+- The environment is untrustworthy (step 4), even with a question open.
+
+While a question is open the run does not exit on the second or third line: step 6 says how
+to wait. At `complete`, drop the questions still open (step 6). On any other exit, leave
+them recorded so the next run on this id collects them, and list them in the report.
 
 Running short of context is not an exit. The host compacts the context and the Stop hook
 keeps the session going; re-read `mission status` and continue from `run`.
@@ -705,7 +838,8 @@ flight-rules mission stop <scope> <id>
 Run it as its own bare command, like `mission start`. Never chain it with anything, such as
 `; git status`. The command removes the stored run itself, and the host's hook removes the
 session's marker, so the Stop hook no longer acts and a later session starts with a fresh
-go-ahead. Check that its output lists the run under `cleared`.
+go-ahead. Check that its output lists the run under `cleared`. It leaves the recorded
+questions alone.
 
 `mission stop` also sweeps this mission's worktrees in every repository it recorded, which
 is why no subagent may still be running. A subagent that never returns is reported and
@@ -724,12 +858,14 @@ Give the user, in this order:
 - **Per ticket, one line each**: id, outcome (built, remediated, merged, closed), iterations used, PR URL.
 - **Parked tickets**: why each parked, the park branch holding the work, and the verifier's final evidence.
 - **Dropped or skipped items**: every ticket you did not work, with its reason.
-- **Unanswered questions**: every queued question, verbatim, including boundary questions of the form "merge #N to unblock M tickets".
+- **Unanswered questions**: every question still open, verbatim, with the id it is recorded under, including boundary questions of the form "merge #N to unblock M tickets", and every question returned as `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`.
 - **Every `charterConcerns` and `openQuestions`** a sibling raised, verbatim.
 - **Cross-epic edges**: every `crossEpicEdges` entry, with its justification or "no justification recorded".
 - **Merges**: each PR merged, its method and its result (`merged`, `queued` or `auto-merge-enabled`).
 - **Worktree prune**: what `flight-rules worktree prune` forgot or swept in each repository in preflight, or that it found nothing.
 - **The next step, plainly**: the questions to answer or PRs to merge, then run this skill again on the same id.
+
+Show the report: publish it as made for the person to look at, with no question attached, and also give it in the conversation. With questions disabled, publish nothing and return the report as today.
 
 ## Guardrails
 
@@ -739,8 +875,9 @@ Give the user, in this order:
 - **A resume never widens the go-ahead.** More tickets or more trusted logins need a new go-ahead and a new `mission start`.
 - **Every exit path runs `flight-rules mission stop <scope> <id>`.**
 - **`mission start` and `mission stop` run as bare commands.** No pipe, redirection or chained command; hosts read the exact command. Options go after the id.
-- **Ticket subagents and siblings run with questions disabled.** Only this skill asks, and only when nothing else can move.
-- **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`.
+- **Ticket subagents and siblings run with questions disabled.** Only this skill asks, and it asks by step 6, as soon as a question comes up.
+- **Never ask a question that is already open,** also after compaction or in a resumed session. A go-ahead for a changed plan is a different question. Record each question with `mission question add` and look in `mission question list` first.
+- **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`, or on the terminal-text route as step 6 says. An open question is waited for inside the turn.
 - **Never run more than `maxTicketsInFlight` ticket subagents at once**, and never two for the same ticket.
 - **Never check out a branch, merge or fast-forward the base in any main checkout.** It only gets fetched. Every branch lives in a worktree created by `flight-rules worktree add`.
 - **Each ticket runs in its own repository's clone,** wherever this session was launched. Repository commands run from that clone root or the ticket's worktree, and every `flight-rules pr` command takes `--repository <owner/repo>`. A missing or ambiguous clone is a `human` question; never clone one.
@@ -764,20 +901,20 @@ Give the user, in this order:
 - **Cycle in `mission status`**: stop, show the cycle, send the user to `/break-down-work`. Once a mission has started, run `flight-rules mission stop <scope> <id>` first.
 - **Dirty main checkout at preflight**: stop before any mutation and report the repository and the dirty paths.
 - **`flight-rules check` fails** in any repository: stop and show the report.
-- **A repository has no single clone, or a ticket's repository is unset in a mixed mission**: queue a `human` question before the go-ahead and never clone it.
+- **A repository has no single clone, or a ticket's repository is unset in a mixed mission**: ask a `human` question by step 6 straight away, answered before the go-ahead, and never clone it.
 - **`repo` missing from config and no ticket names a repository**: settle it before the first ticket.
 - **`mission status` warns that PR signals were unavailable**: items wait on `merge-state-unknown`. Wait and re-read, then report the warning.
 - **`pr merge` exits with `MergeBlocked`**: re-read `mission status`; do not retry in a loop.
-- **`worktree add --branch` fails** (the branch is gone from `origin` and local): settle the item and queue a question naming the PR.
+- **`worktree add --branch` fails** (the branch is gone from `origin` and local): settle the item and ask a question naming the PR.
 - **A `remediate` item has no route that can clear it** (`conflicting` or `draft`, or
   `checks-failed` with a check no pass can fix, such as one that failed again after its
   check-fix pass, the review bot's check, or a check with no Actions run; a usage
   limit is not one, see "Re-run the review"): work any open review threads first, then
-  settle it and queue a question naming the PR and its reasons.
+  settle it and ask a question naming the PR and its reasons.
 - **`pr rerun-review` fails**: settle the item with the action it reports and its head,
-  queue a question naming the PR and the error, and do not retry.
-- **A sibling returns `QUESTIONS_DISABLED`**: queue its question and continue with other work.
-- **Parked tickets fill the cap**: not an error. Report the `wip-limit` items and the parked tickets, then exit.
+  ask a question naming the PR and the error, and do not retry.
+- **A sibling returns `QUESTIONS_DISABLED`**: ask its question by step 6 and continue with other work.
+- **Parked tickets fill the cap**: not an error. Report the `wip-limit` items and the parked tickets, then exit once no question is open.
 - **A ticket parks**: record it, sweep its worktree with `flight-rules worktree sweep --ticket <ticket>`, continue.
 - **A ticket subagent never reports**: it keeps counting toward the cap. Say so in the report, stop it and then sweep its worktree at exit, and do not start a second subagent for that ticket.
 - **The host cannot nest a ticket subagent's implementer and verifier**: stop before the go-ahead and report the depth failure with its remedy.
@@ -788,7 +925,9 @@ Give the user, in this order:
 - `worktree prune` ran in each repository's preflight and the report says what it forgot or swept.
 - Every merge went through `flight-rules pr merge` with the ticket's `--repository`, under that repository's policy, with no `--admin`.
 - Merged tickets are closed, and later tickets started without a human saying keep going.
-- The user saw at most one batch of questions per time nothing could move, never one per sibling.
+- Each question reached the person as soon as it came up, once, with the plan, the options or the evidence behind it, while the tickets that did not depend on it kept moving.
+- The go-ahead showed the plan, and the final report was shown with no question.
+- A question was never asked twice while it was open, and the run waited inside the turn for an answer instead of ending its turn.
 - Every ticket was built in its own repository's clone, and every PR's diff contains only its own ticket's commits.
 - Up to `maxTicketsInFlight` tickets built at once, with merging and remediation continuing meanwhile.
 - Every involved repository's main checkout is clean and on its base branch, and no mission worktrees are left.

@@ -11,6 +11,9 @@ flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <
 flight-rules mission start <epic|initiative> <id> --resume [--session <id>]
 flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--action <action>] [--head <sha|none>]
 flight-rules mission stop [<epic|initiative> <id>] [--session <id>]
+flight-rules mission question add <epic|initiative> <id> <question-id> --route <tools|commands> --asks <text> [--ticket <ticket>] [--session <id>]
+flight-rules mission question list <epic|initiative> <id>
+flight-rules mission question close <epic|initiative> <id> <question-id>
 ```
 
 Each prints one line of JSON. A mission is identified by the tracker it reads, its scope and its id, so every command runs from the launch directory, or any directory whose config resolves the same tracker, inside a git checkout or not. No command writes a marker; the hook below does that. A bare `mission stop` reads the session's marker to find its run. `mission stop` removes the stored run itself, so the run is cleared even where the hook does not fire, such as in a sub-agent.
@@ -22,6 +25,9 @@ Each prints one line of JSON. A mission is identified by the tracker it reads, i
 | `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. `--action` and `--head` (`none` for no pull request) name what was attempted; when the ticket now reports something else the settle fails and records nothing, so an item that moved on, such as a queued merge that landed, is never settled under its new action. It also fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
 | `mission stop <scope> <id> [--session <id>]` | Removes the run stored for this scope on this tracker and releases the scope lease held by this session. `--session` names the session that started the mission, so a stop from a terminal releases a lease taken with `mission start --session`; without it the holder comes from the environment. Prints `{"mission":"stopped","cleared":[{"scope":…,"id":…}]}`, with an empty `cleared` when none was stored. The hook clears the session's marker. |
 | `mission stop [--session <id>]` | Removes only the run this session started, found through the session's marker; the session id comes from `--session`, then `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. It never removes another session's run. With no session id it removes nothing and prints `{"mission":"stopped","cleared":[],"reason":"no session id; …"}`; pass the scope and id to stop a specific mission. Same output otherwise. |
+| `mission question add <scope> <id> <question-id> --route <tools\|commands> --asks <text>` | Records a question that was just asked a person, under the id the route gave it. `--ticket` names the ticket it is about and is left out for a question about the whole mission. `--asks` is what was asked, 1 to 500 characters. Adding an id that is already recorded replaces its entry. It needs no stored run, and fails when the mission already has 200 open questions. Prints `{"question":"recorded",…,"entry":{…}}`. |
+| `mission question list <scope> <id>` | Prints `{"questions":[…],"scope":…,"id":…}`, oldest first, with an empty list when none is recorded. A file that cannot be read fails and names the file; it never reads as an empty list. |
+| `mission question close <scope> <id> <question-id>` | Removes a question that was answered or dropped. Fails when the id is not recorded. Prints `{"question":"closed",…,"entry":{…}}`. |
 
 `--base` takes a bare branch, which every repository branches from, or `owner/repo=branch` for one repository's own base; repeat it for more. At most one bare branch is allowed. A repository with no base of its own uses the bare branch, or its default branch when there is none. The stored run holds both, as `goAhead.baseBranch` and `goAhead.bases`.
 
@@ -75,6 +81,23 @@ A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-ru
 ### Runs stored under the checkout
 
 Before missions were keyed by tracker, a run (`"v": 1`, with a `repositoryRoot` instead of `trackerIdentity`) was keyed by the main checkout's root. Such a run is still found. When no run exists under the new key, the lookup tries the old key for the main checkout the command runs in, and otherwise scans the runs folders, this one and the old XDG one, for a v1 run with the same scope and id. A v1 run counts only when its `repositoryRoot` reads the same tracker as the key, resolved from that checkout's own config like a launch directory; a run from a checkout that reads another tracker is left alone. A checkout whose tracker cannot be resolved, such as a deleted one, still counts, so its run stays recoverable. One match is rewritten as a v2 run under the new key, keeping its go-ahead, its bare `baseBranch` and its settled items, with `bases` empty, and the old file is removed. Several matches, the same scope started in two checkouts, fail with an error naming each repository root, because merging them could lose a go-ahead; run `mission stop <scope> <id>` from the checkout whose run is not wanted.
+
+## Open questions
+
+`missions/questions/` in the flight-rules home directory, one file per mission, named by a hash of the tracker identity, the scope and the id like the stored run. It holds the questions the mission has asked a person and not yet closed, so a session that resumes or runs again after compaction can find them and collect their answers instead of asking twice. None of the three `mission question` commands reads the tracker.
+
+Each entry has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `questionId` | The id the route gave the question. |
+| `route` | `tools` or `commands`, the names `human-interaction` uses. |
+| `ticket` | The ticket the question is about, or `null` for the whole mission. |
+| `asks` | What was asked, 1 to 500 characters. |
+| `sessionId` | The host session that asked, or `null`. The commands route reads an answer only from that session. |
+| `askedAt` | When it was asked, in UTC. |
+
+`mission start` and `mission stop` leave the file alone, so the next run on the same scope collects an open question instead of asking it again. A file that cannot be read or parsed is an error that names it, because an empty list would make the agent ask twice.
 
 ## Where the marker lives
 

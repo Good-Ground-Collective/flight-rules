@@ -28,6 +28,9 @@ import { GitRepositoryRootFinder } from "../../../hooks/mission-marker/repositor
 import { MissionRunStore } from "../../mission-run/mission-run-store.js";
 import { MissionSweepTargets, type MissionSweepTarget } from "../../mission-run/mission-sweep-targets.js";
 import { MissionRunError } from "../../mission-run/mission-run-error.js";
+import { MissionQuestionStore } from "../../mission-question/mission-question-store.js";
+import { MissionQuestionError } from "../../mission-question/mission-question-error.js";
+import { MissionQuestionCommand } from "./mission-question-command.js";
 import { LaunchTrackerIdentity } from "../../../hooks/mission-marker/launch-tracker-identity.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
 import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
@@ -45,10 +48,11 @@ export class MissionCycleError extends Error {
   override name = "MissionCycleError";
 }
 
-export { MissionRunError };
+export { MissionRunError, MissionQuestionError };
 
 const MissionCommandLocalPropsSchema = z.object({
   runs: z.instanceof(MissionRunStore).default(() => new MissionRunStore({ trackerIdentity: (repositoryRoot: string) => new LaunchTrackerIdentity().resolve(repositoryRoot) })),
+  questions: z.instanceof(MissionQuestionStore).default(() => new MissionQuestionStore()),
   repositoryRoots: z.instanceof(GitRepositoryRootFinder).default(() => new GitRepositoryRootFinder()),
   trackerIdentity: z
     .custom<() => string>((value) => typeof value === "function")
@@ -91,7 +95,9 @@ interface StartOptions {
  * `mission status` prints a mission's classified state as JSON, with the run
  * stored for it. `mission start` records the go-ahead for the
  * scope, or with `--resume` reads back the one already stored. `mission settle` records an item the run has given up on.
- * `mission stop` removes the stored run itself, so a stop clears it even where
+ * `mission question` records, lists and closes the questions put to a person
+ * while the mission runs, in a file of their own that `start` and `stop` leave
+ * alone. `mission stop` removes the stored run itself, so a stop clears it even where
  * no hook fires, such as in a sub-agent. The session's mission-marker hook sees
  * `mission start` and `mission stop` in the shell payload and records or clears
  * the session's marker, so a skill never handles a session id. `mission start`
@@ -311,6 +317,8 @@ export function createMissionCommand(
       local.runs.write({ ...run, settled });
       process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
     });
+
+  new MissionQuestionCommand({ questions: local.questions, session: local.session, env: local.env, runKey, missionId, timestamp }).attach(mission);
 
   mission
     .command("stop")

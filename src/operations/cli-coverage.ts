@@ -284,6 +284,21 @@ const excludedRoutes = [
     reason: "Releases the scope lease the calling shell's host session holds; an MCP call has no host session.",
   },
   {
+    path: ["mission", "question", "add"],
+    aliases: [],
+    reason: "Writes the session's own record of a question it just asked a person in the local state folder; an MCP call has no host session.",
+  },
+  {
+    path: ["mission", "question", "list"],
+    aliases: [],
+    reason: "Reads the session's own record of open questions from the local state folder; it is bookkeeping, not a tracker operation.",
+  },
+  {
+    path: ["mission", "question", "close"],
+    aliases: [],
+    reason: "Removes a question from the session's own record in the local state folder once it is answered or dropped; it is bookkeeping, not a tracker operation.",
+  },
+  {
     path: ["agents", "status"],
     aliases: [],
     reason: "Inspects native Codex registration files on the local host.",
