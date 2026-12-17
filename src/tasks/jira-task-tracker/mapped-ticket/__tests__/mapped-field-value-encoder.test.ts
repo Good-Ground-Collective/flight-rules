@@ -28,4 +28,14 @@ describe("SchemaMappedFieldValueEncoder", () => {
       '"Sample" (customfield_90001) is a array of option field, which flight-rules reads but does not write',
     );
   });
+
+  it("writes text fields and the system environment field", () => {
+    expect(mappedFieldValueEncoder.writes(field({ type: "string", custom: "com.atlassian.jira.plugin.system.customfieldtypes:textarea" }))).toBe(true);
+    expect(mappedFieldValueEncoder.writes(field({ type: "string", custom: "com.atlassian.jira.plugin.system.customfieldtypes:textfield" }))).toBe(true);
+    expect(mappedFieldValueEncoder.writes(field({ type: "string", system: "environment" }))).toBe(true);
+  });
+
+  it("does not write an option field", () => {
+    expect(mappedFieldValueEncoder.writes(field({ type: "option" }))).toBe(false);
+  });
 });

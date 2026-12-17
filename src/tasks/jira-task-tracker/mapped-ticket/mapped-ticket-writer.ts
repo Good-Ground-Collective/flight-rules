@@ -109,6 +109,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
         project: ticket.target.project,
         issueType: ticket.target.issueTypeName,
         fields: unwritable,
+        typedFieldIds: await this.typedFieldIds(unwritable),
       });
     }
     if (emptied.length > 0) {
@@ -122,12 +123,25 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     return plan;
   }
 
+  /** A required field is typed when Jira's catalog lists it as a kind the encoder cannot write, whether or not a section maps to it. */
+  private async typedFieldIds(required: readonly { id: string }[]): Promise<Set<string>> {
+    const typed = new Set<string>();
+
+    for (const { id } of required) {
+      const field = await this.loader.findField(id);
+      if (field !== undefined && !this.encoder.writes(field)) typed.add(id);
+    }
+
+    return typed;
+  }
+
+  /** Only a field the encoder can write counts: a typed field's section is read-only, so filling it cannot satisfy the project. */
   private sectionsWritingFields(mapping: LoadedJiraMapping, fields: ReadonlyMap<string, JiraField>): Map<string, string> {
     const sectionOf = new Map<string, string>();
 
     for (const [slug, mapped] of Object.entries(mapping.sections)) {
       const field = typeof mapped === "string" ? fields.get(mapped) : undefined;
-      if (field !== undefined && field.id !== descriptionFieldId) sectionOf.set(field.id, slug);
+      if (field !== undefined && field.id !== descriptionFieldId && this.encoder.writes(field)) sectionOf.set(field.id, slug);
     }
 
     return sectionOf;

@@ -29,11 +29,17 @@ export class ReadOnlyMappedSectionError extends Error {
 export class UnwritableRequiredFieldError extends Error {
   readonly fields: RequiredField[];
 
-  constructor(props: { project: string; issueType: string; fields: RequiredField[] }) {
-    super(
-      `Jira requires ${props.fields.map((field) => `"${field.name}" (${field.id})`).join(", ")} to create a ${props.issueType} in ${props.project}, ` +
-        "and the ticket shape mapping has no section that writes it. Create the ticket in Jira, or map a text section to that field.",
-    );
+  /** `typedFieldIds` names the required fields of a type flight-rules cannot write, mapped or not, so no section can fill them. */
+  constructor(props: { project: string; issueType: string; fields: RequiredField[]; typedFieldIds: ReadonlySet<string> }) {
+    const label = (fields: RequiredField[]) => fields.map((field) => `"${field.name}" (${field.id})`).join(", ");
+    const typed = props.fields.filter((field) => props.typedFieldIds.has(field.id));
+    const withoutWritingSection = props.fields.filter((field) => !props.typedFieldIds.has(field.id));
+    const parts = [`Jira requires ${label(props.fields)} to create a ${props.issueType} in ${props.project}.`];
+    if (typed.length > 0) parts.push(`flight-rules cannot write ${label(typed)}. Create the ticket in Jira.`);
+    if (withoutWritingSection.length > 0) {
+      parts.push(`The ticket shape mapping has no section that writes ${label(withoutWritingSection)}. Create the ticket in Jira, or map a text section to that field.`);
+    }
+    super(parts.join(" "));
     this.name = "UnwritableRequiredFieldError";
     this.fields = props.fields;
   }

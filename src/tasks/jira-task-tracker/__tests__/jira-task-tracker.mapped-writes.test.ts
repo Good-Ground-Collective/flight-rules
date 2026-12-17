@@ -399,7 +399,24 @@ describe("JiraTaskTracker.createTicket with a required field a mapped section wr
     expect(calls("POST")).toHaveLength(0);
   });
 
-  it("keeps the no-section explanation for a required field no section writes", async () => {
+  it("names a required typed field its own section maps to as unwritable, not as a section to fill", async () => {
+    installFakeJira({ required: [{ fieldId: "customfield_90003", name: "Impact", required: true }] });
+    const sections = { symptom: "customfield_90001", environment: "customfield_90003" };
+
+    const failure = await makeTracker(storeOf([mapping({ sections })]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(UnwritableRequiredFieldError);
+    expect((failure as UnwritableRequiredFieldError).fields).toEqual([{ id: "customfield_90003", name: "Impact" }]);
+    expect((failure as Error).message).toContain('"Impact" (customfield_90003)');
+    expect((failure as Error).message).toContain('flight-rules cannot write "Impact" (customfield_90003)');
+    expect((failure as Error).message).not.toContain("body must fill");
+    expect((failure as Error).message).not.toMatch(/map a text section|has no section|fill/i);
+    expect(calls("POST")).toHaveLength(0);
+  });
+
+  it("says flight-rules cannot write a required typed field no section maps", async () => {
     installFakeJira({ required: [{ fieldId: "customfield_90006", name: "Team", required: true }] });
 
     const failure = await makeTracker(storeOf([mapping()]))
@@ -407,7 +424,68 @@ describe("JiraTaskTracker.createTicket with a required field a mapped section wr
       .catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(UnwritableRequiredFieldError);
-    expect((failure as Error).message).toContain("has no section that writes it");
+    expect((failure as Error).message).toContain('flight-rules cannot write "Team" (customfield_90006)');
+    expect((failure as Error).message).not.toMatch(/map a text section|has no section|fill/i);
+    expect(calls("POST")).toHaveLength(0);
+  });
+
+  it("says flight-rules cannot write a typed field the mapping references by name", async () => {
+    installFakeJira({ required: [{ fieldId: "customfield_90003", name: "Impact", required: true }] });
+
+    const failure = await makeTracker(storeOf([mapping({ sections: { symptom: "customfield_90001", "steps-to-reproduce": "Impact" } })]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(UnwritableRequiredFieldError);
+    expect((failure as Error).message).toContain('flight-rules cannot write "Impact" (customfield_90003)');
+    expect((failure as Error).message).not.toMatch(/map a text section|has no section|fill/i);
+  });
+
+  it("keeps the mapping advice for a required text field no section maps", async () => {
+    installFakeJira({ required: [{ fieldId: "customfield_90004", name: "Expected", required: true }] });
+
+    const failure = await makeTracker(storeOf([mapping()]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(UnwritableRequiredFieldError);
+    expect((failure as Error).message).toContain('has no section that writes "Expected" (customfield_90004)');
+    expect((failure as Error).message).toContain("map a text section to that field");
+    expect(calls("POST")).toHaveLength(0);
+  });
+
+  it("fetches the field catalog once when a required typed field fails the create", async () => {
+    installFakeJira({ required: [{ fieldId: "customfield_90006", name: "Team", required: true }] });
+
+    await makeTracker(storeOf([mapping()]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(request.mock.calls.filter(([verb, path]) => verb === "GET" && path === "/field")).toHaveLength(1);
+  });
+
+  it("places each of a typed field and an unmapped text field in its own part of one message", async () => {
+    installFakeJira({
+      required: [
+        { fieldId: "customfield_90003", name: "Impact", required: true },
+        { fieldId: "customfield_90004", name: "Expected", required: true },
+      ],
+    });
+
+    const failure = await makeTracker(storeOf([mapping()]))
+      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(UnwritableRequiredFieldError);
+    expect((failure as UnwritableRequiredFieldError).fields).toEqual([
+      { id: "customfield_90003", name: "Impact" },
+      { id: "customfield_90004", name: "Expected" },
+    ]);
+    const message = (failure as Error).message;
+    expect(message).toContain('flight-rules cannot write "Impact" (customfield_90003)');
+    expect(message).toContain('has no section that writes "Expected" (customfield_90004)');
+    const typedPart = message.slice(message.indexOf("flight-rules cannot write"), message.indexOf("The ticket shape mapping"));
+    expect(typedPart).not.toContain("Expected");
     expect(calls("POST")).toHaveLength(0);
   });
 });
