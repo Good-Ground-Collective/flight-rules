@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { JiraCreateMetaReader } from "../../ticket-shape/jira-create-meta-reader.js";
-import type { JiraRequester } from "../jira-field-resolver.js";
+import type { JiraRequester } from "../../ticket-shape/jira-requester.js";
 
 export interface RequiredField {
   id: string;
@@ -20,7 +20,7 @@ export interface CreateFieldRequirements {
 const alwaysSuppliedFields = ["project", "issuetype", "reporter"];
 
 const CreateFieldRequirementsPropsSchema = z.object({
-  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null),
+  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null && "request" in value),
 });
 export type CreateFieldRequirementsProps = z.input<typeof CreateFieldRequirementsPropsSchema>;
 

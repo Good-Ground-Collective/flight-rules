@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { JiraFieldResolver } from "../jira-field-resolver.js";
+import { SiteJiraFieldResolver } from "../jira-field-resolver.js";
 
 const catalog = [
   { id: "customfield_90001", name: "Impact", schema: { type: "option", system: "impact" } },
@@ -8,9 +8,9 @@ const catalog = [
   { id: "summary", name: "Summary" },
 ];
 
-describe("JiraFieldResolver", () => {
+describe("SiteJiraFieldResolver", () => {
   it("tells a missing field from an ambiguous name and lists the matching ids", async () => {
-    const resolver = new JiraFieldResolver({ requester: { request: vi.fn().mockResolvedValue(catalog) } });
+    const resolver = new SiteJiraFieldResolver({ requester: { request: vi.fn().mockResolvedValue(catalog) } });
 
     expect(await resolver.resolve("Missing")).toEqual({ kind: "missing" });
     const twin = await resolver.resolve("twin");
@@ -18,7 +18,7 @@ describe("JiraFieldResolver", () => {
   });
 
   it("keeps system and a missing schema as Jira reports them unless types are required", async () => {
-    const lenient = new JiraFieldResolver({ requester: { request: vi.fn().mockResolvedValue([...catalog, { id: "x", name: "Untyped", schema: {} }]) } });
+    const lenient = new SiteJiraFieldResolver({ requester: { request: vi.fn().mockResolvedValue([...catalog, { id: "x", name: "Untyped", schema: {} }]) } });
 
     expect(await lenient.resolve("Impact")).toMatchObject({ field: { schema: { system: "impact" } } });
     expect(await lenient.resolve("Summary")).toEqual({ kind: "found", field: { id: "summary", name: "Summary" } });
@@ -26,7 +26,7 @@ describe("JiraFieldResolver", () => {
   });
 
   it("rejects a schema without a type when types are required", async () => {
-    const strict = new JiraFieldResolver({
+    const strict = new SiteJiraFieldResolver({
       requester: { request: vi.fn().mockResolvedValue([{ id: "x", name: "Untyped", schema: {} }]) },
       requireFieldTypes: true,
     });
@@ -36,13 +36,13 @@ describe("JiraFieldResolver", () => {
 
   it("keeps a failed read by default and reads again when asked to retry", async () => {
     const keeping = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue(catalog);
-    const kept = new JiraFieldResolver({ requester: { request: keeping } });
+    const kept = new SiteJiraFieldResolver({ requester: { request: keeping } });
     await expect(kept.resolve("Impact")).rejects.toThrow("down");
     await expect(kept.resolve("Impact")).rejects.toThrow("down");
     expect(keeping).toHaveBeenCalledTimes(1);
 
     const retrying = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue(catalog);
-    const again = new JiraFieldResolver({ requester: { request: retrying }, retryAfterFailure: true });
+    const again = new SiteJiraFieldResolver({ requester: { request: retrying }, retryAfterFailure: true });
     await expect(again.resolve("Impact")).rejects.toThrow("down");
     expect((await again.resolve("Impact")).kind).toBe("found");
   });
@@ -52,10 +52,16 @@ describe("JiraFieldResolver", () => {
     const withSignal = vi.fn().mockResolvedValue(catalog);
     const withoutSignal = vi.fn().mockResolvedValue(catalog);
 
-    await new JiraFieldResolver({ requester: { request: withSignal }, signal }).resolve("Impact");
-    await new JiraFieldResolver({ requester: { request: withoutSignal } }).resolve("Impact");
+    await new SiteJiraFieldResolver({ requester: { request: withSignal }, signal }).resolve("Impact");
+    await new SiteJiraFieldResolver({ requester: { request: withoutSignal } }).resolve("Impact");
 
     expect(withSignal).toHaveBeenCalledWith("GET", "/field", undefined, undefined, signal);
     expect(withoutSignal).toHaveBeenCalledWith("GET", "/field");
+  });
+});
+
+describe("SiteJiraFieldResolver props", () => {
+  it("rejects a requester that has no request member", () => {
+    expect(() => new SiteJiraFieldResolver({ requester: {} as never })).toThrow("expected a Jira requester");
   });
 });

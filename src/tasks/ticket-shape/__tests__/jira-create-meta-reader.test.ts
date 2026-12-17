@@ -90,3 +90,9 @@ describe("JiraCreateMetaReader offeredFields", () => {
     expect(request.mock.calls.map((call) => call[4])).toEqual([signal, signal]);
   });
 });
+
+describe("JiraCreateMetaReader props", () => {
+  it("rejects a requester that has no request member", () => {
+    expect(() => new JiraCreateMetaReader({ requester: {} as never })).toThrow("expected a Jira requester");
+  });
+});

@@ -1,10 +1,7 @@
 import { z } from "zod";
-import { JiraFieldResolver as SiteFieldResolver } from "../ticket-shape/jira-field-resolver.js";
+import { SiteJiraFieldResolver } from "../ticket-shape/jira-field-resolver.js";
 import type { JiraField as SiteField } from "../ticket-shape/jira-field.js";
-
-export interface JiraRequester {
-  request<T>(method: string, path: string, body?: unknown, params?: Record<string, string | number>): Promise<T>;
-}
+import type { JiraRequester } from "../ticket-shape/jira-requester.js";
 
 export type JiraField = Omit<SiteField, "schema"> & { schema: NonNullable<SiteField["schema"]> };
 
@@ -13,7 +10,7 @@ export interface JiraFieldResolver {
 }
 
 const JiraFieldCatalogPropsSchema = z.object({
-  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null),
+  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null && "request" in value),
 });
 export type JiraFieldCatalogProps = z.input<typeof JiraFieldCatalogPropsSchema>;
 
@@ -25,11 +22,11 @@ export type JiraFieldCatalogProps = z.input<typeof JiraFieldCatalogPropsSchema>;
  * of the field list is retried on the next lookup.
  */
 export class RestJiraFieldResolver implements JiraFieldResolver {
-  private readonly resolver: SiteFieldResolver;
+  private readonly resolver: SiteJiraFieldResolver;
 
   constructor(props: JiraFieldCatalogProps) {
     const parsed = JiraFieldCatalogPropsSchema.parse(props);
-    this.resolver = new SiteFieldResolver({ requester: parsed.client, retryAfterFailure: true });
+    this.resolver = new SiteJiraFieldResolver({ requester: parsed.client, retryAfterFailure: true });
   }
 
   async find(reference: string): Promise<JiraField | undefined> {

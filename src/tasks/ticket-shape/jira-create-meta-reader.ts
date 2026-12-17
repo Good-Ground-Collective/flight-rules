@@ -10,9 +10,10 @@ import type { JiraRequester } from "./jira-requester.js";
 const pageSize = 100;
 
 const JiraCreateMetaReaderPropsSchema = z.object({
-  requester: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null, {
-    message: "expected a Jira requester",
-  }),
+  requester: z.custom<JiraRequester>(
+    (value) => typeof value === "object" && value !== null && "request" in value,
+    { message: "expected a Jira requester" },
+  ),
   signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
 });
 export type JiraCreateMetaReaderProps = z.input<typeof JiraCreateMetaReaderPropsSchema>;

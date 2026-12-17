@@ -3,10 +3,11 @@ import { JiraFieldListSchema, JiraTypedFieldListSchema, type JiraField } from ".
 import type { JiraFieldResolution } from "./jira-field-resolution.js";
 import type { JiraRequester } from "./jira-requester.js";
 
-const JiraFieldResolverPropsSchema = z.object({
-  requester: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null, {
-    message: "expected a Jira requester",
-  }),
+const SiteJiraFieldResolverPropsSchema = z.object({
+  requester: z.custom<JiraRequester>(
+    (value) => typeof value === "object" && value !== null && "request" in value,
+    { message: "expected a Jira requester" },
+  ),
   signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
   requireFieldTypes: z
     .boolean()
@@ -17,7 +18,7 @@ const JiraFieldResolverPropsSchema = z.object({
     .default(false)
     .describe("Read the field list again on the next lookup after a read failed, instead of keeping the failure"),
 });
-export type JiraFieldResolverProps = z.input<typeof JiraFieldResolverPropsSchema>;
+export type SiteJiraFieldResolverProps = z.input<typeof SiteJiraFieldResolverPropsSchema>;
 
 /**
  * Turns the field id or field name a mapping uses into the Jira field it
@@ -26,15 +27,15 @@ export type JiraFieldResolverProps = z.input<typeof JiraFieldResolverPropsSchema
  * every matching field returned. The field list is read once per instance;
  * a failed read is kept unless `retryAfterFailure` is set.
  */
-export class JiraFieldResolver {
+export class SiteJiraFieldResolver {
   private readonly requester: JiraRequester;
   private readonly signal: AbortSignal | undefined;
   private readonly requireFieldTypes: boolean;
   private readonly retryAfterFailure: boolean;
   private fields: Promise<JiraField[]> | undefined;
 
-  constructor(props: JiraFieldResolverProps) {
-    const parsed = JiraFieldResolverPropsSchema.parse(props);
+  constructor(props: SiteJiraFieldResolverProps) {
+    const parsed = SiteJiraFieldResolverPropsSchema.parse(props);
     this.requester = parsed.requester;
     this.signal = parsed.signal;
     this.requireFieldTypes = parsed.requireFieldTypes;
