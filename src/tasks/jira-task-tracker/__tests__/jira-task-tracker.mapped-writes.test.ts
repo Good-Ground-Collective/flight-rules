@@ -13,6 +13,7 @@ vi.mock("../jira-client.js", () => ({
   },
 }));
 
+import { AmbiguousBugIssueTypeError } from "../ambiguous-bug-issue-type-error.js";
 import { JiraTaskTracker } from "../jira-task-tracker.js";
 import { EmptyRequiredSectionError, ReadOnlyMappedSectionError, UnwritableRequiredFieldError } from "../mapped-ticket/mapped-ticket-errors.js";
 
@@ -61,6 +62,7 @@ const installFakeJira = (
     description?: unknown;
     required?: { fieldId: string; name: string; required: boolean; hasDefaultValue?: boolean }[];
     pageSize?: number;
+    issueTypes?: { id: string; name: string }[];
   } = {},
 ) => {
   const description = options.description ?? jiraAdfMetadataService.splice(doc("## Solution\n\nFix it."), { repository: "acme/widgets" });
@@ -68,7 +70,7 @@ const installFakeJira = (
     if (method === "GET" && path === "/issueLinkType") return Promise.resolve({ issueLinkTypes: [{ id: "1", name: "Blocks", inward: "is blocked by", outward: "blocks" }] });
     if (method === "GET" && path === "/field") return Promise.resolve(catalog);
     if (method === "GET" && path === "/issue/createmeta/SMP/issuetypes") {
-      return Promise.resolve({ issueTypes: [{ id: "10001", name: "Story" }, { id: "10002", name: "Bug" }] });
+      return Promise.resolve({ issueTypes: options.issueTypes ?? [{ id: "10001", name: "Story" }, { id: "10002", name: "Bug" }] });
     }
     if (method === "GET" && path.startsWith("/issue/createmeta/SMP/issuetypes/")) {
       const all = options.required ?? [];
@@ -581,5 +583,94 @@ describe("JiraTaskTracker body format signals on a mapped project", () => {
 
     await expect(makeTracker(store).getNewTicketBodyFormat({ kind: "bug" })).resolves.toBe("bug-report");
     await expect(makeTracker(store).getNewTicketBodyFormat({ kind: "story" })).resolves.toBeUndefined();
+  });
+});
+
+describe("JiraTaskTracker creating a bug on a project with its own bug type", () => {
+  const withoutBug = [{ id: "10001", name: "Story" }, { id: "10100", name: "Bug Report" }];
+  const bugMapping = () => mapping({ issueTypes: ["Bug Report"], format: "bug-report" });
+  const createdType = () => {
+    const [, , created] = calls("POST")[0] ?? [];
+    return created.fields.issuetype;
+  };
+
+  beforeEach(() => {
+    request.mockReset();
+  });
+
+  it("creates the mapped type for an explicit bug, with that mapping's fields", async () => {
+    installFakeJira({ issueTypes: withoutBug });
+
+    await makeTracker(storeOf([bugMapping()])).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" });
+
+    expect(createdType()).toEqual({ name: "Bug Report" });
+    const [, , created] = calls("POST")[0] ?? [];
+    expect(JSON.stringify(created.fields.customfield_90001)).toContain("It crashes");
+  });
+
+  it("creates the mapped type for a bug recognized from the body, instead of a Story", async () => {
+    installFakeJira({ issueTypes: withoutBug });
+
+    await makeTracker(storeOf([bugMapping()])).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug", kindInferred: true });
+
+    expect(createdType()).toEqual({ name: "Bug Report" });
+  });
+
+  it("matches the mapped type by id and reports its body format", async () => {
+    installFakeJira({ issueTypes: withoutBug });
+    const store = storeOf([mapping({ issueTypes: ["10100"], format: "bug-report" })]);
+
+    await expect(makeTracker(store).getNewTicketBodyFormat({ kind: "bug" })).resolves.toBe("bug-report");
+  });
+
+  it("creates the type listed by id, with that mapping's fields", async () => {
+    installFakeJira({ issueTypes: withoutBug });
+    const store = storeOf([mapping({ issueTypes: ["10100"], format: "bug-report" })]);
+
+    await makeTracker(store).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" });
+
+    expect(createdType()).toEqual({ name: "Bug Report" });
+    const [, , created] = calls("POST")[0] ?? [];
+    expect(JSON.stringify(created.fields.customfield_90001)).toContain("It crashes");
+  });
+
+  it("fails before any write, naming every qualifying type", async () => {
+    installFakeJira({ issueTypes: [...withoutBug, { id: "10101", name: "Defect" }] });
+    const store = storeOf([bugMapping(), mapping({ issueTypes: ["Defect"], format: "bug-report" })]);
+
+    const create = makeTracker(store).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" });
+
+    await expect(create).rejects.toThrow(AmbiguousBugIssueTypeError);
+    await expect(create).rejects.toMatchObject({ candidates: ["Bug Report", "Defect"] });
+    expect(calls("POST")).toHaveLength(0);
+  });
+
+  it("fails before any write for a bug recognized from the body, instead of creating a Story", async () => {
+    installFakeJira({ issueTypes: [...withoutBug, { id: "10101", name: "Defect" }] });
+    const store = storeOf([bugMapping(), mapping({ issueTypes: ["Defect"], format: "bug-report" })]);
+
+    const create = makeTracker(store).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug", kindInferred: true });
+
+    await expect(create).rejects.toThrow(AmbiguousBugIssueTypeError);
+    await expect(create).rejects.toMatchObject({ candidates: ["Bug Report", "Defect"] });
+    expect(calls("POST")).toHaveLength(0);
+  });
+
+  it("keeps today's behavior without a mapped bug type", async () => {
+    installFakeJira({ issueTypes: withoutBug });
+
+    await expect(
+      makeTracker(noTicketShapes).createTicket({ title: "T", body: "## Symptom\n\nx", labels: [], kind: "bug" }),
+    ).rejects.toThrow('Issue type "Bug" is not available');
+    await makeTracker(noTicketShapes).createTicket({ title: "T", body: "## Symptom\n\nx", labels: [], kind: "bug", kindInferred: true });
+    expect(createdType()).toEqual({ name: "Story" });
+  });
+
+  it("still creates Bug when the project has one, even with a mapped bug type listed", async () => {
+    installFakeJira({ issueTypes: [...withoutBug, { id: "10002", name: "Bug" }] });
+
+    await makeTracker(storeOf([bugMapping()])).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" });
+
+    expect(createdType()).toEqual({ name: "Bug" });
   });
 });

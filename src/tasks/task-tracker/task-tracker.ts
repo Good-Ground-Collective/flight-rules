@@ -140,8 +140,8 @@ export const CreateTicketInputSchema = z.object({
     .optional()
     .describe(
       "Set by the operation layer when `kind` was inferred (heading, LLM Context block or " +
-        "metadata) rather than requested; a tracker without a Bug type then creates a Story " +
-        "instead of failing.",
+        "metadata) rather than requested; a tracker with neither a Bug type nor a mapped " +
+        "bug-report type then creates a Story instead of failing.",
     ),
 });
 
