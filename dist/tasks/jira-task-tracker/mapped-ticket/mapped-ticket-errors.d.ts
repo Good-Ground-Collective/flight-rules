@@ -14,10 +14,12 @@ export declare class ReadOnlyMappedSectionError extends Error {
 /** Thrown before a ticket is created when its project requires fields the ticket shape mapping cannot fill from the body. */
 export declare class UnwritableRequiredFieldError extends Error {
     readonly fields: RequiredField[];
+    /** `typedFieldIds` names the required fields of a type flight-rules cannot write, mapped or not, so no section can fill them. */
     constructor(props: {
         project: string;
         issueType: string;
         fields: RequiredField[];
+        typedFieldIds: ReadonlySet<string>;
     });
 }
 export interface EmptyRequiredSection {

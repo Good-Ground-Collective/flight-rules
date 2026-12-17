@@ -52367,6 +52367,9 @@ var FieldMappedTicketLoader = class {
     }
     return resolved;
   }
+  findField(reference) {
+    return this.fields.find(reference);
+  }
   async load(issue2) {
     const mapping = this.mappingFor({
       project: issue2.key.slice(0, issue2.key.lastIndexOf("-")),
@@ -52644,6 +52647,9 @@ var plainTextCustomType = "com.atlassian.jira.plugin.system.customfieldtypes:tex
 var richTextSystemFields = ["description", "environment"];
 var SchemaMappedFieldValueEncoder = class {
   converter = markdownAdfConverter;
+  writes(field) {
+    return this.kindOf(field) !== void 0;
+  }
   encode(field, text6) {
     const kind = this.kindOf(field);
     if (kind === void 0) return void 0;
@@ -52682,10 +52688,17 @@ var ReadOnlyMappedSectionError = class extends Error {
 };
 var UnwritableRequiredFieldError = class extends Error {
   fields;
+  /** `typedFieldIds` names the required fields of a type flight-rules cannot write, mapped or not, so no section can fill them. */
   constructor(props) {
-    super(
-      `Jira requires ${props.fields.map((field) => `"${field.name}" (${field.id})`).join(", ")} to create a ${props.issueType} in ${props.project}, and the ticket shape mapping has no section that writes it. Create the ticket in Jira, or map a text section to that field.`
-    );
+    const label = (fields2) => fields2.map((field) => `"${field.name}" (${field.id})`).join(", ");
+    const typed = props.fields.filter((field) => props.typedFieldIds.has(field.id));
+    const withoutWritingSection = props.fields.filter((field) => !props.typedFieldIds.has(field.id));
+    const parts = [`Jira requires ${label(props.fields)} to create a ${props.issueType} in ${props.project}.`];
+    if (typed.length > 0) parts.push(`flight-rules cannot write ${label(typed)}. Create the ticket in Jira.`);
+    if (withoutWritingSection.length > 0) {
+      parts.push(`The ticket shape mapping has no section that writes ${label(withoutWritingSection)}. Create the ticket in Jira, or map a text section to that field.`);
+    }
+    super(parts.join(" "));
     this.name = "UnwritableRequiredFieldError";
     this.fields = props.fields;
   }
@@ -52746,7 +52759,8 @@ var FieldMappedTicketWriter = class {
       throw new UnwritableRequiredFieldError({
         project: ticket.target.project,
         issueType: ticket.target.issueTypeName,
-        fields: unwritable
+        fields: unwritable,
+        typedFieldIds: await this.typedFieldIds(unwritable)
       });
     }
     if (emptied.length > 0) {
@@ -52758,11 +52772,21 @@ var FieldMappedTicketWriter = class {
     }
     return plan;
   }
+  /** A required field is typed when Jira's catalog lists it as a kind the encoder cannot write, whether or not a section maps to it. */
+  async typedFieldIds(required2) {
+    const typed = /* @__PURE__ */ new Set();
+    for (const { id } of required2) {
+      const field = await this.loader.findField(id);
+      if (field !== void 0 && !this.encoder.writes(field)) typed.add(id);
+    }
+    return typed;
+  }
+  /** Only a field the encoder can write counts: a typed field's section is read-only, so filling it cannot satisfy the project. */
   sectionsWritingFields(mapping, fields2) {
     const sectionOf = /* @__PURE__ */ new Map();
     for (const [slug, mapped] of Object.entries(mapping.sections)) {
       const field = typeof mapped === "string" ? fields2.get(mapped) : void 0;
-      if (field !== void 0 && field.id !== descriptionFieldId) sectionOf.set(field.id, slug);
+      if (field !== void 0 && field.id !== descriptionFieldId && this.encoder.writes(field)) sectionOf.set(field.id, slug);
     }
     return sectionOf;
   }
@@ -54806,7 +54830,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.51.0";
+var appVersion = false ? devAppVersion : "3.51.1";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({

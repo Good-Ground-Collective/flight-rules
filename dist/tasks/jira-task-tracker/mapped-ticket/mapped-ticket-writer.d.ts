@@ -45,6 +45,9 @@ export declare class FieldMappedTicketWriter implements MappedTicketWriter {
     constructor(props: MappedTicketWriterProps);
     planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined>;
     planCreate(ticket: MappedNewTicket): Promise<MappedWritePlan | undefined>;
+    /** A required field is typed when Jira's catalog lists it as a kind the encoder cannot write, whether or not a section maps to it. */
+    private typedFieldIds;
+    /** Only a field the encoder can write counts: a typed field's section is read-only, so filling it cannot satisfy the project. */
     private sectionsWritingFields;
     private plan;
     private writeTarget;

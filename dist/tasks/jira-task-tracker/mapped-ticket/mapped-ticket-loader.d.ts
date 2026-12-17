@@ -17,6 +17,7 @@ export interface LoadedMappedTicket {
 export interface MappedTicketLoader {
     mappingFor(target: MappedTicketTarget): LoadedJiraMapping | undefined;
     resolveFields(mapping: LoadedJiraMapping): Promise<Map<string, JiraField>>;
+    findField(reference: string): Promise<JiraField | undefined>;
     load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined>;
 }
 declare const MappedTicketLoaderPropsSchema: z.ZodObject<{
@@ -41,6 +42,7 @@ export declare class FieldMappedTicketLoader implements MappedTicketLoader {
     constructor(props: MappedTicketLoaderProps);
     mappingFor(target: MappedTicketTarget): LoadedJiraMapping | undefined;
     resolveFields(mapping: LoadedJiraMapping): Promise<Map<string, JiraField>>;
+    findField(reference: string): Promise<JiraField | undefined>;
     load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined>;
     private values;
 }

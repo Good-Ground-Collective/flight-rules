@@ -3,6 +3,8 @@ export interface EncodedFieldValue {
     value: unknown;
 }
 export interface MappedFieldValueEncoder {
+    /** Whether flight-rules writes this kind of field at all. */
+    writes(field: JiraField): boolean;
     encode(field: JiraField, text: string): EncodedFieldValue | undefined;
     describeUnwritable(field: JiraField): string;
 }
@@ -15,6 +17,7 @@ export interface MappedFieldValueEncoder {
  */
 export declare class SchemaMappedFieldValueEncoder implements MappedFieldValueEncoder {
     private readonly converter;
+    writes(field: JiraField): boolean;
     encode(field: JiraField, text: string): EncodedFieldValue | undefined;
     describeUnwritable(field: JiraField): string;
     private kindOf;
