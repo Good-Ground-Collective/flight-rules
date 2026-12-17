@@ -13,6 +13,7 @@ vi.mock("../jira-client.js", () => ({
   },
 }));
 
+import { AmbiguousBugIssueTypeError } from "../ambiguous-bug-issue-type-error.js";
 import { JiraTaskTracker } from "../jira-task-tracker.js";
 import { EmptyRequiredSectionError, ReadOnlyMappedSectionError, UnwritableRequiredFieldError } from "../mapped-ticket/mapped-ticket-errors.js";
 
@@ -526,7 +527,7 @@ describe("JiraTaskTracker creating a bug on a project with its own bug type", ()
 
     expect(createdType()).toEqual({ name: "Bug Report" });
     const [, , created] = calls("POST")[0] ?? [];
-    expect(created.fields.customfield_90001).toBeDefined();
+    expect(JSON.stringify(created.fields.customfield_90001)).toContain("It crashes");
   });
 
   it("creates the mapped type for a bug recognized from the body, instead of a Story", async () => {
@@ -552,18 +553,28 @@ describe("JiraTaskTracker creating a bug on a project with its own bug type", ()
 
     expect(createdType()).toEqual({ name: "Bug Report" });
     const [, , created] = calls("POST")[0] ?? [];
-    expect(created.fields.customfield_90001).toBeDefined();
+    expect(JSON.stringify(created.fields.customfield_90001)).toContain("It crashes");
   });
 
   it("fails before any write, naming every qualifying type", async () => {
     installFakeJira({ issueTypes: [...withoutBug, { id: "10101", name: "Defect" }] });
     const store = storeOf([bugMapping(), mapping({ issueTypes: ["Defect"], format: "bug-report" })]);
 
-    const failure = await makeTracker(store)
-      .createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" })
-      .catch((error: unknown) => error);
+    const create = makeTracker(store).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" });
 
-    expect((failure as Error).message).toContain("Bug Report, Defect");
+    await expect(create).rejects.toThrow(AmbiguousBugIssueTypeError);
+    await expect(create).rejects.toMatchObject({ candidates: ["Bug Report", "Defect"] });
+    expect(calls("POST")).toHaveLength(0);
+  });
+
+  it("fails before any write for a bug recognized from the body, instead of creating a Story", async () => {
+    installFakeJira({ issueTypes: [...withoutBug, { id: "10101", name: "Defect" }] });
+    const store = storeOf([bugMapping(), mapping({ issueTypes: ["Defect"], format: "bug-report" })]);
+
+    const create = makeTracker(store).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug", kindInferred: true });
+
+    await expect(create).rejects.toThrow(AmbiguousBugIssueTypeError);
+    await expect(create).rejects.toMatchObject({ candidates: ["Bug Report", "Defect"] });
     expect(calls("POST")).toHaveLength(0);
   });
 
