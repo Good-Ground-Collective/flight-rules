@@ -201,10 +201,14 @@ what you dropped and why. Publish it, and ask with it attached. Check pinned com
 the answer.
 
 Record, collect and wait as `orchestrate`'s step 6 says, recording the go-ahead with
-`mission question add` and no `--ticket`, and let `--asks` name this skill and the wave plan.
-A recorded go-ahead counts by the rule in `orchestrate`'s step 3, and an `orchestrate`
-go-ahead is not this one. Close the record with `mission question close` on every exit path,
-once the question is answered or dropped. This skill stores no run, so it settles nothing.
+`mission question add` and no `--ticket`. Build the key file, the digest and `--asks` as
+`orchestrate`'s step 3 says, with these differences: the first line is `skill execute-wave`,
+the repository line is `repository <owner/repo> base <branch>` with no merge part, there are
+no `trust` lines, and `--asks` is `execute-wave go-ahead, plan <digest>, <N> tickets`. A
+recorded go-ahead counts by the whole-text rule in `orchestrate`'s step 3, so an
+`orchestrate` go-ahead is not this one. Close the record with `mission question close` on
+every exit path, once the question is answered or dropped. This skill stores no run, so it
+settles nothing.
 
 The preflight questions in step 2 and the reviewer question in step 9 are asked the same
 way, each with what it needs shown in the same step. On the `complex` route the PR list is

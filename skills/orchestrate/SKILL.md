@@ -316,15 +316,37 @@ host's question mechanism because no mission is running. Check pinned comments w
 answer. Write the question itself as that doc says: the short question first, then a blank
 line and a few bullets on what the go-ahead covers.
 
-Record the question with `mission question add`, without `--ticket` (step 6), and let
-`--asks` name this skill and the plan: its tickets, bases and review logins. A recorded
-go-ahead counts only when this skill asked it and its plan is unchanged; it is then
-collected, not asked again. Any other open
-go-ahead question for the whole mission, such as one from `execute-wave` or for an older
-plan, is dropped as step 6 says, without applying its answer, and the go-ahead is asked
-again with the current plan attached. A changed plan is a different question, so this does
-not ask the same question twice. Wait for the answer inside the turn, as step 6 says. With
-`allowHumanQuestions` false, publish nothing and return the go-ahead question as
+Beside the plan file, in the same temporary folder, write a key file with one fact per line
+and nothing else: no titles, order, times or current status. Its lines are:
+
+- `skill orchestrate`
+- `ticket <id> <owner/repo>` for each ticket in the plan, with the repository it belongs to
+- `repository <owner/repo> base <branch> merge <yes|no>` for each repository
+- `trust <login>` for each review login
+
+Write repository names and logins in lower case. The digest is the first 16 hex digits of
+the sha256 of the sorted, de-duplicated lines, so an unchanged plan made again gives the same
+digest, and a changed ticket, repository, base, merge rule or login gives another one:
+
+```bash
+LC_ALL=C sort -u "<key file>" | shasum -a 256 | cut -c1-16
+```
+
+Use `sha256sum` in place of `shasum -a 256` where `shasum` is missing. When the key file is
+missing or empty, or the output is not 16 hex digits, fix that first: such a digest would be
+the same for every plan, so never record or collect a go-ahead with it.
+
+Record the question with `mission question add`, without `--ticket` (step 6), and set
+`--asks` to exactly `orchestrate go-ahead, plan <digest>, <N> tickets`, where `<N>` is the
+number of tickets in the plan. That text stays short for a plan of any size. To collect a
+recorded go-ahead, make the key file and digest again from the current plan the same way, and
+collect it only when its whole `asks` text equals the text just built. Any other open
+go-ahead for the whole mission, whether from another skill, for another plan or recorded
+without a digest, is dropped as step 6 says, without applying its answer, and the go-ahead
+is asked again with the current plan attached. A changed plan is a different question, so
+this does not ask the same question twice. A question for the whole mission that is not a
+go-ahead is not dropped by this rule. Wait for the answer inside the turn, as step 6 says.
+With `allowHumanQuestions` false, publish nothing and return the go-ahead question as
 `QUESTIONS_DISABLED`.
 
 Never start without that go-ahead. Then record it and announce the mission, with one

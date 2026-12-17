@@ -430,24 +430,67 @@ describe("orchestrate shows the plan with the go-ahead", () => {
     ],
     ["checks pinned comments with the answer", "three", "Check pinned comments with the answer."],
     ["records the go-ahead question without a ticket", "three", "Record the question with `mission question add`, without `--ticket` (step 6),"],
-    ["names this skill and the plan in --asks", "three", "let `--asks` name this skill and the plan: its tickets, bases and review logins."],
     [
-      "counts a recorded go-ahead only for this skill and an unchanged plan",
+      "writes a key file beside the plan with one fact per line and nothing else",
       "three",
-      "A recorded go-ahead counts only when this skill asked it and its plan is unchanged; it is then collected, not asked again.",
+      "Beside the plan file, in the same temporary folder, write a key file with one fact per line and nothing else: no titles, order, times or current status.",
+    ],
+    ["puts the skill name in the key file", "three", "Its lines are: - `skill orchestrate` -"],
+    [
+      "puts each ticket with its repository in the key file",
+      "three",
+      "- `ticket <id> <owner/repo>` for each ticket in the plan, with the repository it belongs to",
+    ],
+    [
+      "puts each repository with its base and merge rule in the key file",
+      "three",
+      "- `repository <owner/repo> base <branch> merge <yes|no>` for each repository",
+    ],
+    ["puts each review login in the key file", "three", "- `trust <login>` for each review login"],
+    ["lowercases repository names and logins", "three", "Write repository names and logins in lower case."],
+    [
+      "hashes the sorted, de-duplicated lines to 16 hex digits",
+      "three",
+      "The digest is the first 16 hex digits of the sha256 of the sorted, de-duplicated lines",
+    ],
+    ["gives the digest command", "three", 'LC_ALL=C sort -u "<key file>" | shasum -a 256 | cut -c1-16'],
+    ["names sha256sum for hosts without shasum", "three", "Use `sha256sum` in place of `shasum -a 256` where `shasum` is missing."],
+    [
+      "never uses a digest that came from a failed command",
+      "three",
+      "When the key file is missing or empty, or the output is not 16 hex digits, fix that first: such a digest would be the same for every plan, so never record or collect a go-ahead with it.",
+    ],
+    [
+      "sets --asks to the exact short form",
+      "three",
+      "set `--asks` to exactly `orchestrate go-ahead, plan <digest>, <N> tickets`",
+    ],
+    [
+      "collects a recorded go-ahead only when its whole asks text equals the text just built",
+      "three",
+      "collect it only when its whole `asks` text equals the text just built.",
     ],
     [
       "drops any other open whole-mission go-ahead without applying its answer",
       "three",
-      "Any other open go-ahead question for the whole mission, such as one from `execute-wave` or for an older plan, is dropped as step 6 says, without applying its answer,",
+      "Any other open go-ahead for the whole mission, whether from another skill, for another plan or recorded without a digest, is dropped as step 6 says, without applying its answer,",
     ],
     ["asks again with the current plan attached", "three", "and the go-ahead is asked again with the current plan attached."],
+    [
+      "does not drop a whole-mission question that is not a go-ahead",
+      "three",
+      "A question for the whole mission that is not a go-ahead is not dropped by this rule.",
+    ],
     ["treats a changed plan as a different question", "three", "A changed plan is a different question, so this does not ask the same question twice."],
     ["waits for the go-ahead inside the turn", "three", "Wait for the answer inside the turn, as step 6 says."],
     ["keeps the one go-ahead", "three", "Ask for **one go-ahead covering the whole scope**."],
     ["keeps the cost note", "three", "Past five startable tickets, make the cost explicit."],
     ["keeps the subset offer", "three", "Offer to work a subset."],
   ]);
+
+  it("no longer lets --asks list the tickets, bases and logins", () => {
+    expect(steps.three()).not.toContain("its tickets, bases and review logins");
+  });
 
   it.each([
     "the tickets, with their titles;",
