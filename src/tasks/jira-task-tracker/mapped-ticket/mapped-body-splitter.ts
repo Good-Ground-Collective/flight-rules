@@ -25,9 +25,6 @@ interface SplitBlock extends DescriptionBlock {
   sealedText?: string;
 }
 
-const detailsOpening = /^<details[^>]*>\s*(?:<summary>[\s\S]*?<\/summary>)?/i;
-const detailsClosing = /<\/details>\s*$/i;
-
 /**
  * The inverse of {@link MarkdownMappedBodyRenderer}: takes a body as read and
  * separates the text of each mapped section, without its heading, from the
@@ -69,7 +66,7 @@ export class MarkdownMappedBodySplitter implements MappedBodySplitter {
         continue;
       }
 
-      sections[block.slug] = this.joined(sections[block.slug], block.sealedText ?? this.textOf(block.markdown));
+      sections[block.slug] = this.joined(sections[block.slug], block.sealedText ?? this.splitter.textOf(block.markdown));
       open = block.slug;
     }
 
@@ -136,13 +133,6 @@ export class MarkdownMappedBodySplitter implements MappedBodySplitter {
     }
 
     return [piece];
-  }
-
-  private textOf(markdown: string): string {
-    if (/^<details/i.test(markdown)) return markdown.replace(detailsOpening, "").replace(detailsClosing, "").trim();
-
-    const lineEnd = markdown.indexOf("\n");
-    return lineEnd === -1 ? "" : markdown.slice(lineEnd + 1).trim();
   }
 }
 

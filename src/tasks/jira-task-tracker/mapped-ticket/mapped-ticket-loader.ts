@@ -5,6 +5,7 @@ import type { JiraIssue } from "../jira-interfaces.js";
 import type { JiraRequester } from "../../ticket-shape/jira-requester.js";
 import { JiraRequesterSchema } from "../../ticket-shape/jira-requester.schema.js";
 import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver } from "../jira-field-resolver.js";
+import { descriptionFallback, type DescriptionFallback } from "./description-fallback.js";
 import { mappedSectionReferences } from "./mapped-section-references.js";
 import { mappedSectionComposer, type MappedSectionComposer, type MappedSections } from "./mapped-section-composer.js";
 
@@ -18,13 +19,15 @@ export interface LoadedMappedTicket {
   mapping: LoadedJiraMapping;
   fields: ReadonlyMap<string, JiraField>;
   composed: MappedSections;
+  /** Sections shown from their fields whose other copy stays in the description. */
+  hidden: string[];
 }
 
 export interface MappedTicketLoader {
   mappingFor(target: MappedTicketTarget): LoadedJiraMapping | undefined;
   resolveFields(mapping: LoadedJiraMapping): Promise<Map<string, JiraField>>;
   findField(reference: string): Promise<JiraField | undefined>;
-  load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined>;
+  load(issue: JiraIssue, description: string): Promise<LoadedMappedTicket | undefined>;
 }
 
 const IssueFieldsSchema = z.object({ fields: z.record(z.string(), z.unknown()).nullish() });
@@ -40,7 +43,8 @@ export type MappedTicketLoaderProps = z.input<typeof MappedTicketLoaderPropsSche
  * Finds the ticket shape mapping that covers a Jira ticket and gathers what
  * both reading and writing it need: the Jira fields each mapped reference
  * resolves to and, for an existing ticket, the section text those fields
- * currently hold. A ticket no mapping covers loads as undefined, with no
+ * currently hold. A section whose fields are all empty is left to the
+ * description when the description has it. A ticket no mapping covers loads as undefined, with no
  * request made.
  */
 export class FieldMappedTicketLoader implements MappedTicketLoader {
@@ -49,6 +53,7 @@ export class FieldMappedTicketLoader implements MappedTicketLoader {
   private readonly store: TicketShapeStore;
   private readonly fields: JiraFieldResolver;
   private readonly composer: MappedSectionComposer = mappedSectionComposer;
+  private readonly fallback: DescriptionFallback = descriptionFallback;
 
   constructor(props: MappedTicketLoaderProps) {
     const parsed = MappedTicketLoaderPropsSchema.parse(props);
@@ -83,7 +88,7 @@ export class FieldMappedTicketLoader implements MappedTicketLoader {
     return this.fields.find(reference);
   }
 
-  async load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined> {
+  async load(issue: JiraIssue, description: string): Promise<LoadedMappedTicket | undefined> {
     const mapping = this.mappingFor({
       project: issue.key.slice(0, issue.key.lastIndexOf("-")),
       issueTypeName: issue.fields.issuetype?.name,
@@ -95,7 +100,10 @@ export class FieldMappedTicketLoader implements MappedTicketLoader {
     const ids = [...new Set([...fields.values()].map((field) => field.id))];
     const values = ids.length === 0 ? {} : await this.values(issue.key, ids);
 
-    return { mapping, fields, composed: this.composer.compose({ sections: mapping.sections, fields, values }) };
+    const composed = this.composer.compose({ sections: mapping.sections, fields, values });
+    const { sections, hidden, warnings } = this.fallback.choose(composed.sections, description);
+
+    return { mapping, fields, composed: { sections, warnings: [...composed.warnings, ...warnings] }, hidden };
   }
 
   private async values(key: string, ids: string[]): Promise<Record<string, unknown>> {

@@ -6,8 +6,9 @@ import { JiraRequesterSchema } from "../../ticket-shape/jira-requester.schema.js
 import type { JiraField } from "../jira-field-resolver.js";
 import type { MediaLookup } from "../markdown-adf.js";
 import { JiraCreateFieldRequirements, type CreateFieldRequirements } from "./create-field-requirements.js";
+import { descriptionFallback, type DescriptionFallback } from "./description-fallback.js";
 import { mappedSectionReferences } from "./mapped-section-references.js";
-import { mappedBodySplitter, type MappedBodySplitter } from "./mapped-body-splitter.js";
+import { mappedBodySplitter, type MappedBodySplitter, type SplitMappedBody } from "./mapped-body-splitter.js";
 import { mappedFieldValueEncoder, type MappedFieldValueEncoder } from "./mapped-field-value-encoder.js";
 import type { MappedTicketLoader, MappedTicketTarget } from "./mapped-ticket-loader.js";
 import {
@@ -20,6 +21,8 @@ import {
 export interface MappedWritePlan {
   fields: Record<string, unknown>;
   description: string;
+  /** The description carries text the body did not show, so its images still need resolving. */
+  keepsHiddenText: boolean;
 }
 
 export interface MappedNewTicket {
@@ -47,6 +50,7 @@ interface SectionKnowledge {
   current: Readonly<Record<string, string>>;
   description?: string;
   slugs: string[];
+  hidden: readonly string[];
   media?: MediaLookup;
 }
 
@@ -60,7 +64,11 @@ interface SectionKnowledge {
  * from typed fields cannot be written: when the body leaves it as read the
  * write skips it, and when the body changes it nothing is written and the
  * error names the section and its fields; so does a section mapped to Jira's
- * own description field, which the rest of the body already fills. Everything
+ * own description field, which the rest of the body already fills. When such
+ * a section's fields are all empty there is nothing to contradict, so its text
+ * goes to the description, where reads fall back to it. A description copy
+ * hidden behind a section's fields is kept unless the edit empties the
+ * section. Everything
  * is decided before any request that changes Jira, so the caller sends one
  * write.
  */
@@ -69,6 +77,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
   private readonly requirements: CreateFieldRequirements;
   private readonly splitter: MappedBodySplitter = mappedBodySplitter;
   private readonly encoder: MappedFieldValueEncoder = mappedFieldValueEncoder;
+  private readonly fallback: DescriptionFallback = descriptionFallback;
 
   constructor(props: MappedTicketWriterProps) {
     const parsed = MappedTicketWriterPropsSchema.parse(props);
@@ -82,11 +91,11 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     description: string,
     media: MediaLookup = {},
   ): Promise<MappedWritePlan | undefined> {
-    const loaded = await this.loader.load(issue);
+    const loaded = await this.loader.load(issue, description);
     if (loaded === undefined) return undefined;
 
     return this.plan(
-      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections), media },
+      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections), hidden: loaded.hidden, media },
       body,
     );
   }
@@ -99,7 +108,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     const slugs = Object.entries(mapping.sections)
       .filter(([, mapped]) => mappedSectionReferences.referencesOf(mapped).some((reference) => fields.has(reference)))
       .map(([slug]) => slug);
-    const plan = this.plan({ mapping, fields, current: {}, slugs }, ticket.body);
+    const plan = this.plan({ mapping, fields, current: {}, slugs, hidden: [] }, ticket.body);
 
     const unfilled = await this.requirements.unfilled({
       project: ticket.target.project,
@@ -156,15 +165,13 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
   }
 
   private plan(known: SectionKnowledge, body: string): MappedWritePlan {
-    const split = this.splitter.split(
-      body,
-      known.slugs,
-      known.description === undefined ? undefined : { sections: known.current, description: known.description },
-    );
+    const first = this.split(known, body, known.slugs);
+    const slugs = known.slugs.filter((slug) => !this.belongsInDescription(known, slug, first.sections[slug]));
+    const split = slugs.length === known.slugs.length ? first : this.split(known, body, slugs);
     const fields: Record<string, unknown> = {};
     const refused: ReadOnlySectionProblem[] = [];
 
-    for (const slug of known.slugs) {
+    for (const slug of slugs) {
       const next = this.normalized(split.sections[slug] ?? "");
       if (next === this.normalized(known.current[slug] ?? "")) continue;
 
@@ -175,7 +182,31 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
 
     if (refused.length > 0) throw new ReadOnlyMappedSectionError({ sections: refused });
 
-    return { fields, description: split.description };
+    const kept = known.hidden.filter((slug) => this.normalized(split.sections[slug] ?? "").length > 0);
+    return {
+      fields,
+      description: this.fallback.restore(split.description, known.description ?? "", kept),
+      keepsHiddenText: kept.length > 0,
+    };
+  }
+
+  private split(known: SectionKnowledge, body: string, slugs: readonly string[]): SplitMappedBody {
+    return this.splitter.split(
+      body,
+      slugs,
+      known.description === undefined ? undefined : { sections: known.current, description: known.description },
+    );
+  }
+
+  /** New text for a section no field holds yet and flight-rules cannot write to its fields. */
+  private belongsInDescription(known: SectionKnowledge, slug: string, text: string | undefined): boolean {
+    if (this.normalized(text ?? "").length === 0 || this.normalized(known.current[slug] ?? "").length > 0) return false;
+
+    const mapped = known.mapping.sections[slug];
+    if (typeof mapped !== "string") return true;
+
+    const field = known.fields.get(mapped);
+    return field !== undefined && field.id !== descriptionFieldId && !this.encoder.writes(field);
   }
 
   private writeTarget(

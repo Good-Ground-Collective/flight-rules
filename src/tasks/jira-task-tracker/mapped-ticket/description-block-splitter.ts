@@ -7,11 +7,14 @@ export interface DescriptionBlock {
 
 export interface DescriptionBlockSplitter {
   split(markdown: string): DescriptionBlock[];
+  textOf(markdown: string): string;
 }
 
 const levelTwoHeading = /^##\s+(.+?)\s*#*\s*$/;
 const detailsSummary = /^<details>\s*(?:<summary>(.*?)<\/summary>)?/i;
 const summaryLine = /^\s*<summary>(.*?)<\/summary>/i;
+const detailsOpening = /^<details[^>]*>\s*(?:<summary>[\s\S]*?<\/summary>)?/i;
+const detailsClosing = /<\/details>\s*$/i;
 const fenceStart = /^\s*(```|~~~)/;
 
 /**
@@ -44,6 +47,14 @@ export class MarkdownDescriptionBlockSplitter implements DescriptionBlockSplitte
     return blocks
       .map((block) => ({ slug: block.slug, markdown: block.lines.join("\n").trim() }))
       .filter((block) => block.markdown.length > 0);
+  }
+
+  /** A block's text without its heading line or its `<details>` wrapper. */
+  textOf(markdown: string): string {
+    if (/^<details/i.test(markdown)) return markdown.replace(detailsOpening, "").replace(detailsClosing, "").trim();
+
+    const lineEnd = markdown.indexOf("\n");
+    return lineEnd === -1 ? "" : markdown.slice(lineEnd + 1).trim();
   }
 
   private openingSlug(line: string, next: string | undefined): { starts: boolean; slug?: string | undefined } {
