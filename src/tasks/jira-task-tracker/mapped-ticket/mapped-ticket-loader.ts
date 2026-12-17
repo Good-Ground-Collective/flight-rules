@@ -21,6 +21,7 @@ export interface LoadedMappedTicket {
 export interface MappedTicketLoader {
   mappingFor(target: MappedTicketTarget): LoadedJiraMapping | undefined;
   resolveFields(mapping: LoadedJiraMapping): Promise<Map<string, JiraField>>;
+  findField(reference: string): Promise<JiraField | undefined>;
   load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined>;
 }
 
@@ -72,6 +73,10 @@ export class FieldMappedTicketLoader implements MappedTicketLoader {
     }
 
     return resolved;
+  }
+
+  findField(reference: string): Promise<JiraField | undefined> {
+    return this.fields.find(reference);
   }
 
   async load(issue: JiraIssue): Promise<LoadedMappedTicket | undefined> {
