@@ -138,6 +138,18 @@ describe("JiraTaskTracker.updateTicketDescription on a mapped project", () => {
     });
   });
 
+  it("keeps an image in a changed rich-text section as inline media", async () => {
+    installFakeJira();
+    const uuid = "11111111-1111-1111-1111-111111111111";
+    const section = `New symptom\n\n![Pasted](attachment:${uuid})`;
+
+    await makeTracker(storeOf([mapping()])).updateTicketDescription("SMP-1", { body: `## Symptom\n\n${section}\n\n## Steps To Reproduce\n\n1. old step` });
+
+    const written = putBody().fields["customfield_90001"];
+    expect(written).toEqual(markdownAdfConverter.toAdf(section, { "pasted.png": { mediaUuid: uuid, collection: "" } }));
+    expect(JSON.stringify(written)).toContain("mediaSingle");
+  });
+
   it("skips a section that reads back as it is, so lowered headings are never written to its field", async () => {
     fieldValues["customfield_90001"] = adfBuilder.doc("# Big\n\nbody");
     installFakeJira();

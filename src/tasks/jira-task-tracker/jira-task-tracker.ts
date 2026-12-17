@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { JiraClient } from "./jira-client.js";
+import { JiraIssueMediaResolver, type IssueMediaResolver } from "./jira-issue-media-resolver.js";
 import { AmbiguousBugIssueTypeError } from "./ambiguous-bug-issue-type-error.js";
 import { EpicCloseTransitionError } from "./epic-close-transition-error.js";
 import { ConfluenceClient } from "./confluence-client.js";
@@ -78,16 +79,6 @@ const deliveryLinkOutward = "implements";
 const footerCommentConcurrency = 4
 const tddMetadataPropertyKey = "flight-rules-metadata";
 
-// Anchored to the full pathname so only an exact `/file/<uuid>/binary` matches: a
-// login redirect, a trailing suffix (`/binary-invalid`), or extra path segments must
-// not yield a bogus mediaUuid. Query strings live outside the pathname, so the real
-// media URL (`.../file/<uuid>/binary?token=...`) still matches.
-const mediaFilePath = /^\/file\/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\/binary$/;
-// Base for resolving a relative Location; absolute Jira media URLs keep their own origin.
-const mediaLocationBase = "https://media.invalid/";
-// The form an image reads back as when its filename is unknown: the UUID already addresses the file.
-const mediaUuidReference = /\]\(attachment:([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\)/g;
-
 const JiraUploadedAttachmentSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   filename: z.string(),
@@ -145,6 +136,7 @@ export class JiraTaskTracker implements TaskTracker {
   private readonly metadata: AdfMetadataService = new JiraAdfMetadataService();
   private readonly bodyFormat: MarkdownAdfConverter = markdownAdfConverter;
   private readonly mimeTypes: MimeTypeResolver = new ExtensionMimeTypeResolver();
+  private readonly media: IssueMediaResolver;
   private readonly mappedLoader: MappedTicketLoader;
   private readonly mappedTickets: MappedTicketReader;
   private readonly mappedWriter: MappedTicketWriter;
@@ -163,6 +155,7 @@ export class JiraTaskTracker implements TaskTracker {
       email: config.email,
       token: config.token,
     });
+    this.media = new JiraIssueMediaResolver({ client: this.client });
     this.mappedLoader = new FieldMappedTicketLoader({
       client: this.client,
       site: config.host,
@@ -448,7 +441,7 @@ export class JiraTaskTracker implements TaskTracker {
   ): Promise<Initiative> {
     // Initiatives (JPD Ideas) carry no entity-metadata block, so the body is
     // written straight through without a metadata re-merge.
-    const media = await this.issueMedia(initiativeId, input.body);
+    const media = await this.resolveShownMedia(initiativeId, input.body);
     const fields: Record<string, unknown> = { description: this.bodyFormat.toAdf(input.body, media) };
     if (input.title !== undefined) fields["summary"] = input.title;
     await this.client.request("PUT", `/issue/${initiativeId}`, { fields });
@@ -651,7 +644,7 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async addComment(entityId: string, body: string): Promise<Comment> {
-    const media = await this.issueMedia(entityId, body);
+    const media = await this.resolveShownMedia(entityId, body);
     const comment = await this.client.request<JiraComment>("POST", `/issue/${entityId}/comment`, {
       body: this.bodyFormat.toAdf(body, media),
     });
@@ -685,7 +678,7 @@ export class JiraTaskTracker implements TaskTracker {
       );
     }
 
-    return this.mapAttachment(attachment, await this.resolveMediaUuid(attachment.id));
+    return this.mapAttachment(attachment, await this.media.resolveUuid(attachment.id));
   }
 
   async getUsers(): Promise<TrackerUser[]> {
@@ -812,9 +805,9 @@ export class JiraTaskTracker implements TaskTracker {
   ): Promise<void> {
     const mapped = options.mappedSections === true;
     const issue = await this.client.request<JiraIssue>("GET", `/issue/${key}`, undefined, {
-      fields: mapped ? "description,issuetype" : "description",
+      fields: mapped ? "description,attachment,issuetype" : "description,attachment",
     });
-    const media = await this.issueMedia(key, input.body);
+    const media = await this.media.resolveShown(input.body, issue.fields.attachment ?? []);
     const plan = mapped
       ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description), media)
       : undefined;
@@ -932,63 +925,13 @@ export class JiraTaskTracker implements TaskTracker {
     };
   }
 
-  /**
-   * Media for the attachments a body shows inline. Only files the body names cost
-   * a lookup, and the newest wins when several share a filename. One Jira serves
-   * from somewhere other than its media store is left out, so its image stays
-   * literal text instead of failing the write.
-   */
-  private async issueMedia(issueKey: string, body: string): Promise<MediaLookup> {
+  private async resolveShownMedia(issueKey: string, body: string): Promise<MediaLookup> {
     if (!body.includes("![")) return {};
-
-    const lookup: MediaLookup = {};
-    for (const [, uuid] of body.matchAll(mediaUuidReference)) {
-      if (uuid !== undefined) lookup[uuid] = { mediaUuid: uuid, collection: "" };
-    }
 
     const issue = await this.client.request<JiraIssue>("GET", `/issue/${issueKey}`, undefined, {
       fields: "attachment",
     });
-    const newestByName = new Map<string, JiraAttachment>();
-    for (const attachment of issue.fields.attachment ?? []) {
-      const { filename } = attachment;
-      if (filename === undefined || !body.includes(filename)) continue;
-      const known = newestByName.get(filename);
-      if (known === undefined || Number(attachment.id) > Number(known.id)) newestByName.set(filename, attachment);
-    }
-
-    await Promise.all(
-      [...newestByName].map(async ([filename, { id }]) => {
-        const uuid = this.extractMediaUuid(await this.client.locationFor(`/attachment/content/${id}`));
-        if (uuid !== undefined) lookup[filename] = { mediaUuid: uuid, collection: "" };
-      }),
-    );
-    return lookup;
-  }
-
-  private async resolveMediaUuid(attachmentId: string): Promise<string> {
-    const location = await this.client.locationFor(`/attachment/content/${attachmentId}`);
-    const uuid = this.extractMediaUuid(location);
-    if (uuid === undefined) {
-      throw new Error(
-        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (location: ${location})`,
-      );
-    }
-    return uuid;
-  }
-
-  // Extracts the media UUID only from a well-formed `/file/<uuid>/binary` pathname.
-  // Parses the Location as a URL (absolute media URLs keep their origin; a relative
-  // Location resolves against a base), then matches the anchored pathname — so an
-  // unparseable Location or any other path yields undefined and is rejected by the caller.
-  private extractMediaUuid(location: string): string | undefined {
-    let pathname: string;
-    try {
-      pathname = new URL(location, mediaLocationBase).pathname;
-    } catch {
-      return undefined;
-    }
-    return mediaFilePath.exec(pathname)?.[1];
+    return this.media.resolveShown(body, issue.fields.attachment ?? []);
   }
 
   private async resolveBlocksLinkType(): Promise<string> {

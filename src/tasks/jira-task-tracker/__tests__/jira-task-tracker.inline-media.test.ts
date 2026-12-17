@@ -10,6 +10,7 @@ vi.mock('../jira-client.js', () => ({
   },
 }))
 
+import { JiraApiError } from '../jira-api-error.js'
 import { JiraTaskTracker } from '../jira-task-tracker.js'
 import { noTicketShapes } from './no-ticket-shapes.js'
 
@@ -72,6 +73,8 @@ describe('JiraTaskTracker inline media', () => {
     await makeTracker().updateTicketDescription('PROJ-2', { body: '![Before](./before.png)' })
 
     expect(written('PUT', '/issue/PROJ-2').content).toContainEqual(media(newUuid, 'Before'))
+    const put = request.mock.calls.findIndex(([method]) => method === 'PUT')
+    expect(request.mock.calls.slice(0, put).map(([method, path]) => `${method} ${path}`)).toEqual(['GET /issue/PROJ-2'])
   })
 
   it('keeps an image that was read back by its media UUID', async () => {
@@ -86,6 +89,20 @@ describe('JiraTaskTracker inline media', () => {
     await makeTracker().addComment('PROJ-2', '![Before](attachment:before.png)')
 
     expect(written('POST', '/issue/PROJ-2/comment').content[0]?.type).toBe('paragraph')
+  })
+
+  it('still writes the comment, with the image as text, when Jira refuses the attachment lookup', async () => {
+    locationFor.mockRejectedValue(new JiraApiError(404, ['gone'], {}))
+
+    await makeTracker().addComment('PROJ-2', '![Before](attachment:before.png)')
+
+    expect(written('POST', '/issue/PROJ-2/comment').content[0]?.type).toBe('paragraph')
+  })
+
+  it('looks up only files shown as images, not files named in prose', async () => {
+    await makeTracker().addComment('PROJ-2', '![Before](attachment:before.png)\n\nCompare with unrelated.png.')
+
+    expect(locationFor.mock.calls).toEqual([['/attachment/content/1002']])
   })
 
   it('reads no attachments for a comment without an image', async () => {
