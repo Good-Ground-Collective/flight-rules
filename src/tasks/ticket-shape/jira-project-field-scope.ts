@@ -2,13 +2,10 @@ import { z } from "zod";
 import type { JiraCreateField } from "./jira-field.js";
 import { JiraCreateMetaReader, type JiraIssueTypeRef } from "./jira-create-meta-reader.js";
 import type { JiraIssueTypeFields, JiraProjectFields } from "./jira-project-fields.js";
-import type { JiraRequester } from "./jira-requester.js";
+import { JiraRequesterSchema } from "./jira-requester.schema.js";
 
 const JiraProjectFieldScopePropsSchema = z.object({
-  requester: z.custom<JiraRequester>(
-    (value) => typeof value === "object" && value !== null && "request" in value,
-    { message: "expected a Jira requester" },
-  ),
+  requester: JiraRequesterSchema,
   signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
 });
 export type JiraProjectFieldScopeProps = z.input<typeof JiraProjectFieldScopePropsSchema>;

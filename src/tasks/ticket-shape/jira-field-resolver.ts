@@ -2,12 +2,10 @@ import { z } from "zod";
 import { JiraFieldListSchema, JiraTypedFieldListSchema, type JiraField } from "./jira-field.js";
 import type { JiraFieldResolution } from "./jira-field-resolution.js";
 import type { JiraRequester } from "./jira-requester.js";
+import { JiraRequesterSchema } from "./jira-requester.schema.js";
 
 const SiteJiraFieldResolverPropsSchema = z.object({
-  requester: z.custom<JiraRequester>(
-    (value) => typeof value === "object" && value !== null && "request" in value,
-    { message: "expected a Jira requester" },
-  ),
+  requester: JiraRequesterSchema,
   signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
   requireFieldTypes: z
     .boolean()

@@ -3,6 +3,7 @@ import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.j
 import type { TicketShapeStore } from "../../ticket-shape/ticket-shape-store.js";
 import type { JiraIssue } from "../jira-interfaces.js";
 import type { JiraRequester } from "../../ticket-shape/jira-requester.js";
+import { JiraRequesterSchema } from "../../ticket-shape/jira-requester.schema.js";
 import { RestJiraFieldResolver, type JiraField, type JiraFieldResolver } from "../jira-field-resolver.js";
 import { mappedSectionReferences } from "./mapped-section-references.js";
 import { mappedSectionComposer, type MappedSectionComposer, type MappedSections } from "./mapped-section-composer.js";
@@ -29,7 +30,7 @@ export interface MappedTicketLoader {
 const IssueFieldsSchema = z.object({ fields: z.record(z.string(), z.unknown()).nullish() });
 
 const MappedTicketLoaderPropsSchema = z.object({
-  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null && "request" in value),
+  client: JiraRequesterSchema,
   site: z.string().min(1).describe("The Jira host the shape mappings are keyed by"),
   store: z.custom<TicketShapeStore>((value) => typeof value === "object" && value !== null),
 });

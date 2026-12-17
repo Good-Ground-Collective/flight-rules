@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SiteJiraFieldResolver } from "../ticket-shape/jira-field-resolver.js";
 import type { JiraField as SiteField } from "../ticket-shape/jira-field.js";
-import type { JiraRequester } from "../ticket-shape/jira-requester.js";
+import { JiraRequesterSchema } from "../ticket-shape/jira-requester.schema.js";
 
 export type JiraField = Omit<SiteField, "schema"> & { schema: NonNullable<SiteField["schema"]> };
 
@@ -10,7 +10,7 @@ export interface JiraFieldResolver {
 }
 
 const JiraFieldCatalogPropsSchema = z.object({
-  client: z.custom<JiraRequester>((value) => typeof value === "object" && value !== null && "request" in value),
+  client: JiraRequesterSchema,
 });
 export type JiraFieldCatalogProps = z.input<typeof JiraFieldCatalogPropsSchema>;
 
