@@ -4,6 +4,7 @@ import type { LoadedJiraMapping } from "../../ticket-shape/loaded-jira-mapping.j
 import type { JiraIssue } from "../jira-interfaces.js";
 import { JiraRequesterSchema } from "../../ticket-shape/jira-requester.schema.js";
 import type { JiraField } from "../jira-field-resolver.js";
+import type { MediaLookup } from "../markdown-adf.js";
 import { JiraCreateFieldRequirements, type CreateFieldRequirements } from "./create-field-requirements.js";
 import { mappedSectionReferences } from "./mapped-section-references.js";
 import { mappedBodySplitter, type MappedBodySplitter } from "./mapped-body-splitter.js";
@@ -28,7 +29,7 @@ export interface MappedNewTicket {
 }
 
 export interface MappedTicketWriter {
-  planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined>;
+  planEdit(issue: JiraIssue, body: string, description: string, media?: MediaLookup): Promise<MappedWritePlan | undefined>;
   planCreate(ticket: MappedNewTicket): Promise<MappedWritePlan | undefined>;
 }
 
@@ -46,6 +47,7 @@ interface SectionKnowledge {
   current: Readonly<Record<string, string>>;
   description?: string;
   slugs: string[];
+  media?: MediaLookup;
 }
 
 /**
@@ -74,12 +76,17 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
     this.requirements = new JiraCreateFieldRequirements({ client: parsed.client });
   }
 
-  async planEdit(issue: JiraIssue, body: string, description: string): Promise<MappedWritePlan | undefined> {
+  async planEdit(
+    issue: JiraIssue,
+    body: string,
+    description: string,
+    media: MediaLookup = {},
+  ): Promise<MappedWritePlan | undefined> {
     const loaded = await this.loader.load(issue);
     if (loaded === undefined) return undefined;
 
     return this.plan(
-      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections) },
+      { mapping: loaded.mapping, fields: loaded.fields, current: loaded.composed.sections, description, slugs: Object.keys(loaded.composed.sections), media },
       body,
     );
   }
@@ -190,7 +197,7 @@ export class FieldMappedTicketWriter implements MappedTicketWriter {
       return { problem: { section, fields: names, reason: "it is mapped to Jira's description field, which holds the rest of the body" } };
     }
 
-    const encoded = field === undefined ? undefined : this.encoder.encode(field, text);
+    const encoded = field === undefined ? undefined : this.encoder.encode(field, text, known.media);
     if (field === undefined || encoded === undefined) {
       const reason = field === undefined ? "its field was not found in Jira" : this.encoder.describeUnwritable(field);
       return { problem: { section, fields: names, reason } };

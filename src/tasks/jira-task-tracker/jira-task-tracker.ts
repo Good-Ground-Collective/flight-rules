@@ -85,6 +85,8 @@ const tddMetadataPropertyKey = "flight-rules-metadata";
 const mediaFilePath = /^\/file\/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\/binary$/;
 // Base for resolving a relative Location; absolute Jira media URLs keep their own origin.
 const mediaLocationBase = "https://media.invalid/";
+// The form an image reads back as when its filename is unknown: the UUID already addresses the file.
+const mediaUuidReference = /\]\(attachment:([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\)/g;
 
 const JiraUploadedAttachmentSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
@@ -446,7 +448,8 @@ export class JiraTaskTracker implements TaskTracker {
   ): Promise<Initiative> {
     // Initiatives (JPD Ideas) carry no entity-metadata block, so the body is
     // written straight through without a metadata re-merge.
-    const fields: Record<string, unknown> = { description: this.bodyFormat.toAdf(input.body) };
+    const media = await this.issueMedia(initiativeId, input.body);
+    const fields: Record<string, unknown> = { description: this.bodyFormat.toAdf(input.body, media) };
     if (input.title !== undefined) fields["summary"] = input.title;
     await this.client.request("PUT", `/issue/${initiativeId}`, { fields });
     try {
@@ -648,8 +651,9 @@ export class JiraTaskTracker implements TaskTracker {
   }
 
   async addComment(entityId: string, body: string): Promise<Comment> {
+    const media = await this.issueMedia(entityId, body);
     const comment = await this.client.request<JiraComment>("POST", `/issue/${entityId}/comment`, {
-      body: this.bodyFormat.toAdf(body),
+      body: this.bodyFormat.toAdf(body, media),
     });
     return {
       id: comment.id,
@@ -810,13 +814,16 @@ export class JiraTaskTracker implements TaskTracker {
     const issue = await this.client.request<JiraIssue>("GET", `/issue/${key}`, undefined, {
       fields: mapped ? "description,issuetype" : "description",
     });
-    const plan = mapped ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description)) : undefined;
+    const media = await this.issueMedia(key, input.body);
+    const plan = mapped
+      ? await this.mappedWriter.planEdit({ ...issue, key }, input.body, this.extractBody(issue.fields.description), media)
+      : undefined;
     // Preserve the entity-metadata block: rebuild the description from the new
     // body, then splice the metadata carried on the existing description back in
     // (an edited body, read back via `get`, never carries it), so the same
     // markdown→ADF path as create runs without clobbering the LLM Context expand.
     const description = this.metadata.splice(
-      this.bodyFormat.toAdf(plan?.description ?? input.body),
+      this.bodyFormat.toAdf(plan?.description ?? input.body, media),
       this.parseMetadata(issue),
     );
     const fields: Record<string, unknown> = { ...plan?.fields, description };
@@ -923,6 +930,40 @@ export class JiraTaskTracker implements TaskTracker {
       ...(attachment.fileSize !== undefined ? { size: attachment.fileSize } : {}),
       ...(attachment.fileId !== undefined ? { mediaUuid: attachment.fileId } : {}),
     };
+  }
+
+  /**
+   * Media for the attachments a body shows inline. Only files the body names cost
+   * a lookup, and the newest wins when several share a filename. One Jira serves
+   * from somewhere other than its media store is left out, so its image stays
+   * literal text instead of failing the write.
+   */
+  private async issueMedia(issueKey: string, body: string): Promise<MediaLookup> {
+    if (!body.includes("![")) return {};
+
+    const lookup: MediaLookup = {};
+    for (const [, uuid] of body.matchAll(mediaUuidReference)) {
+      if (uuid !== undefined) lookup[uuid] = { mediaUuid: uuid, collection: "" };
+    }
+
+    const issue = await this.client.request<JiraIssue>("GET", `/issue/${issueKey}`, undefined, {
+      fields: "attachment",
+    });
+    const newestByName = new Map<string, JiraAttachment>();
+    for (const attachment of issue.fields.attachment ?? []) {
+      const { filename } = attachment;
+      if (filename === undefined || !body.includes(filename)) continue;
+      const known = newestByName.get(filename);
+      if (known === undefined || Number(attachment.id) > Number(known.id)) newestByName.set(filename, attachment);
+    }
+
+    await Promise.all(
+      [...newestByName].map(async ([filename, { id }]) => {
+        const uuid = this.extractMediaUuid(await this.client.locationFor(`/attachment/content/${id}`));
+        if (uuid !== undefined) lookup[filename] = { mediaUuid: uuid, collection: "" };
+      }),
+    );
+    return lookup;
   }
 
   private async resolveMediaUuid(attachmentId: string): Promise<string> {
