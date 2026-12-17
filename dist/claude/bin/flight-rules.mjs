@@ -40499,7 +40499,7 @@ var CreateTicketInputSchema = external_exports.object({
     "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."
   ),
   kindInferred: external_exports.boolean().optional().describe(
-    "Set by the operation layer when `kind` was inferred (heading, LLM Context block or metadata) rather than requested; a tracker without a Bug type then creates a Story instead of failing."
+    "Set by the operation layer when `kind` was inferred (heading, LLM Context block or metadata) rather than requested; a tracker with neither a Bug type nor a mapped bug-report type then creates a Story instead of failing."
   )
 });
 var CreateTechnicalDesignInputSchema = external_exports.object({
@@ -41831,6 +41831,25 @@ var JiraClient = class {
     const messages = body.errorMessages ?? (body.message ? [body.message] : []);
     const fieldErrors = body.errors ?? {};
     throw new JiraApiError(res.status, messages, fieldErrors);
+  }
+};
+
+// src/tasks/jira-task-tracker/ambiguous-bug-issue-type-error.ts
+var AmbiguousBugIssueTypeErrorPropsSchema = external_exports.object({
+  project: external_exports.string(),
+  candidates: external_exports.array(external_exports.string()).min(2)
+});
+var AmbiguousBugIssueTypeError = class extends Error {
+  project;
+  candidates;
+  constructor(props) {
+    const { project, candidates } = AmbiguousBugIssueTypeErrorPropsSchema.parse(props);
+    super(
+      `Project ${project} has no Bug issue type and its mappings give more than one bug-report issue type: ${candidates.join(", ")}. Keep one mapped with format: bug-report.`
+    );
+    this.name = "AmbiguousBugIssueTypeError";
+    this.project = project;
+    this.candidates = candidates;
   }
 };
 
@@ -53605,16 +53624,27 @@ var JiraTaskTracker = class {
   isMetadataNode(node3) {
     return node3.type === "expand" && node3.attrs?.["title"] === metadataExpandTitle;
   }
-  /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+  /**
+   * A bug is created as the project's Bug type. A project with no Bug type uses the one available
+   * issue type its mappings list with `format: bug-report`; failing that, an inferred bug kind
+   * falls back to Story and an explicit one fails.
+   */
   async resolveTicketIssueType(input2) {
     if (input2.kind !== "bug") return this.resolveIssueType("Story");
-    if (input2.kindInferred === true) {
-      const available = await this.availableIssueTypes();
-      if (!available.some((type) => type.toLowerCase() === "bug")) {
-        return this.resolveIssueType("Story");
-      }
-    }
-    return this.resolveIssueType("Bug");
+    const available = await this.availableIssueTypes();
+    if (available.some((type) => type.toLowerCase() === "bug")) return this.resolveIssueType("Bug");
+    const mapped = await this.mappedBugIssueTypes();
+    if (mapped.length > 1) throw new AmbiguousBugIssueTypeError({ project: this.project, candidates: mapped });
+    if (mapped[0] !== void 0) return mapped[0];
+    return this.resolveIssueType(input2.kindInferred === true ? "Story" : "Bug");
+  }
+  async mappedBugIssueTypes() {
+    const types = await this.projectIssueTypes();
+    const mapped = types.filter((type) => {
+      const mapping = this.mappedLoader.mappingFor({ project: this.project, issueTypeName: type.name, issueTypeId: type.id });
+      return mapping?.format === "bug-report" && mapping.issueTypes !== void 0;
+    });
+    return mapped.map((type) => type.name);
   }
   async resolveIssueType(name) {
     const available = await this.availableIssueTypes();
@@ -54830,7 +54860,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.51.1";
+var appVersion = false ? devAppVersion : "3.52.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({

@@ -114,8 +114,13 @@ export declare class JiraTaskTracker implements TaskTracker {
     /** @param media filenames to uploaded media UUIDs, empty until the read path can resolve an issue's attachments. */
     private extractBody;
     private isMetadataNode;
-    /** An inferred bug kind falls back to Story when the project has no Bug type; an explicit one fails. */
+    /**
+     * A bug is created as the project's Bug type. A project with no Bug type uses the one available
+     * issue type its mappings list with `format: bug-report`; failing that, an inferred bug kind
+     * falls back to Story and an explicit one fails.
+     */
     private resolveTicketIssueType;
+    private mappedBugIssueTypes;
     private resolveIssueType;
     private availableIssueTypes;
     private issueTypeId;
