@@ -15,7 +15,7 @@ This is the skill that turns a landed bug into a document a human can act on. Yo
 
 Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orchestration`. Preserve or initialize the ticket's caller context (run/task IDs, active checkout, working directory, fixed base and attempt 1). Use `dispatch` with the named `qa-engineer` registration and retain the original request beside its role report. Confirm the named worker is exposed before the first ticket mutation. The harness enforces permissions and depth; report actual dispatch failures with their cause. If a later report has a mismatched identity or invalid shape, follow Error handling to clear the in-progress label and stop. Invoke sibling skills in the same caller context, without an extra worker level.
 
-This invocation is unattended: `allowHumanQuestions` is always false. Return missing inputs as `needs`/`openQuestions` and a named failure; never invoke `ask`, publish a question or infer an answer. A failed execution or malformed report cannot stand in for reproduction evidence.
+This invocation is unattended: `allowHumanQuestions` is always false. Return missing inputs as `needs`/`openQuestions` and a named failure; never invoke `ask`, call `ask_human`, publish a question or infer an answer. A failed execution or malformed report cannot stand in for reproduction evidence.
 
 ## Preconditions
 
