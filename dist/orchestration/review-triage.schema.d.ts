@@ -18,5 +18,9 @@ export declare const ReviewTriageReportSchema: z.ZodObject<{
         question: z.ZodString;
     }, z.core.$strict>], "disposition">>;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export type ReviewTriageReport = z.infer<typeof ReviewTriageReportSchema>;

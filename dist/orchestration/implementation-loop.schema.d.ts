@@ -11,6 +11,10 @@ export declare const ImplementationReportSchema: z.ZodObject<{
     }, z.core.$strict>>;
     approach: z.ZodString;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export declare const CriterionResultSchema: z.ZodObject<{
     criterion: z.ZodString;
@@ -35,6 +39,10 @@ export declare const VerificationReportSchema: z.ZodObject<{
     charterConcerns: z.ZodOptional<z.ZodArray<z.ZodString>>;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
     verified: z.ZodBoolean;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export declare const HandoffRecordSchema: z.ZodObject<{
     request: z.ZodObject<{

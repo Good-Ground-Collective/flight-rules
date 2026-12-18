@@ -26,6 +26,10 @@ declare const ResearchReportSchema: z.ZodObject<{
         exampleUsage: z.ZodNullable<z.ZodString>;
         caveats: z.ZodArray<z.ZodString>;
     }, z.core.$strict>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 declare const QaReproduceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     summary: z.ZodString;
@@ -53,6 +57,10 @@ declare const QaReproduceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         }, z.core.$strict>>;
     }, z.core.$strict>;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>, z.ZodObject<{
     summary: z.ZodString;
     reproduced: z.ZodLiteral<false>;
@@ -75,6 +83,10 @@ declare const QaReproduceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         }, z.core.$strict>>;
     }, z.core.$strict>;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>], "reproduced">;
 declare const QaVerifySchema: z.ZodObject<{
     summary: z.ZodString;
@@ -106,6 +118,10 @@ declare const QaVerifySchema: z.ZodObject<{
     verified: z.ZodBoolean;
     needs: z.ZodOptional<z.ZodArray<z.ZodString>>;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 declare const WriterFeedbackSchema: z.ZodObject<{
     summary: z.ZodString;
@@ -123,6 +139,10 @@ declare const WriterFeedbackSchema: z.ZodObject<{
     }, z.core.$strict>>;
     strengths: z.ZodArray<z.ZodString>;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 declare const WriterRewriteSchema: z.ZodObject<{
     summary: z.ZodString;
@@ -140,6 +160,10 @@ declare const WriterRewriteSchema: z.ZodObject<{
     rewritten: z.ZodOptional<z.ZodString>;
     preserved: z.ZodArray<z.ZodString>;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 declare const WriterAuthorSchema: z.ZodObject<{
     summary: z.ZodString;
@@ -147,6 +171,10 @@ declare const WriterAuthorSchema: z.ZodObject<{
     whyWasItChanged: z.ZodString;
     otsMaterials: z.ZodString;
     openQuestions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        note: z.ZodPipe<z.ZodString, z.ZodString>;
+        usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export declare const ReportModeSchema: z.ZodUnion<readonly [z.ZodObject<{
     agent: z.ZodLiteral<"code-implementation">;

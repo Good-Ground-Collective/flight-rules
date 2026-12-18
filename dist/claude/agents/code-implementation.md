@@ -62,6 +62,11 @@ testsRun:
 approach: <short prose on the design decisions and any charter mandates that shaped them>
 openQuestions:
   - <a question for the user, or omit the list entirely when there are none>
+lessons:
+  - note: <a fact a later session would want>
+    usefulWhen: <when it would help; omit the list entirely when you have no lesson>
 ```
+
+A lesson is a fact a later session on the same work would want and can't see in the code or the tracker, such as a flaky test, a build step that needs a flag, or a file that is easy to break. Give each lesson a `note` and a `usefulWhen`, each at most 500 characters, and at most 5 lessons; a lesson over these limits, or a sixth lesson, makes the whole report invalid. Leave out anything the code, the ticket or this report already says. Omit `lessons` when you learned nothing of that kind.
 
 The skill consumes this structure to drive the implement/verify loop, so keep the keys exactly as shown.

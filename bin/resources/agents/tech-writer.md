@@ -101,7 +101,12 @@ strengths:
   - <something the document already does well, specifically — this is what rewrite mode must not touch>
 openQuestions:
   - <an ambiguity only the author can resolve; omit the list entirely when there are none>
+lessons:
+  - note: <a fact a later session would want>
+    usefulWhen: <when it would help; omit the list entirely when you have no lesson>
 ```
+
+A lesson is a fact a later session on the same work would want and can't see in the code or the tracker, such as a flaky test, a build step that needs a flag, or a file that is easy to break. Give each lesson a `note` and a `usefulWhen`, each at most 500 characters, and at most 5 lessons; a lesson over these limits, or a sixth lesson, makes the whole report invalid. Leave out anything the code, the ticket or this report already says. Omit `lessons` when you learned nothing of that kind.
 
 `verdict` is `CLEAN` when there are no findings, `MINOR` when every finding is
 sentence craft or nits, and `HEAVY` when any finding is a meaning defect or the
@@ -133,7 +138,12 @@ preserved:
   - <a passage you deliberately left alone, and why — voice, deliberate bluntness, a joke that lands>
 openQuestions:
   - <an ambiguity you could not resolve without the author; omit when there are none>
+lessons:
+  - note: <a fact a later session would want>
+    usefulWhen: <when it would help; omit the list entirely when you have no lesson>
 ```
+
+Lessons work as in feedback mode.
 
 Rewrite discipline:
 
@@ -174,7 +184,12 @@ otsMaterials: |
 openQuestions:
   - <An ambiguity only a human can resolve — a claim you could not ground in the
     context you were handed. Omit the list entirely when there are none.>
+lessons:
+  - note: <a fact a later session would want>
+    usefulWhen: <when it would help; omit the list entirely when you have no lesson>
 ```
+
+Lessons work as in feedback mode.
 
 ### Reach for a diagram when it beats a paragraph
 

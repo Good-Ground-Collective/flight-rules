@@ -55,7 +55,12 @@ findings:
     question: "<question for the caller>"
 openQuestions:
   - "<same question for the caller>"
+lessons:
+  - note: "<a fact a later session would want>"
+    usefulWhen: "<when it would help; omit the list entirely when you have no lesson>"
 ```
+
+A lesson is defined under the verification output below; the same rules apply here.
 
 Do not return `verified` or `criteria` in triage mode. The caller checks head identity and complete finding coverage before dispatching implementation. Later verification runs in a fresh context with the resulting fixed criteria list.
 
@@ -129,8 +134,13 @@ charterConcerns:
   - <a charter violation you noticed, or omit the list when there are none>
 openQuestions:
   - <a question for the user, or omit the list entirely when there are none>
+lessons:
+  - note: <a fact a later session would want>
+    usefulWhen: <when it would help; omit the list entirely when you have no lesson>
 verified: <true only when every original and accepted review criterion is PASS>
 ```
+
+A lesson is a fact a later session on the same work would want and can't see in the code or the tracker, such as a flaky test, a build step that needs a flag, or a file that is easy to break. Give each lesson a `note` and a `usefulWhen`, each at most 500 characters, and at most 5 lessons; a lesson over these limits, or a sixth lesson, makes the whole report invalid. Leave out anything the code, the ticket or this report already says. Omit `lessons` when you learned nothing of that kind.
 
 Every question you raise — in particular the one that accompanies an `UNVERIFIABLE` verdict — belongs in `openQuestions`. The skill looks for that key and nowhere else; a question left in prose is a question the user never sees.
 

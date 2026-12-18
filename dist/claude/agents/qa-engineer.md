@@ -96,7 +96,12 @@ evidence:
       caption: <one line>
 openQuestions:
   - <omit the list entirely when there are none>
+lessons:
+  - note: <a fact a later session would want>
+    usefulWhen: <when it would help; omit the list entirely when you have no lesson>
 ```
+
+A lesson is a fact a later session on the same work would want and can't see in the code or the tracker, such as a flaky test, a build step that needs a flag, or a file that is easy to break. Give each lesson a `note` and a `usefulWhen`, each at most 500 characters, and at most 5 lessons; a lesson over these limits, or a sixth lesson, makes the whole report invalid. Leave out anything the code, the ticket or this report already says. Omit `lessons` when you learned nothing of that kind.
 
 ## Mode: verify
 
@@ -130,7 +135,12 @@ needs:
   - <a credential or access a human must provide, named exactly; omit the list when nothing is missing>
 openQuestions:
   - <omit the list entirely when there are none>
+lessons:
+  - note: <a fact a later session would want>
+    usefulWhen: <when it would help; omit the list entirely when you have no lesson>
 ```
+
+Lessons work as in reproduce mode.
 
 ## When to stop and ask
 

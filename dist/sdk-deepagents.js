@@ -4,7 +4,7 @@ import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { HumanMessage, isAIMessage } from "@langchain/core/messages";
 import { tool } from "langchain";
-import { z as z13 } from "zod";
+import { z as z14 } from "zod";
 
 // src/agents/agent-emitter/agent-emitter.schema.ts
 import { z as z2 } from "zod";
@@ -54,7 +54,7 @@ var AgentDefinitionSchema = z2.strictObject({
 });
 
 // src/sdk/worker-runtime-core.ts
-import { z as z9 } from "zod";
+import { z as z10 } from "zod";
 
 // src/orchestration/dispatch-queue.ts
 import { z as z5 } from "zod";
@@ -484,82 +484,96 @@ var BoundedDispatchQueue = class {
 };
 
 // src/sdk/report-codec.ts
-import { z as z8 } from "zod";
+import { z as z9 } from "zod";
 import { parse as parseYaml } from "yaml";
 
 // src/orchestration/implementation-loop.schema.ts
+import { z as z7 } from "zod";
+
+// src/orchestration/lessons.schema.ts
 import { z as z6 } from "zod";
-var ImplementationReportSchema = z6.strictObject({
+var LessonTextSchema = OrchestrationTextSchema.pipe(z6.string().max(500));
+var LessonSchema = z6.strictObject({
+  note: LessonTextSchema,
+  usefulWhen: LessonTextSchema
+});
+var LessonsSchema = z6.array(LessonSchema).max(5);
+
+// src/orchestration/implementation-loop.schema.ts
+var ImplementationReportSchema = z7.strictObject({
   summary: OrchestrationTextSchema,
-  filesChanged: z6.array(
-    z6.strictObject({ path: OrchestrationTextSchema, why: OrchestrationTextSchema })
+  filesChanged: z7.array(
+    z7.strictObject({ path: OrchestrationTextSchema, why: OrchestrationTextSchema })
   ),
-  testsRun: z6.array(
-    z6.strictObject({ command: OrchestrationTextSchema, result: OrchestrationTextSchema })
+  testsRun: z7.array(
+    z7.strictObject({ command: OrchestrationTextSchema, result: OrchestrationTextSchema })
   ),
   approach: OrchestrationTextSchema,
-  openQuestions: z6.array(OrchestrationTextSchema).optional()
+  openQuestions: z7.array(OrchestrationTextSchema).optional(),
+  lessons: LessonsSchema.optional()
 });
-var CriterionResultSchema = z6.strictObject({
+var CriterionResultSchema = z7.strictObject({
   criterion: OrchestrationTextSchema,
-  verdict: z6.enum(["PASS", "FAIL", "UNVERIFIABLE"]),
+  verdict: z7.enum(["PASS", "FAIL", "UNVERIFIABLE"]),
   evidence: OrchestrationTextSchema
 });
-var VerificationReportSchema = z6.strictObject({
+var VerificationReportSchema = z7.strictObject({
   summary: OrchestrationTextSchema,
-  criteria: z6.array(CriterionResultSchema).min(1),
-  charterConcerns: z6.array(OrchestrationTextSchema).optional(),
-  openQuestions: z6.array(OrchestrationTextSchema).optional(),
-  verified: z6.boolean()
+  criteria: z7.array(CriterionResultSchema).min(1),
+  charterConcerns: z7.array(OrchestrationTextSchema).optional(),
+  openQuestions: z7.array(OrchestrationTextSchema).optional(),
+  verified: z7.boolean(),
+  lessons: LessonsSchema.optional()
 }).refine(
   (report) => report.verified === report.criteria.every((criterion) => criterion.verdict === "PASS"),
   "verified must agree with every itemized verdict"
 );
-var HandoffRecordSchema = z6.strictObject({
+var HandoffRecordSchema = z7.strictObject({
   request: DispatchRequestSchema,
-  outcome: z6.unknown()
+  outcome: z7.unknown()
 });
-var ImplementationRunSchema = z6.strictObject({
+var ImplementationRunSchema = z7.strictObject({
   context: RunContextSchema,
-  criteria: z6.array(OrchestrationTextSchema).min(1).refine((criteria) => new Set(criteria).size === criteria.length, "criteria must be distinct"),
-  implementationInput: z6.record(z6.string(), z6.json()).refine(
+  criteria: z7.array(OrchestrationTextSchema).min(1).refine((criteria) => new Set(criteria).size === criteria.length, "criteria must be distinct"),
+  implementationInput: z7.record(z7.string(), z7.json()).refine(
     (input) => !Object.hasOwn(input, "verifierFailures"),
     "verifierFailures is reserved for validated retry evidence"
   ),
-  history: z6.array(
-    z6.strictObject({ implementation: HandoffRecordSchema, verification: HandoffRecordSchema })
+  history: z7.array(
+    z7.strictObject({ implementation: HandoffRecordSchema, verification: HandoffRecordSchema })
   ).max(3)
 });
 
 // src/orchestration/review-triage.schema.ts
-import { z as z7 } from "zod";
-var FindingDispositionSchema = z7.discriminatedUnion("disposition", [
-  z7.strictObject({
+import { z as z8 } from "zod";
+var FindingDispositionSchema = z8.discriminatedUnion("disposition", [
+  z8.strictObject({
     id: OrchestrationTextSchema,
-    disposition: z7.literal("fix"),
+    disposition: z8.literal("fix"),
     evidence: OrchestrationTextSchema,
     criterion: OrchestrationTextSchema
   }),
-  z7.strictObject({
+  z8.strictObject({
     id: OrchestrationTextSchema,
-    disposition: z7.literal("ignore"),
+    disposition: z8.literal("ignore"),
     evidence: OrchestrationTextSchema
   }),
-  z7.strictObject({
+  z8.strictObject({
     id: OrchestrationTextSchema,
-    disposition: z7.literal("needs_input"),
+    disposition: z8.literal("needs_input"),
     evidence: OrchestrationTextSchema,
     question: OrchestrationTextSchema
   })
 ]);
-var ReviewTriageReportSchema = z7.strictObject({
+var ReviewTriageReportSchema = z8.strictObject({
   summary: OrchestrationTextSchema,
-  headSha: z7.string().regex(/^[a-f0-9]{40}$/),
-  findings: z7.array(FindingDispositionSchema).refine(
+  headSha: z8.string().regex(/^[a-f0-9]{40}$/),
+  findings: z8.array(FindingDispositionSchema).refine(
     (findings) => new Set(findings.map((finding) => finding.id)).size === findings.length,
     "Each finding must have exactly one disposition"
   ),
-  openQuestions: z7.array(OrchestrationTextSchema).optional()
+  openQuestions: z8.array(OrchestrationTextSchema).optional(),
+  lessons: LessonsSchema.optional()
 }).refine(
   (report) => report.findings.every(
     (finding) => finding.disposition !== "needs_input" || report.openQuestions?.includes(finding.question)
@@ -569,131 +583,138 @@ var ReviewTriageReportSchema = z7.strictObject({
 
 // src/sdk/report-codec.ts
 var reportText = OrchestrationTextSchema;
-var JsonReportValueSchema = z8.json();
-var InternalResearchSchema = z8.strictObject({
-  files: z8.array(z8.strictObject({ path: reportText, why: reportText })),
-  patterns: z8.array(reportText),
-  integrationPoints: z8.array(reportText),
-  risks: z8.array(reportText)
+var JsonReportValueSchema = z9.json();
+var InternalResearchSchema = z9.strictObject({
+  files: z9.array(z9.strictObject({ path: reportText, why: reportText })),
+  patterns: z9.array(reportText),
+  integrationPoints: z9.array(reportText),
+  risks: z9.array(reportText)
 });
-var ExternalResearchSchema = z8.strictObject({
+var ExternalResearchSchema = z9.strictObject({
   answer: reportText,
-  sources: z8.array(z8.strictObject({ url: z8.url(), title: reportText })),
+  sources: z9.array(z9.strictObject({ url: z9.url(), title: reportText })),
   exampleUsage: reportText.nullable(),
-  caveats: z8.array(reportText)
+  caveats: z9.array(reportText)
 });
-var ResearchReportSchema = z8.strictObject({
+var ResearchReportSchema = z9.strictObject({
   summary: reportText,
-  confidence: z8.enum(["low", "med", "high"]),
+  confidence: z9.enum(["low", "med", "high"]),
   internal: InternalResearchSchema.optional(),
-  external: ExternalResearchSchema.optional()
+  external: ExternalResearchSchema.optional(),
+  lessons: LessonsSchema.optional()
 });
-var EvidenceSchema = z8.strictObject({
+var EvidenceSchema = z9.strictObject({
   dir: reportText,
-  items: z8.array(
-    z8.strictObject({
+  items: z9.array(
+    z9.strictObject({
       path: reportText,
-      kind: z8.enum(["image", "video", "text"]),
-      phase: z8.enum(["before", "after"]),
+      kind: z9.enum(["image", "video", "text"]),
+      phase: z9.enum(["before", "after"]),
       caption: reportText
     })
   )
 });
-var QaReproduceSchema = z8.discriminatedUnion("reproduced", [
-  z8.strictObject({
+var QaReproduceSchema = z9.discriminatedUnion("reproduced", [
+  z9.strictObject({
     summary: reportText,
-    reproduced: z8.literal(true),
-    needs: z8.array(reportText).optional(),
-    steps: z8.array(reportText),
-    after: z8.array(reportText),
+    reproduced: z9.literal(true),
+    needs: z9.array(reportText).optional(),
+    steps: z9.array(reportText),
+    after: z9.array(reportText),
     rootCause: reportText,
     trapForQA: reportText,
-    fixedWhen: z8.array(reportText),
+    fixedWhen: z9.array(reportText),
     evidence: EvidenceSchema,
-    openQuestions: z8.array(reportText).optional()
+    openQuestions: z9.array(reportText).optional(),
+    lessons: LessonsSchema.optional()
   }),
-  z8.strictObject({
+  z9.strictObject({
     summary: reportText,
-    reproduced: z8.literal(false),
+    reproduced: z9.literal(false),
     reason: reportText,
-    needs: z8.array(reportText).optional(),
+    needs: z9.array(reportText).optional(),
     evidence: EvidenceSchema,
-    openQuestions: z8.array(reportText).optional()
+    openQuestions: z9.array(reportText).optional(),
+    lessons: LessonsSchema.optional()
   })
 ]);
-var QaVerifySchema = z8.strictObject({
+var QaVerifySchema = z9.strictObject({
   summary: reportText,
-  items: z8.array(
-    z8.strictObject({
+  items: z9.array(
+    z9.strictObject({
       item: reportText,
-      verdict: z8.enum(["PASS", "FAIL", "UNVERIFIABLE"]),
+      verdict: z9.enum(["PASS", "FAIL", "UNVERIFIABLE"]),
       evidence: reportText
     })
   ),
   evidence: EvidenceSchema,
-  verified: z8.boolean(),
-  needs: z8.array(reportText).optional(),
-  openQuestions: z8.array(reportText).optional()
+  verified: z9.boolean(),
+  needs: z9.array(reportText).optional(),
+  openQuestions: z9.array(reportText).optional(),
+  lessons: LessonsSchema.optional()
 }).refine(
   (report) => report.verified === report.items.every((item) => item.verdict === "PASS"),
   "verified must agree with every item verdict"
 );
-var WriterFindingSchema = z8.strictObject({
+var WriterFindingSchema = z9.strictObject({
   excerpt: reportText,
   location: reportText,
   mandate: reportText,
   problem: reportText,
   suggestion: reportText
 });
-var WriterFeedbackSchema = z8.strictObject({
+var WriterFeedbackSchema = z9.strictObject({
   summary: reportText,
-  verdict: z8.enum(["CLEAN", "MINOR", "HEAVY"]),
-  findings: z8.array(WriterFindingSchema),
-  strengths: z8.array(reportText),
-  openQuestions: z8.array(reportText).optional()
+  verdict: z9.enum(["CLEAN", "MINOR", "HEAVY"]),
+  findings: z9.array(WriterFindingSchema),
+  strengths: z9.array(reportText),
+  openQuestions: z9.array(reportText).optional(),
+  lessons: LessonsSchema.optional()
 });
-var WriterChangeSchema = z8.strictObject({
+var WriterChangeSchema = z9.strictObject({
   before: reportText,
   after: reportText,
   mandate: reportText,
   why: reportText
 });
-var WriterRewriteSchema = z8.strictObject({
+var WriterRewriteSchema = z9.strictObject({
   summary: reportText,
-  verdict: z8.enum(["CLEAN", "MINOR", "HEAVY"]),
-  changes: z8.array(WriterChangeSchema).optional(),
+  verdict: z9.enum(["CLEAN", "MINOR", "HEAVY"]),
+  changes: z9.array(WriterChangeSchema).optional(),
   rewritten: reportText.optional(),
-  preserved: z8.array(reportText),
-  openQuestions: z8.array(reportText).optional()
+  preserved: z9.array(reportText),
+  openQuestions: z9.array(reportText).optional(),
+  lessons: LessonsSchema.optional()
 }).refine(
   (report) => report.changes === void 0 !== (report.rewritten === void 0),
   "rewrite reports must contain either file changes or inline rewritten text"
 );
-var WriterAuthorSchema = z8.strictObject({
+var WriterAuthorSchema = z9.strictObject({
   summary: reportText,
-  whatWasChanged: z8.array(reportText.max(256)).min(1).max(5),
+  whatWasChanged: z9.array(reportText.max(256)).min(1).max(5),
   whyWasItChanged: reportText,
   otsMaterials: reportText,
-  openQuestions: z8.array(reportText).optional()
+  openQuestions: z9.array(reportText).optional(),
+  lessons: LessonsSchema.optional()
 });
-var ReportModeSchema = z8.union([
-  z8.strictObject({ agent: z8.literal("code-implementation"), mode: z8.literal("implement") }),
-  z8.strictObject({
-    agent: z8.literal("code-implementation-escalated"),
-    mode: z8.literal("implement")
+var ReportModeSchema = z9.union([
+  z9.strictObject({ agent: z9.literal("code-implementation"), mode: z9.literal("implement") }),
+  z9.strictObject({
+    agent: z9.literal("code-implementation-escalated"),
+    mode: z9.literal("implement")
   }),
-  z8.strictObject({ agent: z8.literal("code-verifier"), mode: z8.literal("verify") }),
-  z8.strictObject({ agent: z8.literal("code-verifier"), mode: z8.literal("triage") }),
-  z8.strictObject({
-    agent: z8.literal("research-agent"),
-    mode: z8.enum(["internal", "external", "mixed"])
+  z9.strictObject({ agent: z9.literal("code-verifier"), mode: z9.literal("verify") }),
+  z9.strictObject({ agent: z9.literal("code-verifier"), mode: z9.literal("triage") }),
+  z9.strictObject({
+    agent: z9.literal("research-agent"),
+    mode: z9.enum(["internal", "external", "mixed"])
   }),
-  z8.strictObject({ agent: z8.literal("qa-engineer"), mode: z8.literal("reproduce") }),
-  z8.strictObject({ agent: z8.literal("qa-engineer"), mode: z8.literal("verify") }),
-  z8.strictObject({ agent: z8.literal("qa-engineer-verify"), mode: z8.literal("verify") }),
-  z8.strictObject({ agent: z8.literal("tech-writer"), mode: z8.literal("feedback") }),
-  z8.strictObject({ agent: z8.literal("tech-writer"), mode: z8.literal("rewrite") }),
-  z8.strictObject({ agent: z8.literal("tech-writer"), mode: z8.literal("author") })
+  z9.strictObject({ agent: z9.literal("qa-engineer"), mode: z9.literal("reproduce") }),
+  z9.strictObject({ agent: z9.literal("qa-engineer"), mode: z9.literal("verify") }),
+  z9.strictObject({ agent: z9.literal("qa-engineer-verify"), mode: z9.literal("verify") }),
+  z9.strictObject({ agent: z9.literal("tech-writer"), mode: z9.literal("feedback") }),
+  z9.strictObject({ agent: z9.literal("tech-writer"), mode: z9.literal("rewrite") }),
+  z9.strictObject({ agent: z9.literal("tech-writer"), mode: z9.literal("author") })
 ]);
 var InvalidWorkerReportError = class extends Error {
   name = "InvalidWorkerReportError";
@@ -711,7 +732,7 @@ var WorkerReportCodec = class {
     return report.data;
   }
   pipelineFor(mode) {
-    return z8.string().transform((input, context) => {
+    return z9.string().transform((input, context) => {
       const blocks = [...input.matchAll(/```yaml\s*\r?\n([\s\S]*?)\r?\n```/gi)];
       const block = blocks.at(0);
       const before = block === void 0 ? "" : input.slice(0, block.index);
@@ -721,7 +742,7 @@ var WorkerReportCodec = class {
           code: "custom",
           message: "Return one final fenced YAML report; only research reports may have prose before it"
         });
-        return z8.NEVER;
+        return z9.NEVER;
       }
       return block[1] ?? "";
     }).transform((yaml, context) => {
@@ -732,9 +753,9 @@ var WorkerReportCodec = class {
           code: "custom",
           message: `Malformed YAML report: ${cause instanceof Error ? cause.message : String(cause)}`
         });
-        return z8.NEVER;
+        return z9.NEVER;
       }
-    }).pipe(JsonReportValueSchema).pipe(z8.preprocess((report) => report, this.schemaFor(mode)));
+    }).pipe(JsonReportValueSchema).pipe(z9.preprocess((report) => report, this.schemaFor(mode)));
   }
   schemaFor(mode) {
     if (mode.agent === "code-implementation" || mode.agent === "code-implementation-escalated")
@@ -756,9 +777,9 @@ var WorkerReportCodec = class {
 var workerReportCodec = new WorkerReportCodec();
 
 // src/sdk/worker-runtime-core.ts
-var WorkerCapabilitySchema = z9.enum(["read", "edit", "shell", "web", "spawn", "ask"]);
-var CapabilityToolDeniedPropsSchema = z9.strictObject({
-  toolName: z9.string().min(1),
+var WorkerCapabilitySchema = z10.enum(["read", "edit", "shell", "web", "spawn", "ask"]);
+var CapabilityToolDeniedPropsSchema = z10.strictObject({
+  toolName: z10.string().min(1),
   capability: WorkerCapabilitySchema.optional()
 });
 var CapabilityToolDeniedError = class extends Error {
@@ -861,13 +882,13 @@ var StandardWorkerRunProtocol = class {
   }
 };
 var workerRunProtocol = new StandardWorkerRunProtocol();
-var QueuedWorkerDispatcherPropsSchema = z9.strictObject({
-  agents: z9.array(AgentDefinitionSchema).min(1),
-  observe: z9.custom(
+var QueuedWorkerDispatcherPropsSchema = z10.strictObject({
+  agents: z10.array(AgentDefinitionSchema).min(1),
+  observe: z10.custom(
     (value) => typeof value === "function"
   ),
-  run: z9.custom((value) => typeof value === "function"),
-  createError: z9.custom((value) => typeof value === "function")
+  run: z10.custom((value) => typeof value === "function"),
+  createError: z10.custom((value) => typeof value === "function")
 });
 var QueuedWorkerDispatcher = class {
   agents;
@@ -892,7 +913,7 @@ var QueuedWorkerDispatcher = class {
     return outcome;
   }
   async dispatchMany(requests, options) {
-    const validatedRequests = z9.array(DispatchRequestSchema).parse(requests);
+    const validatedRequests = z10.array(DispatchRequestSchema).parse(requests);
     const queue = new BoundedDispatchQueue({
       agents: this.agents,
       requests: validatedRequests,
@@ -946,7 +967,7 @@ var QueuedWorkerDispatcher = class {
             const handoff = queue.settle(
               admission.request.id,
               outcome,
-              z9.record(z9.string(), z9.json())
+              z10.record(z10.string(), z10.json())
             );
             if (handoff.status === "accepted") {
               settledOutcomes.set(admission.request.id, outcome);
@@ -959,7 +980,7 @@ var QueuedWorkerDispatcher = class {
             const handoff = queue.settle(
               admission.request.id,
               outcome,
-              z9.record(z9.string(), z9.json())
+              z10.record(z10.string(), z10.json())
             );
             if (handoff.status === "accepted") {
               settledOutcomes.set(admission.request.id, outcome);
@@ -1018,58 +1039,58 @@ import { createMiddleware } from "langchain";
 // src/sdk/skill-runtime-core.ts
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
-import { z as z12 } from "zod";
+import { z as z13 } from "zod";
 
 // src/operations/operation-registry.ts
-import { z as z11 } from "zod";
+import { z as z12 } from "zod";
 
 // src/operations/operation.schema.ts
-import { z as z10 } from "zod";
-var OperationEffectSchema = z10.enum(["read", "write", "network", "process"]);
-var OperationIdSchema = z10.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-var CliRouteSchema = z10.object({
-  path: z10.array(z10.string().min(1)).min(1),
-  aliases: z10.array(z10.string().min(1)).default([])
+import { z as z11 } from "zod";
+var OperationEffectSchema = z11.enum(["read", "write", "network", "process"]);
+var OperationIdSchema = z11.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+var CliRouteSchema = z11.object({
+  path: z11.array(z11.string().min(1)).min(1),
+  aliases: z11.array(z11.string().min(1)).default([])
 });
-var OperationErrorSchema = z10.object({
-  name: z10.string().min(1),
-  message: z10.string()
+var OperationErrorSchema = z11.object({
+  name: z11.string().min(1),
+  message: z11.string()
 });
-var OperationEnvelopeSchema = z10.discriminatedUnion("status", [
-  z10.object({ status: z10.literal("success"), data: z10.unknown() }),
-  z10.object({ status: z10.literal("error"), error: OperationErrorSchema }),
-  z10.object({ status: z10.literal("partial"), data: z10.unknown(), error: OperationErrorSchema })
+var OperationEnvelopeSchema = z11.discriminatedUnion("status", [
+  z11.object({ status: z11.literal("success"), data: z11.unknown() }),
+  z11.object({ status: z11.literal("error"), error: OperationErrorSchema }),
+  z11.object({ status: z11.literal("partial"), data: z11.unknown(), error: OperationErrorSchema })
 ]);
 
 // src/operations/operation-registry.ts
-var OperationDescriptorSchema = z11.object({
+var OperationDescriptorSchema = z12.object({
   id: OperationIdSchema,
-  description: z11.string().min(1),
-  inputSchema: z11.custom((value) => value instanceof z11.ZodType),
-  outputSchema: z11.custom((value) => value instanceof z11.ZodType),
-  effects: z11.array(OperationEffectSchema),
+  description: z12.string().min(1),
+  inputSchema: z12.custom((value) => value instanceof z12.ZodType),
+  outputSchema: z12.custom((value) => value instanceof z12.ZodType),
+  effects: z12.array(OperationEffectSchema),
   cli: CliRouteSchema,
-  handler: z11.custom((value) => typeof value === "function")
+  handler: z12.custom((value) => typeof value === "function")
 });
-var OperationRegistryPropsSchema = z11.object({
-  operations: z11.array(z11.custom()),
-  policy: z11.custom().optional()
+var OperationRegistryPropsSchema = z12.object({
+  operations: z12.array(z12.custom()),
+  policy: z12.custom().optional()
 });
-var AccessPolicyPropsSchema = z11.object({
-  allowedOperationIds: z11.array(OperationIdSchema).default([]),
-  allowedEffects: z11.array(OperationEffectSchema).default([])
+var AccessPolicyPropsSchema = z12.object({
+  allowedOperationIds: z12.array(OperationIdSchema).default([]),
+  allowedEffects: z12.array(OperationEffectSchema).default([])
 });
 var OperationInputShape = class {
   fieldsOf(schema) {
     let json;
     try {
-      json = z11.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
+      json = z12.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
     } catch {
       return [];
     }
-    const parsed = z11.object({
-      properties: z11.record(z11.string(), z11.unknown()).optional(),
-      required: z11.array(z11.string()).optional()
+    const parsed = z12.object({
+      properties: z12.record(z12.string(), z12.unknown()).optional(),
+      required: z12.array(z12.string()).optional()
     }).safeParse(json);
     if (!parsed.success) return [];
     const required = new Set(parsed.data.required ?? []);
@@ -1084,12 +1105,12 @@ var OperationInputShape = class {
     return `{ ${fields.map(({ name, type, required }) => `${name}${required ? "" : "?"}: ${type}`).join(", ")} }`;
   }
   typeOf(property) {
-    const parsed = z11.object({
-      type: z11.union([z11.string(), z11.array(z11.string())]).optional(),
-      enum: z11.array(z11.unknown()).optional(),
-      const: z11.unknown().optional(),
-      items: z11.unknown().optional(),
-      anyOf: z11.array(z11.unknown()).optional()
+    const parsed = z12.object({
+      type: z12.union([z12.string(), z12.array(z12.string())]).optional(),
+      enum: z12.array(z12.unknown()).optional(),
+      const: z12.unknown().optional(),
+      items: z12.unknown().optional(),
+      anyOf: z12.array(z12.unknown()).optional()
     }).safeParse(property);
     if (!parsed.success) return "unknown";
     const { type, enum: options, items, anyOf } = parsed.data;
@@ -1119,14 +1140,14 @@ var skillToolNames = {
   sibling: "flight_rules_sibling_skill",
   ask: "flight_rules_ask_human"
 };
-var PartialOperationSchema = z12.strictObject({
-  operationId: z12.string().min(1),
-  status: z12.literal("partial"),
-  data: z12.unknown(),
-  error: z12.strictObject({ name: z12.string().min(1), message: z12.string() })
+var PartialOperationSchema = z13.strictObject({
+  operationId: z13.string().min(1),
+  status: z13.literal("partial"),
+  data: z13.unknown(),
+  error: z13.strictObject({ name: z13.string().min(1), message: z13.string() })
 });
-var PartialOperationFailurePropsSchema = z12.strictObject({
-  operations: z12.array(PartialOperationSchema).min(1)
+var PartialOperationFailurePropsSchema = z13.strictObject({
+  operations: z13.array(PartialOperationSchema).min(1)
 });
 var PartialOperationFailure = class extends Error {
   name = "PartialOperationFailure";
@@ -1329,8 +1350,8 @@ var OperationEffectCapabilities = class {
   }
 };
 var operationEffectCapabilities = new OperationEffectCapabilities();
-var SkillOperationRoutesPropsSchema = z12.strictObject({
-  operations: z12.array(z12.custom())
+var SkillOperationRoutesPropsSchema = z13.strictObject({
+  operations: z13.array(z13.custom())
 });
 var SkillWorkerModes = class {
   modes = /* @__PURE__ */ new Map();
@@ -1714,26 +1735,26 @@ var InFlightModelTracker = class extends BaseCallbackHandler {
     }
   }
 };
-var ModelInstancesSchema = z13.strictObject({
-  standard: z13.instanceof(BaseChatModel),
-  escalated: z13.instanceof(BaseChatModel),
-  expert: z13.instanceof(BaseChatModel)
+var ModelInstancesSchema = z14.strictObject({
+  standard: z14.instanceof(BaseChatModel),
+  escalated: z14.instanceof(BaseChatModel),
+  expert: z14.instanceof(BaseChatModel)
 });
-var DeepAgentsRuntimePropsSchema = z13.strictObject({
-  agents: z13.array(AgentDefinitionSchema).min(1),
+var DeepAgentsRuntimePropsSchema = z14.strictObject({
+  agents: z14.array(AgentDefinitionSchema).min(1),
   models: ModelInstancesSchema,
-  toolGrants: z13.record(
-    z13.string(),
-    z13.array(
-      z13.custom(
+  toolGrants: z14.record(
+    z14.string(),
+    z14.array(
+      z14.custom(
         (value) => typeof value === "object" && value !== null && "name" in value && typeof value.name === "string" && "invoke" in value && typeof value.invoke === "function"
       )
     )
   ),
-  observe: z13.custom(
+  observe: z14.custom(
     (value) => typeof value === "function"
   ),
-  maxGraphSteps: z13.int().positive().default(64)
+  maxGraphSteps: z14.int().positive().default(64)
 });
 var DeepAgentsConfigurationError = class extends WorkerDispatchConfigurationError {
   name = "DeepAgentsConfigurationError";
@@ -1858,31 +1879,31 @@ import { BaseChatModel as BaseChatModel2 } from "@langchain/core/language_models
 import { AsyncLocalStorageProviderSingleton } from "@langchain/core/singletons";
 import { createDeepAgent as createDeepAgent2 } from "deepagents";
 import { createMiddleware as createMiddleware2, tool as tool2 } from "langchain";
-import { z as z14 } from "zod";
-var SkillRuntimePropsSchema = z14.strictObject({
-  instructions: z14.custom(
+import { z as z15 } from "zod";
+var SkillRuntimePropsSchema = z15.strictObject({
+  instructions: z15.custom(
     (value) => typeof value === "object" && value !== null && "loadSkill" in value && typeof value.loadSkill === "function"
   ),
-  agents: z14.array(AgentDefinitionSchema).min(1),
-  models: z14.strictObject({
-    standard: z14.instanceof(BaseChatModel2),
-    escalated: z14.instanceof(BaseChatModel2),
-    expert: z14.instanceof(BaseChatModel2)
+  agents: z15.array(AgentDefinitionSchema).min(1),
+  models: z15.strictObject({
+    standard: z15.instanceof(BaseChatModel2),
+    escalated: z15.instanceof(BaseChatModel2),
+    expert: z15.instanceof(BaseChatModel2)
   }),
-  operations: z14.custom(
+  operations: z15.custom(
     (value) => typeof value === "object" && value !== null && "invoke" in value && typeof value.invoke === "function" && "list" in value && typeof value.list === "function"
   ),
-  workers: z14.custom(
+  workers: z15.custom(
     (value) => typeof value === "object" && value !== null && "dispatch" in value && typeof value.dispatch === "function"
   ),
-  observe: z14.custom((value) => typeof value === "function"),
-  toolGrants: z14.custom(
+  observe: z15.custom((value) => typeof value === "function"),
+  toolGrants: z15.custom(
     (value) => typeof value === "function"
   ),
-  checkpointer: z14.custom(
+  checkpointer: z15.custom(
     (value) => typeof value === "object" && value !== null && "getTuple" in value && typeof value.getTuple === "function"
   ).default(() => new MemorySaver()),
-  maxGraphSteps: z14.int().positive().default(128)
+  maxGraphSteps: z15.int().positive().default(128)
 });
 var DeepAgentsSkillConfigurationError = class extends SkillConfigurationError {
   name = "DeepAgentsSkillConfigurationError";
@@ -1964,15 +1985,15 @@ ${JSON.stringify(input)}`
       );
     } catch (cause) {
       await execution?.run.waitForIdle();
-      const interruption = isGraphInterrupt(cause) ? z14.array(
-        z14.object({
-          id: z14.string().optional(),
-          value: z14.unknown()
+      const interruption = isGraphInterrupt(cause) ? z15.array(
+        z15.object({
+          id: z15.string().optional(),
+          value: z15.unknown()
         })
       ).safeParse(cause.interrupts) : this.questionInterruptionFromError(cause);
-      const question = interruption.success ? z14.object({
-        questionId: z14.string(),
-        question: z14.string()
+      const question = interruption.success ? z15.object({
+        questionId: z15.string(),
+        question: z15.string()
       }).safeParse(interruption.data[0]?.value) : void 0;
       if (question?.success === true && options.allowHumanQuestions === true && isGraphInterrupt(cause)) {
         const pause = this.pauses.register({
@@ -2085,9 +2106,9 @@ ${JSON.stringify(input)}`
       tool2(async ({ operationId, input }) => handlers.operation({ operationId, input }), {
         name: skillToolNames.operation,
         description: "Run a launch-authorized shared flight-rules operation.",
-        schema: z14.object({
-          operationId: z14.string(),
-          input: z14.record(z14.string(), z14.unknown())
+        schema: z15.object({
+          operationId: z15.string(),
+          input: z15.record(z15.string(), z15.unknown())
         })
       }),
       tool2(
@@ -2095,10 +2116,10 @@ ${JSON.stringify(input)}`
         {
           name: skillToolNames.dispatch,
           description: "Dispatch one registered named worker under observed host grants.",
-          schema: z14.object({
-            agent: z14.string(),
-            dispatchId: z14.string(),
-            input: z14.record(z14.string(), z14.json())
+          schema: z15.object({
+            agent: z15.string(),
+            dispatchId: z15.string(),
+            input: z15.record(z15.string(), z15.json())
           })
         }
       ),
@@ -2128,9 +2149,9 @@ ${JSON.stringify(input)}`
         {
           name: skillToolNames.sibling,
           description: "Invoke another canonical skill with this same caller context.",
-          schema: z14.object({
-            siblingSkill: z14.string(),
-            input: z14.record(z14.string(), z14.unknown())
+          schema: z15.object({
+            siblingSkill: z15.string(),
+            input: z15.record(z15.string(), z15.unknown())
           })
         }
       ),
@@ -2145,7 +2166,7 @@ ${JSON.stringify(input)}`
         {
           name: skillToolNames.ask,
           description: "Pause this skill and wait for an actual answer from the human caller.",
-          schema: z14.object({ question: z14.string().min(1) })
+          schema: z15.object({ question: z15.string().min(1) })
         }
       )
     ];
@@ -2196,7 +2217,7 @@ ${JSON.stringify(input)}`
       questionId: paused.questionId,
       question: paused.question
     });
-    const answer = z14.object({ questionId: z14.string(), answer: z14.string() }).parse(answerValue);
+    const answer = z15.object({ questionId: z15.string(), answer: z15.string() }).parse(answerValue);
     if (answer.questionId !== paused.questionId) {
       throw new InvalidSkillResumeError("The answer belongs to another sibling question.");
     }
@@ -2215,7 +2236,7 @@ ${JSON.stringify(input)}`
     });
   }
   questionInterruptionFromError(cause) {
-    const schema = z14.array(z14.object({ id: z14.string().optional(), value: z14.unknown() }));
+    const schema = z15.array(z15.object({ id: z15.string().optional(), value: z15.unknown() }));
     if (!(cause instanceof Error)) return schema.safeParse(null);
     try {
       return schema.safeParse(JSON.parse(cause.message));
@@ -2224,11 +2245,11 @@ ${JSON.stringify(input)}`
     }
   }
   result(graph, result, context, invocationId, threadId, skill, allowHumanQuestions) {
-    const graphResult = z14.record(z14.string(), z14.unknown()).parse(result);
-    const messages = z14.array(z14.instanceof(BaseMessage)).parse(graphResult["messages"]);
-    const interruptions = z14.array(z14.object({ value: z14.unknown() })).safeParse(graphResult["__interrupt__"]);
+    const graphResult = z15.record(z15.string(), z15.unknown()).parse(result);
+    const messages = z15.array(z15.instanceof(BaseMessage)).parse(graphResult["messages"]);
+    const interruptions = z15.array(z15.object({ value: z15.unknown() })).safeParse(graphResult["__interrupt__"]);
     const task = interruptions.success ? interruptions.data[0] : void 0;
-    const question = task === void 0 ? void 0 : z14.object({ questionId: z14.string(), question: z14.string() }).safeParse(task.value);
+    const question = task === void 0 ? void 0 : z15.object({ questionId: z15.string(), question: z15.string() }).safeParse(task.value);
     if (question?.success === true) {
       const pause = this.pauses.register({
         context,
