@@ -47,5 +47,6 @@ describe("tech-writer lessons", () => {
     expect(text).toContain(
       "a fact a later session on the same work would want and can't see in the code or the tracker",
     );
+    expect(text).toContain("a lesson over these limits, or a sixth lesson, makes the whole report invalid");
   });
 });

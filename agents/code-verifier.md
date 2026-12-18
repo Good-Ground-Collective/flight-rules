@@ -140,7 +140,7 @@ lessons:
 verified: <true only when every original and accepted review criterion is PASS>
 ```
 
-A lesson is a fact a later session on the same work would want and can't see in the code or the tracker, such as a flaky test, a build step that needs a flag, or a file that is easy to break. Give each lesson a `note` and a `usefulWhen`, each at most 500 characters, and at most 5 lessons. Leave out anything the code, the ticket or this report already says. Omit `lessons` when you learned nothing of that kind.
+A lesson is a fact a later session on the same work would want and can't see in the code or the tracker, such as a flaky test, a build step that needs a flag, or a file that is easy to break. Give each lesson a `note` and a `usefulWhen`, each at most 500 characters, and at most 5 lessons; a lesson over these limits, or a sixth lesson, makes the whole report invalid. Leave out anything the code, the ticket or this report already says. Omit `lessons` when you learned nothing of that kind.
 
 Every question you raise — in particular the one that accompanies an `UNVERIFIABLE` verdict — belongs in `openQuestions`. The skill looks for that key and nowhere else; a question left in prose is a question the user never sees.
 

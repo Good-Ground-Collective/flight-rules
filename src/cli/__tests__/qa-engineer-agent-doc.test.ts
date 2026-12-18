@@ -11,5 +11,6 @@ describe("qa-engineer lessons", () => {
     expect(source.replace(/\s+/g, " ")).toContain(
       "a fact a later session on the same work would want and can't see in the code or the tracker",
     );
+    expect(source.replace(/\s+/g, " ")).toContain("a lesson over these limits, or a sixth lesson, makes the whole report invalid");
   });
 });
