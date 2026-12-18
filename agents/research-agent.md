@@ -69,6 +69,11 @@ external:
   caveats:
     - <version constraint, limitation, or caveat>
 confidence: <low | med | high>
+lessons:
+  - note: <a fact a later session would want>
+    usefulWhen: <when it would help; omit the list entirely when you have no lesson>
 ```
+
+A lesson is a fact a later session on the same work would want and can't see in the code or the tracker, such as a flaky test, a build step that needs a flag, or a file that is easy to break. Give each lesson a `note` and a `usefulWhen`, each at most 500 characters, and at most 5 lessons. Leave out anything the code, the ticket or this report already says. Omit `lessons` when you learned nothing of that kind.
 
 Keep prose above the block short — the block is the deliverable. The caller consumes this structure directly, so keep the keys exactly as shown.

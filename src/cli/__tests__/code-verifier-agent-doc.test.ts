@@ -18,3 +18,12 @@ describe("code-verifier gate criteria", () => {
     expect(text).toContain('counts as "cannot run on the base copy"');
   });
 });
+
+describe("code-verifier lessons", () => {
+  it("lists optional lessons in its output YAML and says what makes one", () => {
+    expect(text).toContain("lessons:");
+    expect(text).toContain("note: <a fact a later session would want>");
+    expect(text).toContain("usefulWhen:");
+    expect(text).toContain("a fact a later session on the same work would want and can't see in the code or the tracker");
+  });
+});

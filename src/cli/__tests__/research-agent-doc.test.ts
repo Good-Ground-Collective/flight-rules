@@ -13,3 +13,12 @@ describe("research-agent deep depth", () => {
     expect(text).toContain("report runnable commands, package names and module paths exactly");
   });
 });
+
+describe("research-agent lessons", () => {
+  it("lists optional lessons in its output YAML and says what makes one", () => {
+    expect(text).toContain("lessons:");
+    expect(text).toContain("note: <a fact a later session would want>");
+    expect(text).toContain("usefulWhen:");
+    expect(text).toContain("a fact a later session on the same work would want and can't see in the code or the tracker");
+  });
+});

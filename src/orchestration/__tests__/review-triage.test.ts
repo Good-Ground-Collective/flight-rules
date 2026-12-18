@@ -72,4 +72,12 @@ describe("review triage worker reports", () => {
     const report = { ...triage, findings: [finding], openQuestions: [finding.question] };
     expect(ReviewTriageReportSchema.parse(parse(report))).toEqual(report);
   });
+
+  it("accepts a triage report with lessons and rejects a malformed lesson", () => {
+    const lessons = [{ note: "Parser tests need a build first", usefulWhen: "Running the suite" }];
+    expect(parse({ ...triage, lessons })).toEqual({ ...triage, lessons });
+    expect(() => parse({ ...triage, lessons: [{ note: "No usefulWhen" }] })).toThrow(
+      InvalidWorkerReportError,
+    );
+  });
 });
