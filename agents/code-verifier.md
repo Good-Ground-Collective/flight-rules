@@ -56,9 +56,11 @@ findings:
 openQuestions:
   - "<same question for the caller>"
 lessons:
-  - note: "<a lesson, as in verify mode>"
-    usefulWhen: "<when it would help>"
+  - note: "<a fact a later session would want>"
+    usefulWhen: "<when it would help; omit the list entirely when you have no lesson>"
 ```
+
+A lesson is defined under the verification output below; the same rules apply here.
 
 Do not return `verified` or `criteria` in triage mode. The caller checks head identity and complete finding coverage before dispatching implementation. Later verification runs in a fresh context with the resulting fixed criteria list.
 

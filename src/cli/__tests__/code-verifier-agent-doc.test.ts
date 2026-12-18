@@ -20,6 +20,11 @@ describe("code-verifier gate criteria", () => {
 });
 
 describe("code-verifier lessons", () => {
+  it("lists lessons in both mode output YAML blocks", () => {
+    const raw = readFileSync(join(root, "agents", "code-verifier.md"), "utf8");
+    expect(raw.match(/^lessons:$/gm)).toHaveLength(2);
+  });
+
   it("lists optional lessons in its output YAML and says what makes one", () => {
     expect(text).toContain("lessons:");
     expect(text).toContain("note: <a fact a later session would want>");

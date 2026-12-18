@@ -24,6 +24,10 @@ describe("lessons schema", () => {
     expect(LessonSchema.safeParse({ ...lesson, [field]: "x".repeat(501) }).success).toBe(false);
   });
 
+  it.each(["note", "usefulWhen"] as const)("rejects a whitespace-only %s", (field) => {
+    expect(LessonSchema.safeParse({ ...lesson, [field]: " \n\t " }).success).toBe(false);
+  });
+
   it("rejects an unknown field", () => {
     expect(LessonSchema.safeParse({ ...lesson, extra: "no" }).success).toBe(false);
   });
