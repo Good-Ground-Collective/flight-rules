@@ -13,3 +13,13 @@ describe("code-implementation gates", () => {
     expect(text).toContain("Run each gate you were given before your first edit");
   });
 });
+
+describe("code-implementation lessons", () => {
+  it("lists optional lessons in its output YAML and says what makes one", () => {
+    expect(text).toContain("lessons:");
+    expect(text).toContain("note: <a fact a later session would want>");
+    expect(text).toContain("usefulWhen:");
+    expect(text).toContain("a fact a later session on the same work would want and can't see in the code or the tracker");
+    expect(text).toContain("a lesson over these limits, or a sixth lesson, makes the whole report invalid");
+  });
+});

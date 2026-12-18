@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LessonsSchema } from "./lessons.schema.js";
 import { OrchestrationTextSchema } from "./orchestration.schema.js";
 
 const FindingDispositionSchema = z.discriminatedUnion("disposition", [
@@ -32,6 +33,7 @@ export const ReviewTriageReportSchema = z
         "Each finding must have exactly one disposition",
       ),
     openQuestions: z.array(OrchestrationTextSchema).optional(),
+    lessons: LessonsSchema.optional(),
   })
   .refine(
     (report) =>

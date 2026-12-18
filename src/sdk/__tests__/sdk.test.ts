@@ -337,3 +337,82 @@ describe("worker report codec", () => {
     ).toEqual(report);
   });
 });
+
+describe("worker report lessons through the codec", () => {
+  const codec = new WorkerReportCodec();
+  const lessons = [{ note: "Needs a build first", usefulWhen: "Running the suite" }];
+  const evidence = { dir: "/tmp/evidence", items: [] };
+  const cases = [
+    [
+      "research-agent",
+      "internal",
+      {
+        summary: "Found",
+        confidence: "high",
+        internal: { files: [], patterns: [], integrationPoints: [], risks: [] },
+      },
+    ],
+    [
+      "qa-engineer",
+      "reproduce",
+      {
+        summary: "Seen",
+        reproduced: true,
+        steps: ["Run"],
+        after: ["Clear"],
+        rootCause: "Cause",
+        trapForQA: "Trap",
+        fixedWhen: ["Gone"],
+        evidence,
+      },
+    ],
+    [
+      "qa-engineer",
+      "reproduce",
+      { summary: "Not seen", reproduced: false, reason: "Unreachable", evidence },
+    ],
+    [
+      "qa-engineer",
+      "verify",
+      {
+        summary: "Checked",
+        items: [{ item: "Works", verdict: "PASS", evidence: "Observed" }],
+        evidence,
+        verified: true,
+      },
+    ],
+    ["tech-writer", "feedback", { summary: "Clean", verdict: "CLEAN", findings: [], strengths: [] }],
+    [
+      "tech-writer",
+      "rewrite",
+      { summary: "Updated", verdict: "MINOR", changes: [], preserved: [] },
+    ],
+    [
+      "tech-writer",
+      "author",
+      {
+        summary: "Drafted",
+        whatWasChanged: ["SDK"],
+        whyWasItChanged: "Access",
+        otsMaterials: "No visual evidence",
+      },
+    ],
+  ] as const;
+  const encode = (report: object) => `\`\`\`yaml\n${JSON.stringify(report)}\n\`\`\``;
+
+  it.each(cases)("accepts lessons on %s %s reports", (agent, mode, report) => {
+    const withLessons = { ...report, lessons };
+    expect(codec.parse(encode(withLessons), ReportModeSchema.parse({ agent, mode }))).toEqual(
+      withLessons,
+    );
+  });
+
+  it.each(cases)("rejects a malformed lesson on %s %s reports", (agent, mode, report) => {
+    expect(() =>
+      codec.parse(
+        encode({ ...report, lessons: [{ note: "No usefulWhen" }] }),
+        ReportModeSchema.parse({ agent, mode }),
+      ),
+    ).toThrow(InvalidWorkerReportError);
+  });
+});

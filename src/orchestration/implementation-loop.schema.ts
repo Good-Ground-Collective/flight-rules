@@ -4,6 +4,7 @@ import {
   OrchestrationTextSchema,
   RunContextSchema,
 } from "./orchestration.schema.js";
+import { LessonsSchema } from "./lessons.schema.js";
 
 export const ImplementationReportSchema = z.strictObject({
   summary: OrchestrationTextSchema,
@@ -15,6 +16,7 @@ export const ImplementationReportSchema = z.strictObject({
   ),
   approach: OrchestrationTextSchema,
   openQuestions: z.array(OrchestrationTextSchema).optional(),
+  lessons: LessonsSchema.optional(),
 });
 export const CriterionResultSchema = z.strictObject({
   criterion: OrchestrationTextSchema,
@@ -28,6 +30,7 @@ export const VerificationReportSchema = z
     charterConcerns: z.array(OrchestrationTextSchema).optional(),
     openQuestions: z.array(OrchestrationTextSchema).optional(),
     verified: z.boolean(),
+    lessons: LessonsSchema.optional(),
   })
   .refine(
     (report) =>

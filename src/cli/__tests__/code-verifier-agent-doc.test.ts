@@ -18,3 +18,18 @@ describe("code-verifier gate criteria", () => {
     expect(text).toContain('counts as "cannot run on the base copy"');
   });
 });
+
+describe("code-verifier lessons", () => {
+  it("lists lessons in both mode output YAML blocks", () => {
+    const raw = readFileSync(join(root, "agents", "code-verifier.md"), "utf8");
+    expect(raw.match(/^lessons:$/gm)).toHaveLength(2);
+  });
+
+  it("lists optional lessons in its output YAML and says what makes one", () => {
+    expect(text).toContain("lessons:");
+    expect(text).toContain("note: <a fact a later session would want>");
+    expect(text).toContain("usefulWhen:");
+    expect(text).toContain("a fact a later session on the same work would want and can't see in the code or the tracker");
+    expect(text).toContain("a lesson over these limits, or a sixth lesson, makes the whole report invalid");
+  });
+});

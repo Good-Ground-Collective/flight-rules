@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { VerifiedImplementationLoop } from "../implementation-loop.js";
 import {
   ImplementationReportSchema,
+  VerificationReportSchema,
   type HandoffRecord,
   type ImplementationReport,
   type ImplementationRun,
@@ -341,5 +342,31 @@ describe("verified implementation loop", () => {
     expect(loop.verify(input, {} as HandoffRecord)).toMatchObject({
       failure: { code: "INVALID_HANDOFF" },
     });
+  });
+});
+
+describe("worker report lessons", () => {
+  const lessons = [{ note: "The suite needs a build first", usefulWhen: "Running tests" }];
+  const implementation = { summary: "Done", filesChanged: [], testsRun: [], approach: "Direct" };
+  const verification = {
+    summary: "Checked",
+    criteria: [{ criterion: "Works", verdict: "PASS", evidence: "Observed" }],
+    verified: true,
+  };
+
+  it("parses an implementation report with lessons and one without", () => {
+    expect(ImplementationReportSchema.parse({ ...implementation, lessons })).toEqual({
+      ...implementation,
+      lessons,
+    });
+    expect(ImplementationReportSchema.parse(implementation)).toEqual(implementation);
+  });
+
+  it("parses a verification report with lessons and one without", () => {
+    expect(VerificationReportSchema.parse({ ...verification, lessons })).toEqual({
+      ...verification,
+      lessons,
+    });
+    expect(VerificationReportSchema.parse(verification)).toEqual(verification);
   });
 });
