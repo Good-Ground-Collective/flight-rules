@@ -39,3 +39,55 @@ describe("execute-work repository gates", () => {
     expect(text).toContain("is an environment gap");
   });
 });
+
+describe("execute-work lessons", () => {
+  it("keeps at most 3 lessons", () => {
+    expect(text).toContain(
+      "Gather the `lessons` from every worker report of the run. Pick at most 3",
+    );
+    expect(text).toContain("`kind: observation`");
+  });
+
+  it("uses the parent epic when run alone", () => {
+    expect(text).toContain("pass `scope: { kind: epic, id: <parent epic> }`");
+  });
+
+  it("saves nothing without a mission or a parent epic", () => {
+    expect(text).toContain(
+      "save nothing and report `not remembered: no mission and no parent epic`",
+    );
+  });
+
+  it("reports not remembered with a reason", () => {
+    expect(text).toContain("report `not remembered: <reason>` for each note");
+    expect(text).toContain("each note saved, with its `noteId`");
+  });
+});
+
+describe("execute-work lesson timing and shape", () => {
+  it("keeps lessons after step 8 and before step 9", () => {
+    const lessons = text.indexOf("#### Keep the lessons");
+    expect(lessons).toBeGreaterThan(text.indexOf("### 8. Private review"));
+    expect(lessons).toBeLessThan(text.indexOf("### 9. Report"));
+  });
+
+  it("saves lessons on every stop path", () => {
+    expect(text).toContain("first save the lessons already gathered, at most 3");
+  });
+
+  it("shortens a lesson on refusal instead of dropping it", () => {
+    expect(text).toContain("shorten its `note` and `usefulWhen` to fit the combined limit");
+    expect(text).toContain("Do not drop the lesson on a first refusal");
+  });
+
+  it("saves an unfixed problem with fixed false", () => {
+    expect(text).toContain("`kind: problem` and `fixed: false`");
+    expect(text).toContain("The 3 counts observations");
+  });
+
+  it("reports refusals other than length, or a repeated refusal", () => {
+    expect(text).toContain(
+      "when it refuses a note for any reason other than length, or when a shortened note is refused again, go on and report",
+    );
+  });
+});

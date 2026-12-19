@@ -533,3 +533,47 @@ describe("orchestrate exits and reports", () => {
     ["guards against asking a question that is already open", "guardrails", "**Never ask a question that is already open,**"],
   ]);
 });
+
+describe("orchestrate handoff", () => {
+  it("writes a handoff before mission stop in step 7", () => {
+    const step = orchestrate.slice(
+      orchestrate.indexOf("### 7. Exit"),
+      orchestrate.indexOf("### 8. Report"),
+    );
+    expect(step).toContain("Write the handoff with `remember` and `kind: handoff`");
+    expect(step.indexOf("`kind: handoff`")).toBeLessThan(
+      step.indexOf("flight-rules mission stop <scope> <id> ```"),
+    );
+  });
+
+  it("writes a handoff before mission stop on each error exit", () => {
+    expect(orchestrate).toContain(
+      "write a handoff with `remember`, then run `flight-rules mission stop <scope> <id>`",
+    );
+    expect(orchestrate).toContain(
+      "**Any error that stops a started mission**: write the handoff with `remember` before `flight-rules mission stop <scope> <id>`",
+    );
+  });
+
+  it("the Guardrails require a handoff on every exit path", () => {
+    expect(orchestrate).toContain("**Every exit path writes a handoff with `remember` first.**");
+  });
+
+  it("the brief allows remember", () => {
+    expect(orchestrate).toContain("It may call `remember`, because a note draws no answer.");
+    expect(orchestrate).toContain(
+      "human questions are disabled: never call `ask_human`, and never publish anything meant to draw an answer.",
+    );
+  });
+});
+
+describe("orchestrate handoff refusal", () => {
+  it("retries a refused handoff once, then reports and stops", () => {
+    expect(orchestrate).toContain("shorten `whereThingsStand` and `next` and retry once");
+    expect(orchestrate).toContain("`not remembered: <reason>` and still run the stop");
+  });
+
+  it("the report has a Handoff item", () => {
+    expect(orchestrate).toContain("- **Handoff**: the saved `noteId`");
+  });
+});
