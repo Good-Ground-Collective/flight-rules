@@ -9,7 +9,7 @@ A session may have a tool named `remember`. It saves a note under a mission or a
 Each kind has its own fields, and `remember` takes them as written here.
 
 - **Decision.** `question`, `choice` and `reason`. A choice that later work should not reopen. Leave out how it was reached.
-- **Problem.** `whatBroke`, `tried` and `fixed`, plus an `area`: `harness`, `prompt`, `tooling` or `code`. Something that broke and what was done about it.
+- **Problem.** `whatBroke`, `tried` and `fixed` (true or false), plus an `area`: `harness`, `prompt`, `tooling` or `code`. Something that broke, what was tried, and whether it was fixed.
 - **Observation.** `note` and `usefulWhen`. A fact about the work that is not obvious from the code, with the situation where it helps.
 - **Handoff.** `whereThingsStand` and `next`. Where the work stands when a run stops, and the first thing the next run should do.
 
@@ -28,7 +28,7 @@ Inside a mission, pass no scope: the tool takes the mission's. Outside one, pass
 ## What not to save
 
 - Follow-up work. It becomes a ticket.
-- Outcomes, such as what merged. The tracker and the pull requests hold them. The one exception is the brief `whereThingsStand` line of a handoff, which names what merged, is in review and is parked.
+- Outcomes, such as what merged. The tracker and the pull requests hold them. The one exception is the brief `whereThingsStand` line of a handoff, which names what merged, what is in review and what parked.
 
 ## When a note is not saved
 

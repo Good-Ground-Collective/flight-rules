@@ -84,4 +84,10 @@ describe("execute-work lesson timing and shape", () => {
     expect(text).toContain("`kind: problem` and `fixed: false`");
     expect(text).toContain("The 3 counts observations");
   });
+
+  it("reports refusals other than length, or a repeated refusal", () => {
+    expect(text).toContain(
+      "when it refuses a note for any reason other than length, or when a shortened note is refused again, go on and report",
+    );
+  });
 });

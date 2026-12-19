@@ -553,7 +553,7 @@ Do this once every worker report is in. Gather the `lessons` from every worker r
 - Run alone, pass `scope: { kind: epic, id: <parent epic> }` when `flight-rules ticket get` shows a parent epic. With no parent epic, save nothing and report `not remembered: no mission and no parent epic`.
 - When `remember` refuses a lesson for length, shorten its `note` and `usefulWhen` to fit the combined limit and save it again. Do not drop the lesson on a first refusal.
 
-Without a `remember` tool, or when it refuses a note again, go on and report `not remembered: <reason>` for each note.
+Without a `remember` tool, when it refuses a note for any reason other than length, or when a shortened note is refused again, go on and report `not remembered: <reason>` for each note.
 
 ### 9. Report
 
