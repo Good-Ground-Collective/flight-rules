@@ -136,9 +136,10 @@ background, with this brief and nothing inherited from this session's transcript
   directory are the `path`, the repository is the one in this brief, the base is
   `origin/<base>` as its `--from` value, and human questions are disabled: never call
   `ask_human`, and never publish anything meant to draw an answer. Evidence is published
-  for the record only. In the worktree the branch already exists, so its branch step is a
-  no-op. Run every `flight-rules pr` command from the worktree with
-  `--repository <owner/repo>` for that repository.";
+  for the record only. It may call `remember`, because a note draws no answer. In the
+  worktree the branch already exists, so its branch step is a no-op. Run every
+  `flight-rules pr` command from the worktree with `--repository <owner/repo>` for that
+  repository.";
 - "Dispatch your implementer and verifier in the foreground and wait for each to finish
   before you continue. Never dispatch them in the background.";
 - "Never run git in any repository's main checkout. Every git command runs with the worktree
@@ -829,7 +830,15 @@ Running short of context is not an exit. The host compacts the context and the S
 keeps the session going; re-read `mission status` and continue from `run`.
 
 Before stopping, stop dispatching and wait for every running ticket subagent to return, then
-record each report. Only then run:
+record each report. Then write the handoff and only then run the stop.
+
+Write the handoff with `remember` and `kind: handoff`, as `flight-rules doc mission-memory`
+says. `whereThingsStand` names what merged, what is in review, and what parked and why.
+`next` names the first thing the next run should do. Write it before the run can stop,
+because the Stop hook removes the run itself at `complete`. Without `remember`, report
+`not remembered: no remember tool` and go on. When `remember` refuses the handoff, for
+example over the limit, shorten `whereThingsStand` and `next` and retry once. Then report
+`not remembered: <reason>` and still run the stop.
 
 ```bash
 flight-rules mission stop <scope> <id>
@@ -861,6 +870,7 @@ Give the user, in this order:
 - **Unanswered questions**: every question still open, verbatim, with the id it is recorded under, including boundary questions of the form "merge #N to unblock M tickets", and every question returned as `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`.
 - **Every `charterConcerns` and `openQuestions`** a sibling raised, verbatim.
 - **Cross-epic edges**: every `crossEpicEdges` entry, with its justification or "no justification recorded".
+- **Handoff**: the saved `noteId`, or the `not remembered: <reason>` line.
 - **Merges**: each PR merged, its method and its result (`merged`, `queued` or `auto-merge-enabled`).
 - **Worktree prune**: what `flight-rules worktree prune` forgot or swept in each repository in preflight, or that it found nothing.
 - **The next step, plainly**: the questions to answer or PRs to merge, then run this skill again on the same id.
@@ -874,6 +884,7 @@ Show the report: publish it as made for the person to look at, with no question 
 - **Never start without the go-ahead** from step 3, and never ask for another between actions or after compaction. A stored `run` is the go-ahead.
 - **A resume never widens the go-ahead.** More tickets or more trusted logins need a new go-ahead and a new `mission start`.
 - **Every exit path runs `flight-rules mission stop <scope> <id>`.**
+- **Every exit path writes a handoff with `remember` first.** The error exits too.
 - **`mission start` and `mission stop` run as bare commands.** No pipe, redirection or chained command; hosts read the exact command. Options go after the id.
 - **Ticket subagents and siblings run with questions disabled.** Only this skill asks, and it asks by step 6, as soon as a question comes up.
 - **Never ask a question that is already open,** also after compaction or in a resumed session. A go-ahead for a changed plan is a different question. Record each question with `mission question add` and look in `mission question list` first.
@@ -898,7 +909,7 @@ Show the report: publish it as made for the person to look at, with no question 
 
 - **Id resolves to neither an epic nor an initiative**: stop and ask. Do not guess the level.
 - **Id is a ticket**: point at `/execute-work` and stop.
-- **Cycle in `mission status`**: stop, show the cycle, send the user to `/break-down-work`. Once a mission has started, run `flight-rules mission stop <scope> <id>` first.
+- **Cycle in `mission status`**: stop, show the cycle, send the user to `/break-down-work`. Once a mission has started, write a handoff with `remember`, then run `flight-rules mission stop <scope> <id>`.
 - **Dirty main checkout at preflight**: stop before any mutation and report the repository and the dirty paths.
 - **`flight-rules check` fails** in any repository: stop and show the report.
 - **A repository has no single clone, or a ticket's repository is unset in a mixed mission**: ask a `human` question by step 6 straight away, answered before the go-ahead, and never clone it.
@@ -914,6 +925,7 @@ Show the report: publish it as made for the person to look at, with no question 
 - **`pr rerun-review` fails**: settle the item with the action it reports and its head,
   ask a question naming the PR and the error, and do not retry.
 - **A sibling returns `QUESTIONS_DISABLED`**: ask its question by step 6 and continue with other work.
+- **Any error that stops a started mission**: write the handoff with `remember` before `flight-rules mission stop <scope> <id>`, as step 7 says.
 - **Parked tickets fill the cap**: not an error. Report the `wip-limit` items and the parked tickets, then exit once no question is open.
 - **A ticket parks**: record it, sweep its worktree with `flight-rules worktree sweep --ticket <ticket>`, continue.
 - **A ticket subagent never reports**: it keeps counting toward the cap. Say so in the report, stop it and then sweep its worktree at exit, and do not start a second subagent for that ticket.
