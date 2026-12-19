@@ -389,6 +389,15 @@ Only a FAIL-only result iterates.
 
 Three iterations is a **hard ceiling**, not a target. Do not restart the count, do not run a "quick fourth fix yourself", and never overrule a FAIL because you disagree with the verifier.
 
+#### Keep the lessons
+
+Gather the `lessons` from every worker report of the run. Pick at most 3 that a later session on this epic would want. Save each with `remember`, `kind: observation`, the lesson's `note` and `usefulWhen`, and `ticket` set to this ticket. A problem the run hit and did not fix can be saved as `kind: problem`. `flight-rules doc mission-memory` holds the kinds and the limits.
+
+- As a ticket subagent of a mission, pass no scope: the tool takes the mission's.
+- Run alone, pass `scope: { kind: epic, id: <parent epic> }` when `flight-rules ticket get` shows a parent epic. With no parent epic, save nothing and report `not remembered: no mission and no parent epic`.
+
+Without a `remember` tool, or when it refuses a note, go on and report `not remembered: <reason>` for each note.
+
 ### 7. Ship it
 
 Only once `verified: true`.
@@ -558,6 +567,7 @@ Give the user, in this order:
 - **Evidence** — each manifest item's caption and path, the PR's OTS Materials, and the ticket comment that carries them; or the `No visual evidence: <reason>` line.
 - **Shown artifacts** — the artifact id of the evidence summary and of each image shown, or the `not shown:` line from step 7. These ids appear only here, never in the PR body, a ticket comment or a commit.
 - **Private review and triage** — review completeness, every finding's disposition and evidence, accepted fixes and their verification, ignored findings and reasons, and unresolved questions or decisions. State that no self-review was posted. Include links to replies to other reviewers when present.
+- **Lessons** — each note saved, with its `noteId`, and each `not remembered: <reason>` line.
 - **Every `charterConcerns` entry** the verifier raised, verbatim, including how triage handled it when applicable.
 - **Any `openQuestions`** from either agent, still unanswered.
 
