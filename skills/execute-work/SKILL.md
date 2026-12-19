@@ -389,15 +389,6 @@ Only a FAIL-only result iterates.
 
 Three iterations is a **hard ceiling**, not a target. Do not restart the count, do not run a "quick fourth fix yourself", and never overrule a FAIL because you disagree with the verifier.
 
-#### Keep the lessons
-
-Gather the `lessons` from every worker report of the run. Pick at most 3 that a later session on this epic would want. Save each with `remember`, `kind: observation`, the lesson's `note` and `usefulWhen`, and `ticket` set to this ticket. A problem the run hit and did not fix can be saved as `kind: problem`. `flight-rules doc mission-memory` holds the kinds and the limits.
-
-- As a ticket subagent of a mission, pass no scope: the tool takes the mission's.
-- Run alone, pass `scope: { kind: epic, id: <parent epic> }` when `flight-rules ticket get` shows a parent epic. With no parent epic, save nothing and report `not remembered: no mission and no parent epic`.
-
-Without a `remember` tool, or when it refuses a note, go on and report `not remembered: <reason>` for each note.
-
 ### 7. Ship it
 
 Only once `verified: true`.
@@ -554,6 +545,16 @@ Run `flight-rules doc review-remediation` and read the full output. Follow it wi
   unchanged.
 - **Initial loop.** "The implement/verify loop the calling skill defines" is step 6; publishing uses step 7's commit/push procedure without creating another PR.
 
+#### Keep the lessons
+
+Do this once every worker report is in. Gather the `lessons` from every worker report of the run. Pick at most 3 that a later session on this epic would want. Save each with `remember`, `kind: observation`, the lesson's `note` and `usefulWhen`, and `ticket` set to this ticket. The 3 counts observations. A problem the run hit and did not fix is saved with `kind: problem` and `fixed: false`, filling `whatBroke`, `tried` and `area` from the report; it does not count toward the 3. `flight-rules doc mission-memory` holds the kinds and the limits.
+
+- As a ticket subagent of a mission, pass no scope: the tool takes the mission's.
+- Run alone, pass `scope: { kind: epic, id: <parent epic> }` when `flight-rules ticket get` shows a parent epic. With no parent epic, save nothing and report `not remembered: no mission and no parent epic`.
+- When `remember` refuses a lesson for length, shorten its `note` and `usefulWhen` to fit the combined limit and save it again. Do not drop the lesson on a first refusal.
+
+Without a `remember` tool, or when it refuses a note again, go on and report `not remembered: <reason>` for each note.
+
 ### 9. Report
 
 Give the user, in this order:
@@ -606,6 +607,7 @@ When a red gate below stops the run, report it, with the step you were on and th
 - **`pr create` fails on `repo`** — either `repo (owner/repo) is required in config to create pull requests`, `Invalid repo format …` or `Invalid --repository …`. This is a config error, not a work error, and by the time you see it **the commit has landed and the branch is pushed**. So: pass the ticket's `--repository <owner/repo>`, or for a ticket with no repository fix `repo` with `flight-rules config set repo "<owner/repo>"` (confirm the value with the user first), and re-run **only** the `pr create` command, which also moves the ticket to in-review. Do **not** redo the implement/verify loop, do not re-commit, and do **not** fall back to raw `gh pr create` — that bypasses the PR template, so the body would lose the authored What/Why sections, the OTS Materials block and the ticket link, which is the whole point of routing through the CLI. Re-run `pr create` with the same authored fields the tech-writer produced and the same `--attach` set — don't re-summon the agent and don't hand-write a body. If the user can't supply a valid `owner/repo`, stop and report the branch name and commit sha so the PR can be opened by hand.
 - **`pr create` exits non-zero but printed a PR URL** → a partial attachment upload. The PR exists, with the files that did upload. Do **not** run `pr create` again — that opens a duplicate. Record the URL, note which attachments failed for the step 9 report, and move the ticket yourself with `flight-rules ticket advance <id> --event pr-opened`, since `pr create` stopped before it did. The missing images can be attached to the PR later by hand.
 - **`ticket comment` fails** → report it in step 9 and finish the run. The PR is open, the work is verified, and the ticket has moved; the comment is the only thing missing, and it can be posted by hand from the manifest. Do not roll the ticket status back and do not retry the loop.
+- **Any stop path above** (`UNVERIFIABLE`, a third FAIL, `openQuestions`, a red gate) → first save the lessons already gathered, at most 3, with the same `remember` rules as step 8, then stop.
 - **Private review or triage fails** → report the incomplete stage in step 9. Keep the existing PR and ticket status; do not substitute an empty review, skip a finding, publish a self-review, or reset either attempt budget.
 
 ## What Good Looks Like

@@ -566,3 +566,14 @@ describe("orchestrate handoff", () => {
     );
   });
 });
+
+describe("orchestrate handoff refusal", () => {
+  it("retries a refused handoff once, then reports and stops", () => {
+    expect(orchestrate).toContain("shorten `whereThingsStand` and `next` and retry once");
+    expect(orchestrate).toContain("`not remembered: <reason>` and still run the stop");
+  });
+
+  it("the report has a Handoff item", () => {
+    expect(orchestrate).toContain("- **Handoff**: the saved `noteId`");
+  });
+});

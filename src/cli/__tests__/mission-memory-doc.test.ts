@@ -50,3 +50,17 @@ describe("mission memory doc", () => {
     expect(doc).toContain("`not remembered: no remember tool`");
   });
 });
+
+describe("mission memory doc limits and exemption", () => {
+  it("states the limit is per note, across fields", () => {
+    expect(doc).toContain("counted across all its text fields together");
+    expect(doc).toContain("`kind`, an optional `ticket` string and an optional `scope`");
+  });
+
+  it("exempts the handoff status from the outcomes rule", () => {
+    expect(doc).toContain("The one exception is the brief `whereThingsStand` line of a handoff");
+    const orchestrate = readFileSync(join(root, "skills", "orchestrate", "SKILL.md"), "utf8")
+      .replace(/\s+/g, " ");
+    expect(orchestrate).toContain("`whereThingsStand` names what merged");
+  });
+});

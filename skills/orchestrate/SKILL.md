@@ -836,7 +836,9 @@ Write the handoff with `remember` and `kind: handoff`, as `flight-rules doc miss
 says. `whereThingsStand` names what merged, what is in review, and what parked and why.
 `next` names the first thing the next run should do. Write it before the run can stop,
 because the Stop hook removes the run itself at `complete`. Without `remember`, report
-`not remembered: no remember tool` and go on.
+`not remembered: no remember tool` and go on. When `remember` refuses the handoff, for
+example over the limit, shorten `whereThingsStand` and `next` and retry once. Then report
+`not remembered: <reason>` and still run the stop.
 
 ```bash
 flight-rules mission stop <scope> <id>
@@ -868,6 +870,7 @@ Give the user, in this order:
 - **Unanswered questions**: every question still open, verbatim, with the id it is recorded under, including boundary questions of the form "merge #N to unblock M tickets", and every question returned as `QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`.
 - **Every `charterConcerns` and `openQuestions`** a sibling raised, verbatim.
 - **Cross-epic edges**: every `crossEpicEdges` entry, with its justification or "no justification recorded".
+- **Handoff**: the saved `noteId`, or the `not remembered: <reason>` line.
 - **Merges**: each PR merged, its method and its result (`merged`, `queued` or `auto-merge-enabled`).
 - **Worktree prune**: what `flight-rules worktree prune` forgot or swept in each repository in preflight, or that it found nothing.
 - **The next step, plainly**: the questions to answer or PRs to merge, then run this skill again on the same id.

@@ -63,3 +63,25 @@ describe("execute-work lessons", () => {
     expect(text).toContain("each note saved, with its `noteId`");
   });
 });
+
+describe("execute-work lesson timing and shape", () => {
+  it("keeps lessons after step 8 and before step 9", () => {
+    const lessons = text.indexOf("#### Keep the lessons");
+    expect(lessons).toBeGreaterThan(text.indexOf("### 8. Private review"));
+    expect(lessons).toBeLessThan(text.indexOf("### 9. Report"));
+  });
+
+  it("saves lessons on every stop path", () => {
+    expect(text).toContain("first save the lessons already gathered, at most 3");
+  });
+
+  it("shortens a lesson on refusal instead of dropping it", () => {
+    expect(text).toContain("shorten its `note` and `usefulWhen` to fit the combined limit");
+    expect(text).toContain("Do not drop the lesson on a first refusal");
+  });
+
+  it("saves an unfixed problem with fixed false", () => {
+    expect(text).toContain("`kind: problem` and `fixed: false`");
+    expect(text).toContain("The 3 counts observations");
+  });
+});

@@ -15,7 +15,7 @@ Each kind has its own fields, and `remember` takes them as written here.
 
 ## Limits
 
-A note is at most 500 characters. A ticket holds at most 3 observations. `remember` refuses a note over a limit and names the reason, such as `observation-limit`. A refusal is not an error: go on, and report it.
+A note is at most 500 characters, counted across all its text fields together, not each alone. Every note also takes `kind`, an optional `ticket` string and an optional `scope`. A ticket holds at most 3 observations. `remember` refuses a note over a limit and names the reason, such as `observation-limit`. A refusal is not an error: go on, and report it.
 
 ## Finding the tool
 
@@ -28,7 +28,7 @@ Inside a mission, pass no scope: the tool takes the mission's. Outside one, pass
 ## What not to save
 
 - Follow-up work. It becomes a ticket.
-- Outcomes, such as what merged. The tracker and the pull requests hold them.
+- Outcomes, such as what merged. The tracker and the pull requests hold them. The one exception is the brief `whereThingsStand` line of a handoff, which names what merged, is in review and is parked.
 
 ## When a note is not saved
 
