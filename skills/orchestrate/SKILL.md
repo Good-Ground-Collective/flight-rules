@@ -136,9 +136,10 @@ background, with this brief and nothing inherited from this session's transcript
   directory are the `path`, the repository is the one in this brief, the base is
   `origin/<base>` as its `--from` value, and human questions are disabled: never call
   `ask_human`, and never publish anything meant to draw an answer. Evidence is published
-  for the record only. It may call `remember`, because a note draws no answer. In the worktree the branch already exists, so its branch step is a
-  no-op. Run every `flight-rules pr` command from the worktree with
-  `--repository <owner/repo>` for that repository.";
+  for the record only. It may call `remember`, because a note draws no answer. In the
+  worktree the branch already exists, so its branch step is a no-op. Run every
+  `flight-rules pr` command from the worktree with `--repository <owner/repo>` for that
+  repository.";
 - "Dispatch your implementer and verifier in the foreground and wait for each to finish
   before you continue. Never dispatch them in the background.";
 - "Never run git in any repository's main checkout. Every git command runs with the worktree

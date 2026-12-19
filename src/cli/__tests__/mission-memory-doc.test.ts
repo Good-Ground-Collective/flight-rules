@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { createDocCommand } from "../../bundled-docs/commands/doc/command.js";
+import { FileDocResolver } from "../../bundled-docs/doc-resolver/doc-resolver.js";
 
 const root = join(import.meta.dirname, "..", "..", "..");
 const doc = readFileSync(
@@ -9,7 +11,16 @@ const doc = readFileSync(
 ).replace(/\s+/g, " ");
 
 describe("mission memory doc", () => {
-  it("flight-rules doc mission-memory prints the doc", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("flight-rules doc mission-memory prints the doc", async () => {
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const resolver = new FileDocResolver({ docsDir: join(root, "docs") });
+    await createDocCommand({ getResolver: () => resolver }).parseAsync(["mission-memory"], {
+      from: "user",
+    });
+    const printed = output.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(printed).toContain("# Mission memory");
     expect(doc).toContain("# Mission memory");
     for (const field of [
       "whereThingsStand",
