@@ -33,3 +33,11 @@ describe("remediate-review awaiting reviewer", () => {
     expect(text).not.toContain("gh api user");
   });
 });
+
+describe("remediate-review pushed head", () => {
+  it("cites the pushed head from the push output and compares later PR heads to it", () => {
+    expect(text).toContain("The output's `head` is the pushed head.");
+    expect(text).toContain("never a `git rev-parse HEAD` read from before the push");
+    expect(text).toContain("compare every later PR head (`headRefOid`) to it");
+  });
+});

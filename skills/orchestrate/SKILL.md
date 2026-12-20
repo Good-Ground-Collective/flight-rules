@@ -536,7 +536,9 @@ Work the items in this order on each pass, because merging first unblocks the mo
         `Check-Fix: <check name>` line per fixed check; `flight-rules git commit` keeps
         that line. Reconcile the head with the PR's current head before
         `flight-rules git push`, as `flight-rules doc review-remediation` says. A pass
-        that makes no change leaves its check noted for step 7.
+        that makes no change leaves its check noted for step 7. Take the head the pass pushed
+        from the `head` in `flight-rules git push` output, never from a SHA recorded before the
+        push: acting as the app, GitHub recreates and signs each commit.
      6. Decide the thread pass, whatever steps 3 to 5 decided. When the reasons include
         `unresolved-threads` or `verdict-not-approved`, run `remediate-review` as in the
         route above, but only after the check-fix pass pushed or made no change and the

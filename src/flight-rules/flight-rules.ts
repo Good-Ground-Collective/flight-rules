@@ -29,6 +29,7 @@ import {
 } from "../tasks/readiness/repository-readiness.js";
 import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
 import { ActingCommitAttribution } from "../github-app/acting-commit-attribution.js";
+import { GitDataSignedPusher } from "../git/signed-push/git-data-signed-pusher.js";
 import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 import { DefaultMergeCoAuthorResolver } from "../github-app/merge-co-author-resolver.js";
 import { ConfiguredGitHubAppIdentitySource } from "../github-app/github-app-identity-source.js";
@@ -332,6 +333,10 @@ export class DefaultFlightRules implements FlightRules {
       git: this.git(),
       agentEnv: this.gitEnv["AI_AGENT"],
       getCommitAttribution: () => new ActingCommitAttribution({ getIdentity: () => this.identity(getActAs()) }).resolve(),
+      getSignedPusher: () => {
+        const acting = this.identity(getActAs());
+        return acting.kind === "app" ? new GitDataSignedPusher({ cwd: this.cwd, env: this.gitEnv, app: acting.app }) : undefined;
+      },
       configPolicy: policy ?? this.configWritePolicy,
     });
   }

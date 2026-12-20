@@ -91,3 +91,16 @@ describe("execute-work lesson timing and shape", () => {
     );
   });
 });
+
+describe("execute-work pushed head", () => {
+  it("takes the pushed head from the push output, not a SHA recorded before the push", () => {
+    expect(text).toContain("prints `{ branch, remote, setUpstream, head, commits }`");
+    expect(text).toContain("Take the pushed head from `head`, never from `git rev-parse HEAD` or a SHA recorded before the push");
+    expect(text).toContain("GitHub recreates and signs each commit");
+  });
+
+  it("matches the review's head_sha to the pushed head", () => {
+    expect(text).toContain("the current PR head (the `head` printed by `flight-rules git push`)");
+    expect(text).toContain("the pushed head SHA from the push output");
+  });
+});

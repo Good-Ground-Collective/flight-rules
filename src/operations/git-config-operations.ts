@@ -7,6 +7,8 @@ import { CommitMessageInputSchema } from "../git/commit-message-builder/commit-m
 import type { CommitAttribution } from "../git/git-executor/commit-attribution.schema.js";
 import type { GitExecutor } from "../git/git-executor/git-executor.js";
 import { DetachedHeadMergeError } from "../git/git-executor/merge-errors.js";
+import { SignedPushResultSchema, type SignedPushResult } from "../git/signed-push/signed-push-result.schema.js";
+import type { SignedPusher } from "../git/signed-push/signed-pusher.js";
 import type { ConfigStore, ConfigScope } from "../shared/config-store.js";
 import { configScopes } from "../shared/config-store.js";
 import type { OperationEffect } from "./operation.schema.js";
@@ -93,6 +95,10 @@ const GitConfigOperationsPropsSchema = z.object({
     .custom<() => Promise<CommitAttribution>>((value) => typeof value === "function")
     .default(() => async () => ({}))
     .describe("Reads who commits are made as and the co-author they credit when a commit is made, never when the operations are built"),
+  getSignedPusher: z
+    .custom<() => SignedPusher | undefined>((value) => typeof value === "function")
+    .default(() => () => undefined)
+    .describe("Reads the signed pusher when a push is made, never when the operations are built; undefined means the push runs as plain git push"),
 });
 
 export interface ConfigOperationPolicy {
@@ -179,7 +185,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
         ["write", "network", "process"],
         ["git", "push"],
         GitPushInputSchema,
-        z.object({ branch: z.string(), remote: z.string(), setUpstream: z.boolean() }),
+        SignedPushResultSchema,
         (input) => this.push(input),
       ),
       this.descriptor(
@@ -362,15 +368,26 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
     return { branch: result.branch, from: input.from ?? null, renamedFrom: result.renamedFrom };
   }
 
-  private async push(input: z.infer<typeof GitPushInputSchema>) {
+  private async push(input: z.infer<typeof GitPushInputSchema>): Promise<SignedPushResult> {
     const spec = {
       branch: await this.props.git.getCurrentBranch(),
       remote: input.remote,
       setUpstream: input.setUpstream,
       force: false,
     };
+    const signedPusher = this.props.getSignedPusher();
+    if (signedPusher !== undefined) {
+      return signedPusher.push({ branch: spec.branch, remote: spec.remote, setUpstream: spec.setUpstream });
+    }
+
     await this.props.git.push(spec);
-    return { branch: spec.branch, remote: spec.remote, setUpstream: spec.setUpstream };
+    return {
+      branch: spec.branch,
+      remote: spec.remote,
+      setUpstream: spec.setUpstream,
+      head: await this.props.git.getCommitSha(),
+      commits: [],
+    };
   }
 
   private async merge(input: z.infer<typeof GitMergeInputSchema>) {

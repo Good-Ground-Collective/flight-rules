@@ -607,3 +607,10 @@ describe("orchestrate behind route", () => {
     expect(checksFailed).not.toContain("as the `behind` route");
   });
 });
+
+describe("orchestrate pushed head", () => {
+  it("takes the head a check-fix pass pushed from the push output", () => {
+    expect(orchestrate).toContain("Take the head the pass pushed from the `head` in `flight-rules git push` output");
+    expect(orchestrate).toContain("never from a SHA recorded before the push");
+  });
+});

@@ -8,6 +8,8 @@ import { NodeGitExecutor } from "../../git/git-executor/git-executor.js";
 import type { CommitAttribution } from "../../git/git-executor/commit-attribution.schema.js";
 import type { ActingIdentity } from "../../github-app/acting-identity.schema.js";
 import { ActingCommitAttribution } from "../../github-app/acting-commit-attribution.js";
+import type { SignedPusher } from "../../git/signed-push/signed-pusher.js";
+import { SignedPushForceRefusedError } from "../../git/signed-push/signed-push-errors.js";
 import { ConfigStore, configScopes } from "../../shared/config-store.js";
 import { DefaultGitConfigOperations } from "../git-config-operations.js";
 import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../operation-registry.js";
@@ -28,6 +30,7 @@ const app: ActingIdentity = {
 let repo: string;
 let acting: ActingIdentity;
 let launchHead: string;
+let signedPusher: SignedPusher;
 let emptyGlobalConfig: string;
 
 // Variables that make git ignore `-C` and `cwd`; an inherited one would send commits to another repository.
@@ -59,10 +62,11 @@ const run = async (args: string[]): Promise<void> => {
       git: executor,
       configPolicy: { scopes: [...configScopes], roots: [repo] },
       getCommitAttribution: attribution,
+      getSignedPusher: () => (acting.kind === "app" ? signedPusher : undefined),
     }).operations(),
     policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
   });
-  await createGitCommand(registry, () => executor, undefined, attribution).parseAsync(args, { from: "user" });
+  await createGitCommand(registry, () => executor, undefined, attribution, () => acting).parseAsync(args, { from: "user" });
 };
 const commitArgs = ["commit", "--type", "feat", "--scope", "x", "--description", "change", "--file", "f.txt"];
 const who = (): string => git("log", "-1", "--format=%an <%ae> | %cn <%ce>");
@@ -84,6 +88,9 @@ beforeEach(() => {
   git("add", "f.txt");
   git("commit", "-q", "-m", "initial");
   acting = app;
+  signedPusher = {
+    push: vi.fn().mockResolvedValue({ branch: "main", remote: "origin", setUpstream: true, head: "b".repeat(40), commits: [{ local: "a".repeat(40), remote: "b".repeat(40) }] }),
+  };
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
 
@@ -394,5 +401,63 @@ describe("commits made as the owner", () => {
     await run(["raw", "--reason", "r", "--", "-C", repo, "commit", "-q", "--allow-empty", "-m", "raw work"]);
     expect(git("log", "-1", "--format=%an")).toBe("Owner Name");
     expect(git("log", "-1", "--format=%B")).not.toContain("Co-authored-by");
+  });
+});
+
+describe("push", () => {
+  const printed = (): unknown => JSON.parse(String(vi.mocked(process.stdout.write).mock.calls.at(-1)?.[0]));
+
+  it("goes through the signed pusher as the app and prints its head and commit map", async () => {
+    const plainPush = vi.spyOn(NodeGitExecutor.prototype, "push");
+
+    await run(["push"]);
+
+    expect(signedPusher.push).toHaveBeenCalledWith({ branch: "main", remote: "origin", setUpstream: true });
+    expect(plainPush).not.toHaveBeenCalled();
+    expect(printed()).toEqual({
+      branch: "main",
+      remote: "origin",
+      setUpstream: true,
+      head: "b".repeat(40),
+      commits: [{ local: "a".repeat(40), remote: "b".repeat(40) }],
+    });
+  });
+
+  it("refuses --force as the app and points at --as me", async () => {
+    const plainPush = vi.spyOn(NodeGitExecutor.prototype, "push");
+
+    const failure = await run(["push", "--force"]).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SignedPushForceRefusedError);
+    expect((failure as Error).message).toContain("flight-rules --as me git push --force");
+    expect(plainPush).not.toHaveBeenCalled();
+    expect(signedPusher.push).not.toHaveBeenCalled();
+  });
+
+  describe("as the owner", () => {
+    beforeEach(() => {
+      acting = { kind: "owner" };
+      const remote = join(dirname(emptyGlobalConfig), "remote.git");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+      git("remote", "add", "origin", remote);
+    });
+
+    it("runs git push and reports the local head with no recreated commits", async () => {
+      await run(["push"]);
+
+      expect(signedPusher.push).not.toHaveBeenCalled();
+      expect(printed()).toEqual({ branch: "main", remote: "origin", setUpstream: true, head: git("rev-parse", "HEAD"), commits: [] });
+      expect(git("rev-parse", "main@{upstream}")).toBe(git("rev-parse", "HEAD"));
+    });
+
+    it("still force-pushes", async () => {
+      await run(["push"]);
+      edit("2\n");
+      git("commit", "-q", "-a", "--amend", "-m", "rewritten");
+
+      await run(["push", "--force"]);
+
+      expect(git("--git-dir", join(dirname(emptyGlobalConfig), "remote.git"), "rev-parse", "main")).toBe(git("rev-parse", "HEAD"));
+    });
   });
 });
