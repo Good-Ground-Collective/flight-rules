@@ -455,6 +455,8 @@ For flight-rules, this must pass: it ignores release-owned output and rejects re
 flight-rules git push
 ```
 
+The command prints `{ branch, remote, setUpstream, head, commits }`. `head` is the commit the PR branch points at now. Take the pushed head from `head`, never from `git rev-parse HEAD` or a SHA recorded before the push: when acting as the app, GitHub recreates and signs each commit, so its SHA differs from the one you committed, and `commits` maps each local SHA to its pushed one.
+
 If the push is rejected, stop and tell the user. Do not reach for raw git to get around it. `flight-rules git push --force` exists (it pushes with `--force-with-lease`), but it needs the human's approval: the permission prompt on that call, or a grant the human made themselves with `! flight-rules git force-grant --hours <n>`. Never run `force-grant` yourself; the hook denies it.
 
 **Write the PR body — dispatch the `tech-writer` agent in `author` mode.** The
@@ -535,7 +537,7 @@ Continue to the private review in step 8. Do not merge or approve your own PR.
 
 **Every `execute-work` invocation uses a private review**, including invocations by a harness or `execute-wave`. Invoke `autonomous-code-review` as a sibling skill with **action mode (return structured output only)**. Do not invoke its posting stages or hand its output to a poster. Never publish self-review findings, inline comments, summary/state markers, or decisions such as APPROVED or HOLD on the PR. The independent review bot retains its own publishing behavior.
 
-Pass the PR URL, current head SHA, the verifier's `charterConcerns` verbatim, and outstanding questions. Validate the returned object with `flight-rules review validate <review-json-file>` and require its `head_sha` to match the current PR head and the clean local checkout. A failed, partial or stale review is incomplete, never an empty successful review. Distinguish incomplete review execution from a complete review that identifies an unresolved `clarify` or `decide` finding: the latter proceeds to triage with its evidence gap explicit. Preserve the result in the caller's private run artifacts, outside the committed tree.
+Pass the PR URL, the pushed head SHA from the push output, the verifier's `charterConcerns` verbatim, and outstanding questions. Validate the returned object with `flight-rules review validate <review-json-file>` and require its `head_sha` to match the current PR head (the `head` printed by `flight-rules git push`) and the clean local checkout. A failed, partial or stale review is incomplete, never an empty successful review. Distinguish incomplete review execution from a complete review that identifies an unresolved `clarify` or `decide` finding: the latter proceeds to triage with its evidence gap explicit. Preserve the result in the caller's private run artifacts, outside the committed tree.
 
 Run `flight-rules doc review-remediation` and read the full output. Follow it with the private review's findings plus other reviewers' open threads from `flight-rules --repository <owner/repo> pr threads <number>`, run from the ticket's worktree or clone. For `execute-work` it applies as follows:
 

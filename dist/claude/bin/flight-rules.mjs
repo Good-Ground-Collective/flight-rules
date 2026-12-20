@@ -55435,6 +55435,498 @@ var ActingCommitAttribution = class {
   }
 };
 
+// src/git/signed-push/git-data-signed-pusher.schema.ts
+var GitDataSignedPusherPropsSchema = external_exports.object({
+  cwd: external_exports.string().min(1),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).describe("The environment git runs with"),
+  app: external_exports.custom((value) => typeof value === "object" && value !== null).describe("The app whose installation token pushes and whose bot identity must have authored every commit")
+});
+
+// src/git/signed-push/git-data-api/responses/git-data-commit-verification.schema.ts
+var GitDataCommitVerificationSchema = external_exports.object({
+  verified: external_exports.boolean().describe("Whether GitHub signed the commit"),
+  reason: external_exports.string().describe("GitHub's verdict, such as valid or unsigned")
+});
+
+// src/git/signed-push/git-data-api/responses/git-data-commit-response.schema.ts
+var GitDataCommitResponseSchema = external_exports.object({
+  sha: external_exports.string(),
+  verification: GitDataCommitVerificationSchema
+});
+
+// src/git/signed-push/git-data-api/responses/git-data-ref-object.schema.ts
+var GitDataRefObjectSchema = external_exports.object({ sha: external_exports.string().describe("The commit the ref points at") });
+
+// src/git/signed-push/git-data-api/responses/git-data-ref-response.schema.ts
+var GitDataRefResponseSchema = external_exports.object({ object: GitDataRefObjectSchema });
+
+// src/git/signed-push/git-data-api/responses/git-data-request-failure-response.schema.ts
+var GitDataRequestFailureResponseSchema = external_exports.object({
+  headers: external_exports.record(external_exports.string(), external_exports.unknown()).default({})
+});
+
+// src/git/signed-push/git-data-api/responses/git-data-request-failure.schema.ts
+var GitDataRequestFailureSchema = external_exports.object({
+  status: external_exports.number().optional(),
+  message: external_exports.string().default("request failed"),
+  response: GitDataRequestFailureResponseSchema.optional().describe(
+    "Headers GitHub sent with the failure, which carry retry-after when it is throttling"
+  )
+});
+
+// src/git/signed-push/git-data-api/responses/git-data-sha-response.schema.ts
+var GitDataShaResponseSchema = external_exports.object({ sha: external_exports.string() });
+
+// src/git/signed-push/git-data-api/tree-entry.schema.ts
+var TreeEntrySchema = external_exports.object({
+  path: external_exports.string(),
+  mode: external_exports.string(),
+  type: external_exports.enum(["blob", "commit"]),
+  sha: external_exports.string().nullable().optional().describe("Object the path holds; null deletes the path"),
+  content: external_exports.string().optional().describe("Text GitHub stores as a new blob; used instead of sha")
+});
+
+// src/git/signed-push/git-data-api/git-data-tree-request.schema.ts
+var GitDataTreeRequestSchema = external_exports.object({
+  baseTree: external_exports.string().optional().describe("Tree the entries are laid over; omitted for a root commit"),
+  entries: external_exports.array(TreeEntrySchema)
+}).transform((request2) => ({
+  tree: request2.entries,
+  ...request2.baseTree === void 0 ? {} : { base_tree: request2.baseTree }
+}));
+
+// src/git/signed-push/git-data-api/octokit-git-data-api.schema.ts
+var OctokitGitDataApiPropsSchema = external_exports.object({
+  token: external_exports.string().min(1).describe("Installation token; never appears in an error message"),
+  owner: external_exports.string().min(1),
+  repo: external_exports.string().min(1)
+});
+
+// src/git/signed-push/signed-push-errors.ts
+var SignedPushError = class extends Error {
+  name = "SignedPushError";
+};
+var SignedPushForceRefusedError = class extends SignedPushError {
+  name = "SignedPushForceRefusedError";
+  constructor() {
+    super(
+      "Force-pushing as the app is refused: signed pushes only ever fast-forward. Force-pushing stays an owner action: run flight-rules --as me git push --force"
+    );
+  }
+};
+var SignedPushNotFastForwardError = class extends SignedPushError {
+  name = "SignedPushNotFastForwardError";
+  constructor(props) {
+    super(`Cannot push ${props.branch} as a fast-forward: ${props.detail}`);
+  }
+};
+var SignedPushForeignAuthorError = class extends SignedPushError {
+  name = "SignedPushForeignAuthorError";
+  constructor(props) {
+    super(
+      `Commit ${props.commit} is authored by ${props.author}, not by the app (${props.botEmail}), so it cannot be pushed signed as the app. Push it as yourself: flight-rules --as me git push`
+    );
+  }
+};
+var SignedPushBlobTooLargeError = class extends SignedPushError {
+  name = "SignedPushBlobTooLargeError";
+  constructor(props) {
+    super(
+      `${props.path} in commit ${props.commit} is ${props.bytes} bytes, over the ${props.limitBytes} byte limit for a signed push`
+    );
+  }
+};
+var SignedPushUnsignedError = class extends SignedPushError {
+  name = "SignedPushUnsignedError";
+  constructor(props) {
+    super(
+      `GitHub did not sign the recreation of commit ${props.commit} (verification reason: ${props.reason}); nothing was pushed`
+    );
+  }
+};
+var SignedPushTreeMismatchError = class extends SignedPushError {
+  name = "SignedPushTreeMismatchError";
+  constructor(props) {
+    super(
+      `GitHub built tree ${props.actual} for commit ${props.commit} but the local tree is ${props.expected}; nothing was pushed`
+    );
+  }
+};
+var SignedPushLocalBranchMovedError = class extends SignedPushError {
+  name = "SignedPushLocalBranchMovedError";
+  constructor(props) {
+    super(
+      `${props.branch} moved locally while it was being pushed, so it was left alone. The remote branch is at ${props.pushedHead}. To catch up, run git fetch ${props.remote} ${props.branch}, then git update-ref refs/heads/${props.branch} ${props.pushedHead} or git reset --hard ${props.pushedHead}`
+    );
+  }
+};
+var SignedPushLocalSyncError = class extends SignedPushError {
+  name = "SignedPushLocalSyncError";
+  constructor(props) {
+    super(
+      `${props.remote}/${props.branch} was pushed and is at ${props.pushedHead}, but the local branch could not be brought up to date: ${props.cause}. To catch up, run git fetch ${props.remote} ${props.branch}, then git update-ref refs/heads/${props.branch} ${props.pushedHead} or git reset --hard ${props.pushedHead}`
+    );
+  }
+};
+var SignedPushApiError = class extends SignedPushError {
+  name = "SignedPushApiError";
+  status;
+  constructor(props) {
+    super(`GitHub rejected ${props.request}${props.status === void 0 ? "" : ` (${props.status})`}: ${props.message}`);
+    this.status = props.status;
+  }
+};
+
+// src/git/signed-push/git-data-api/octokit-git-data-api.ts
+var OctokitGitDataApi = class {
+  props;
+  octokit;
+  maxAttempts = 5;
+  constructor(props) {
+    this.props = OctokitGitDataApiPropsSchema.parse(props);
+    this.octokit = new Octokit2({ auth: this.props.token });
+  }
+  async branchHead(branch) {
+    try {
+      const ref = await this.send(`GET /repos/{owner}/{repo}/git/ref/heads/${this.refPath(branch)}`, {}, GitDataRefResponseSchema);
+      return ref.object.sha;
+    } catch (error62) {
+      if (error62 instanceof SignedPushApiError && error62.status === 404) return void 0;
+      throw error62;
+    }
+  }
+  async createBlob(base64Content) {
+    const blob = await this.send(
+      "POST /repos/{owner}/{repo}/git/blobs",
+      { content: base64Content, encoding: "base64" },
+      GitDataShaResponseSchema
+    );
+    return blob.sha;
+  }
+  async createTree(props) {
+    const tree = await this.send(
+      "POST /repos/{owner}/{repo}/git/trees",
+      GitDataTreeRequestSchema.parse(props),
+      GitDataShaResponseSchema
+    );
+    return tree.sha;
+  }
+  async createCommit(props) {
+    const commit = await this.send(
+      "POST /repos/{owner}/{repo}/git/commits",
+      { message: props.message, tree: props.tree, parents: props.parents },
+      GitDataCommitResponseSchema
+    );
+    return { sha: commit.sha, verified: commit.verification.verified, reason: commit.verification.reason };
+  }
+  async fastForwardBranch(branch, sha) {
+    await this.moveRef(
+      branch,
+      () => this.send(`PATCH /repos/{owner}/{repo}/git/refs/heads/${this.refPath(branch)}`, { sha, force: false }, GitDataRefResponseSchema)
+    );
+  }
+  async createBranch(branch, sha) {
+    await this.moveRef(
+      branch,
+      () => this.send("POST /repos/{owner}/{repo}/git/refs", { ref: `refs/heads/${branch}`, sha }, GitDataRefResponseSchema)
+    );
+  }
+  async moveRef(branch, request2) {
+    try {
+      await request2();
+    } catch (error62) {
+      if (error62 instanceof SignedPushApiError && error62.status === 422) {
+        throw new SignedPushNotFastForwardError({ branch, detail: error62.message });
+      }
+      throw error62;
+    }
+  }
+  refPath(branch) {
+    return branch.split("/").map(encodeURIComponent).join("/");
+  }
+  async send(route, params, schema) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const response = await this.octokit.request(route, { owner: this.props.owner, repo: this.props.repo, ...params });
+        return schema.parse(response.data);
+      } catch (error62) {
+        const failure2 = GitDataRequestFailureSchema.safeParse(error62);
+        const status = failure2.success ? failure2.data.status : void 0;
+        const waitSeconds = failure2.success ? this.retryAfterSeconds(failure2.data.response?.headers ?? {}) : void 0;
+        if ((status === 403 || status === 429) && waitSeconds !== void 0 && attempt < this.maxAttempts) {
+          await new Promise((resolve27) => globalThis.setTimeout(resolve27, waitSeconds * 1e3));
+          continue;
+        }
+        const message = failure2.success ? failure2.data.message : error62 instanceof Error ? error62.message : String(error62);
+        throw new SignedPushApiError({
+          request: route.replace("{owner}", this.props.owner).replace("{repo}", this.props.repo),
+          status,
+          message: message.split(this.props.token).join("[redacted]")
+        });
+      }
+    }
+  }
+  retryAfterSeconds(headers) {
+    const seconds = Number(headers["retry-after"]);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : void 0;
+  }
+};
+
+// src/git/signed-push/commit-reader/process-git-commit-reader.ts
+import { execFile as execFile6 } from "node:child_process";
+import { promisify as promisify6 } from "node:util";
+
+// src/git/signed-push/commit-reader/process-git-commit-reader.schema.ts
+var ProcessGitCommitReaderPropsSchema = external_exports.object({
+  cwd: external_exports.string().min(1),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).describe("The environment git runs with, so an isolated config or repository selection holds")
+});
+
+// src/git/signed-push/commit-reader/blob-size.schema.ts
+var BlobSizeSchema = external_exports.string().regex(/^\d+$/, "Expected a byte count").transform(Number).pipe(external_exports.number().int().nonnegative()).describe("The `git cat-file -s` output: a non-negative byte count");
+
+// src/git/signed-push/commit-reader/diff-tree-header.schema.ts
+var DiffTreeHeaderSchema = external_exports.string().regex(/^:[0-7]{6} [0-7]{6} [0-9a-f]{40,64} [0-9a-f]{40,64} [A-Z]$/, "Expected a raw diff-tree header").transform((header) => {
+  const [oldMode = "", newMode = "", , newSha = ""] = header.slice(1).split(" ");
+  return { oldMode, newMode, newSha };
+}).describe("The raw `git diff-tree -z` header that precedes a path: modes, object ids and status");
+
+// src/git/signed-push/commit-reader/tree-change.schema.ts
+var TreeChangeSchema = external_exports.object({
+  path: external_exports.string(),
+  oldMode: external_exports.string().describe("Git file mode before the commit; 000000 for a path the commit adds"),
+  newMode: external_exports.string().describe("Git file mode after the commit; 000000 for a path the commit deletes"),
+  newSha: external_exports.string().describe("Object the path holds after the commit")
+});
+
+// src/git/signed-push/commit-reader/diff-tree-record.schema.ts
+var DiffTreeRecordSchema = external_exports.tuple([DiffTreeHeaderSchema, external_exports.string().min(1)]).transform(([header, path5]) => ({ path: path5, ...header })).pipe(TreeChangeSchema).describe("One `git diff-tree -z` record: a raw header token followed by the path token");
+
+// src/git/signed-push/commit-reader/range-commit-line.schema.ts
+var ObjectIdSchema = external_exports.string().regex(/^[0-9a-f]{40,64}$/, "Expected a full object id");
+var RangeCommitLineSchema = external_exports.string().transform((line) => line.split(" ")).pipe(external_exports.tuple([ObjectIdSchema]).rest(ObjectIdSchema)).transform(([sha, ...parents]) => ({ sha, parents })).describe("One `git rev-list --parents` line: a commit followed by its parents, space separated");
+
+// src/git/signed-push/commit-reader/process-git-commit-reader.ts
+var ProcessGitCommitReader = class {
+  props;
+  execFile = promisify6(execFile6);
+  maxBufferBytes = 256 * 1024 * 1024;
+  constructor(props) {
+    this.props = ProcessGitCommitReaderPropsSchema.parse(props);
+  }
+  async repositoryOf(remote) {
+    const url2 = await this.text(["config", "--get", `remote.${remote}.url`]);
+    const parsed = GitRemoteUrlSchema.parse(url2);
+    return { owner: parsed.owner, name: parsed.name };
+  }
+  headSha() {
+    return this.text(["rev-parse", "HEAD"]);
+  }
+  async fetchBranch(remote, branch) {
+    await this.run(["fetch", remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]);
+  }
+  async isAncestor(ancestor, descendant) {
+    try {
+      await this.run(["merge-base", "--is-ancestor", ancestor, descendant]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async commitRange(props) {
+    const range = ["HEAD", "--not", `--remotes=${props.remote}`];
+    if (props.remoteHead !== void 0) range.push(`^${props.remoteHead}`);
+    const listing = await this.text(["rev-list", "--reverse", "--topo-order", "--parents", ...range]);
+    return listing.split("\n").filter((line) => line !== "").map((line) => RangeCommitLineSchema.parse(line));
+  }
+  authorEmail(commit) {
+    return this.text(["log", "-1", "--format=%ae", commit]);
+  }
+  treeOf(commit) {
+    return this.text(["rev-parse", `${commit}^{tree}`]);
+  }
+  async changesOf(props) {
+    const base = ["diff-tree", "-r", "-z", "--no-renames", "--no-commit-id"];
+    const args = props.firstParent === void 0 ? [...base, "--root", props.commit] : [...base, props.firstParent, props.commit];
+    const tokens = (await this.run(args)).toString("utf8").split("\0").filter((token) => token !== "");
+    const changes = [];
+    for (let index2 = 0; index2 + 1 < tokens.length; index2 += 2) {
+      changes.push(DiffTreeRecordSchema.parse([tokens[index2], tokens[index2 + 1]]));
+    }
+    return changes;
+  }
+  async blobSize(sha) {
+    return BlobSizeSchema.parse(await this.text(["cat-file", "-s", sha]));
+  }
+  blobContent(sha) {
+    return this.run(["cat-file", "blob", sha]);
+  }
+  async messageOf(commit) {
+    const raw = (await this.run(["cat-file", "commit", commit])).toString("utf8");
+    const separator = raw.indexOf("\n\n");
+    return separator === -1 ? "" : raw.slice(separator + 2);
+  }
+  async resetBranch(props) {
+    try {
+      await this.run(["update-ref", `refs/heads/${props.branch}`, props.next, props.previous]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async setUpstream(props) {
+    await this.run(["branch", `--set-upstream-to=${props.remote}/${props.branch}`, props.branch]);
+  }
+  async text(args) {
+    return (await this.run(args)).toString("utf8").trim();
+  }
+  async run(args) {
+    const { stdout } = await this.execFile("git", args, {
+      cwd: this.props.cwd,
+      env: this.props.env,
+      encoding: "buffer",
+      maxBuffer: this.maxBufferBytes
+    });
+    return stdout;
+  }
+};
+
+// src/git/signed-push/signed-push-spec.schema.ts
+var SignedPushSpecSchema = external_exports.object({
+  branch: external_exports.string().min(1).describe("The branch to push; the checked-out HEAD must be on it"),
+  remote: external_exports.string().min(1).describe("The configured remote whose URL names the GitHub repository"),
+  setUpstream: external_exports.boolean().describe("Whether the local branch tracks the remote branch afterwards")
+});
+
+// src/git/signed-push/git-data-signed-pusher.ts
+var GitDataSignedPusher = class {
+  props;
+  reader;
+  blobLimitBytes = 50 * 1024 * 1024;
+  submoduleMode = "160000";
+  constructor(props) {
+    this.props = GitDataSignedPusherPropsSchema.parse(props);
+    this.reader = new ProcessGitCommitReader({ cwd: this.props.cwd, env: this.props.env });
+  }
+  async push(spec) {
+    const { branch, remote, setUpstream } = SignedPushSpecSchema.parse(spec);
+    const bot = await this.props.app.commitIdentity();
+    const repository = await this.reader.repositoryOf(remote);
+    const token = await this.props.app.installationToken(`${repository.owner}/${repository.name}`);
+    const api = new OctokitGitDataApi({ token, owner: repository.owner, repo: repository.name });
+    const localHead = await this.reader.headSha();
+    const remoteHead = await api.branchHead(branch);
+    if (remoteHead !== void 0) await this.requireFastForward({ remote, branch, remoteHead, localHead });
+    const range = await this.reader.commitRange({ remote, remoteHead });
+    const plan = await this.plan(range, bot.email);
+    const created = /* @__PURE__ */ new Map();
+    for (const commit of plan) created.set(commit.sha, await this.recreate(api, commit, created));
+    const head = created.get(localHead) ?? localHead;
+    if (head !== remoteHead) {
+      if (remoteHead === void 0) await api.createBranch(branch, head);
+      else await api.fastForwardBranch(branch, head);
+    }
+    await this.resetLocal({ remote, branch, head, localHead, setUpstream });
+    return {
+      branch,
+      remote,
+      setUpstream,
+      head,
+      commits: plan.map((commit) => ({ local: commit.sha, remote: created.get(commit.sha) ?? commit.sha }))
+    };
+  }
+  async requireFastForward(props) {
+    await this.reader.fetchBranch(props.remote, props.branch);
+    if (!await this.reader.isAncestor(props.remoteHead, props.localHead)) {
+      throw new SignedPushNotFastForwardError({
+        branch: props.branch,
+        detail: `${props.remote}/${props.branch} at ${props.remoteHead} is not an ancestor of the local head ${props.localHead}`
+      });
+    }
+  }
+  async plan(range, botEmail) {
+    const planned = [];
+    for (const commit of range) {
+      const author = await this.reader.authorEmail(commit.sha);
+      if (author.toLowerCase() !== botEmail.toLowerCase()) {
+        throw new SignedPushForeignAuthorError({ commit: commit.sha, author, botEmail });
+      }
+      const changes = await this.reader.changesOf({ commit: commit.sha, firstParent: commit.parents[0] });
+      for (const change of changes) await this.requireWithinBlobLimit(commit.sha, change);
+      planned.push({ ...commit, changes });
+    }
+    return planned;
+  }
+  async requireWithinBlobLimit(commit, change) {
+    if (change.newMode === "000000" || change.newMode === this.submoduleMode) return;
+    const bytes = await this.reader.blobSize(change.newSha);
+    if (bytes > this.blobLimitBytes) {
+      throw new SignedPushBlobTooLargeError({ path: change.path, commit, bytes, limitBytes: this.blobLimitBytes });
+    }
+  }
+  async recreate(api, commit, created) {
+    const expectedTree = await this.reader.treeOf(commit.sha);
+    const firstParent = commit.parents[0];
+    const baseTree = firstParent === void 0 ? void 0 : await this.reader.treeOf(firstParent);
+    const entries = [];
+    for (const change of commit.changes) entries.push(await this.entryFor(api, change));
+    const tree = entries.length === 0 && baseTree !== void 0 ? baseTree : await api.createTree({ baseTree, entries });
+    if (tree !== expectedTree) {
+      throw new SignedPushTreeMismatchError({ commit: commit.sha, expected: expectedTree, actual: tree });
+    }
+    const message = await this.reader.messageOf(commit.sha);
+    const parents = commit.parents.map((parent) => created.get(parent) ?? parent);
+    const recreated = await api.createCommit({ message, tree, parents });
+    if (!recreated.verified) throw new SignedPushUnsignedError({ commit: commit.sha, reason: recreated.reason });
+    return recreated.sha;
+  }
+  async entryFor(api, change) {
+    if (change.newMode === "000000") {
+      return {
+        path: change.path,
+        mode: change.oldMode,
+        type: change.oldMode === this.submoduleMode ? "commit" : "blob",
+        sha: null
+      };
+    }
+    if (change.newMode === this.submoduleMode) {
+      return { path: change.path, mode: change.newMode, type: "commit", sha: change.newSha };
+    }
+    const content3 = await this.reader.blobContent(change.newSha);
+    const text6 = this.asText(content3);
+    if (text6 !== void 0) return { path: change.path, mode: change.newMode, type: "blob", content: text6 };
+    const sha = await api.createBlob(content3.toString("base64"));
+    return { path: change.path, mode: change.newMode, type: "blob", sha };
+  }
+  asText(content3) {
+    if (content3.length === 0 || content3.includes(0)) return void 0;
+    try {
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content3);
+    } catch {
+      return void 0;
+    }
+  }
+  async resetLocal(props) {
+    try {
+      await this.reader.fetchBranch(props.remote, props.branch);
+    } catch (error62) {
+      throw new SignedPushLocalSyncError({
+        remote: props.remote,
+        branch: props.branch,
+        pushedHead: props.head,
+        cause: error62 instanceof Error ? error62.message : String(error62)
+      });
+    }
+    if (props.head !== props.localHead) {
+      const reset = await this.reader.resetBranch({ branch: props.branch, next: props.head, previous: props.localHead });
+      if (!reset) {
+        throw new SignedPushLocalBranchMovedError({ remote: props.remote, branch: props.branch, pushedHead: props.head });
+      }
+    }
+    if (props.setUpstream) await this.reader.setUpstream({ remote: props.remote, branch: props.branch });
+  }
+};
+
 // src/github-app/merge-co-author-resolver.ts
 var DefaultMergeCoAuthorResolver = class {
   resolve(identity) {
@@ -55865,7 +56357,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.62.0";
+var appVersion = false ? devAppVersion : "3.63.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -55924,6 +56416,21 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
     return `${match[1]}@${match[2].replace(/-/g, ".")}`;
   }
 };
+
+// src/git/signed-push/signed-push-result-commit.schema.ts
+var SignedPushResultCommitSchema = external_exports.object({
+  local: external_exports.string().describe("The local commit that was recreated"),
+  remote: external_exports.string().describe("The commit GitHub made in its place")
+});
+
+// src/git/signed-push/signed-push-result.schema.ts
+var SignedPushResultSchema = external_exports.object({
+  branch: external_exports.string(),
+  remote: external_exports.string(),
+  setUpstream: external_exports.boolean(),
+  head: external_exports.string().describe("The commit the branch points at after the push, which is not the pre-push local head when commits were recreated"),
+  commits: external_exports.array(SignedPushResultCommitSchema).describe("Each recreated commit, oldest first, as the local SHA it replaced and the SHA GitHub gave it; empty when nothing was recreated")
+});
 
 // src/operations/git-config-operations.ts
 var ConfigScopeSchema = external_exports.enum(configScopes);
@@ -55986,7 +56493,8 @@ var GitConfigOperationsPropsSchema = external_exports.object({
   configPolicy: ConfigOperationPolicySchema.default({ scopes: ["project", "local"], roots: [] }),
   binPath: external_exports.string().default(process.argv[1] ?? ""),
   agentEnv: external_exports.string().optional(),
-  getCommitAttribution: external_exports.custom((value) => typeof value === "function").default(() => async () => ({})).describe("Reads who commits are made as and the co-author they credit when a commit is made, never when the operations are built")
+  getCommitAttribution: external_exports.custom((value) => typeof value === "function").default(() => async () => ({})).describe("Reads who commits are made as and the co-author they credit when a commit is made, never when the operations are built"),
+  getSignedPusher: external_exports.custom((value) => typeof value === "function").default(() => () => void 0).describe("Reads the signed pusher when a push is made, never when the operations are built; undefined means the push runs as plain git push")
 });
 var LaunchConfigOperationDeniedError = class extends Error {
   name = "LaunchConfigOperationDeniedError";
@@ -56057,7 +56565,7 @@ var DefaultGitConfigOperations = class {
         ["write", "network", "process"],
         ["git", "push"],
         GitPushInputSchema,
-        external_exports.object({ branch: external_exports.string(), remote: external_exports.string(), setUpstream: external_exports.boolean() }),
+        SignedPushResultSchema,
         (input2) => this.push(input2)
       ),
       this.descriptor(
@@ -56223,8 +56731,18 @@ var DefaultGitConfigOperations = class {
       setUpstream: input2.setUpstream,
       force: false
     };
+    const signedPusher = this.props.getSignedPusher();
+    if (signedPusher !== void 0) {
+      return signedPusher.push({ branch: spec.branch, remote: spec.remote, setUpstream: spec.setUpstream });
+    }
     await this.props.git.push(spec);
-    return { branch: spec.branch, remote: spec.remote, setUpstream: spec.setUpstream };
+    return {
+      branch: spec.branch,
+      remote: spec.remote,
+      setUpstream: spec.setUpstream,
+      head: await this.props.git.getCommitSha(),
+      commits: []
+    };
   }
   async merge(input2) {
     if (await this.props.git.getCurrentBranch() === "HEAD") throw new DetachedHeadMergeError();
@@ -56987,9 +57505,9 @@ var CharterFormatError = class extends Error {
 };
 
 // src/bundled-docs/charter-catalog/repository-paths.ts
-import { execFile as execFile6 } from "node:child_process";
-import { promisify as promisify6 } from "node:util";
-var run = promisify6(execFile6);
+import { execFile as execFile7 } from "node:child_process";
+import { promisify as promisify7 } from "node:util";
+var run = promisify7(execFile7);
 var BaseRefSchema = external_exports.string().regex(/^[^\s-]\S*$/, 'base must be a git ref or commit, and cannot start with "-"');
 var GitRepositoryPathsPropsSchema = external_exports.object({ cwd: external_exports.string().min(1) });
 var GitRepositoryPaths = class {
@@ -57128,8 +57646,8 @@ var ReviewPolicyError = class extends Error {
 };
 
 // src/code-review/github-review-verifier.ts
-import { execFile as execFile7 } from "node:child_process";
-import { promisify as promisify7 } from "node:util";
+import { execFile as execFile8 } from "node:child_process";
+import { promisify as promisify8 } from "node:util";
 var GhReviewGitHubApiPropsSchema = external_exports.strictObject({
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.custom(
@@ -57160,7 +57678,7 @@ var GhReviewGitHubApi = class {
     ]);
   }
   async run(args) {
-    const { stdout } = await promisify7(execFile7)("gh", args, {
+    const { stdout } = await promisify8(execFile8)("gh", args, {
       maxBuffer: 2e7,
       cwd: this.cwd,
       env: this.env
@@ -58628,8 +59146,8 @@ var TrackerDependencyPlanSchema = dependencyPlan.extend({
 });
 
 // src/pr/merge-policy/repository-merge-policy-source.ts
-import { execFile as execFile8 } from "node:child_process";
-import { promisify as promisify8 } from "node:util";
+import { execFile as execFile9 } from "node:child_process";
+import { promisify as promisify9 } from "node:util";
 
 // src/pr/merge-policy/merge-policy.schema.ts
 var MergePolicySchema = external_exports.strictObject({
@@ -58681,7 +59199,7 @@ var MergeDecisionSchema = external_exports.discriminatedUnion("status", [
 ]);
 
 // src/pr/merge-policy/repository-merge-policy-source.ts
-var run2 = promisify8(execFile8);
+var run2 = promisify9(execFile9);
 var mergePolicyPath = ".github/agent-merge-policy.json";
 var ExecMergePolicyGit = class {
   async lsTree({ cwd, ref, path: path5 }) {
@@ -61777,6 +62295,10 @@ var DefaultFlightRules = class {
       git: this.git(),
       agentEnv: this.gitEnv["AI_AGENT"],
       getCommitAttribution: () => new ActingCommitAttribution({ getIdentity: () => this.identity(getActAs()) }).resolve(),
+      getSignedPusher: () => {
+        const acting = this.identity(getActAs());
+        return acting.kind === "app" ? new GitDataSignedPusher({ cwd: this.cwd, env: this.gitEnv, app: acting.app }) : void 0;
+      },
       configPolicy: policy ?? this.configWritePolicy
     });
   }
@@ -66373,10 +66895,10 @@ import { existsSync as existsSync15 } from "node:fs";
 import { join as join33, resolve as resolve23 } from "node:path";
 
 // src/git/package-installer/lockfile-package-installer.ts
-import { execFile as execFile9 } from "node:child_process";
+import { execFile as execFile10 } from "node:child_process";
 import { existsSync as existsSync14, readFileSync as readFileSync32 } from "node:fs";
 import { join as join32 } from "node:path";
-import { promisify as promisify9 } from "node:util";
+import { promisify as promisify10 } from "node:util";
 
 // src/git/package-installer/package-installer-errors.ts
 var PackageInstallError = class extends Error {
@@ -66394,7 +66916,7 @@ var PackageInstallError = class extends Error {
 // src/git/package-installer/lockfile-package-installer.ts
 var LockfilePackageInstallerPropsSchema = external_exports.object({
   execFile: external_exports.custom((value) => typeof value === "function").default(() => {
-    const run4 = promisify9(execFile9);
+    const run4 = promisify10(execFile10);
     const execute = (file2, args, options) => run4(file2, [...args], options);
     return execute;
   }),
@@ -66452,9 +66974,9 @@ var LockfilePackageInstaller = class {
 };
 
 // src/git/commands/worktree/mission-repository-recorder.ts
-import { execFile as execFile10 } from "node:child_process";
-import { promisify as promisify10 } from "node:util";
-var execFileAsync = promisify10(execFile10);
+import { execFile as execFile11 } from "node:child_process";
+import { promisify as promisify11 } from "node:util";
+var execFileAsync = promisify11(execFile11);
 var MissionRepositoryRecorderPropsSchema = external_exports.object({
   runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
@@ -66990,7 +67512,7 @@ var CheckoutLeaseGuard = class {
 function collect2(value, previous3) {
   return [...previous3, value];
 }
-function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGuard(), getCommitAttribution = async () => ({})) {
+function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGuard(), getCommitAttribution = async () => ({}), getActingIdentity = () => ({ kind: "owner" })) {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   const leased = (action) => (...args) => guard.run(process.cwd(), () => action(...args));
@@ -67097,12 +67619,18 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
     "overwrite the remote branch using --force-with-lease. An agent's call asks the human to approve it unless a force grant is live"
   ).action(leased(async (opts) => {
     if (opts.force === true) {
+      if (getActingIdentity().kind === "app") throw new SignedPushForceRefusedError();
       const executor = getGitExecutor();
       const branch = await executor.getCurrentBranch();
       await executor.push({ branch, remote: opts.remote, setUpstream: opts.setUpstream, force: true });
-      process.stdout.write(
-        JSON.stringify({ branch, remote: opts.remote, setUpstream: opts.setUpstream }) + "\n"
-      );
+      const forced = SignedPushResultSchema.parse({
+        branch,
+        remote: opts.remote,
+        setUpstream: opts.setUpstream,
+        head: await executor.getCommitSha(),
+        commits: []
+      });
+      process.stdout.write(JSON.stringify(forced) + "\n");
       return;
     }
     const result = await operations.invoke(
@@ -67111,7 +67639,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
         remote: opts.remote,
         setUpstream: opts.setUpstream
       },
-      external_exports.object({ branch: external_exports.string(), remote: external_exports.string(), setUpstream: external_exports.boolean() })
+      SignedPushResultSchema
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   }));
@@ -67708,8 +68236,8 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
 });
 
 // src/operations/identity-operations.ts
-import { execFile as execFile11 } from "node:child_process";
-import { promisify as promisify11 } from "node:util";
+import { execFile as execFile12 } from "node:child_process";
+import { promisify as promisify12 } from "node:util";
 
 // src/operations/identity-errors.ts
 var WhoamiLoginUnreadableError = class extends Error {
@@ -67735,7 +68263,7 @@ var propsSchema7 = external_exports.strictObject({
 });
 var whoamiInput = external_exports.strictObject({});
 var ownerUserSchema = external_exports.object({ login: external_exports.string().min(1), id: external_exports.number().int().positive() });
-var runExecFile = promisify11(execFile11);
+var runExecFile = promisify12(execFile12);
 var DefaultIdentityOperations = class {
   getIdentity;
   execFileFn;
@@ -83609,7 +84137,8 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
       operationRegistry,
       () => createFlightRules({ cwd: launchCwd, actAs }).git(),
       void 0,
-      () => new ActingCommitAttribution({ getIdentity: actingIdentity }).resolve()
+      () => new ActingCommitAttribution({ getIdentity: actingIdentity }).resolve(),
+      actingIdentity
     )
   );
   program2.addCommand(createWorktreeCommand(config2, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2()), trackerIdentity }));

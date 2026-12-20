@@ -137,7 +137,7 @@ npm run check:source-status
 flight-rules git push
 ```
 
-A rejected push stops the run and is reported. Force exists but needs the human's approval, through the permission prompt or a human-run `! flight-rules git force-grant`; never run `force-grant` yourself.
+The output's `head` is the pushed head. Cite it as the head this run pushed, never a `git rev-parse HEAD` read from before the push (acting as the app, GitHub recreates each commit, so its SHA changes), and compare every later PR head (`headRefOid`) to it. A rejected push stops the run and is reported. Force exists but needs the human's approval, through the permission prompt or a human-run `! flight-rules git force-grant`; never run `force-grant` yourself.
 
 To bring the PR branch up to date with its base, use `flight-rules git merge <base>` (then `flight-rules git merge --continue` after resolving conflicts), never a raw `git merge`. Run it only when the human asked for it or a fix needs it, then verify as usual before pushing.
 

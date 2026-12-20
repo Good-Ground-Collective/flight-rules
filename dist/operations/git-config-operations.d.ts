@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CommitAttribution } from "../git/git-executor/commit-attribution.schema.js";
 import type { GitExecutor } from "../git/git-executor/git-executor.js";
+import type { SignedPusher } from "../git/signed-push/signed-pusher.js";
 import type { ConfigStore, ConfigScope } from "../shared/config-store.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 export declare const ConfigScopeSchema: z.ZodEnum<{
@@ -25,6 +26,7 @@ declare const GitConfigOperationsPropsSchema: z.ZodObject<{
     binPath: z.ZodDefault<z.ZodString>;
     agentEnv: z.ZodOptional<z.ZodString>;
     getCommitAttribution: z.ZodDefault<z.ZodCustom<() => Promise<CommitAttribution>, () => Promise<CommitAttribution>>>;
+    getSignedPusher: z.ZodDefault<z.ZodCustom<() => SignedPusher | undefined, () => SignedPusher | undefined>>;
 }, z.core.$strip>;
 export interface ConfigOperationPolicy {
     scopes: ConfigScope[];

@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import type { CommitAttribution } from "../../git-executor/commit-attribution.schema.js";
+import type { ActingIdentity } from "../../../github-app/acting-identity.schema.js";
 import { type GitExecutor } from "../../git-executor/git-executor.js";
 import type { OperationRegistry } from "../../../operations/operation-registry.js";
 import { CheckoutLeaseGuard } from "../../checkout-lease/checkout-lease-guard.js";
@@ -10,4 +11,4 @@ import { CheckoutLeaseGuard } from "../../checkout-lease/checkout-lease-guard.js
  * through directly: force is a CLI-only capability, so the shared git-push and
  * git-commit operations that MCP serves have no force input.
  */
-export declare function createGitCommand(registry: OperationRegistry, getGitExecutor: () => GitExecutor, guard?: CheckoutLeaseGuard, getCommitAttribution?: () => Promise<CommitAttribution>): Command;
+export declare function createGitCommand(registry: OperationRegistry, getGitExecutor: () => GitExecutor, guard?: CheckoutLeaseGuard, getCommitAttribution?: () => Promise<CommitAttribution>, getActingIdentity?: () => ActingIdentity): Command;
