@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { GitHubBotProfile } from "../github-bot-profile.js";
-import { type CoAuthor, CoAuthorSchema } from "./co-author.schema.js";
+import { type GitIdentity, GitIdentitySchema } from "./git-identity.schema.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 
 const EnvTokenPropsSchema = z.object({
   token: z.string().min(1),
   slug: z.string().min(1),
-  coAuthor: CoAuthorSchema.optional(),
+  coAuthor: GitIdentitySchema.optional(),
 });
 export type EnvTokenGitHubAppIdentityProps = z.input<typeof EnvTokenPropsSchema>;
 
@@ -14,7 +14,7 @@ export type EnvTokenGitHubAppIdentityProps = z.input<typeof EnvTokenPropsSchema>
 export class EnvTokenGitHubAppIdentity implements GitHubAppIdentity {
   readonly login: string;
   private readonly token: string;
-  private readonly appCoAuthor: CoAuthor | undefined;
+  private readonly appCoAuthor: GitIdentity | undefined;
   private readonly bot: GitHubBotProfile;
 
   constructor(props: EnvTokenGitHubAppIdentityProps) {
@@ -35,11 +35,11 @@ export class EnvTokenGitHubAppIdentity implements GitHubAppIdentity {
     return this.bot.userId();
   }
 
-  commitIdentity(): Promise<CoAuthor> {
+  commitIdentity(): Promise<GitIdentity> {
     return this.bot.commitIdentity();
   }
 
-  coAuthor(): CoAuthor | undefined {
+  coAuthor(): GitIdentity | undefined {
     return this.appCoAuthor;
   }
 }

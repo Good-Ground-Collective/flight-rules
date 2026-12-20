@@ -211,6 +211,37 @@ describe("github-app", () => {
     });
   });
 
+  describe("bot user persistence", () => {
+    it("lets a second instance sharing the home skip the lookup, with the file at 0600", async () => {
+      await identity().botUserId();
+      const second = await identity().commitIdentity();
+      expect(second.email).toBe("4242+dash[bot]@users.noreply.github.com");
+      expect(calls.filter((c) => c.route === "GET /users/{username}")).toHaveLength(1);
+      const file = join(root, "frh", "github-app", "123", "bot-user-dash.json");
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(statSync(join(root, "frh", "github-app", "123")).mode & 0o777).toBe(0o700);
+    });
+
+    it("falls back to the lookup when the file is corrupt", async () => {
+      await identity().botUserId();
+      writeFileSync(join(root, "frh", "github-app", "123", "bot-user-dash.json"), "{nope");
+      expect(await identity().botUserId()).toBe(4242);
+      expect(calls.filter((c) => c.route === "GET /users/{username}")).toHaveLength(2);
+    });
+
+    it("writes nothing for a slug that is not a safe file name", async () => {
+      const app = new KeyFileGitHubAppIdentity({
+        appId: 123,
+        slug: "../evil",
+        keyPath,
+        cache,
+        guard: new KeyFileGuard({ home: root }),
+      });
+      expect(await app.botUserId()).toBe(4242);
+      expect(existsSync(join(root, "frh"))).toBe(false);
+    });
+  });
+
   describe("ConfiguredGitHubAppIdentitySource", () => {
     const source = () => new ConfiguredGitHubAppIdentitySource({ cache });
 
@@ -247,6 +278,11 @@ describe("github-app", () => {
       expect(() => source().resolve({}, { githubAppToken: "t" })).toThrow(
         /githubAppSlug.*FLIGHT_RULES_GITHUB_APP_SLUG/,
       );
+    });
+
+    it("prefers the config slug over the environment slug even with an env token", () => {
+      const found = source().resolve({ githubAppSlug: "config-app" }, { githubAppToken: "t", githubAppSlug: "env-app" });
+      expect(found?.login).toBe("config-app[bot]");
     });
 
     it("carries the co-author when both name and email are set", () => {

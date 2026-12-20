@@ -20,7 +20,11 @@ const SourcePropsSchema = z.object({
 });
 export type ConfiguredGitHubAppIdentitySourceProps = z.input<typeof SourcePropsSchema>;
 
-/** Decides, from config and environment, whether agents act as the app: env token, then key, then none. */
+/**
+ * Decides, from config and environment, whether agents act as the app: env token, then key, then none.
+ * The slug comes from config `githubAppSlug` first, else `FLIGHT_RULES_GITHUB_APP_SLUG`; config wins
+ * even when `FLIGHT_RULES_GITHUB_APP_TOKEN` is set.
+ */
 export class ConfiguredGitHubAppIdentitySource {
   private readonly props: z.output<typeof SourcePropsSchema>;
 

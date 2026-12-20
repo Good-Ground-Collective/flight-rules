@@ -5,6 +5,10 @@ import { z } from "zod";
 import { CachedInstallationTokenSchema, type CachedInstallationToken } from "./installation-token.schema.js";
 import { FlightRulesHome } from "../shared/flight-rules-home/flight-rules-home.js";
 
+/** A slug becomes a file name, so it may hold no path separators or dots. */
+export const BotSlugSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/);
+const BotUserFileSchema = z.object({ id: z.number().int().positive() });
+
 const InstallationIdsSchema = z.record(z.string(), z.number());
 
 const FileCachePropsSchema = z.object({
@@ -46,6 +50,17 @@ export class FileInstallationTokenCache {
     this.writeJson(this.idsFile(appId), Object.fromEntries(rest));
   }
 
+  readBotUserId(appId: number, slug: string): number | undefined {
+    const checked = BotSlugSchema.safeParse(slug);
+    if (!checked.success) return undefined;
+    const parsed = BotUserFileSchema.safeParse(this.readJson(this.botUserFile(appId, checked.data)));
+    return parsed.success ? parsed.data.id : undefined;
+  }
+
+  writeBotUserId(appId: number, slug: string, id: number): void {
+    this.writeJson(this.botUserFile(appId, BotSlugSchema.parse(slug)), BotUserFileSchema.parse({ id }));
+  }
+
   private readIds(appId: number): Record<string, number> {
     const parsed = InstallationIdsSchema.safeParse(this.readJson(this.idsFile(appId)));
     return parsed.success ? parsed.data : {};
@@ -57,6 +72,10 @@ export class FileInstallationTokenCache {
 
   private tokenFile(appId: number, installationId: number): string {
     return join(this.folder(appId), `${installationId}.json`);
+  }
+
+  private botUserFile(appId: number, slug: string): string {
+    return join(this.folder(appId), `bot-user-${slug}.json`);
   }
 
   private idsFile(appId: number): string {

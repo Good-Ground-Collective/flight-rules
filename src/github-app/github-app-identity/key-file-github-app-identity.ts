@@ -8,7 +8,7 @@ import { InstallationSchema, MintResponseSchema } from "../installation-access-t
 import { GitHubBotProfile } from "../github-bot-profile.js";
 import { FileInstallationTokenCache } from "../installation-token-cache.js";
 import { KeyFileGuard } from "../key-file-guard.js";
-import { type CoAuthor, CoAuthorSchema } from "./co-author.schema.js";
+import { type GitIdentity, GitIdentitySchema } from "./git-identity.schema.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 
 const refreshMarginMs = 5 * 60 * 1000;
@@ -17,7 +17,7 @@ const KeyFilePropsSchema = z.object({
   appId: z.number().int().positive(),
   slug: z.string().min(1),
   keyPath: z.string().min(1),
-  coAuthor: CoAuthorSchema.optional(),
+  coAuthor: GitIdentitySchema.optional(),
   guard: z.instanceof(KeyFileGuard).default(() => new KeyFileGuard()),
   cache: z
     .instanceof(FileInstallationTokenCache)
@@ -40,7 +40,10 @@ export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
 
   constructor(props: KeyFileGitHubAppIdentityProps) {
     this.props = KeyFilePropsSchema.parse(props);
-    this.bot = new GitHubBotProfile({ slug: this.props.slug });
+    this.bot = new GitHubBotProfile({
+      slug: this.props.slug,
+      store: { appId: this.props.appId, cache: this.props.cache },
+    });
     this.login = this.bot.login();
   }
 
@@ -71,11 +74,11 @@ export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
     return this.bot.userId();
   }
 
-  commitIdentity(): Promise<CoAuthor> {
+  commitIdentity(): Promise<GitIdentity> {
     return this.bot.commitIdentity();
   }
 
-  coAuthor(): CoAuthor | undefined {
+  coAuthor(): GitIdentity | undefined {
     return this.props.coAuthor;
   }
 
