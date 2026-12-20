@@ -4,15 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
+import { AppNotInstalledError, TokenMintError } from "../github-app-errors.js";
 import { RsaAppJwt } from "../app-jwt.js";
 import { ConfiguredGitHubAppIdentitySource } from "../github-app-identity-source.js";
-import { KeyFileGitHubAppIdentity } from "../github-app-identity.js";
+import { KeyFileGitHubAppIdentity } from "../github-app-identity/key-file-github-app-identity.js";
 import { FileInstallationTokenCache } from "../installation-token-cache.js";
 import { KeyFileGuard } from "../key-file-guard.js";
 
 const calls: { route: string; auth: unknown }[] = [];
 let mintCount = 0;
 let expiresIn = 3600_000;
+let mintStatus: number | undefined;
 
 vi.mock("@octokit/rest", () => ({
   Octokit: vi.fn().mockImplementation(function (options: { auth?: string }) {
@@ -24,6 +26,7 @@ vi.mock("@octokit/rest", () => ({
           return { data: { id: 77 } };
         }
         if (route === "POST /app/installations/{installation_id}/access_tokens") {
+          if (mintStatus !== undefined) throw Object.assign(new Error("mint failed"), { status: mintStatus });
           mintCount += 1;
           return {
             data: {
@@ -57,6 +60,7 @@ describe("github-app", () => {
     calls.length = 0;
     mintCount = 0;
     expiresIn = 3600_000;
+    mintStatus = undefined;
     root = mkdtempSync(join(tmpdir(), "fr-github-app-"));
     keyPath = join(root, "app.pem");
     writeFileSync(keyPath, pair.privateKey);
@@ -172,6 +176,26 @@ describe("github-app", () => {
 
     it("names the repo when the app is not installed", async () => {
       await expect(identity().installationToken("acme/missing")).rejects.toThrow(/acme\/missing/);
+    });
+
+    it("rejects a malformed repo before any cache read or network call", async () => {
+      await expect(identity().installationToken("acme")).rejects.toThrow(/owner\/repo/);
+      await expect(identity().installationToken("acme/proj/extra")).rejects.toThrow(/owner\/repo/);
+      await expect(identity().installationToken("acme")).rejects.not.toBeInstanceOf(AppNotInstalledError);
+      expect(calls).toEqual([]);
+    });
+
+    it("lets a key-file mode error through and makes no request", async () => {
+      chmodSync(keyPath, 0o644);
+      await expect(identity().installationToken("acme/proj")).rejects.toThrow(/chmod 600/);
+      expect(calls).toEqual([]);
+    });
+
+    it("evicts a stale cached installation id when minting answers 404", async () => {
+      cache.writeInstallationId(123, "acme/proj", 77);
+      mintStatus = 404;
+      await expect(identity().installationToken("acme/proj")).rejects.toBeInstanceOf(TokenMintError);
+      expect(cache.readInstallationId(123, "acme/proj")).toBeUndefined();
     });
 
     it("reads the bot user once and builds the noreply identity from it", async () => {

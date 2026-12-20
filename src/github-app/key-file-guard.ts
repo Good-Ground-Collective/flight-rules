@@ -25,6 +25,7 @@ export class KeyFileGuard {
     } catch {
       throw new KeyFileMissingError(resolved);
     }
+
     if (!stats.isFile()) throw new KeyFileModeError({ path: resolved, reason: "is not a regular file" });
     const mode = stats.mode & 0o777;
     if (mode !== 0o600 && mode !== 0o400) {
@@ -33,6 +34,7 @@ export class KeyFileGuard {
         reason: `has mode ${mode.toString(8).padStart(3, "0")}, expected 600 or 400`,
       });
     }
+
     try {
       return readFileSync(resolved, "utf-8");
     } catch {

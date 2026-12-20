@@ -2,7 +2,6 @@ import { createSign } from "node:crypto";
 
 /** Signs the short-lived RS256 JWT that proves we are the GitHub App. */
 export class RsaAppJwt {
-
   sign(appId: number, pem: string): string {
     const now = Math.floor(Date.now() / 1000);
     const header = this.encode(JSON.stringify({ alg: "RS256", typ: "JWT" }));

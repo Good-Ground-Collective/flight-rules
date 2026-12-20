@@ -2,25 +2,10 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { CachedInstallationTokenSchema, type CachedInstallationToken } from "./installation-token.schema.js";
 import { FlightRulesHome } from "../shared/flight-rules-home/flight-rules-home.js";
 
-export const CachedInstallationTokenSchema = z.object({
-  token: z.string().min(1),
-  expiresAt: z.string().min(1),
-  permissions: z.record(z.string(), z.string()).default({}),
-});
-export type CachedInstallationToken = z.infer<typeof CachedInstallationTokenSchema>;
-
 const InstallationIdsSchema = z.record(z.string(), z.number());
-
-export interface InstallationTokenCache {
-  readToken(appId: number, installationId: number): CachedInstallationToken | undefined;
-  writeToken(appId: number, installationId: number, token: CachedInstallationToken): void;
-  evictToken(appId: number, installationId: number): void;
-  readInstallationId(appId: number, repo: string): number | undefined;
-  writeInstallationId(appId: number, repo: string, installationId: number): void;
-  evictInstallationId(appId: number, repo: string): void;
-}
 
 const FileCachePropsSchema = z.object({
   flightRulesHome: z.instanceof(FlightRulesHome).default(() => new FlightRulesHome()),
@@ -28,7 +13,7 @@ const FileCachePropsSchema = z.object({
 export type FileInstallationTokenCacheProps = z.input<typeof FileCachePropsSchema>;
 
 /** Keeps installation tokens under `$FLIGHT_RULES_HOME/github-app/<app id>/`. */
-export class FileInstallationTokenCache implements InstallationTokenCache {
+export class FileInstallationTokenCache {
   private readonly flightRulesHome: FlightRulesHome;
 
   constructor(props: FileInstallationTokenCacheProps = {}) {

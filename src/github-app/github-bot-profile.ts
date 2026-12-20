@@ -5,8 +5,10 @@ const BotUserSchema = z.object({ id: z.number().int().positive() });
 
 const GitHubBotProfilePropsSchema = z.object({
   slug: z.string().min(1),
-  /** Token for the lookup; the endpoint is public, so a key-based identity passes none. */
-  token: z.string().optional(),
+  token: z
+    .string()
+    .optional()
+    .describe("Token for the lookup; the endpoint is public, so a key-based identity passes none."),
 });
 export type GitHubBotProfileProps = z.input<typeof GitHubBotProfilePropsSchema>;
 

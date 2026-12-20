@@ -1,5 +1,9 @@
-/** None of these messages may carry a token, a JWT or key contents. */
-export class KeyFileModeError extends Error {
+/** Base of every GitHub App error. No message may carry a token, a JWT or key contents. */
+export class GitHubAppError extends Error {
+  override name = "GitHubAppError";
+}
+
+export class KeyFileModeError extends GitHubAppError {
   override name = "KeyFileModeError";
 
   constructor(props: { path: string; reason: string }) {
@@ -7,7 +11,7 @@ export class KeyFileModeError extends Error {
   }
 }
 
-export class KeyFileMissingError extends Error {
+export class KeyFileMissingError extends GitHubAppError {
   override name = "KeyFileMissingError";
 
   constructor(path: string) {
@@ -15,7 +19,7 @@ export class KeyFileMissingError extends Error {
   }
 }
 
-export class AppNotInstalledError extends Error {
+export class AppNotInstalledError extends GitHubAppError {
   override name = "AppNotInstalledError";
 
   constructor(repo: string) {
@@ -23,16 +27,16 @@ export class AppNotInstalledError extends Error {
   }
 }
 
-export class TokenMintError extends Error {
+export class TokenMintError extends GitHubAppError {
   override name = "TokenMintError";
 
-  constructor(props: { repo: string; status: number | undefined }) {
+  constructor(props: { repo: string; status: number | undefined; cause?: unknown }) {
     const http = props.status === undefined ? "" : ` (HTTP ${props.status})`;
-    super(`Could not mint a GitHub App installation token for ${props.repo}${http}`);
+    super(`Could not mint a GitHub App installation token for ${props.repo}${http}`, { cause: props.cause });
   }
 }
 
-export class MissingAppSlugError extends Error {
+export class MissingAppSlugError extends GitHubAppError {
   override name = "MissingAppSlugError";
 
   constructor() {
@@ -40,7 +44,7 @@ export class MissingAppSlugError extends Error {
   }
 }
 
-export class IncompleteAppConfigError extends Error {
+export class IncompleteAppConfigError extends GitHubAppError {
   override name = "IncompleteAppConfigError";
 
   constructor(missing: readonly string[]) {

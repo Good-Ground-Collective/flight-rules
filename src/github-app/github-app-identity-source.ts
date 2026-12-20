@@ -1,7 +1,9 @@
 import { z } from "zod";
 import type { Config } from "../shared/config.js";
 import type { Env } from "../shared/env.js";
-import { EnvTokenGitHubAppIdentity, KeyFileGitHubAppIdentity, type GitHubAppIdentity } from "./github-app-identity.js";
+import { EnvTokenGitHubAppIdentity } from "./github-app-identity/env-token-github-app-identity.js";
+import type { GitHubAppIdentity } from "./github-app-identity/github-app-identity.js";
+import { KeyFileGitHubAppIdentity } from "./github-app-identity/key-file-github-app-identity.js";
 import { IncompleteAppConfigError, MissingAppSlugError } from "./github-app-errors.js";
 import { KeyFileGuard } from "./key-file-guard.js";
 import { FileInstallationTokenCache } from "./installation-token-cache.js";

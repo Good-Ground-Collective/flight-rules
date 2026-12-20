@@ -173,6 +173,13 @@ describe("ConfigStore", () => {
       expect(existsSync(projectSettings())).toBe(false);
     });
 
+    it("refuses a githubAppPrivateKeyPath already present in project settings when loading", () => {
+      writeSettings(userSettings(), jiraShared);
+      writeSettings(projectSettings(), { githubAppPrivateKeyPath: "/k.pem" });
+      expect(() => store().report()).toThrow(/githubAppPrivateKeyPath.*project/);
+      expect(() => store().inspect()).toThrow(/githubAppPrivateKeyPath.*project/);
+    });
+
     it("writes into pluginConfigs and preserves the rest of the settings file", () => {
       writeSettings(userSettings(), jiraShared);
       store().set("inReviewStatus", ["Ready", "for", "Review"], "user");
