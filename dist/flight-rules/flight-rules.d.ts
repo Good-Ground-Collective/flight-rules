@@ -9,6 +9,8 @@ import { EvidenceLocation } from "../tasks/evidence/evidence-location.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { type ToolProbe } from "../tasks/tool-probe/tool-probe.js";
 import { type RepositoryReadiness } from "../tasks/readiness/repository-readiness.js";
+import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
+import type { GitIdentity } from "../github-app/github-app-identity/git-identity.schema.js";
 import { type FlightRulesProps } from "./flight-rules.schema.js";
 import { type LocalDiscoveryOperations } from "../operations/local-discovery-operations.js";
 import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
@@ -32,10 +34,22 @@ export interface FlightRules {
     cloneLocator(): CloneLocator;
     evidence(): EvidenceLocation;
     config(overrideTracker?: string): Config;
-    tracker(overrideTracker?: string): TaskTracker;
+    /**
+     * A GitHub tracker sends the app's installation token with its requests unless `actAs` is "me" or no app is
+     * configured; in those two cases GITHUB_TOKEN is required.
+     */
+    tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
     /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
     trackerIdentity(overrideTracker?: string): string;
-    prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
+    /**
+     * gh children receive the installation token as GH_TOKEN unless `actAs` is "me" or no app is configured; then gh
+     * uses its own keyring or the inherited GH_TOKEN.
+     */
+    prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
+    /** `--as me` gives the owner; otherwise the configured GitHub App, or the owner when none is configured. Makes no network call. */
+    identity(actAs?: "me"): ActingIdentity;
+    /** The co-author a squash or merge credits for the acting identity: the app's configured co-author, or none for the owner and `--as me`. */
+    mergeCoAuthor(actAs?: "me"): GitIdentity | undefined;
     git(): GitExecutor;
     probe(): ToolProbe;
     readiness(): RepositoryReadiness;
@@ -45,7 +59,8 @@ export interface FlightRules {
     /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
     mappingFieldCheck(): MappingFieldCheck;
     localOperations(): LocalDiscoveryOperations;
-    gitConfigOperations(policy?: ConfigOperationPolicy): GitConfigOperations;
+    /** `getActAs` is accepted but not yet read by any git or config operation. */
+    gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
     reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
     trackerEntityOperations(): TrackerEntityOperations;
 }
@@ -58,6 +73,7 @@ export declare class DefaultFlightRules implements FlightRules {
     private readonly explicitConfigPath;
     private readonly hostSettings;
     private readonly explicitHost;
+    private readonly actAs;
     private readonly configWritePolicy;
     private locator;
     private untrackedRoot;
@@ -71,11 +87,13 @@ export declare class DefaultFlightRules implements FlightRules {
     cloneLocator(): CloneLocator;
     evidence(): EvidenceLocation;
     config(overrideTracker?: string): Config;
-    tracker(overrideTracker?: string): TaskTracker;
+    tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
     trackerIdentity(overrideTracker?: string): string;
-    prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
+    prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
+    identity(actAs?: "me" | undefined): ActingIdentity;
+    mergeCoAuthor(actAs?: "me" | undefined): GitIdentity | undefined;
     git(): GitExecutor;
-    gitConfigOperations(policy?: ConfigOperationPolicy): GitConfigOperations;
+    gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
     probe(): ToolProbe;
     readiness(): RepositoryReadiness;
     docs(): DocResolver;

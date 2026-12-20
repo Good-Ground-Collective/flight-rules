@@ -84,6 +84,13 @@ export interface MergePullRequestOptions {
     /** The head commit that was evaluated; the host refuses to merge any other head. */
     expectedHeadOid: string;
     deleteBranch: boolean;
+    /** Message body for the squash or merge commit; the subject is left to the host. Ignored for a rebase. */
+    body?: string;
+}
+/** GitHub's answer to asking for a branch to be brought up to date with its base. */
+export interface UpdateBranchResult {
+    status: 'accepted' | 'rejected';
+    message: string;
 }
 export interface RerunReviewOptions {
     /** Login from the merge policy; with the word "review", it picks the reviewer's checks by name. */
@@ -131,6 +138,16 @@ export interface PullRequestHost {
     pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus>;
     /** Merges one PR pinned to `expectedHeadOid`, never as an administrator, and reports whether it merged, queued or enabled auto-merge. */
     mergePullRequest(number: number, options: MergePullRequestOptions): Promise<MergeOutcome>;
+    /**
+     * Asks the host to merge the base into the PR branch itself, pinned to `expectedHeadSha`. A refusal because the head
+     * moved or the merge conflicts comes back as `rejected` with the host's message; other failures throw.
+     */
+    updateBranch(number: number, expectedHeadSha: string): Promise<UpdateBranchResult>;
+    /** Message headline (first line) and body (everything after it) of every commit on the PR, oldest first. The host's list endpoint returns at most 250 commits. */
+    commits(number: number): Promise<Array<{
+        headline: string;
+        body: string;
+    }>>;
     /** Name of the repository's default branch, the base a non-stacked PR targets. */
     defaultBranch(): Promise<string>;
     /** Attempts every login and reports each outcome rather than stopping at the first failure. */
