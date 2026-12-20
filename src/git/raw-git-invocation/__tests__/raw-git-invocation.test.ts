@@ -193,6 +193,7 @@ describe("RawGitInvocation", () => {
       [["revert", "--no-edit", "HEAD"]],
       [["cherry-pick", "abc"]],
       [["pull"]],
+      [["rebase", "origin/main"]],
       [["am", "p.patch"]],
     ])("treats %j as committing", (args) => {
       expect(commits(args)).toBe(true);

@@ -29,7 +29,7 @@ export class CoAuthorTrailers {
     const candidates = [...this.footers, ...this.coAuthors.map((coAuthor) => `Co-authored-by: ${coAuthor}`)]
     for (const line of candidates) {
       if (this.stripper.isAttribution(line)) continue
-      const email = coAuthoredBy.exec(line)?.[1]?.toLowerCase()
+      const email = CoAuthorTrailers.emailOf(line)
       if (email !== undefined) {
         if (seen.has(email)) continue
         seen.add(email)
@@ -37,5 +37,10 @@ export class CoAuthorTrailers {
       kept.push(line)
     }
     return kept
+  }
+
+  /** The lower-cased email a `Co-authored-by` line credits, or `undefined` when the line is not one. */
+  static emailOf(line: string): string | undefined {
+    return coAuthoredBy.exec(line)?.[1]?.toLowerCase();
   }
 }

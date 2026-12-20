@@ -282,7 +282,7 @@ export function createGitCommand(
     .command("raw")
     .exitOverride()
     .description(
-      "run git as given, recording why. Commit and merge messages from -m and -F lose Claude attribution (-F files are copied, never edited) and the commit gains a Flight-Rules-Raw trailer. Reused messages (-c, -C, --fixup, --squash, --amend without a message) are kept as they are. Revert, cherry-pick, pull and am commit as the acting identity with their messages untouched. Other subcommands run unchanged. CLI only; never an MCP tool",
+      "run git as given, recording why. Commit and merge messages from -m and -F lose Claude attribution (-F files are copied, never edited) and the commit gains a Flight-Rules-Raw trailer. Reused messages (-c, -C, --fixup, --squash, --amend without a message) are kept as they are. Revert, cherry-pick, pull, rebase and am commit as the acting identity with their messages untouched. Other subcommands run unchanged. CLI only; never an MCP tool",
     )
     .requiredOption("--reason <reason>", "why raw git is needed; one line, recorded on the commit")
     .argument("<git-args...>", "arguments for git, after a literal --")

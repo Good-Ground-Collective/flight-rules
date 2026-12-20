@@ -376,9 +376,8 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
   private async merge(input: z.infer<typeof GitMergeInputSchema>) {
     if ((await this.props.git.getCurrentBranch()) === "HEAD") throw new DetachedHeadMergeError();
 
-    const attribution = await this.props.getCommitAttribution();
     if (input.ref === undefined) {
-      await this.props.git.continueMerge(attribution);
+      await this.props.git.continueMerge(await this.props.getCommitAttribution());
       return {
         ref: null,
         sha: await this.props.git.getCommitSha(),
@@ -388,7 +387,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
       };
     }
 
-    const result = await this.props.git.merge(input.ref, attribution);
+    const result = await this.props.git.merge(input.ref, this.props.getCommitAttribution);
     return { ref: input.ref, sha: await this.props.git.getCommitSha(), ...result, continued: false };
   }
 

@@ -9,6 +9,7 @@ export { MissingBranchError } from "./missing-branch-error.js";
 import { MissingBranchError } from "./missing-branch-error.js";
 import { GitIdentityEnv } from "./git-identity-env.js";
 import { CommitAttributionSchema, type CommitAttribution } from "./commit-attribution.schema.js";
+import { CoAuthorTrailers } from "../commit-message-builder/co-author-trailers.js";
 import type { GitIdentity } from "../git-identity/git-identity.schema.js";
 
 type ExecFileFn = (
@@ -84,16 +85,19 @@ export interface GitExecutor {
    */
   stage(files: string[]): Promise<void>;
   /**
-   * Restricted to `files` when given: anything else in the index is left behind.
-   * `all` also commits tracked modifications and deletions; `amend` rewrites
-   * HEAD, reusing its message when `message` is omitted. With an `identity`, an
-   * amend also resets the author so the identity takes effect. A `coAuthor`
-   * is added as a Co-authored-by trailer unless the message already credits
-   * that email, so an amend that hands a commit to the bot keeps the owner's credit. Files are passed with
-   * `--only` so the commit takes exactly those paths. The commit uses
-   * `--cleanup=whitespace` so a configured `commit.cleanup=strip` cannot eat
-   * markdown `#` lines, which git would otherwise also strip from a reused
-   * `--no-edit` message.
+   * Restricted to `files` when given: anything else in the index is left
+   * behind. `all` also commits tracked modifications and deletions; `amend`
+   * rewrites HEAD, reusing its message when `message` is omitted.
+   *
+   * With an `identity`, an amend also resets the author so the identity takes
+   * effect. A `coAuthor` is added as a Co-authored-by trailer unless the
+   * message already credits that email, so an amend that hands a commit to the
+   * bot keeps the owner's credit.
+   *
+   * Files are passed with `--only` so the commit takes exactly those paths.
+   * The commit uses `--cleanup=whitespace` so a configured
+   * `commit.cleanup=strip` cannot eat markdown `#` lines, which git would
+   * otherwise also strip from a reused `--no-edit` message.
    */
   commit(spec: CommitSpec): Promise<void>;
   getHeadMessage(): Promise<string>;
@@ -119,9 +123,10 @@ export interface GitExecutor {
   /**
    * Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts.
    * `git merge` has no --trailer, so a co-author goes on by amending the merge commit this call created; a fast-forward,
-   * even onto a merge commit someone else made, is never rewritten.
+   * even onto a merge commit someone else made, is never rewritten. `attribution` is only called when the merge will
+   * need a merge commit, so a fast-forward or an up-to-date merge never resolves an identity.
    */
-  merge(ref: string, attribution?: CommitAttribution): Promise<MergeResult>;
+  merge(ref: string, attribution?: () => Promise<CommitAttribution>): Promise<MergeResult>;
   /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
   continueMerge(attribution?: CommitAttribution): Promise<void>;
   /** Fetches `ref` from `remote`, updating its remote-tracking branch. */
@@ -189,7 +194,7 @@ export class NodeGitExecutor implements GitExecutor {
   async commit(spec: CommitSpec): Promise<void> {
     const { message, files, all, amend, identity, coAuthor } = CommitSpecSchema.parse(spec);
     const trailer =
-      coAuthor !== undefined && !(await this.credits(coAuthor, message)) ? this.coAuthorTrailer(coAuthor) : [];
+      coAuthor !== undefined && !(await this.alreadyCredits(coAuthor, message)) ? this.coAuthorTrailer(coAuthor) : [];
     await this.run(
       [
         "commit",
@@ -265,8 +270,9 @@ export class NodeGitExecutor implements GitExecutor {
     await this.run(args);
   }
 
-  async merge(ref: string, attribution: CommitAttribution = {}): Promise<MergeResult> {
-    const { identity, coAuthor } = CommitAttributionSchema.parse(attribution);
+  async merge(ref: string, attribution: () => Promise<CommitAttribution> = async () => ({})): Promise<MergeResult> {
+    const makesMergeCommit = !(await this.isAncestor(ref, "HEAD")) && !(await this.isAncestor("HEAD", ref));
+    const { identity, coAuthor } = makesMergeCommit ? CommitAttributionSchema.parse(await attribution()) : {};
     const before = await this.getCommitSha();
     try {
       await this.run(["merge", "--no-edit", "--", ref], this.cwd, this.identityEnv(identity));
@@ -473,6 +479,10 @@ export class NodeGitExecutor implements GitExecutor {
     }
   }
 
+  private isAncestor(ancestor: string, descendant: string): Promise<boolean> {
+    return this.succeeds(["merge-base", "--is-ancestor", ancestor, descendant]);
+  }
+
   /** Whether HEAD is a merge commit whose first parent is `before`, which only a merge this call made can be. */
   private async isMergeCommitOn(before: string): Promise<boolean> {
     const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
@@ -481,12 +491,10 @@ export class NodeGitExecutor implements GitExecutor {
   }
 
   /** Whether `message`, or HEAD's message when it is omitted, already has a Co-authored-by trailer for the same email. */
-  private async credits(coAuthor: string, message: string | undefined): Promise<boolean> {
-    const email = coAuthor.slice(coAuthor.lastIndexOf("<") + 1, -1).toLowerCase();
+  private async alreadyCredits(coAuthor: string, message: string | undefined): Promise<boolean> {
+    const email = CoAuthorTrailers.emailOf(`Co-authored-by: ${coAuthor}`);
     const existing = message ?? (await this.getHeadMessage());
-    return existing
-      .split("\n")
-      .some((line) => /^co-authored-by:/i.test(line) && line.toLowerCase().includes(`<${email}>`));
+    return existing.split("\n").some((line) => CoAuthorTrailers.emailOf(line) === email);
   }
 
   private coAuthorTrailer(coAuthor: string): string[] {

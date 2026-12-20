@@ -29,7 +29,7 @@ export interface PreparedGitInvocation {
 
 const trailerKey = "Flight-Rules-Raw";
 const messageRewritingSubcommands = ["commit", "merge"];
-const committingSubcommands = [...messageRewritingSubcommands, "revert", "cherry-pick", "pull", "am"];
+const committingSubcommands = [...messageRewritingSubcommands, "revert", "cherry-pick", "pull", "rebase", "am"];
 
 /**
  * A raw git command line made safe to run: commit and merge messages lose
@@ -37,8 +37,8 @@ const committingSubcommands = [...messageRewritingSubcommands, "revert", "cherry
  * to a temporary file so the original is never touched, and the reason is
  * recorded on the commit as a `Flight-Rules-Raw` trailer. Reused messages
  * (`-c`, `-C`, `--fixup`, `--squash`, `--amend` alone) are left as they are,
- * and so is every command that writes no message. Revert, cherry-pick, pull
- * and am make commits too, so they run as the acting identity, but their
+ * and so is every command that writes no message. Revert, cherry-pick, pull,
+ * rebase and am make commits too, so they run as the acting identity, but their
  * messages are left alone.
  */
 export class RawGitInvocation {

@@ -4,6 +4,7 @@ import { writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { layeredBody } from "../../tasks/body-validation/__tests__/valid-bodies.js";
+import type { ActingIdentity } from "../../github-app/acting-identity.schema.js";
 import type { FlightRules } from "../../flight-rules/flight-rules.js";
 
 vi.mock("@octokit/rest", () => ({
@@ -246,7 +247,7 @@ describe("--as", () => {
     expect(error.mock.calls.join("")).toContain("Allowed choices are me");
   });
 
-  it("hands --as me to the one resolver that commit attribution and whoami share", async () => {
+  it("hands --as me to the resolver that decides who commit attribution acts as", async () => {
     for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) vi.stubEnv(name, undefined);
     const launchHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: process.cwd(), encoding: "utf8" }).trim();
     const repo = realpathSync(mkdtempSync(join(tmpdir(), "fr-cli-as-commit-")));
@@ -257,7 +258,20 @@ describe("--as", () => {
       git("config", "user.email", "owner-config@example.com");
       git("config", "commit.gpgsign", "false");
       const { core, run } = await setup();
-      const identity = vi.spyOn(core, "identity").mockReturnValue({ kind: "owner" });
+      const botApp: ActingIdentity = {
+        kind: "app",
+        app: {
+          login: "fake-bot[bot]",
+          installationToken: async () => "unused",
+          evict: () => undefined,
+          botUserId: async () => 7,
+          commitIdentity: async () => ({ name: "Fake Bot[bot]", email: "7+fake-bot[bot]@users.noreply.github.com" }),
+          coAuthor: () => undefined,
+        },
+      };
+      const identity = vi
+        .spyOn(core, "identity")
+        .mockImplementation((actAs) => (actAs === "me" ? { kind: "owner" } : botApp));
 
       await run(["--as", "me", "git", "raw", "--reason", "r", "--", "-C", repo, "commit", "-q", "--allow-empty", "-m", "x"], core);
 

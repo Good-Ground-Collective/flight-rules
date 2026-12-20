@@ -201,10 +201,43 @@ describe("commits made as the app", () => {
 
   it("refuses a malformed co-author on merge and merge --continue", async () => {
     const executor = new NodeGitExecutor({ cwd: repo });
+    git("checkout", "-q", "-b", "side");
+    writeFileSync(join(repo, "s.txt"), "s\n");
+    git("add", "s.txt");
+    git("commit", "-q", "-m", "side work");
+    git("checkout", "-q", "main");
+    writeFileSync(join(repo, "m.txt"), "m\n");
+    git("add", "m.txt");
+    git("commit", "-q", "-m", "main work");
     const before = git("rev-parse", "HEAD");
-    await expect(executor.merge("main", { identity: bot, coAuthor: "not an email" })).rejects.toThrow();
+    await expect(executor.merge("side", async () => ({ identity: bot, coAuthor: "not an email" }))).rejects.toThrow();
     await expect(executor.continueMerge({ identity: bot, coAuthor: "<>" })).rejects.toThrow();
     expect(git("rev-parse", "HEAD")).toBe(before);
+  });
+
+  it("looks the bot up for a true merge but never for a fast-forward or an up-to-date merge", async () => {
+    const commitIdentity = vi.fn(async () => bot);
+    acting = { kind: "app", app: { ...app.app, commitIdentity } };
+    git("checkout", "-q", "-b", "ahead");
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git("add", "a.txt");
+    git("commit", "-q", "-m", "ahead");
+    git("checkout", "-q", "main");
+
+    await run(["merge", "ahead"]);
+    expect(commitIdentity).not.toHaveBeenCalled();
+    await run(["merge", "ahead"]);
+    expect(commitIdentity).not.toHaveBeenCalled();
+
+    git("checkout", "-q", "-b", "side", "HEAD~1");
+    writeFileSync(join(repo, "s.txt"), "s\n");
+    git("add", "s.txt");
+    git("commit", "-q", "-m", "side work");
+    git("checkout", "-q", "main");
+    await run(["merge", "side"]);
+    expect(commitIdentity).toHaveBeenCalledTimes(1);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).toContain("Co-authored-by: Owner <owner@example.com>");
   });
 
   it("amends an owner commit without a message into a bot commit that keeps the owner credit once", async () => {
