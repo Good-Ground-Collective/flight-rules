@@ -159,7 +159,7 @@ export interface PullRequestHost {
    * moved or the merge conflicts comes back as `rejected` with the host's message; other failures throw.
    */
   updateBranch(number: number, expectedHeadSha: string): Promise<UpdateBranchResult>
-  /** Message headline (first line) and body (everything after it) of every commit on the PR, oldest first. */
+  /** Message headline (first line) and body (everything after it) of every commit on the PR, oldest first. The host's list endpoint returns at most 250 commits. */
   commits(number: number): Promise<Array<{ headline: string; body: string }>>
   /** Name of the repository's default branch, the base a non-stacked PR targets. */
   defaultBranch(): Promise<string>

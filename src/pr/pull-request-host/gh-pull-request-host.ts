@@ -375,8 +375,13 @@ export class GhPullRequestHost implements PullRequestHost {
   }
 
   async commits(number: number): Promise<Array<{ headline: string; body: string }>> {
-    const { stdout } = await this.execFile('gh', ['pr', 'view', String(number), '--repo', this.repo, '--json', 'commits'])
-    return GhCommitMessagesSchema.parse(JSON.parse(stdout)).commits.map((commit) => ({ headline: commit.messageHeadline, body: commit.messageBody }))
+    const { stdout } = await this.execFile('gh', ['api', '--paginate', '--slurp', `repos/${this.repo}/pulls/${number}/commits`])
+    return GhCommitMessagesSchema.parse(JSON.parse(stdout))
+      .flat()
+      .map(({ commit }) => {
+        const [headline = '', ...rest] = commit.message.split('\n')
+        return { headline, body: rest.join('\n').replace(/^\n/, '') }
+      })
   }
 
   async defaultBranch(): Promise<string> {

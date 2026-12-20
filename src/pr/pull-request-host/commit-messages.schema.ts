@@ -1,6 +1,4 @@
 import { z } from 'zod'
 
-/** The `gh pr view --json commits` payload reduced to each commit's message headline and body. */
-export const GhCommitMessagesSchema = z.object({
-  commits: z.array(z.object({ messageHeadline: z.string(), messageBody: z.string().default('') })),
-})
+/** The `gh api --paginate --slurp` payload of a pull request's commits: one array of commit records per page. */
+export const GhCommitMessagesSchema = z.array(z.array(z.object({ commit: z.object({ message: z.string() }) })))

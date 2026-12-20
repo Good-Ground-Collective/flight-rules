@@ -1307,18 +1307,19 @@ describe('GhPullRequestHost.updateBranch', () => {
 })
 
 describe('GhPullRequestHost.commits', () => {
-  it('reads each headline and body pair with a single gh call', async () => {
-    const commits = [
-      { messageHeadline: 'feat: a', messageBody: 'Co-authored-by: Other <other@example.com>' },
-      { messageHeadline: 'fix: b' },
+  it('reads every page of commits and splits each message into headline and body', async () => {
+    const pages = [
+      [{ commit: { message: 'feat: a\n\nDetail line\n\nCo-authored-by: Other <other@example.com>' } }],
+      [{ commit: { message: 'fix: b' } }, { commit: { message: 'chore: c\n\nCo-authored-by: Third <third@example.com>' } }],
     ]
-    const execFileFn = vi.fn(async () => ({ stdout: JSON.stringify({ commits }), stderr: '' }))
+    const execFileFn = vi.fn(async () => ({ stdout: JSON.stringify(pages), stderr: '' }))
     const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
     expect(await host.commits(7)).toEqual([
-      { headline: 'feat: a', body: 'Co-authored-by: Other <other@example.com>' },
+      { headline: 'feat: a', body: 'Detail line\n\nCo-authored-by: Other <other@example.com>' },
       { headline: 'fix: b', body: '' },
+      { headline: 'chore: c', body: 'Co-authored-by: Third <third@example.com>' },
     ])
     expect(execFileFn).toHaveBeenCalledTimes(1)
-    expect(execFileFn).toHaveBeenCalledWith('gh', ['pr', 'view', '7', '--repo', 'o/r', '--json', 'commits'])
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['api', '--paginate', '--slurp', 'repos/o/r/pulls/7/commits'])
   })
 })
