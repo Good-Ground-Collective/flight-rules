@@ -1,4 +1,4 @@
-import type { GitIdentity } from "./git-identity.schema.js";
+import type { GitIdentity } from "../../git/git-identity/git-identity.schema.js";
 
 export interface GitHubAppIdentity {
   /** `<slug>[bot]` */

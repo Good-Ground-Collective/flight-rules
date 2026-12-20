@@ -299,8 +299,7 @@ export class DefaultFlightRules implements FlightRules {
       configStore: this.configStore(),
       git: this.git(),
       agentEnv: this.gitEnv["AI_AGENT"],
-      getActAs,
-      getCommitIdentity: () => new ActingCommitAttribution({ getIdentity: () => this.identity(getActAs()) }).resolve(),
+      getCommitAttribution: () => new ActingCommitAttribution({ getIdentity: () => this.identity(getActAs()) }).resolve(),
       configPolicy: policy ?? this.configWritePolicy,
     });
   }

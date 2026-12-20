@@ -117,6 +117,7 @@ export function buildProgram(
   });
   let cloneLocator: CloneLocator | undefined;
   const locateClones = (): CloneLocator => (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd, actAs }).cloneLocator());
+  const actingIdentity = () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
   const operationRegistry = new MapOperationRegistry({
     operations: [
       docOperation,
@@ -138,7 +139,7 @@ export function buildProgram(
         )
       ).operations(),
       ...new DefaultIdentityOperations({
-        getIdentity: () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs),
+        getIdentity: actingIdentity,
         cwd: launchCwd,
       }).operations(),
       ...new DefaultReviewOperations({ cwd: launchCwd }).operations(),
@@ -184,10 +185,7 @@ export function buildProgram(
       operationRegistry,
       () => createFlightRules({ cwd: launchCwd, actAs }).git(),
       undefined,
-      () =>
-        new ActingCommitAttribution({
-          getIdentity: () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs),
-        }).resolve(),
+      () => new ActingCommitAttribution({ getIdentity: actingIdentity }).resolve(),
     ),
   );
   program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()), trackerIdentity }));

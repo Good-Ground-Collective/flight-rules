@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { z } from "zod";
 import { AttributionStripper } from "../../shared/attribution-stripper/attribution-stripper.js";
 import { GitArgv, type GitMessageFlag } from "../../shared/shell-git-argv/git-argv.js";
+import { CoAuthorSchema } from "../commit-message-builder/commit-message.schema.js";
 import { RawGitEmptyMessageError, RawGitMessageFileError, RawGitStdinReusedError } from "./raw-git-errors.js";
 import { RawGitReasonSchema } from "./raw-git-reason.js";
 
 const RawGitInvocationPropsSchema = z.object({
   args: z.array(z.string()).min(1, "git arguments are required"),
   reason: RawGitReasonSchema,
-  coAuthor: z.string().optional().describe('A "Name <email>" credited with a Co-authored-by trailer on the commit or merge'),
+  coAuthor: CoAuthorSchema.optional().describe('A "Name <email>" credited with a Co-authored-by trailer on the commit or merge'),
   cwd: z.string().min(1).default(() => process.cwd()),
   readStdin: z.custom<() => string>((value) => typeof value === "function").default(() => () => readFileSync(0, "utf8")),
 });
@@ -27,6 +28,8 @@ export interface PreparedGitInvocation {
 }
 
 const trailerKey = "Flight-Rules-Raw";
+const messageRewritingSubcommands = ["commit", "merge"];
+const committingSubcommands = [...messageRewritingSubcommands, "revert", "cherry-pick", "pull", "am"];
 
 /**
  * A raw git command line made safe to run: commit and merge messages lose
@@ -34,7 +37,9 @@ const trailerKey = "Flight-Rules-Raw";
  * to a temporary file so the original is never touched, and the reason is
  * recorded on the commit as a `Flight-Rules-Raw` trailer. Reused messages
  * (`-c`, `-C`, `--fixup`, `--squash`, `--amend` alone) are left as they are,
- * and so is every command that writes no message.
+ * and so is every command that writes no message. Revert, cherry-pick, pull
+ * and am make commits too, so they run as the acting identity, but their
+ * messages are left alone.
  */
 export class RawGitInvocation {
   private readonly args: string[];
@@ -56,15 +61,19 @@ export class RawGitInvocation {
     this.readStdin = valid.readStdin;
   }
 
+  /** Whether the arguments run a subcommand that makes a commit, so the acting identity is needed before `prepare()`. */
+  makesCommit(): boolean {
+    return committingSubcommands.includes(this.parse()?.subcommand ?? "");
+  }
+
   prepare(): PreparedGitInvocation {
-    const tokens = ["git", ...this.args];
-    const argv = GitArgv.from({ tokens, unresolved: tokens.map(() => false) }, this.cwd);
+    const argv = this.parse();
     const subcommand = argv?.subcommand;
     if (argv === undefined || subcommand === undefined) return this.unchanged(undefined);
-    const commits = subcommand === "commit" || subcommand === "merge";
+    const commits = committingSubcommands.includes(subcommand);
 
+    if (!messageRewritingSubcommands.includes(subcommand)) return this.unchanged(commits ? undefined : subcommand, commits);
     const flags = argv.messageFlags();
-    if (!commits) return this.unchanged(subcommand);
     if (flags.length === 0) return this.unchanged(undefined, commits);
 
     try {
@@ -74,6 +83,11 @@ export class RawGitInvocation {
       this.cleanup();
       throw error;
     }
+  }
+
+  private parse(): GitArgv | undefined {
+    const tokens = ["git", ...this.args];
+    return GitArgv.from({ tokens, unresolved: tokens.map(() => false) }, this.cwd);
   }
 
   private unchanged(subcommand: string | undefined, commits = false): PreparedGitInvocation {

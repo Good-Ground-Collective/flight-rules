@@ -57,7 +57,7 @@ const run = async (args: string[]): Promise<void> => {
       configStore: new ConfigStore({ cwd: repo, home: repo, env: { FLIGHT_RULES_HOST: "codex" } }),
       git: executor,
       configPolicy: { scopes: [...configScopes], roots: [repo] },
-      getCommitIdentity: attribution,
+      getCommitAttribution: attribution,
     }).operations(),
     policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
   });
@@ -174,6 +174,92 @@ describe("commits made as the app", () => {
     expect(git("log", "-1", "--format=%B")).toContain("Co-authored-by: Owner <owner@example.com>");
   });
 
+  it("never amends a fast-forward onto a merge commit someone else made", async () => {
+    git("checkout", "-q", "-b", "feat");
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git("add", "a.txt");
+    git("commit", "-q", "-m", "feat work");
+    git("checkout", "-q", "-b", "side", "main");
+    writeFileSync(join(repo, "b.txt"), "b\n");
+    git("add", "b.txt");
+    git("commit", "-q", "-m", "side work");
+    git("checkout", "-q", "feat");
+    git("merge", "-q", "--no-ff", "-m", "upstream merge", "side");
+    const tip = git("rev-parse", "HEAD");
+    const tipCommitter = git("log", "-1", "--format=%cn <%ce>");
+    git("checkout", "-q", "main");
+    vi.mocked(process.stdout.write).mockClear();
+
+    await run(["merge", "feat"]);
+
+    expect(git("rev-parse", "HEAD")).toBe(tip);
+    expect(git("log", "-1", "--format=%cn <%ce>")).toBe(tipCommitter);
+    expect(git("log", "-1", "--format=%B")).toBe("upstream merge");
+    const output = JSON.parse(String(vi.mocked(process.stdout.write).mock.calls.at(-1)?.[0])) as { fastForward: boolean };
+    expect(output.fastForward).toBe(true);
+  });
+
+  it("refuses a malformed co-author on merge and merge --continue", async () => {
+    const executor = new NodeGitExecutor({ cwd: repo });
+    const before = git("rev-parse", "HEAD");
+    await expect(executor.merge("main", { identity: bot, coAuthor: "not an email" })).rejects.toThrow();
+    await expect(executor.continueMerge({ identity: bot, coAuthor: "<>" })).rejects.toThrow();
+    expect(git("rev-parse", "HEAD")).toBe(before);
+  });
+
+  it("amends an owner commit without a message into a bot commit that keeps the owner credit once", async () => {
+    git("commit", "-q", "--allow-empty", "-m", "owner work");
+    expect(who()).not.toBe(botWho);
+    edit("1\n");
+    await run(["commit", "--amend", "--file", "f.txt"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B").match(/^Co-authored-by: Owner <owner@example.com>$/gm)).toHaveLength(1);
+    expect(git("log", "-1", "--format=%s")).toBe("owner work");
+
+    edit("2\n");
+    await run(["commit", "--amend", "--file", "f.txt"]);
+    expect(git("log", "-1", "--format=%B").match(/^Co-authored-by: /gm)).toHaveLength(1);
+  });
+
+  it("credits the owner on a forced message-less amend without repeating an existing trailer", async () => {
+    edit("1\n");
+    git("commit", "-q", "-am", "owner work", "-m", "Co-authored-by: OWNER <Owner@Example.com>");
+    await run(["commit", "--amend", "--force"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B").match(/^Co-authored-by: /gim)).toHaveLength(1);
+
+    git("commit", "-q", "--amend", "-m", "plain work");
+    await run(["commit", "--amend", "--force"]);
+    expect(git("log", "-1", "--format=%B")).toContain("Co-authored-by: Owner <owner@example.com>");
+  });
+
+  it("makes raw cherry-pick and revert commits as the bot but leaves their messages alone", async () => {
+    git("checkout", "-q", "-b", "topic");
+    writeFileSync(join(repo, "t.txt"), "t\n");
+    git("add", "t.txt");
+    git("commit", "-q", "-m", "topic work");
+    git("checkout", "-q", "main");
+
+    await run(["raw", "--reason", "r", "--", "-C", repo, "cherry-pick", "topic"]);
+    expect(git("log", "-1", "--format=%cn <%ce>")).toBe(`${bot.name} <${bot.email}>`);
+    expect(git("log", "-1", "--format=%B")).toBe("topic work");
+
+    await run(["raw", "--reason", "r", "--", "-C", repo, "revert", "--no-edit", "HEAD"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).not.toContain("Flight-Rules-Raw");
+  });
+
+  it("looks the bot up for a raw commit but never for a raw command that commits nothing", async () => {
+    const commitIdentity = vi.fn(async () => bot);
+    acting = { kind: "app", app: { ...app.app, commitIdentity } };
+    await run(["raw", "--reason", "r", "--", "-C", repo, "status", "-s"]);
+    expect(commitIdentity).not.toHaveBeenCalled();
+
+    await run(["raw", "--reason", "r", "--", "-C", repo, "commit", "-q", "--allow-empty", "-m", "raw work"]);
+    expect(commitIdentity).toHaveBeenCalledTimes(1);
+    expect(who()).toBe(botWho);
+  });
+
   it("gives a raw commit the identity and the co-author trailer", async () => {
     await run(["raw", "--reason", "r", "--", "-C", repo, "commit", "-q", "--allow-empty", "-m", "raw work"]);
     expect(who()).toBe(botWho);
@@ -195,6 +281,14 @@ describe("commits made as the owner", () => {
     const body = git("log", "-1", "--format=%B");
     expect(body).toContain("Co-authored-by: Pair <pair@example.com>");
     expect(body).not.toContain("owner@example.com");
+  });
+
+  it("amends without a message and adds no owner credit under --as me", async () => {
+    git("commit", "-q", "--allow-empty", "-m", "owner work");
+    edit("1\n");
+    await run(["commit", "--amend", "--file", "f.txt"]);
+    expect(git("log", "-1", "--format=%an")).toBe("Owner Name");
+    expect(git("log", "-1", "--format=%B")).not.toContain("Co-authored-by");
   });
 
   it("run raw commits without the identity or the co-author", async () => {

@@ -71,7 +71,7 @@ export function createGitCommand(
   registry: OperationRegistry,
   getGitExecutor: () => GitExecutor,
   guard: CheckoutLeaseGuard = new CheckoutLeaseGuard(),
-  getCommitIdentity: () => Promise<CommitAttribution> = async () => ({}),
+  getCommitAttribution: () => Promise<CommitAttribution> = async () => ({}),
 ): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
@@ -131,7 +131,7 @@ export function createGitCommand(
       const commitOutput = z.object({ sha: z.string(), message: z.string(), amended: z.boolean() });
       if (opts.amend === true && opts.force === true) {
         const executor = getGitExecutor();
-        const { identity, coAuthor } = await getCommitIdentity();
+        const { identity, coAuthor } = await getCommitAttribution();
         const files = opts.file;
         const all = opts.all ?? false;
         await executor.stage(files);
@@ -153,7 +153,7 @@ export function createGitCommand(
           await executor.commit({ message: built.message, all, amend: true, files, identity });
           message = built.message;
         } else {
-          await executor.commit({ amend: true, all, files, identity });
+          await executor.commit({ amend: true, all, files, identity, coAuthor });
           message = await executor.getHeadMessage();
         }
         process.stdout.write(
@@ -282,7 +282,7 @@ export function createGitCommand(
     .command("raw")
     .exitOverride()
     .description(
-      "run git as given, recording why. Commit and merge messages from -m and -F lose Claude attribution (-F files are copied, never edited) and the commit gains a Flight-Rules-Raw trailer. Reused messages (-c, -C, --fixup, --squash, --amend without a message) are kept as they are. Other subcommands run unchanged. CLI only; never an MCP tool",
+      "run git as given, recording why. Commit and merge messages from -m and -F lose Claude attribution (-F files are copied, never edited) and the commit gains a Flight-Rules-Raw trailer. Reused messages (-c, -C, --fixup, --squash, --amend without a message) are kept as they are. Revert, cherry-pick, pull and am commit as the acting identity with their messages untouched. Other subcommands run unchanged. CLI only; never an MCP tool",
     )
     .requiredOption("--reason <reason>", "why raw git is needed; one line, recorded on the commit")
     .argument("<git-args...>", "arguments for git, after a literal --")
@@ -292,7 +292,9 @@ export function createGitCommand(
         process.stderr.write(`error: ${reason.error.issues[0]?.message ?? "invalid --reason"}\n`);
         throw new CommanderError(1, "flight-rules.git-raw-reason", "");
       }
-      const { identity, coAuthor } = await getCommitIdentity();
+      const makesCommit = new RawGitInvocation({ args: gitArgs, reason: reason.data }).makesCommit();
+      const attribution: CommitAttribution = makesCommit ? await getCommitAttribution() : {};
+      const { identity, coAuthor } = attribution;
       const prepared = new RawGitInvocation({
         args: gitArgs,
         reason: reason.data,
@@ -301,7 +303,7 @@ export function createGitCommand(
       try {
         if (prepared.note !== undefined) process.stderr.write(`${prepared.note}\n`);
         const code = await new NodeGitPassthrough({
-          extraEnv: prepared.commits ? new GitIdentityEnv(identity).variables() : {},
+          extraEnv: prepared.commits ? new GitIdentityEnv({ identity }).variables() : {},
         }).run(prepared.args);
         if (code !== 0) throw new CommanderError(code, "flight-rules.git-raw", "");
       } finally {

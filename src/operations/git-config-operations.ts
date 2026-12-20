@@ -89,11 +89,7 @@ const GitConfigOperationsPropsSchema = z.object({
   configPolicy: ConfigOperationPolicySchema.default({ scopes: ["project", "local"], roots: [] }),
   binPath: z.string().default(process.argv[1] ?? ""),
   agentEnv: z.string().optional(),
-  getActAs: z
-    .custom<() => "me" | undefined>((value) => typeof value === "function")
-    .optional()
-    .describe("Reads the --as override when an operation runs, since the CLI parses it after building the operations. "),
-  getCommitIdentity: z
+  getCommitAttribution: z
     .custom<() => Promise<CommitAttribution>>((value) => typeof value === "function")
     .default(() => async () => ({}))
     .describe("Reads who commits are made as and the co-author they credit when a commit is made, never when the operations are built"),
@@ -327,7 +323,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
 
   private async commit(input: z.infer<typeof GitCommitInputSchema>) {
     const { all, amend, files } = input;
-    const { identity, coAuthor } = await this.props.getCommitIdentity();
+    const { identity, coAuthor } = await this.props.getCommitAttribution();
     if (amend) {
       const refusal = await this.props.git.amendSafety();
       if (refusal !== undefined) throw new AmendRefusedError(refusal);
@@ -335,7 +331,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
 
     if (input.type === undefined || input.scope === undefined || input.description === undefined) {
       await this.props.git.stage(files);
-      await this.props.git.commit({ amend: true, all, files, identity });
+      await this.props.git.commit({ amend: true, all, files, identity, coAuthor });
       const message = await this.props.git.getHeadMessage();
       return { sha: await this.props.git.getCommitSha(), message, amended: true };
     }
@@ -380,7 +376,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
   private async merge(input: z.infer<typeof GitMergeInputSchema>) {
     if ((await this.props.git.getCurrentBranch()) === "HEAD") throw new DetachedHeadMergeError();
 
-    const attribution = await this.props.getCommitIdentity();
+    const attribution = await this.props.getCommitAttribution();
     if (input.ref === undefined) {
       await this.props.git.continueMerge(attribution);
       return {

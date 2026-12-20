@@ -1,7 +1,7 @@
 import { Octokit } from "@octokit/rest";
 import { z } from "zod";
 import { BotSlugSchema, BotUserIdCacheSchema, BotUserSchema } from "./bot-user.schema.js";
-import type { GitIdentity } from "./github-app-identity/git-identity.schema.js";
+import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 
 const GitHubBotProfilePropsSchema = z.object({
   slug: z.string().min(1),

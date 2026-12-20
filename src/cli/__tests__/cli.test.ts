@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { layeredBody } from "../../tasks/body-validation/__tests__/valid-bodies.js";
@@ -243,6 +244,29 @@ describe("--as", () => {
     await expect(run(["--as", "bot", "whoami"], core)).rejects.toMatchObject({ code: "commander.invalidArgument" });
 
     expect(error.mock.calls.join("")).toContain("Allowed choices are me");
+  });
+
+  it("hands --as me to the one resolver that commit attribution and whoami share", async () => {
+    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) vi.stubEnv(name, undefined);
+    const launchHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: process.cwd(), encoding: "utf8" }).trim();
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "fr-cli-as-commit-")));
+    try {
+      const git = (...args: string[]): string => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "Owner Name");
+      git("config", "user.email", "owner-config@example.com");
+      git("config", "commit.gpgsign", "false");
+      const { core, run } = await setup();
+      const identity = vi.spyOn(core, "identity").mockReturnValue({ kind: "owner" });
+
+      await run(["--as", "me", "git", "raw", "--reason", "r", "--", "-C", repo, "commit", "-q", "--allow-empty", "-m", "x"], core);
+
+      expect(identity).toHaveBeenCalledWith("me");
+      expect(git("log", "-1", "--format=%an")).toBe("Owner Name");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+    expect(execFileSync("git", ["rev-parse", "HEAD"], { cwd: process.cwd(), encoding: "utf8" }).trim()).toBe(launchHead);
   });
 
   it("makes whoami report the owner under --as me", async () => {

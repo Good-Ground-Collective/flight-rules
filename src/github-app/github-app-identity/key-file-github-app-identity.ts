@@ -8,7 +8,7 @@ import { GitHubBotProfile } from "../github-bot-profile.js";
 import { FileInstallationTokenCache } from "../installation-token-cache.js";
 import { KeyFileGuard } from "../key-file-guard.js";
 import { ParsedRepositorySchema, type ParsedRepository } from "./parsed-repository.schema.js";
-import { type GitIdentity, GitIdentitySchema } from "./git-identity.schema.js";
+import { type GitIdentity, GitIdentitySchema } from "../../git/git-identity/git-identity.schema.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 
 const refreshMarginMs = 5 * 60 * 1000;

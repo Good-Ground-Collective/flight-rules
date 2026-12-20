@@ -9,7 +9,7 @@ export { MissingBranchError } from "./missing-branch-error.js";
 import { MissingBranchError } from "./missing-branch-error.js";
 import { GitIdentityEnv } from "./git-identity-env.js";
 import { CommitAttributionSchema, type CommitAttribution } from "./commit-attribution.schema.js";
-import type { GitIdentity } from "../../github-app/github-app-identity/git-identity.schema.js";
+import type { GitIdentity } from "../git-identity/git-identity.schema.js";
 
 type ExecFileFn = (
   file: string,
@@ -61,6 +61,7 @@ export interface MergeResult {
 export const CommitSpecSchema = z
   .object({
     identity: CommitAttributionSchema.shape.identity,
+    coAuthor: CommitAttributionSchema.shape.coAuthor,
     message: z.string().min(1).optional(),
     files: z.array(z.string()).default([]),
     all: z.boolean().default(false),
@@ -85,7 +86,10 @@ export interface GitExecutor {
   /**
    * Restricted to `files` when given: anything else in the index is left behind.
    * `all` also commits tracked modifications and deletions; `amend` rewrites
-   * HEAD, reusing its message when `message` is omitted. Files are passed with
+   * HEAD, reusing its message when `message` is omitted. With an `identity`, an
+   * amend also resets the author so the identity takes effect. A `coAuthor`
+   * is added as a Co-authored-by trailer unless the message already credits
+   * that email, so an amend that hands a commit to the bot keeps the owner's credit. Files are passed with
    * `--only` so the commit takes exactly those paths. The commit uses
    * `--cleanup=whitespace` so a configured `commit.cleanup=strip` cannot eat
    * markdown `#` lines, which git would otherwise also strip from a reused
@@ -112,7 +116,11 @@ export interface GitExecutor {
   abandonBranch(branch: string, returnTo: string): Promise<void>;
   getCurrentBranch(): Promise<string>;
   push(spec: PushSpec): Promise<void>;
-  /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
+  /**
+   * Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts.
+   * `git merge` has no --trailer, so a co-author goes on by amending the merge commit this call created; a fast-forward,
+   * even onto a merge commit someone else made, is never rewritten.
+   */
   merge(ref: string, attribution?: CommitAttribution): Promise<MergeResult>;
   /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
   continueMerge(attribution?: CommitAttribution): Promise<void>;
@@ -179,15 +187,17 @@ export class NodeGitExecutor implements GitExecutor {
   }
 
   async commit(spec: CommitSpec): Promise<void> {
-    const { message, files, all, amend, identity } = CommitSpecSchema.parse(spec);
+    const { message, files, all, amend, identity, coAuthor } = CommitSpecSchema.parse(spec);
+    const trailer =
+      coAuthor !== undefined && !(await this.credits(coAuthor, message)) ? this.coAuthorTrailer(coAuthor) : [];
     await this.run(
       [
         "commit",
         "--cleanup=whitespace",
         ...(all ? ["-a"] : []),
-        // An amend keeps the original author unless told to take the one in the environment.
         ...(amend ? ["--amend", ...(identity === undefined ? [] : ["--reset-author"])] : []),
         ...(message === undefined ? ["--no-edit"] : ["-m", message]),
+        ...trailer,
         ...(files.length > 0 ? ["--only", "--", ...files] : []),
       ],
       this.cwd,
@@ -269,17 +279,16 @@ export class NodeGitExecutor implements GitExecutor {
 
     const after = await this.getCommitSha();
     if (after === before) return { fastForward: false, upToDate: true };
-    const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
-    const isMergeCommit = stdout.trim().split(/\s+/).length > 2;
-    // `git merge` has no --trailer, so the co-author goes on by amending the merge commit it just made.
-    if (isMergeCommit && coAuthor !== undefined) {
+
+    const createdMergeCommit = await this.isMergeCommitOn(before);
+    if (createdMergeCommit && coAuthor !== undefined) {
       await this.run(
         ["commit", "--amend", "--no-edit", "--cleanup=whitespace", ...this.coAuthorTrailer(coAuthor)],
         this.cwd,
         this.identityEnv(identity),
       );
     }
-    return { fastForward: !isMergeCommit, upToDate: false };
+    return { fastForward: !createdMergeCommit, upToDate: false };
   }
 
   async continueMerge(attribution: CommitAttribution = {}): Promise<void> {
@@ -464,12 +473,28 @@ export class NodeGitExecutor implements GitExecutor {
     }
   }
 
+  /** Whether HEAD is a merge commit whose first parent is `before`, which only a merge this call made can be. */
+  private async isMergeCommitOn(before: string): Promise<boolean> {
+    const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
+    const [, ...parents] = stdout.trim().split(/\s+/);
+    return parents.length > 1 && parents[0] === before;
+  }
+
+  /** Whether `message`, or HEAD's message when it is omitted, already has a Co-authored-by trailer for the same email. */
+  private async credits(coAuthor: string, message: string | undefined): Promise<boolean> {
+    const email = coAuthor.slice(coAuthor.lastIndexOf("<") + 1, -1).toLowerCase();
+    const existing = message ?? (await this.getHeadMessage());
+    return existing
+      .split("\n")
+      .some((line) => /^co-authored-by:/i.test(line) && line.toLowerCase().includes(`<${email}>`));
+  }
+
   private coAuthorTrailer(coAuthor: string): string[] {
     return ["--trailer", `Co-authored-by: ${coAuthor}`];
   }
 
   private identityEnv(identity: GitIdentity | undefined): Record<string, string> {
-    return new GitIdentityEnv(identity).variables();
+    return new GitIdentityEnv({ identity }).variables();
   }
 
   private run(

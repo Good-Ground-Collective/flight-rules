@@ -1,8 +1,13 @@
-import type { GitIdentity } from "../../github-app/github-app-identity/git-identity.schema.js";
+import type { GitIdentity } from "../git-identity/git-identity.schema.js";
+import { GitIdentityEnvPropsSchema, type GitIdentityEnvProps } from "./git-identity-env.schema.js";
 
 /** The variables that make one git call author and commit as an identity; they beat `-c user.*` and git config. */
 export class GitIdentityEnv {
-  constructor(private readonly identity: GitIdentity | undefined) {}
+  private readonly identity: GitIdentity | undefined;
+
+  constructor(props: GitIdentityEnvProps) {
+    this.identity = GitIdentityEnvPropsSchema.parse(props).identity;
+  }
 
   variables(): Record<string, string> {
     if (this.identity === undefined) return {};
