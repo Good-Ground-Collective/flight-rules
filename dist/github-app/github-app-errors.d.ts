@@ -4,6 +4,7 @@ export declare class GitHubAppError extends Error {
 }
 export declare class KeyFileModeError extends GitHubAppError {
     name: string;
+    readonly path: string;
     constructor(props: {
         path: string;
         reason: string;
@@ -11,6 +12,7 @@ export declare class KeyFileModeError extends GitHubAppError {
 }
 export declare class KeyFileMissingError extends GitHubAppError {
     name: string;
+    readonly path: string;
     constructor(path: string);
 }
 export declare class AppNotInstalledError extends GitHubAppError {
@@ -19,6 +21,7 @@ export declare class AppNotInstalledError extends GitHubAppError {
 }
 export declare class TokenMintError extends GitHubAppError {
     name: string;
+    readonly status: number | undefined;
     constructor(props: {
         repo: string;
         status: number | undefined;

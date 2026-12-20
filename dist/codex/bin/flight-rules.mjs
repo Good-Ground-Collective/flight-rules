@@ -54497,12 +54497,12 @@ var NodeToolProbe = class {
     const [gh, ghAuth, ghPush, playwright, ffmpeg, curl] = await Promise.all([
       this.ghVersion(ghRequired, diagnostics),
       this.ghAuth(ghRequired, diagnostics),
-      this.ghPush(input2.repo, pushRequired, diagnostics),
+      input2.skipPushProbe === true ? void 0 : this.ghPush(input2.repo, pushRequired, diagnostics),
       this.present("tools:playwright-cli", "playwright-cli", ["--version"], qaRequired, diagnostics),
       this.present("tools:ffmpeg", "ffmpeg", ["-version"], qaRequired, diagnostics),
       this.present("tools:curl", "curl", ["--version"], qaRequired, diagnostics)
     ]);
-    return [gh, ghAuth, ghPush, playwright, ffmpeg, curl];
+    return [gh, ghAuth, ...ghPush === void 0 ? [] : [ghPush], playwright, ffmpeg, curl];
   }
   async ghVersion(required2, diagnostics) {
     try {
@@ -55232,12 +55232,14 @@ var NodeWorkflowPreflight = class {
 var RepositoryReadinessPropsSchema = external_exports.object({
   cwd: external_exports.string().optional(),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).optional(),
-  timeoutMs: external_exports.int().positive().max(6e4).default(1e4)
+  timeoutMs: external_exports.int().positive().max(6e4).default(1e4),
+  getIdentityCheck: external_exports.custom((value) => typeof value === "function").optional().describe("Builds the check for the identity commands act as; omitted means the owner acts and no identity checks run.")
 });
 var NodeRepositoryReadiness = class {
   cwd;
   env;
   timeoutMs;
+  getIdentityCheck;
   constructor(props = {}) {
     const input2 = RepositoryReadinessPropsSchema.parse({
       ...props,
@@ -55246,6 +55248,7 @@ var NodeRepositoryReadiness = class {
     this.cwd = input2.cwd ?? process.cwd();
     this.env = props.env ?? process.env;
     this.timeoutMs = input2.timeoutMs;
+    this.getIdentityCheck = input2.getIdentityCheck;
   }
   async inspect(input2) {
     const parsed = ReadinessOptionsSchema.safeParse(input2.options ?? {});
@@ -55290,8 +55293,10 @@ var NodeRepositoryReadiness = class {
       detail: `tracker=${config2.tracker} repo=${config2.repo}`
     });
     let missing;
+    let identityCheck;
     try {
-      missing = this.missingCredentials(config2);
+      identityCheck = this.getIdentityCheck?.();
+      missing = this.missingCredentials(config2, identityCheck?.actingAsApp() === true);
     } catch (error62) {
       checks.push(diagnostics.failure("credentials", error62, true, "CONFIGURATION"));
       return {
@@ -55361,9 +55366,12 @@ var NodeRepositoryReadiness = class {
       checks.push(diagnostics.failure("qa-instructions", error62, qaWorkflow));
     }
     const codeWorkflow = CodeWorkflows.includes(options.workflow);
+    if (identityCheck !== void 0 && config2.repo !== void 0)
+      checks.push(...await identityCheck.inspect(config2.repo, { timeoutMs: this.timeoutMs }));
     checks.push(
       ...await input2.probe.probe({
         repo: config2.repo,
+        ...identityCheck?.actingAsApp() === true ? { skipPushProbe: true } : {},
         qaInstructionsFound: options.workflow === "break-down-work" || options.workflow === "remediate-review" ? false : qa.found || qaWorkflow,
         ...options.workflow === void 0 ? {} : {
           githubRequired: codeWorkflow || options.workflow === "remediate-review" || config2.tracker === "github",
@@ -55403,9 +55411,9 @@ var NodeRepositoryReadiness = class {
       ...options.workflow === void 0 ? {} : { workflow: options.workflow }
     };
   }
-  missingCredentials(config2) {
+  missingCredentials(config2, actingAsApp) {
     const env = new EnvLoader().load(this.env);
-    if (config2.tracker === "github") return env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
+    if (config2.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
     return [
       ...env.jiraToken?.trim() ? [] : ["JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)"],
       ...(env.jiraEmail ?? config2.jiraEmail)?.trim() ? [] : ["JIRA_EMAIL (or jiraEmail in the config)"]
@@ -55934,6 +55942,71 @@ var DefaultMergeCoAuthorResolver = class {
   }
 };
 
+// src/tasks/readiness/app-identity-check/app-identity-check.schema.ts
+var AppIdentityCheckPropsSchema = external_exports.object({
+  identity: external_exports.custom((value) => typeof value === "object" && value !== null).describe("The identity commands act as; when it is the owner, the check yields no checks.")
+});
+
+// src/github-app/github-app-errors.ts
+var GitHubAppError = class extends Error {
+  name = "GitHubAppError";
+};
+var KeyFileModeError = class extends GitHubAppError {
+  name = "KeyFileModeError";
+  path;
+  constructor(props) {
+    super(`GitHub App private key ${props.path} ${props.reason}; run: chmod 600 ${props.path}`);
+    this.path = props.path;
+  }
+};
+var KeyFileMissingError = class extends GitHubAppError {
+  name = "KeyFileMissingError";
+  path;
+  constructor(path5) {
+    super(`GitHub App private key ${path5} does not exist or cannot be read`);
+    this.path = path5;
+  }
+};
+var AppNotInstalledError = class extends GitHubAppError {
+  name = "AppNotInstalledError";
+  constructor(repo) {
+    super(`The GitHub App is not installed on ${repo}`);
+  }
+};
+var TokenMintError = class extends GitHubAppError {
+  name = "TokenMintError";
+  status;
+  constructor(props) {
+    const http = props.status === void 0 ? "" : ` (HTTP ${props.status})`;
+    super(`Could not mint a GitHub App installation token for ${props.repo}${http}`, { cause: props.cause });
+    this.status = props.status;
+  }
+};
+var MissingAppSlugError = class extends GitHubAppError {
+  name = "MissingAppSlugError";
+  constructor() {
+    super("The GitHub App slug is unknown; set githubAppSlug in config or FLIGHT_RULES_GITHUB_APP_SLUG in the environment");
+  }
+};
+var IncompleteAppConfigError = class extends GitHubAppError {
+  name = "IncompleteAppConfigError";
+  constructor(missing) {
+    super(`GitHub App identity is partly configured; also set ${missing.join(", ")}`);
+  }
+};
+var InvalidRepositoryError = class extends GitHubAppError {
+  name = "InvalidRepositoryError";
+  constructor(props) {
+    super(`Invalid repository "${props.repo}": ${props.reason}`);
+  }
+};
+
+// src/github-app/github-app-identity/parsed-repository.schema.ts
+var ParsedRepositorySchema = RepositorySlugSchema.transform((slug) => {
+  const [owner = "", name = ""] = slug.split("/");
+  return { slug, owner, name };
+});
+
 // src/github-app/bot-user.schema.ts
 var BotSlugSchema = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/).describe("A slug becomes a file name, so it may hold no path separators or dots.");
 var BotUserSchema = external_exports.object({ id: external_exports.number().int().positive() });
@@ -55999,6 +56072,25 @@ var EnvTokenGitHubAppIdentity = class {
   }
   evict() {
   }
+  /**
+   * Reads `repo` with the supplied token to prove the installation covers it.
+   * A 404 means the token's installation does not cover the repository and throws {@link AppNotInstalledError};
+   * any other failure propagates unchanged so the caller can classify it.
+   */
+  async verifyRepositoryAccess(repo, signal) {
+    const parsed = ParsedRepositorySchema.parse(repo);
+    try {
+      await new Octokit2({ auth: this.token }).request("GET /repos/{owner}/{repo}", {
+        owner: parsed.owner,
+        repo: parsed.name,
+        ...signal === void 0 ? {} : { request: { signal } }
+      });
+    } catch (error62) {
+      const status = external_exports.object({ status: external_exports.number() }).safeParse(error62);
+      if (status.success && status.data.status === 404) throw new AppNotInstalledError(parsed.slug);
+      throw error62;
+    }
+  }
   botUserId() {
     return this.bot.userId();
   }
@@ -56022,54 +56114,6 @@ var RsaAppJwt = class {
   }
   encode(value) {
     return Buffer.from(value).toString("base64url");
-  }
-};
-
-// src/github-app/github-app-errors.ts
-var GitHubAppError = class extends Error {
-  name = "GitHubAppError";
-};
-var KeyFileModeError = class extends GitHubAppError {
-  name = "KeyFileModeError";
-  constructor(props) {
-    super(`GitHub App private key ${props.path} ${props.reason}; run: chmod 600 ${props.path}`);
-  }
-};
-var KeyFileMissingError = class extends GitHubAppError {
-  name = "KeyFileMissingError";
-  constructor(path5) {
-    super(`GitHub App private key ${path5} does not exist or cannot be read`);
-  }
-};
-var AppNotInstalledError = class extends GitHubAppError {
-  name = "AppNotInstalledError";
-  constructor(repo) {
-    super(`The GitHub App is not installed on ${repo}`);
-  }
-};
-var TokenMintError = class extends GitHubAppError {
-  name = "TokenMintError";
-  constructor(props) {
-    const http = props.status === void 0 ? "" : ` (HTTP ${props.status})`;
-    super(`Could not mint a GitHub App installation token for ${props.repo}${http}`, { cause: props.cause });
-  }
-};
-var MissingAppSlugError = class extends GitHubAppError {
-  name = "MissingAppSlugError";
-  constructor() {
-    super("The GitHub App slug is unknown; set githubAppSlug in config or FLIGHT_RULES_GITHUB_APP_SLUG in the environment");
-  }
-};
-var IncompleteAppConfigError = class extends GitHubAppError {
-  name = "IncompleteAppConfigError";
-  constructor(missing) {
-    super(`GitHub App identity is partly configured; also set ${missing.join(", ")}`);
-  }
-};
-var InvalidRepositoryError = class extends GitHubAppError {
-  name = "InvalidRepositoryError";
-  constructor(props) {
-    super(`Invalid repository "${props.repo}": ${props.reason}`);
   }
 };
 
@@ -56212,12 +56256,6 @@ var KeyFileGuard = class {
   }
 };
 
-// src/github-app/github-app-identity/parsed-repository.schema.ts
-var ParsedRepositorySchema = RepositorySlugSchema.transform((slug) => {
-  const [owner = "", name = ""] = slug.split("/");
-  return { slug, owner, name };
-});
-
 // src/github-app/github-app-identity/key-file-github-app-identity.ts
 var refreshMarginMs = 5 * 60 * 1e3;
 var KeyFilePropsSchema = external_exports.object({
@@ -56243,17 +56281,29 @@ var KeyFileGitHubAppIdentity = class {
   }
   async installationToken(repo) {
     const { appId, cache } = this.props;
-    const checked = ParsedRepositorySchema.safeParse(repo);
-    if (!checked.success) {
-      throw new InvalidRepositoryError({ repo, reason: checked.error.issues.map((i) => i.message).join("; ") });
-    }
-    const parsed = checked.data;
+    const parsed = this.parseRepository(repo);
     const installationId = await this.installationId(parsed);
     const cached2 = cache.readToken(appId, installationId);
     if (cached2 !== void 0 && Date.parse(cached2.expiresAt) - Date.now() > refreshMarginMs) return cached2.token;
     const minted = await this.mint(parsed.slug, installationId);
     cache.writeToken(appId, installationId, minted);
     return minted.token;
+  }
+  /** Confirms the private key file exists and has an owner-only mode, without using it. */
+  verifyKeyFile() {
+    this.props.guard.read(this.props.keyPath);
+  }
+  /** Asks GitHub which installation covers `repo`, ignoring the cached answer, and caches the new one. */
+  async lookupInstallation(repo, signal) {
+    return this.fetchInstallationId(this.parseRepository(repo), signal);
+  }
+  /** Mints a new installation token for `repo` regardless of any cached one, and caches it. */
+  async mintFreshToken(repo, signal) {
+    const parsed = this.parseRepository(repo);
+    const installationId = await this.installationId(parsed, signal);
+    const minted = await this.mint(parsed.slug, installationId, signal);
+    this.props.cache.writeToken(this.props.appId, installationId, minted);
+    return minted;
   }
   evict(repo) {
     const { appId, cache } = this.props;
@@ -56269,6 +56319,13 @@ var KeyFileGitHubAppIdentity = class {
   coAuthor() {
     return this.props.coAuthor;
   }
+  parseRepository(repo) {
+    const checked = ParsedRepositorySchema.safeParse(repo);
+    if (!checked.success) {
+      throw new InvalidRepositoryError({ repo, reason: checked.error.issues.map((i) => i.message).join("; ") });
+    }
+    return checked.data;
+  }
   statusOf(error62) {
     const parsed = external_exports.object({ status: external_exports.number() }).safeParse(error62);
     return parsed.success ? parsed.data.status : void 0;
@@ -56277,15 +56334,20 @@ var KeyFileGitHubAppIdentity = class {
     const pem = this.props.guard.read(this.props.keyPath);
     return new Octokit2({ auth: this.jwt.sign(this.props.appId, pem) });
   }
-  async installationId(repo) {
+  async installationId(repo, signal) {
     const { appId, cache } = this.props;
     const known = cache.readInstallationId(appId, repo.slug);
     if (known !== void 0) return known;
+    return this.fetchInstallationId(repo, signal);
+  }
+  async fetchInstallationId(repo, signal) {
+    const { appId, cache } = this.props;
     const octokit = this.appOctokit();
     try {
       const response = await octokit.request("GET /repos/{owner}/{repo}/installation", {
         owner: repo.owner,
-        repo: repo.name
+        repo: repo.name,
+        ...signal === void 0 ? {} : { request: { signal } }
       });
       const id = InstallationSchema.parse(response.data).id;
       cache.writeInstallationId(appId, repo.slug, id);
@@ -56295,17 +56357,289 @@ var KeyFileGitHubAppIdentity = class {
       throw new TokenMintError({ repo: repo.slug, status: this.statusOf(error62), cause: error62 });
     }
   }
-  async mint(repo, installationId) {
+  async mint(repo, installationId, signal) {
     const octokit = this.appOctokit();
     try {
       const response = await octokit.request("POST /app/installations/{installation_id}/access_tokens", {
-        installation_id: installationId
+        installation_id: installationId,
+        ...signal === void 0 ? {} : { request: { signal } }
       });
       return MintResponseSchema.parse(response.data);
     } catch (error62) {
       if (this.statusOf(error62) === 404) this.props.cache.evictInstallationId(this.props.appId, repo);
       throw new TokenMintError({ repo, status: this.statusOf(error62), cause: error62 });
     }
+  }
+};
+
+// src/github-app/required-app-permissions.ts
+var requiredAppPermissions = [
+  { permission: "contents", level: "write" },
+  { permission: "pull_requests", level: "write" },
+  { permission: "issues", level: "write" },
+  { permission: "actions", level: "write" },
+  { permission: "workflows", level: "write" },
+  { permission: "discussions", level: "write" },
+  { permission: "checks", level: "read" },
+  { permission: "statuses", level: "read" },
+  { permission: "metadata", level: "read" },
+  { permission: "organization_projects", level: "write" },
+  { permission: "members", level: "read" }
+];
+
+// src/tasks/readiness/app-identity-check/node-github-app-identity-check.ts
+var guideRemedy = "see flight-rules doc github-app-identity";
+var permissionRanks = { read: 1, write: 2, admin: 3 };
+var NodeGitHubAppIdentityCheck = class {
+  identity;
+  diagnostics = new RedactedProbeDiagnostics({ env: {} });
+  constructor(props) {
+    this.identity = AppIdentityCheckPropsSchema.parse(props).identity;
+  }
+  actingAsApp() {
+    return this.identity.kind === "app";
+  }
+  async inspect(repo, options) {
+    if (this.identity.kind !== "app") return [];
+    const { app } = this.identity;
+    if (app instanceof KeyFileGitHubAppIdentity) return this.inspectKey(app, repo, options.timeoutMs);
+    if (app instanceof EnvTokenGitHubAppIdentity) return this.inspectSuppliedToken(app, repo, options.timeoutMs);
+    return [
+      {
+        name: "identity:token",
+        ok: false,
+        required: true,
+        code: "CONFIGURATION",
+        detail: "check does not support this GitHub App identity kind",
+        remedy: `Use a private key or a supplied installation token (${guideRemedy}).`
+      }
+    ];
+  }
+  async bounded(timeoutMs, run4) {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new DOMException("GitHub request timed out", "TimeoutError")),
+      timeoutMs
+    );
+    try {
+      return await Promise.race([
+        run4(controller.signal),
+        new Promise(
+          (_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true })
+        )
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async inspectKey(app, repo, timeoutMs) {
+    const keyMode = this.keyMode(app);
+    if (!keyMode.ok) {
+      const reason = "skipped - the private key file is not usable";
+      return [
+        keyMode,
+        this.failed("identity:token", reason, "CONFIGURATION"),
+        this.failed("identity:installation", reason, "CONFIGURATION"),
+        this.failed("identity:permissions", reason, "CONFIGURATION")
+      ];
+    }
+    const installation = await this.lookup(app, repo, timeoutMs);
+    if (installation.kind === "not-installed") {
+      return [
+        keyMode,
+        this.failed("identity:token", `skipped - the app is not installed on ${repo}`, "PERMISSION_DENIED"),
+        this.notInstalled(installation.error, repo),
+        this.failed("identity:permissions", "skipped - no token could be minted", "PERMISSION_DENIED")
+      ];
+    }
+    if (installation.kind === "failed") {
+      const reason = "skipped - the app could not sign in to GitHub";
+      const token = this.tokenFailure(installation.error, repo);
+      return [
+        keyMode,
+        token,
+        this.failed("identity:installation", reason, token.code ?? "UNKNOWN"),
+        this.failed("identity:permissions", reason, token.code ?? "UNKNOWN")
+      ];
+    }
+    const installed = {
+      name: "identity:installation",
+      ok: true,
+      required: true,
+      detail: `the app is installed on ${repo}`
+    };
+    try {
+      const minted = await this.bounded(timeoutMs, (signal) => app.mintFreshToken(repo, signal));
+      return [
+        keyMode,
+        { name: "identity:token", ok: true, required: true, detail: `minted an installation token for ${repo}` },
+        installed,
+        this.permissions(minted)
+      ];
+    } catch (error62) {
+      const token = this.tokenFailure(error62, repo);
+      return [
+        keyMode,
+        token,
+        installed,
+        this.failed("identity:permissions", "skipped - no token could be minted", token.code ?? "UNKNOWN")
+      ];
+    }
+  }
+  async inspectSuppliedToken(app, repo, timeoutMs) {
+    return [
+      {
+        name: "identity:key-mode",
+        ok: true,
+        required: false,
+        code: "SKIPPED",
+        detail: "skipped - FLIGHT_RULES_GITHUB_APP_TOKEN is set, so the private key is never read"
+      },
+      {
+        name: "identity:token",
+        ok: true,
+        required: true,
+        detail: "using the installation token from FLIGHT_RULES_GITHUB_APP_TOKEN"
+      },
+      await this.suppliedTokenReadsRepository(app, repo, timeoutMs),
+      {
+        name: "identity:permissions",
+        ok: true,
+        required: false,
+        code: "SKIPPED",
+        detail: "a supplied token cannot list its permissions, so they are not checked"
+      }
+    ];
+  }
+  keyMode(app) {
+    try {
+      app.verifyKeyFile();
+      return {
+        name: "identity:key-mode",
+        ok: true,
+        required: true,
+        detail: "the private key is a regular file with mode 600 or 400"
+      };
+    } catch (error62) {
+      if (error62 instanceof KeyFileModeError) {
+        return {
+          name: "identity:key-mode",
+          ok: false,
+          required: true,
+          code: "PERMISSION_DENIED",
+          detail: this.diagnostics.redact(error62.message),
+          remedy: `chmod 600 ${error62.path}`
+        };
+      }
+      if (error62 instanceof KeyFileMissingError) {
+        return {
+          name: "identity:key-mode",
+          ok: false,
+          required: true,
+          code: "CONFIGURATION",
+          detail: this.diagnostics.redact(error62.message),
+          remedy: `Point githubAppPrivateKeyPath at the downloaded .pem file (${guideRemedy}).`
+        };
+      }
+      return { ...this.diagnostics.failure("identity:key-mode", error62, true, "CONFIGURATION"), required: true };
+    }
+  }
+  async lookup(app, repo, timeoutMs) {
+    try {
+      await this.bounded(timeoutMs, (signal) => app.lookupInstallation(repo, signal));
+      return { kind: "found" };
+    } catch (error62) {
+      if (error62 instanceof AppNotInstalledError) return { kind: "not-installed", error: error62 };
+      return { kind: "failed", error: error62 };
+    }
+  }
+  notInstalled(error62, repo) {
+    return {
+      name: "identity:installation",
+      ok: false,
+      required: true,
+      code: "PERMISSION_DENIED",
+      detail: this.diagnostics.redact(error62.message),
+      remedy: `Install the GitHub App on ${repo} (${guideRemedy}).`
+    };
+  }
+  tokenFailure(error62, repo) {
+    const cause = error62 instanceof TokenMintError && error62.cause instanceof Error ? `: ${error62.cause.message}` : "";
+    const message = error62 instanceof Error ? error62.message : String(error62);
+    const classified = this.diagnostics.failure("identity:token", error62, true);
+    return {
+      name: "identity:token",
+      ok: false,
+      required: true,
+      code: classified.code ?? "UNKNOWN",
+      detail: this.diagnostics.redact(`${message}${cause}`),
+      remedy: this.remedyFor(classified, repo)
+    };
+  }
+  remedyFor(classified, repo) {
+    if (classified.code === "AUTHENTICATION") {
+      return `Check that githubAppId and the private key belong to the same app and the system clock is correct (${guideRemedy}).`;
+    }
+    if (classified.code === "PERMISSION_DENIED") {
+      return `Install the GitHub App on ${repo} and accept its permissions (${guideRemedy}).`;
+    }
+    return classified.remedy;
+  }
+  permissions(minted) {
+    const missing = requiredAppPermissions.filter((entry) => (permissionRanks[minted.permissions[entry.permission] ?? ""] ?? 0) < (permissionRanks[entry.level] ?? 0)).map((entry) => `${entry.permission}:${entry.level}`);
+    if (missing.length === 0) {
+      return {
+        name: "identity:permissions",
+        ok: true,
+        required: true,
+        detail: "the app holds every required permission"
+      };
+    }
+    return {
+      name: "identity:permissions",
+      ok: false,
+      required: true,
+      code: "PERMISSION_DENIED",
+      detail: `missing: ${missing.join(", ")}`,
+      remedy: `Grant these permissions in the app's settings and accept the update on the installation (${guideRemedy}).`
+    };
+  }
+  async suppliedTokenReadsRepository(app, repo, timeoutMs) {
+    try {
+      await this.bounded(timeoutMs, (signal) => app.verifyRepositoryAccess(repo, signal));
+      return {
+        name: "identity:installation",
+        ok: true,
+        required: true,
+        detail: `the supplied token can read ${repo}`
+      };
+    } catch (error62) {
+      const classified = this.diagnostics.failure("identity:installation", error62, true);
+      if (classified.code === "AUTHENTICATION") {
+        return {
+          name: "identity:installation",
+          ok: false,
+          required: true,
+          code: "AUTHENTICATION",
+          detail: "the supplied token was rejected by GitHub; it may have expired or been revoked",
+          remedy: `Refresh FLIGHT_RULES_GITHUB_APP_TOKEN; installation tokens expire after an hour (${guideRemedy}).`
+        };
+      }
+      if (error62 instanceof AppNotInstalledError || classified.code === "PERMISSION_DENIED") {
+        return {
+          name: "identity:installation",
+          ok: false,
+          required: true,
+          code: "PERMISSION_DENIED",
+          detail: `the supplied token cannot read ${repo}`,
+          remedy: `Install the GitHub App on ${repo} and request a token for that installation (${guideRemedy}).`
+        };
+      }
+      return classified;
+    }
+  }
+  failed(name, detail, code2) {
+    return { name, ok: false, required: true, code: code2, detail, remedy: `Fix the first failing identity check (${guideRemedy}).` };
   }
 };
 
@@ -56357,7 +56691,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.63.0";
+var appVersion = false ? devAppVersion : "3.64.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -62306,7 +62640,11 @@ var DefaultFlightRules = class {
     return new NodeToolProbe({ cwd: this.cwd, env: this.env });
   }
   readiness() {
-    return new NodeRepositoryReadiness({ cwd: this.cwd, env: this.env });
+    return new NodeRepositoryReadiness({
+      cwd: this.cwd,
+      env: this.env,
+      getIdentityCheck: () => new NodeGitHubAppIdentityCheck({ identity: this.identity() })
+    });
   }
   docs() {
     return FileDocResolver.fromInstall({ moduleUrl: import.meta.url, env: this.env });

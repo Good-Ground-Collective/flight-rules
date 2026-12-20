@@ -17,6 +17,8 @@ export interface ToolProbeInput {
     /** Omitted preserves the general environment check's existing requirements. */
     githubRequired?: boolean;
     pushRequired?: boolean;
+    /** True when commands act as the GitHub App, whose installation tokens do not report push entitlement to `gh api repos/<repo>`. */
+    skipPushProbe?: boolean;
 }
 export interface ToolProbe {
     probe(input: ToolProbeInput): Promise<ToolCheck[]>;

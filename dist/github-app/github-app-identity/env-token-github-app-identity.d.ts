@@ -19,6 +19,12 @@ export declare class EnvTokenGitHubAppIdentity implements GitHubAppIdentity {
     constructor(props: EnvTokenGitHubAppIdentityProps);
     installationToken(): Promise<string>;
     evict(): void;
+    /**
+     * Reads `repo` with the supplied token to prove the installation covers it.
+     * A 404 means the token's installation does not cover the repository and throws {@link AppNotInstalledError};
+     * any other failure propagates unchanged so the caller can classify it.
+     */
+    verifyRepositoryAccess(repo: string, signal?: AbortSignal): Promise<void>;
     botUserId(): Promise<number>;
     commitIdentity(): Promise<GitIdentity>;
     coAuthor(): GitIdentity | undefined;
