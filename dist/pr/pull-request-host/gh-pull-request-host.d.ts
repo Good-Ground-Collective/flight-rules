@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ExecFileFn } from './exec-file.js';
 import { type PullRequestBuilder, type PullRequestTemplate } from '../../git/pr-template/pr-template.js';
-import type { CreatedPullRequest, EditedPullRequest, ListReviewThreadsOptions, MergeOutcome, MergePullRequestOptions, OpenPullRequest, PullRequestAttachOptions, PullRequestComment, PullRequestEdit, PullRequestHost, PullRequestThreads, RerunReview, RerunReviewOptions, ReviewerRequestResult, ReviewThreadReply } from './pull-request-host.js';
+import type { CreatedPullRequest, EditedPullRequest, ListReviewThreadsOptions, MergeOutcome, MergePullRequestOptions, OpenPullRequest, PullRequestAttachOptions, PullRequestComment, PullRequestEdit, PullRequestHost, PullRequestThreads, RerunReview, RerunReviewOptions, ReviewerRequestResult, ReviewThreadReply, UpdateBranchResult } from './pull-request-host.js';
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js';
 declare const GhPullRequestHostPropsSchema: z.ZodObject<{
     repo: z.ZodString;
@@ -37,6 +37,7 @@ export declare class GhPullRequestHost implements PullRequestHost {
     private readonly execFile;
     private readonly signalReader;
     private readonly rerunner;
+    private readonly branchUpdater;
     constructor(props: GhPullRequestHostProps);
     createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest>;
     commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment>;
@@ -45,6 +46,11 @@ export declare class GhPullRequestHost implements PullRequestHost {
     pullRequestSignalsForTickets(ticketIds: readonly string[], options: PullRequestSignalsOptions): Promise<PullRequestSignals[]>;
     pullRequestSignals(number: number, options: PullRequestSignalsOptions): Promise<PullRequestStatus>;
     mergePullRequest(number: number, options: MergePullRequestOptions): Promise<MergeOutcome>;
+    updateBranch(number: number, expectedHeadSha: string): Promise<UpdateBranchResult>;
+    commits(number: number): Promise<Array<{
+        headline: string;
+        body: string;
+    }>>;
     defaultBranch(): Promise<string>;
     requestReviewers(number: number, logins: readonly string[]): Promise<ReviewerRequestResult>;
     rerunReview(number: number, options: RerunReviewOptions): Promise<RerunReview>;
@@ -57,7 +63,6 @@ export declare class GhPullRequestHost implements PullRequestHost {
      * login; a `name[bot]` entry never matches a User.
      */
     private isTrusted;
-    private describeFailure;
     private listPullRequestsByState;
     private matchTickets;
     /**
@@ -70,7 +75,6 @@ export declare class GhPullRequestHost implements PullRequestHost {
     private runCreate;
     private parseCreated;
     private withBodyFile;
-    private readStringProperty;
     /**
      * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
      * repeat with a fresh token even when stdout holds a JSON error body. Any other subcommand that already printed

@@ -10,6 +10,7 @@ import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { type ToolProbe } from "../tasks/tool-probe/tool-probe.js";
 import { type RepositoryReadiness } from "../tasks/readiness/repository-readiness.js";
 import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
+import type { GitIdentity } from "../github-app/github-app-identity/git-identity.schema.js";
 import { type FlightRulesProps } from "./flight-rules.schema.js";
 import { type LocalDiscoveryOperations } from "../operations/local-discovery-operations.js";
 import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
@@ -47,6 +48,8 @@ export interface FlightRules {
     prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
     /** `--as me` gives the owner; otherwise the configured GitHub App, or the owner when none is configured. Makes no network call. */
     identity(actAs?: "me"): ActingIdentity;
+    /** The co-author a squash or merge credits for the acting identity: the app's configured co-author, or none for the owner and `--as me`. */
+    mergeCoAuthor(actAs?: "me"): GitIdentity | undefined;
     git(): GitExecutor;
     probe(): ToolProbe;
     readiness(): RepositoryReadiness;
@@ -88,6 +91,7 @@ export declare class DefaultFlightRules implements FlightRules {
     trackerIdentity(overrideTracker?: string): string;
     prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
     identity(actAs?: "me" | undefined): ActingIdentity;
+    mergeCoAuthor(actAs?: "me" | undefined): GitIdentity | undefined;
     git(): GitExecutor;
     gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
     probe(): ToolProbe;

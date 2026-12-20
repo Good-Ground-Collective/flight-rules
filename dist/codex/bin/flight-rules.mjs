@@ -34929,6 +34929,83 @@ ${pullRequestFragment}`;
   }
 };
 
+// src/pr/pull-request-host/commit-messages.schema.ts
+var GhCommitMessagesSchema = external_exports.array(external_exports.array(external_exports.object({ commit: external_exports.object({ message: external_exports.string() }) })));
+
+// src/pr/pull-request-host/gh-command-failure.ts
+var GhCommandFailurePropsSchema = external_exports.object({
+  error: external_exports.unknown()
+});
+var GhCommandFailure = class {
+  error;
+  constructor(props) {
+    this.error = GhCommandFailurePropsSchema.parse(props).error;
+  }
+  get stdout() {
+    return this.readString("stdout");
+  }
+  get stderr() {
+    return this.readString("stderr");
+  }
+  /** The first non-empty line of stderr, or of the error's own message when stderr is missing or blank. */
+  describe() {
+    const stderr = this.stderr?.trim();
+    const text6 = stderr !== void 0 && stderr.length > 0 ? stderr : this.error instanceof Error ? this.error.message : String(this.error);
+    return text6.split("\n")[0]?.trim() ?? text6;
+  }
+  readString(key) {
+    if (typeof this.error !== "object" || this.error === null) return void 0;
+    if (key === "stdout" && "stdout" in this.error) return typeof this.error.stdout === "string" ? this.error.stdout : void 0;
+    if (key === "stderr" && "stderr" in this.error) return typeof this.error.stderr === "string" ? this.error.stderr : void 0;
+    return void 0;
+  }
+};
+
+// src/pr/pull-request-host/update-branch-response.schema.ts
+var UpdateBranchResponseSchema = external_exports.string().transform((body) => {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return void 0;
+  }
+}).pipe(external_exports.object({ message: external_exports.string().min(1) }).transform((parsed) => parsed.message));
+
+// src/pr/pull-request-host/gh-branch-updater.ts
+var GhBranchUpdaterPropsSchema = external_exports.object({
+  repo: RepositorySlugSchema,
+  execFile: external_exports.custom((value) => typeof value === "function")
+});
+var GhBranchUpdater = class {
+  repo;
+  execFile;
+  constructor(props) {
+    const parsed = GhBranchUpdaterPropsSchema.parse(props);
+    this.repo = parsed.repo;
+    this.execFile = parsed.execFile;
+  }
+  async update(number4, expectedHeadSha) {
+    try {
+      const { stdout } = await this.execFile("gh", [
+        "api",
+        "--method",
+        "PUT",
+        `repos/${this.repo}/pulls/${number4}/update-branch`,
+        "-f",
+        `expected_head_sha=${expectedHeadSha}`
+      ]);
+      return { status: "accepted", message: this.readMessage(stdout) ?? "Updating pull request branch." };
+    } catch (err) {
+      const failure2 = new GhCommandFailure({ error: err });
+      if (!/HTTP 422/.test(failure2.stderr ?? "")) throw err;
+      const message = this.readMessage(failure2.stdout ?? "") ?? failure2.describe();
+      return { status: "rejected", message };
+    }
+  }
+  readMessage(stdout) {
+    return UpdateBranchResponseSchema.safeParse(stdout).data;
+  }
+};
+
 // src/pr/pull-request-host/reviewer-check-matcher.ts
 var ReviewerCheckMatcher = class {
   matches(name, reviewer) {
@@ -35191,6 +35268,7 @@ var GhPullRequestHost = class {
   execFile;
   signalReader;
   rerunner;
+  branchUpdater;
   constructor(props) {
     const parsed = GhPullRequestHostPropsSchema.parse(props);
     this.repo = parsed.repo;
@@ -35219,6 +35297,7 @@ var GhPullRequestHost = class {
     this.execFile = props.execFileFn ?? runWithTokenRetry;
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile });
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile });
+    this.branchUpdater = new GhBranchUpdater({ repo: this.repo, execFile: this.execFile });
   }
   async createPullRequest(input2, options) {
     const template = PullRequestTemplateSchema.parse(input2);
@@ -35307,7 +35386,8 @@ var GhPullRequestHost = class {
       `--${options.method}`,
       "--match-head-commit",
       options.expectedHeadOid,
-      ...deleteBranch ? ["--delete-branch"] : []
+      ...deleteBranch ? ["--delete-branch"] : [],
+      ...options.body === void 0 || options.method === "rebase" ? [] : ["--body", options.body]
     ]);
     const stdout = await this.pullRequestQuery(mergeOutcomeQuery, number4);
     const pullRequest = GhMergeOutcomeSchema.parse(JSON.parse(stdout)).data.repository.pullRequest;
@@ -35315,6 +35395,16 @@ var GhPullRequestHost = class {
     if (pullRequest.mergeQueueEntry !== null) return "queued";
     if (pullRequest.autoMergeRequest !== null) return "auto-merge-enabled";
     throw new MergeNotConfirmedError({ number: number4, state: pullRequest.state });
+  }
+  async updateBranch(number4, expectedHeadSha) {
+    return this.branchUpdater.update(number4, expectedHeadSha);
+  }
+  async commits(number4) {
+    const { stdout } = await this.execFile("gh", ["api", "--paginate", "--slurp", `repos/${this.repo}/pulls/${number4}/commits?per_page=100`]);
+    return GhCommitMessagesSchema.parse(JSON.parse(stdout)).flat().map(({ commit }) => {
+      const [headline = "", ...rest] = commit.message.split("\n");
+      return { headline, body: rest.join("\n").replace(/^\n/, "") };
+    });
   }
   async defaultBranch() {
     const { stdout } = await this.execFile("gh", [
@@ -35335,7 +35425,7 @@ var GhPullRequestHost = class {
         await this.execFile("gh", ["pr", "edit", String(number4), "--repo", this.repo, "--add-reviewer", login]);
         result.requested.push(login);
       } catch (err) {
-        result.failed.push({ login, error: this.describeFailure(err) });
+        result.failed.push({ login, error: new GhCommandFailure({ error: err }).describe() });
       }
     }
     return result;
@@ -35444,11 +35534,6 @@ var GhPullRequestHost = class {
     if (trusted.has(author.authorLogin)) return true;
     return author.authorType === "Bot" && trusted.has(`${author.authorLogin}[bot]`);
   }
-  describeFailure(err) {
-    const stderr = this.readStringProperty(err, "stderr")?.trim();
-    const text6 = stderr !== void 0 && stderr.length > 0 ? stderr : err instanceof Error ? err.message : String(err);
-    return text6.split("\n")[0]?.trim() ?? text6;
-  }
   async listPullRequestsByState(state) {
     const { stdout } = await this.execFile("gh", [
       "pr",
@@ -35509,9 +35594,10 @@ var GhPullRequestHost = class {
       const { stdout } = await this.execFile("gh", args);
       return this.parseCreated(stdout);
     } catch (err) {
-      const partialStdout = this.readStringProperty(err, "stdout");
+      const failure2 = new GhCommandFailure({ error: err });
+      const partialStdout = failure2.stdout;
       if (partialStdout !== void 0 && pullUrl.test(partialStdout)) {
-        const partialStderr = this.readStringProperty(err, "stderr");
+        const partialStderr = failure2.stderr;
         if (partialStderr !== void 0 && partialStderr.length > 0) {
           process.stderr.write(partialStderr);
         }
@@ -35536,12 +35622,6 @@ var GhPullRequestHost = class {
       await rm(dir, { recursive: true, force: true });
     }
   }
-  readStringProperty(err, key) {
-    if (typeof err !== "object" || err === null) return void 0;
-    if (key === "stdout" && "stdout" in err) return typeof err.stdout === "string" ? err.stdout : void 0;
-    if (key === "stderr" && "stderr" in err) return typeof err.stderr === "string" ? err.stderr : void 0;
-    return void 0;
-  }
   /**
    * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
    * repeat with a fresh token even when stdout holds a JSON error body. Any other subcommand that already printed
@@ -35550,7 +35630,7 @@ var GhPullRequestHost = class {
    */
   mayRetryAfterUnauthorized(args, error62) {
     if (args[0] === "api") return true;
-    const printed = this.readStringProperty(error62, "stdout");
+    const printed = new GhCommandFailure({ error: error62 }).stdout;
     return printed === void 0 || printed === "";
   }
   isUnauthorized(error62) {
@@ -55159,6 +55239,13 @@ var NodeRepositoryReadiness = class {
   }
 };
 
+// src/github-app/merge-co-author-resolver.ts
+var DefaultMergeCoAuthorResolver = class {
+  resolve(identity) {
+    return identity.kind === "app" ? identity.app.coAuthor() : void 0;
+  }
+};
+
 // src/github-app/bot-user.schema.ts
 var BotSlugSchema = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/).describe("A slug becomes a file name, so it may hold no path separators or dots.");
 var BotUserSchema = external_exports.object({ id: external_exports.number().int().positive() });
@@ -55613,7 +55700,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.60.0";
+var appVersion = false ? devAppVersion : "3.61.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -61533,6 +61620,9 @@ var DefaultFlightRules = class {
     const app = new ConfiguredGitHubAppIdentitySource().resolve(config2, new EnvLoader().load(this.env));
     return app === void 0 ? { kind: "owner" } : { kind: "app", app };
   }
+  mergeCoAuthor(actAs = this.actAs) {
+    return new DefaultMergeCoAuthorResolver().resolve(this.identity(actAs));
+  }
   git() {
     return new NodeGitExecutor({ cwd: this.cwd, env: this.gitEnv });
   }
@@ -67041,6 +67131,9 @@ var CommanderPrCommand = class {
     pr.command("merge").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).option("--ticket-id <id>", "tracker ticket to move to verification or done once the PR merges").action(async (number4, opts, command) => {
       await this.invokeAndPrint("pr-merge", { number: number4, ...opts.ticketId === void 0 ? {} : { ticketId: opts.ticketId } }, command);
     });
+    pr.command("update-branch").exitOverride().argument("<number>", "pull request number", (value) => decimalIntegers.positive(value)).action(async (number4, _opts, command) => {
+      await this.invokeAndPrint("pr-update-branch", { number: number4 }, command);
+    });
     return pr;
   }
   async invokeAndPrint(id, input2, command) {
@@ -67419,6 +67512,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr rerun-review", "pr-rerun-review"],
       ["pr merge-status", "pr-merge-status"],
       ["pr merge", "pr-merge"],
+      ["pr update-branch", "pr-update-branch"],
       ["whoami", "whoami"]
     ].map(([path5, operationId]) => ({
       status: "supported",
@@ -82334,10 +82428,21 @@ var DefaultRepositoryOperations = class {
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync10, statSync as statSync15 } from "node:fs";
 import { isAbsolute as isAbsolute14, relative as relative8, resolve as resolve24 } from "node:path";
+
+// src/operations/pr-update-branch-result.schema.ts
+var PrUpdateBranchResultSchema = external_exports.strictObject({
+  number: external_exports.number().int().positive(),
+  expectedHeadSha: external_exports.string().describe("The head commit the update was pinned to; GitHub refuses it when the branch has moved."),
+  status: external_exports.enum(["accepted", "rejected"]).describe("Accepted means GitHub is merging the base into the branch; rejected means the head moved or the merge conflicts."),
+  message: external_exports.string().describe("GitHub's own message for the outcome.")
+});
+
+// src/operations/pr-operations.ts
 var propsSchema8 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
   getHost: external_exports.custom((value) => typeof value === "function"),
   getMergePolicySource: external_exports.custom((value) => typeof value === "function").optional(),
+  getMergeCoAuthor: external_exports.custom((value) => typeof value === "function").optional().describe("The co-author to credit on a squash or merge commit; without it, or when it returns nothing, the merge carries no co-author line."),
   getAdvancer: external_exports.custom((value) => typeof value === "function").optional().describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is.")
 });
 var createInput = external_exports.strictObject({
@@ -82471,6 +82576,7 @@ var DefaultPrOperations = class {
   getMergePolicySource;
   evaluator = new MergePolicyEvaluator();
   getAdvancer;
+  getMergeCoAuthor;
   constructor(props) {
     const parsed = propsSchema8.parse(props);
     this.cwd = resolve24(parsed.cwd);
@@ -82480,6 +82586,7 @@ var DefaultPrOperations = class {
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
     this.getAdvancer = parsed.getAdvancer;
+    this.getMergeCoAuthor = parsed.getMergeCoAuthor;
     this.getMergePolicySource = parsed.getMergePolicySource ?? ((defaultBranch) => new RepositoryMergePolicySource({ cwd: this.cwd, defaultBranch }));
   }
   operations() {
@@ -82554,6 +82661,14 @@ var DefaultPrOperations = class {
         const { decision, ...status } = await this.evaluate(input2.number, false);
         return { number: input2.number, decision, ...status };
       }),
+      this.descriptor("pr-update-branch", "Ask GitHub to merge the base branch into a pull request's branch, pinned to the current head.", effects, ["pr", "update-branch"], mergeStatusInput, PrUpdateBranchResultSchema, async (input2) => {
+        const host = this.getHost();
+        const { headSha } = await host.pullRequestSignals(input2.number, {});
+        const { status, message } = await host.updateBranch(input2.number, headSha);
+        const data = { number: input2.number, expectedHeadSha: headSha, status, message };
+        if (status === "accepted") return data;
+        return { status: "partial", data, error: { name: "UpdateBranchRejected", message } };
+      }),
       this.descriptor("pr-merge", "Merge a pull request only when the repository merge policy says ready, pinned to the evaluated head.", effects, ["pr", "merge"], mergeInput, mergeResultSchema, async (input2) => {
         const evaluated = await this.evaluate(input2.number, true);
         const { decision } = evaluated;
@@ -82568,10 +82683,12 @@ var DefaultPrOperations = class {
             }
           };
         }
+        const body = await this.mergeBody(input2.number, decision.method);
         const result = await this.getHost().mergePullRequest(input2.number, {
           method: decision.method,
           expectedHeadOid: decision.headSha,
-          deleteBranch: decision.deleteBranch
+          deleteBranch: decision.deleteBranch,
+          ...body === void 0 ? {} : { body }
         });
         if (result !== "merged" || input2.ticketId === void 0) return { ...base, result };
         const ticket = await this.advanceTicket(input2.ticketId, "merged");
@@ -82584,6 +82701,30 @@ var DefaultPrOperations = class {
         };
       })
     ];
+  }
+  async mergeBody(number4, method) {
+    if (method === "rebase") return void 0;
+    const coAuthor = this.getMergeCoAuthor?.();
+    if (coAuthor === void 0) return void 0;
+    const host = this.getHost();
+    const commits = await host.commits(number4);
+    const headlines = commits.map((commit) => commit.headline);
+    const bodies = commits.map((commit) => commit.body);
+    const configured = `Co-authored-by: ${coAuthor.name} <${coAuthor.email}>`;
+    const trailers = this.carriedCoAuthors(bodies, coAuthor.email);
+    return [...headlines.map((headline) => `* ${headline}`), "", ...trailers, configured].join("\n");
+  }
+  carriedCoAuthors(bodies, configuredEmail) {
+    const stripper = new AttributionStripper();
+    const seen = /* @__PURE__ */ new Set([configuredEmail.toLowerCase()]);
+    const carried = [];
+    for (const line of bodies.flatMap((body) => body.split(/\r?\n/))) {
+      const email3 = /^\s*co-authored-by:[^<]*<([^<>\s]+)>\s*$/i.exec(line)?.[1]?.toLowerCase();
+      if (email3 === void 0 || seen.has(email3) || stripper.isAttribution(line)) continue;
+      seen.add(email3);
+      carried.push(line.trim());
+    }
+    return carried;
   }
   async advanceTicket(id, event) {
     if (this.getAdvancer === void 0) return void 0;
@@ -83066,6 +83207,7 @@ var FlightRulesMcpServer = class {
       ...new DefaultPrOperations({
         cwd,
         getHost: () => core.prHost(),
+        getMergeCoAuthor: () => core.mergeCoAuthor(),
         getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(core.tracker(), core.config())
       }).operations(),
       ...core.gitConfigOperations({ scopes: this.props.allowedConfigScopes, roots: [cwd] }).operations(),
@@ -83202,6 +83344,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   const config2 = () => getConfig(overrideTracker);
   const prHost = () => getPrHost(overrideTracker, overrideRepository, actAs);
   const trackerIdentity = () => services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd, actAs }).trackerIdentity(overrideTracker);
+  const resolveIdentity = () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
   program2.addCommand(createAgentsCommand(() => services.installation()));
   program2.addCommand(createHookCommand());
   const docOperation = new DocOperation({ getResolver: () => services.docs() });
@@ -83239,7 +83382,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
         () => actAs
       )).operations(),
       ...new DefaultIdentityOperations({
-        getIdentity: () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs),
+        getIdentity: resolveIdentity,
         cwd: launchCwd
       }).operations(),
       ...new DefaultReviewOperations({ cwd: launchCwd }).operations(),
@@ -83258,6 +83401,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
       ...new DefaultPrOperations({
         cwd: launchCwd,
         getHost: prHost,
+        getMergeCoAuthor: () => new DefaultMergeCoAuthorResolver().resolve(resolveIdentity()),
         getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2())
       }).operations()
     ],
