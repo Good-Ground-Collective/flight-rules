@@ -1221,4 +1221,22 @@ describe('GhPullRequestHost default gh runner', () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+
+  it('does not evict or retry a 401 when gh already printed a PR URL', async () => {
+    const { directory, env } = await installFakeGh(
+      `#!/bin/sh\necho x >> "$(dirname "$0")/runs"\necho "https://github.com/o/r/pull/9"\necho "HTTP 401" >&2\nexit 1\n`,
+    )
+    try {
+      const evictGithubToken = vi.fn()
+      const host = new GhPullRequestHost({ repo: 'o/r', env, githubToken: async () => 'ghs_install', evictGithubToken })
+
+      const created = await host.createPullRequest(template)
+
+      expect(created.url).toBe('https://github.com/o/r/pull/9')
+      expect((await readFile(join(directory, 'runs'), 'utf8')).trim().split('\n')).toHaveLength(1)
+      expect(evictGithubToken).not.toHaveBeenCalled()
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
 })

@@ -204,8 +204,10 @@ export const defaultMaxBuffer = 64 * 1024 * 1024
 /**
  * Opens pull requests and posts comments by shelling out to the `gh` CLI, so
  * screenshots and video reach a PR through `--attach` — an upload path
- * Octokit cannot reach. Authentication comes from gh's own keyring (or
- * GH_TOKEN/GITHUB_TOKEN), not a token this class manages.
+ * Octokit cannot reach. When `githubToken` is supplied, an installation token
+ * is overlaid as GH_TOKEN on each gh child's environment only (never on
+ * `process.env`), and a 401 evicts the cached token and retries once. Without
+ * `githubToken`, gh's own keyring or the inherited GH_TOKEN/GITHUB_TOKEN is used.
  */
 export class GhPullRequestHost implements PullRequestHost {
   private readonly repo: string
@@ -237,6 +239,9 @@ export class GhPullRequestHost implements PullRequestHost {
         return await run(file, args)
       } catch (error) {
         if (parsed.githubToken === undefined || !this.isUnauthorized(error)) throw error
+        // Printed stdout means gh already did work (e.g. created a PR before a failed upload); a retry would repeat it.
+        const printed = this.readStringProperty(error, 'stdout')
+        if (printed !== undefined && printed !== '') throw error
         parsed.evictGithubToken?.()
         return run(file, args)
       }
