@@ -28,6 +28,7 @@ import {
   type RepositoryReadiness,
 } from "../tasks/readiness/repository-readiness.js";
 import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
+import { ActingCommitAttribution } from "../github-app/acting-commit-attribution.js";
 import { ConfiguredGitHubAppIdentitySource } from "../github-app/github-app-identity-source.js";
 import { FlightRulesPropsSchema, type FlightRulesProps } from "./flight-rules.schema.js";
 import {
@@ -89,7 +90,7 @@ export interface FlightRules {
   /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
   mappingFieldCheck(): MappingFieldCheck;
   localOperations(): LocalDiscoveryOperations;
-  /** `getActAs` is accepted but not yet read by any git or config operation. */
+  /** `getActAs` selects the acting identity: the configured GitHub App commits as the bot with the owner as co-author, and `me` commits as the owner. */
   gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
   reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
   trackerEntityOperations(): TrackerEntityOperations;
@@ -299,6 +300,7 @@ export class DefaultFlightRules implements FlightRules {
       git: this.git(),
       agentEnv: this.gitEnv["AI_AGENT"],
       getActAs,
+      getCommitIdentity: () => new ActingCommitAttribution({ getIdentity: () => this.identity(getActAs()) }).resolve(),
       configPolicy: policy ?? this.configWritePolicy,
     });
   }

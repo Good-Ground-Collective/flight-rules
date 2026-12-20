@@ -1,0 +1,205 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createGitCommand } from "../../git/commands/commit/command.js";
+import { NodeGitExecutor } from "../../git/git-executor/git-executor.js";
+import type { CommitAttribution } from "../../git/git-executor/commit-attribution.schema.js";
+import type { ActingIdentity } from "../../github-app/acting-identity.schema.js";
+import { ActingCommitAttribution } from "../../github-app/acting-commit-attribution.js";
+import { ConfigStore, configScopes } from "../../shared/config-store.js";
+import { DefaultGitConfigOperations } from "../git-config-operations.js";
+import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../operation-registry.js";
+
+const bot = { name: "fr-bot[bot]", email: "42+fr-bot[bot]@users.noreply.github.com" };
+const app: ActingIdentity = {
+  kind: "app",
+  app: {
+    login: bot.name,
+    installationToken: async () => "unused",
+    evict: () => undefined,
+    botUserId: async () => 42,
+    commitIdentity: async () => bot,
+    coAuthor: () => ({ name: "Owner", email: "owner@example.com" }),
+  },
+};
+
+let repo: string;
+let acting: ActingIdentity;
+let launchHead: string;
+
+// Variables that make git ignore `-C` and `cwd`; an inherited one would send commits to another repository.
+const gitLocationVariables = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_NAMESPACE",
+  "GIT_PREFIX",
+  "GIT_CEILING_DIRECTORIES",
+  "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+];
+const headOf = (cwd: string): string => execFileSync("git", ["rev-parse", "-q", "--verify", "HEAD"], { cwd, encoding: "utf8" }).trim();
+
+const git = (...args: string[]): string => {
+  if (!repo.startsWith(realpathSync(tmpdir()))) throw new Error("test repository is not a temporary directory");
+  return execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+};
+const attribution = (): Promise<CommitAttribution> => new ActingCommitAttribution({ getIdentity: () => acting }).resolve();
+const run = async (args: string[]): Promise<void> => {
+  const executor = new NodeGitExecutor({ cwd: repo });
+  const registry = new MapOperationRegistry({
+    operations: new DefaultGitConfigOperations({
+      cwd: repo,
+      configStore: new ConfigStore({ cwd: repo, home: repo, env: { FLIGHT_RULES_HOST: "codex" } }),
+      git: executor,
+      configPolicy: { scopes: [...configScopes], roots: [repo] },
+      getCommitIdentity: attribution,
+    }).operations(),
+    policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
+  });
+  await createGitCommand(registry, () => executor, undefined, attribution).parseAsync(args, { from: "user" });
+};
+const commitArgs = ["commit", "--type", "feat", "--scope", "x", "--description", "change", "--file", "f.txt"];
+const who = (): string => git("log", "-1", "--format=%an <%ae> | %cn <%ce>");
+const botWho = `${bot.name} <${bot.email}> | ${bot.name} <${bot.email}>`;
+const edit = (content: string): void => writeFileSync(join(repo, "f.txt"), content);
+
+beforeEach(() => {
+  for (const name of gitLocationVariables) vi.stubEnv(name, undefined);
+  launchHead = headOf(process.cwd());
+  repo = realpathSync(mkdtempSync(join(tmpdir(), "fr-bot-commit-")));
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Owner Name");
+  git("config", "user.email", "owner-config@example.com");
+  git("config", "commit.gpgsign", "false");
+  edit("0\n");
+  git("add", "f.txt");
+  git("commit", "-q", "-m", "initial");
+  acting = app;
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+});
+
+afterEach(() => {
+  const launchHeadAfter = headOf(process.cwd());
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  rmSync(repo, { recursive: true, force: true });
+  expect(launchHeadAfter).toBe(launchHead);
+});
+
+describe("commits made as the app", () => {
+  it("author and commit as the bot with the co-author before Flight-Rules-Version", async () => {
+    edit("1\n");
+    await run([...commitArgs, "--footer", "Refs: 1"]);
+    expect(who()).toBe(botWho);
+    const trailers = git("log", "-1", "--format=%B").split("\n").filter((line) => /^[A-Za-z-]+: /.test(line));
+    expect(trailers.slice(0, 2)).toEqual(["Refs: 1", "Co-authored-by: Owner <owner@example.com>"]);
+    expect(trailers[2]).toMatch(/^Flight-Rules-Version: /);
+  });
+
+  it("takes the bot identity on --amend and on a forced --amend", async () => {
+    edit("1\n");
+    await run(commitArgs);
+    git("commit", "-q", "--amend", "--no-edit", "--reset-author");
+    expect(who()).not.toBe(botWho);
+    edit("2\n");
+    await run(["commit", "--amend", "--file", "f.txt"]);
+    expect(who()).toBe(botWho);
+    git("commit", "-q", "--amend", "--no-edit", "--reset-author");
+    edit("3\n");
+    await run([...commitArgs, "--amend", "--force", "--co-author", "Pair <pair@example.com>"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).toContain("Co-authored-by: Pair <pair@example.com>");
+  });
+
+  it("adds explicit co-authors once per email, ignoring case, and drops Claude", async () => {
+    edit("1\n");
+    await run([
+      ...commitArgs,
+      "--co-author", "Pair <pair@example.com>",
+      "--co-author", "Again <PAIR@example.com>",
+      "--co-author", "Owner Again <OWNER@example.com>",
+      "--co-author", "Claude <noreply@anthropic.com>",
+    ]);
+    const body = git("log", "-1", "--format=%B");
+    expect(body.match(/^Co-authored-by: /gm)).toHaveLength(2);
+    expect(body).toContain("Co-authored-by: Pair <pair@example.com>");
+    expect(body).not.toContain("Claude");
+  });
+
+  it("refuses a malformed --co-author before committing", async () => {
+    edit("1\n");
+    const before = git("rev-parse", "HEAD");
+    await expect(run([...commitArgs, "--co-author", "not an email"])).rejects.toThrow();
+    expect(git("rev-parse", "HEAD")).toBe(before);
+  });
+
+  it("gives merge commits and merge --continue the identity and trailer, and leaves fast-forwards alone", async () => {
+    git("checkout", "-q", "-b", "topic");
+    writeFileSync(join(repo, "t.txt"), "t\n");
+    git("add", "t.txt");
+    git("commit", "-q", "-m", "topic");
+    git("checkout", "-q", "main");
+    edit("main\n");
+    git("commit", "-q", "-am", "main");
+    await run(["merge", "topic"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).toContain("Co-authored-by: Owner <owner@example.com>");
+
+    git("checkout", "-q", "-b", "ahead", "main");
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git("add", "a.txt");
+    git("commit", "-q", "-m", "ahead");
+    git("checkout", "-q", "main");
+    const ownerHead = git("rev-parse", "ahead");
+    await run(["merge", "ahead"]);
+    expect(git("rev-parse", "HEAD")).toBe(ownerHead);
+    expect(git("log", "-1", "--format=%an")).toBe("Owner Name");
+
+    git("checkout", "-q", "-b", "c1", "main");
+    edit("c1\n");
+    git("commit", "-q", "-am", "c1");
+    git("checkout", "-q", "main");
+    edit("c2\n");
+    git("commit", "-q", "-am", "c2");
+    await expect(run(["merge", "c1"])).rejects.toThrow();
+    edit("resolved\n");
+    git("add", "f.txt");
+    await run(["merge", "--continue"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).toContain("Co-authored-by: Owner <owner@example.com>");
+  });
+
+  it("gives a raw commit the identity and the co-author trailer", async () => {
+    await run(["raw", "--reason", "r", "--", "-C", repo, "commit", "-q", "--allow-empty", "-m", "raw work"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).toBe(
+      "raw work\n\nFlight-Rules-Raw: r\nCo-authored-by: Owner <owner@example.com>",
+    );
+  });
+});
+
+describe("commits made as the owner", () => {
+  beforeEach(() => {
+    acting = { kind: "owner" };
+  });
+
+  it("use git config and no configured co-author, but keep explicit co-authors", async () => {
+    edit("1\n");
+    await run([...commitArgs, "--co-author", "Pair <pair@example.com>"]);
+    expect(who()).toBe("Owner Name <owner-config@example.com> | Owner Name <owner-config@example.com>");
+    const body = git("log", "-1", "--format=%B");
+    expect(body).toContain("Co-authored-by: Pair <pair@example.com>");
+    expect(body).not.toContain("owner@example.com");
+  });
+
+  it("run raw commits without the identity or the co-author", async () => {
+    await run(["raw", "--reason", "r", "--", "-C", repo, "commit", "-q", "--allow-empty", "-m", "raw work"]);
+    expect(git("log", "-1", "--format=%an")).toBe("Owner Name");
+    expect(git("log", "-1", "--format=%B")).not.toContain("Co-authored-by");
+  });
+});

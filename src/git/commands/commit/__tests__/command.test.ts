@@ -307,7 +307,7 @@ describe("git merge command", () => {
     const executor = makeMockExecutor();
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await run(executor, ["merge", "origin/main"]);
-    expect(vi.mocked(executor.merge)).toHaveBeenCalledWith("origin/main");
+    expect(vi.mocked(executor.merge)).toHaveBeenCalledWith("origin/main", {});
     expect(output).toHaveBeenCalledWith(
       JSON.stringify({
         ref: "origin/main",

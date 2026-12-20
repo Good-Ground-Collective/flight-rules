@@ -27,6 +27,7 @@ import { GitRepositoryPaths } from "../bundled-docs/charter-catalog/repository-p
 import { createHookCommand } from "../hooks/commands/hook/command.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { createWorktreeCommand } from "../git/commands/worktree/command.js";
+import { ActingCommitAttribution } from "../github-app/acting-commit-attribution.js";
 import { createGitCommand } from "../git/commands/commit/command.js";
 import {
   createBranchNameCommand,
@@ -178,7 +179,17 @@ export function buildProgram(
   program.addCommand(createTicketCommand(tracker, operationRegistry));
   program.addCommand(createTddCommand(tracker, operationRegistry));
   program.addCommand(createUsersCommand(tracker, operationRegistry));
-  program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd, actAs }).git()));
+  program.addCommand(
+    createGitCommand(
+      operationRegistry,
+      () => createFlightRules({ cwd: launchCwd, actAs }).git(),
+      undefined,
+      () =>
+        new ActingCommitAttribution({
+          getIdentity: () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs),
+        }).resolve(),
+    ),
+  );
   program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()), trackerIdentity }));
   program.addCommand(createRepositoryCommand(operationRegistry));
   program.addCommand(createCommitMessageCommand(operationRegistry));

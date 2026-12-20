@@ -3,6 +3,8 @@ import { Command, CommanderError, Option } from "commander";
 import { semanticTypes } from "../../semantic-types.js";
 import { z } from "zod";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
+import type { CommitAttribution } from "../../git-executor/commit-attribution.schema.js";
+import { GitIdentityEnv } from "../../git-executor/git-identity-env.js";
 import { type GitExecutor } from "../../git-executor/git-executor.js";
 import { NodeGitPassthrough } from "../../git-passthrough/git-passthrough.js";
 import { RawGitInvocation } from "../../raw-git-invocation/raw-git-invocation.js";
@@ -28,6 +30,7 @@ type GitCommitOptions = {
   body?: string;
   bodyFile?: string;
   footer: string[];
+  coAuthor: string[];
   model?: string;
 };
 
@@ -68,6 +71,7 @@ export function createGitCommand(
   registry: OperationRegistry,
   getGitExecutor: () => GitExecutor,
   guard: CheckoutLeaseGuard = new CheckoutLeaseGuard(),
+  getCommitIdentity: () => Promise<CommitAttribution> = async () => ({}),
 ): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
@@ -101,12 +105,20 @@ export function createGitCommand(
     .option("--body <body>", "commit body (or use --body-file)")
     .option("--body-file <path>", "read the commit body from a file; wins over --body")
     .option("--footer <footer>", "commit footer (repeatable)", collect, [])
+    .option(
+      "--co-author <coAuthor>",
+      'add a Co-authored-by trailer, as "Name <email>" (repeatable)',
+      collect,
+      [],
+    )
     .option("--model <model>", "model identifier")
     .action(leased(async (opts: GitCommitOptions) => {
       const hasMessageFlag =
         [opts.type, opts.scope, opts.description, opts.body, opts.bodyFile, opts.model].some(
           (value) => value !== undefined,
-        ) || opts.footer.length > 0;
+        ) ||
+        opts.footer.length > 0 ||
+        opts.coAuthor.length > 0;
       if (!opts.amend || hasMessageFlag) {
         for (const [flag, value] of [
           ["--type", opts.type],
@@ -119,6 +131,7 @@ export function createGitCommand(
       const commitOutput = z.object({ sha: z.string(), message: z.string(), amended: z.boolean() });
       if (opts.amend === true && opts.force === true) {
         const executor = getGitExecutor();
+        const { identity, coAuthor } = await getCommitIdentity();
         const files = opts.file;
         const all = opts.all ?? false;
         await executor.stage(files);
@@ -132,14 +145,15 @@ export function createGitCommand(
               description: opts.description,
               body: opts.bodyFile !== undefined ? readFileSync(opts.bodyFile, "utf8") : opts.body,
               footers: opts.footer,
+              coAuthors: [...opts.coAuthor, ...(coAuthor === undefined ? [] : [coAuthor])],
               model: opts.model,
             },
             z.object({ message: z.string() }),
           );
-          await executor.commit({ message: built.message, all, amend: true, files });
+          await executor.commit({ message: built.message, all, amend: true, files, identity });
           message = built.message;
         } else {
-          await executor.commit({ amend: true, all, files });
+          await executor.commit({ amend: true, all, files, identity });
           message = await executor.getHeadMessage();
         }
         process.stdout.write(
@@ -155,6 +169,7 @@ export function createGitCommand(
           ...(opts.description === undefined ? {} : { description: opts.description }),
           body: opts.bodyFile !== undefined ? readFileSync(opts.bodyFile, "utf8") : opts.body,
           footers: opts.footer,
+          coAuthors: opts.coAuthor,
           model: opts.model,
           files: opts.file,
           ...(opts.all === undefined ? {} : { all: opts.all }),
@@ -277,10 +292,17 @@ export function createGitCommand(
         process.stderr.write(`error: ${reason.error.issues[0]?.message ?? "invalid --reason"}\n`);
         throw new CommanderError(1, "flight-rules.git-raw-reason", "");
       }
-      const prepared = new RawGitInvocation({ args: gitArgs, reason: reason.data }).prepare();
+      const { identity, coAuthor } = await getCommitIdentity();
+      const prepared = new RawGitInvocation({
+        args: gitArgs,
+        reason: reason.data,
+        ...(coAuthor === undefined ? {} : { coAuthor }),
+      }).prepare();
       try {
         if (prepared.note !== undefined) process.stderr.write(`${prepared.note}\n`);
-        const code = await new NodeGitPassthrough().run(prepared.args);
+        const code = await new NodeGitPassthrough({
+          extraEnv: prepared.commits ? new GitIdentityEnv(identity).variables() : {},
+        }).run(prepared.args);
         if (code !== 0) throw new CommanderError(code, "flight-rules.git-raw", "");
       } finally {
         prepared.cleanup();

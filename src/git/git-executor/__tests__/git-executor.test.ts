@@ -138,6 +138,10 @@ describe("NodeGitExecutor.commit against a real repository", () => {
   const inRepo = (file: string, args: readonly string[]) => git(file, [...args], { cwd: dir });
 
   beforeEach(async () => {
+    // An inherited GIT_DIR or similar would make git ignore `cwd` and write to another repository.
+    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX"]) {
+      vi.stubEnv(name, undefined);
+    }
     dir = mkdtempSync(join(tmpdir(), "fr-git-"));
     await inRepo("git", ["init", "-q"]);
     await inRepo("git", ["config", "user.email", "test@example.com"]);
@@ -148,6 +152,7 @@ describe("NodeGitExecutor.commit against a real repository", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -429,5 +434,33 @@ describe("NodeGitExecutor merge argv", () => {
     const exec = vi.fn().mockResolvedValue({ stdout: "", stderr: "" });
     await new NodeGitExecutor({ execFile: exec }).continueMerge();
     expect(exec).toHaveBeenCalledWith("git", ["commit", "--no-edit"], expect.any(Object));
+  });
+});
+
+describe("NodeGitExecutor identity environment", () => {
+  const identity = { name: "bot[bot]", email: "1+bot[bot]@users.noreply.github.com" };
+
+  it("sets the author and committer variables for a commit only", async () => {
+    const exec = makeExec();
+    const executor = new NodeGitExecutor({ execFile: exec, env: { MARKER: "kept" } });
+    await executor.commit({ message: "m", identity });
+    expect(exec.mock.calls[0]?.[2].env).toEqual({
+      MARKER: "kept",
+      GIT_AUTHOR_NAME: identity.name,
+      GIT_AUTHOR_EMAIL: identity.email,
+      GIT_COMMITTER_NAME: identity.name,
+      GIT_COMMITTER_EMAIL: identity.email,
+    });
+    await executor.commit({ message: "m" });
+    expect(exec.mock.calls[1]?.[2].env).toEqual({ MARKER: "kept" });
+  });
+
+  it("never gives push or fetch the identity variables", async () => {
+    const exec = makeExec("main\n");
+    const executor = new NodeGitExecutor({ execFile: exec, env: { MARKER: "kept" } });
+    await executor.commit({ message: "m", identity });
+    await executor.push({ branch: "main" });
+    await executor.fetch("origin", "main");
+    for (const call of exec.mock.calls.slice(1)) expect(call[2].env).toEqual({ MARKER: "kept" });
   });
 });

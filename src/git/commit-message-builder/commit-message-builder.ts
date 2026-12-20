@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { AttributionStripper } from '../../shared/attribution-stripper/attribution-stripper.js'
 import { appVersion, devAppVersion } from '../../version.js'
+import { CoAuthorTrailers } from './co-author-trailers.js'
 import {
   CommitMessageBuilderPropsSchema,
   CommitMessageHeaderSchema,
@@ -45,7 +46,7 @@ export class DefaultCommitMessageBuilder implements CommitMessageBuilder {
     }
 
     const trailers: string[] = [];
-    if (input.footers) trailers.push(...input.footers.filter((footer) => !this.stripper.isAttribution(footer)))
+    trailers.push(...new CoAuthorTrailers({ footers: input.footers, coAuthors: input.coAuthors }).list())
     trailers.push(
       `Flight-Rules-Version: ${this.pluginVersion}`,
       ...(this.harnessVersion !== undefined ? [`Harness-Version: ${this.harnessVersion}`] : []),

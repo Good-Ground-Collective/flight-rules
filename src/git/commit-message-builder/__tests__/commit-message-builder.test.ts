@@ -102,4 +102,21 @@ describe('DefaultCommitMessageBuilder.build', () => {
     const msg = new commitMessageBuilderClass({ binPath: '/plugin/bin/flight-rules.mjs', appVersion: '3.26.0' }).build({ type: 'fix', scope: 'core', description: 'fix bug', footers: [] })
     expect(msg).toBe('fix(core): fix bug\n\nFlight-Rules-Version: 3.26.0')
   })
+
+  it('places co-authors after caller footers and before Flight-Rules-Version, deduplicated by email', () => {
+    const msg = build({
+      type: 'feat',
+      scope: 'cli',
+      description: 'add thing',
+      footers: ['Refs: 1', 'Co-authored-by: Ann <ann@example.com>'],
+      coAuthors: ['Ann Again <ANN@example.com>', 'Bob <bob@example.com>', 'Claude <noreply@anthropic.com>'],
+    })
+    expect(msg.replace(/Flight-Rules-Version: .*/, 'Flight-Rules-Version: V')).toBe(
+      'feat(cli): add thing\n\nRefs: 1\nCo-authored-by: Ann <ann@example.com>\nCo-authored-by: Bob <bob@example.com>\nFlight-Rules-Version: V',
+    )
+  })
+
+  it('rejects a malformed co-author', () => {
+    expect(() => build({ type: 'feat', scope: 'cli', description: 'add thing', coAuthors: ['no email'] })).toThrow()
+  })
 })

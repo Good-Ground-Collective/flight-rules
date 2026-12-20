@@ -7,6 +7,9 @@ export { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
 import { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
 export { MissingBranchError } from "./missing-branch-error.js";
 import { MissingBranchError } from "./missing-branch-error.js";
+import { GitIdentityEnv } from "./git-identity-env.js";
+import { CommitAttributionSchema, type CommitAttribution } from "./commit-attribution.schema.js";
+import type { GitIdentity } from "../../github-app/github-app-identity/git-identity.schema.js";
 
 type ExecFileFn = (
   file: string,
@@ -57,6 +60,7 @@ export interface MergeResult {
 
 export const CommitSpecSchema = z
   .object({
+    identity: CommitAttributionSchema.shape.identity,
     message: z.string().min(1).optional(),
     files: z.array(z.string()).default([]),
     all: z.boolean().default(false),
@@ -109,9 +113,9 @@ export interface GitExecutor {
   getCurrentBranch(): Promise<string>;
   push(spec: PushSpec): Promise<void>;
   /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
-  merge(ref: string): Promise<MergeResult>;
+  merge(ref: string, attribution?: CommitAttribution): Promise<MergeResult>;
   /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
-  continueMerge(): Promise<void>;
+  continueMerge(attribution?: CommitAttribution): Promise<void>;
   /** Fetches `ref` from `remote`, updating its remote-tracking branch. */
   fetch(remote: string, ref: string): Promise<void>;
   /**
@@ -175,15 +179,20 @@ export class NodeGitExecutor implements GitExecutor {
   }
 
   async commit(spec: CommitSpec): Promise<void> {
-    const { message, files, all, amend } = CommitSpecSchema.parse(spec);
-    await this.run([
-      "commit",
-      "--cleanup=whitespace",
-      ...(all ? ["-a"] : []),
-      ...(amend ? ["--amend"] : []),
-      ...(message === undefined ? ["--no-edit"] : ["-m", message]),
-      ...(files.length > 0 ? ["--only", "--", ...files] : []),
-    ]);
+    const { message, files, all, amend, identity } = CommitSpecSchema.parse(spec);
+    await this.run(
+      [
+        "commit",
+        "--cleanup=whitespace",
+        ...(all ? ["-a"] : []),
+        // An amend keeps the original author unless told to take the one in the environment.
+        ...(amend ? ["--amend", ...(identity === undefined ? [] : ["--reset-author"])] : []),
+        ...(message === undefined ? ["--no-edit"] : ["-m", message]),
+        ...(files.length > 0 ? ["--only", "--", ...files] : []),
+      ],
+      this.cwd,
+      this.identityEnv(identity),
+    );
   }
 
   async getHeadMessage(): Promise<string> {
@@ -246,10 +255,11 @@ export class NodeGitExecutor implements GitExecutor {
     await this.run(args);
   }
 
-  async merge(ref: string): Promise<MergeResult> {
+  async merge(ref: string, attribution: CommitAttribution = {}): Promise<MergeResult> {
+    const { identity, coAuthor } = CommitAttributionSchema.parse(attribution);
     const before = await this.getCommitSha();
     try {
-      await this.run(["merge", "--no-edit", "--", ref]);
+      await this.run(["merge", "--no-edit", "--", ref], this.cwd, this.identityEnv(identity));
     } catch (error) {
       if (await this.mergeInProgress()) {
         throw new MergeConflictError(await this.conflictMessage(ref), { cause: error });
@@ -261,10 +271,19 @@ export class NodeGitExecutor implements GitExecutor {
     if (after === before) return { fastForward: false, upToDate: true };
     const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
     const isMergeCommit = stdout.trim().split(/\s+/).length > 2;
+    // `git merge` has no --trailer, so the co-author goes on by amending the merge commit it just made.
+    if (isMergeCommit && coAuthor !== undefined) {
+      await this.run(
+        ["commit", "--amend", "--no-edit", "--cleanup=whitespace", ...this.coAuthorTrailer(coAuthor)],
+        this.cwd,
+        this.identityEnv(identity),
+      );
+    }
     return { fastForward: !isMergeCommit, upToDate: false };
   }
 
-  async continueMerge(): Promise<void> {
+  async continueMerge(attribution: CommitAttribution = {}): Promise<void> {
+    const { identity, coAuthor } = CommitAttributionSchema.parse(attribution);
     if (!(await this.mergeInProgress())) throw new NoMergeInProgressError();
     const unmerged = await this.unmergedPaths();
     if (unmerged.length > 0) {
@@ -272,7 +291,11 @@ export class NodeGitExecutor implements GitExecutor {
         `unresolved conflicts remain in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``,
       );
     }
-    await this.run(["commit", "--no-edit"]);
+    await this.run(
+      ["commit", "--no-edit", ...(coAuthor === undefined ? [] : this.coAuthorTrailer(coAuthor))],
+      this.cwd,
+      this.identityEnv(identity),
+    );
   }
 
   async fetch(remote: string, ref: string): Promise<void> {
@@ -441,7 +464,19 @@ export class NodeGitExecutor implements GitExecutor {
     }
   }
 
-  private run(args: readonly string[], cwd: string = this.cwd): Promise<{ stdout: string; stderr: string }> {
-    return this.execFile("git", args, { cwd, env: this.env });
+  private coAuthorTrailer(coAuthor: string): string[] {
+    return ["--trailer", `Co-authored-by: ${coAuthor}`];
+  }
+
+  private identityEnv(identity: GitIdentity | undefined): Record<string, string> {
+    return new GitIdentityEnv(identity).variables();
+  }
+
+  private run(
+    args: readonly string[],
+    cwd: string = this.cwd,
+    extraEnv: NodeJS.ProcessEnv = {},
+  ): Promise<{ stdout: string; stderr: string }> {
+    return this.execFile("git", args, { cwd, env: { ...this.env, ...extraEnv } });
   }
 }
