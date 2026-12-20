@@ -1,22 +1,18 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { ActingIdentity } from "../../github-app/acting-identity.schema.js";
 import type { GitHubAppIdentity } from "../../github-app/github-app-identity/github-app-identity.js";
+import type { ExecFileFn } from "../../pr/pull-request-host/exec-file.js";
 import { WhoamiLoginUnreadableError } from "../identity-errors.js";
 import { DefaultIdentityOperations } from "../identity-operations.js";
 
-let dir: string;
-let env: Record<string, string | undefined>;
+let calls: Array<{ file: string; args: readonly string[] }>;
+let execFileFn: ExecFileFn;
 
-const fakeGh = (script: string): void => {
-  const bin = join(dir, "bin");
-  mkdirSync(bin, { recursive: true });
-  const path = join(bin, "gh");
-  writeFileSync(path, `#!/bin/sh\n${script}\n`);
-  chmodSync(path, 0o755);
-  env = { PATH: `${bin}:${process.env.PATH ?? ""}` };
+const fakeGh = (reply: () => Promise<{ stdout: string; stderr: string }>): void => {
+  execFileFn = async (file, args) => {
+    calls.push({ file, args });
+    return reply();
+  };
 };
 
 const app = (botUserId: () => Promise<number>): GitHubAppIdentity => ({
@@ -29,16 +25,15 @@ const app = (botUserId: () => Promise<number>): GitHubAppIdentity => ({
 });
 
 const whoami = (identity: ActingIdentity) => {
-  const [operation] = new DefaultIdentityOperations({ getIdentity: () => identity, cwd: dir, env }).operations();
+  const [operation] = new DefaultIdentityOperations({ getIdentity: () => identity, cwd: "/work", execFileFn }).operations();
   if (operation === undefined) throw new Error("whoami is not registered");
   return operation;
 };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "fr-whoami-"));
-  env = {};
+  calls = [];
+  fakeGh(async () => ({ stdout: "", stderr: "" }));
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("whoami", () => {
   it("is a read, network and process operation at the whoami route", () => {
@@ -49,24 +44,29 @@ describe("whoami", () => {
   });
 
   it("reports the app login from the identity and its bot user id without calling gh", async () => {
-    fakeGh("exit 9");
+    fakeGh(async () => {
+      throw new Error("gh must not run");
+    });
     const result = await whoami({ kind: "app", app: app(async () => 4242) }).handler({});
     expect(result).toEqual({ login: "acme-bot[bot]", kind: "app", id: 4242 });
+    expect(calls).toEqual([]);
   });
 
-  it("reads the owner's login and id from gh api user with the launch environment", async () => {
-    fakeGh('printf \'{"login":"%s","id":7}\' "$FR_WHO"');
-    env["FR_WHO"] = "octo";
+  it("reads the owner's login and id from gh api user", async () => {
+    fakeGh(async () => ({ stdout: '{"login":"octo","id":7}', stderr: "" }));
     await expect(whoami({ kind: "owner" }).handler({})).resolves.toEqual({ login: "octo", kind: "user", id: 7 });
+    expect(calls).toEqual([{ file: "gh", args: ["api", "user", "--jq", "{login: .login, id: .id}"] }]);
   });
 
   it("fails rather than guessing when gh cannot answer", async () => {
-    fakeGh("exit 1");
+    fakeGh(async () => {
+      throw new Error("exit 1");
+    });
     await expect(whoami({ kind: "owner" }).handler({})).rejects.toBeInstanceOf(WhoamiLoginUnreadableError);
   });
 
   it("fails when gh prints something that is not a login and id", async () => {
-    fakeGh("printf nonsense");
+    fakeGh(async () => ({ stdout: "nonsense", stderr: "" }));
     await expect(whoami({ kind: "owner" }).handler({})).rejects.toBeInstanceOf(WhoamiLoginUnreadableError);
   });
 });

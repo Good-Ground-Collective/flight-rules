@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
 import { WhoamiLoginUnreadableError } from "./identity-errors.js";
+import type { ExecFileFn } from "../pr/pull-request-host/exec-file.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 
 const propsSchema = z.strictObject({
@@ -11,6 +12,10 @@ const propsSchema = z.strictObject({
     .describe("The acting identity for this run, with any --as override already applied."),
   cwd: z.string().min(1),
   env: z.record(z.string(), z.string().optional()).optional().describe("The owner's environment, handed to gh unchanged; defaults to this process's."),
+  execFileFn: z
+    .custom<ExecFileFn>((value) => typeof value === "function")
+    .optional()
+    .describe("Runs gh; defaults to execFile bound to cwd and env."),
 });
 const whoamiInput = z.strictObject({});
 const whoamiOutput = z.strictObject({
@@ -27,10 +32,19 @@ export interface IdentityOperations {
 
 /** Tells a skill which login its commands are running as. */
 export class DefaultIdentityOperations implements IdentityOperations {
-  private readonly props: z.output<typeof propsSchema>;
+  private readonly getIdentity: () => ActingIdentity;
+  private readonly execFileFn: ExecFileFn;
 
   constructor(props: z.input<typeof propsSchema>) {
-    this.props = propsSchema.parse(props);
+    const parsed = propsSchema.parse(props);
+    this.getIdentity = parsed.getIdentity;
+    this.execFileFn =
+      parsed.execFileFn ??
+      ((file, args) =>
+        runExecFile(file, [...args], {
+          cwd: parsed.cwd,
+          ...(parsed.env === undefined ? {} : { env: parsed.env }),
+        }));
   }
 
   operations(): OperationDescriptor[] {
@@ -48,7 +62,7 @@ export class DefaultIdentityOperations implements IdentityOperations {
   }
 
   private async whoami(): Promise<z.output<typeof whoamiOutput>> {
-    const identity = this.props.getIdentity();
+    const identity = this.getIdentity();
     if (identity.kind === "app") {
       return { login: identity.app.login, kind: "app", id: await identity.app.botUserId() };
     }
@@ -58,10 +72,7 @@ export class DefaultIdentityOperations implements IdentityOperations {
   private async readOwner(): Promise<z.output<typeof ownerUserSchema>> {
     let stdout: string;
     try {
-      ({ stdout } = await runExecFile("gh", ["api", "user", "--jq", "{login: .login, id: .id}"], {
-        cwd: this.props.cwd,
-        ...(this.props.env === undefined ? {} : { env: this.props.env }),
-      }));
+      ({ stdout } = await this.execFileFn("gh", ["api", "user", "--jq", "{login: .login, id: .id}"]));
     } catch (cause) {
       throw new WhoamiLoginUnreadableError({ reason: "gh api user failed", cause });
     }
