@@ -1056,6 +1056,23 @@ describe('GhPullRequestHost.mergePullRequest', () => {
     await expect(hostWith(outcome({ state: 'OPEN' })).host.mergePullRequest(7, options)).rejects.toThrow(/not merged, queued/)
   })
 
+  it('passes a body for a squash or merge, and leaves a rebase without one', async () => {
+    const body = '* one\n\nCo-authored-by: Jo <jo@example.com>'
+    const squash = hostWith(outcome({ state: 'MERGED' }))
+    await squash.host.mergePullRequest(7, { ...options, body })
+    expect(squash.merge()).toEqual(['pr', 'merge', '7', '--repo', 'o/r', '--squash', '--match-head-commit', 'abc123', '--delete-branch', '--body', body])
+
+    const rebase = hostWith(outcome({ state: 'MERGED' }))
+    await rebase.host.mergePullRequest(7, { ...options, method: 'rebase', body })
+    expect(rebase.merge()).not.toContain('--body')
+
+    const merge = hostWith(outcome({ state: 'MERGED' }))
+    await merge.host.mergePullRequest(7, { ...options, method: 'merge', body })
+    expect(merge.merge()).toContain('--merge')
+    expect(merge.merge()).not.toContain('--squash')
+    expect(merge.merge()).toEqual(expect.arrayContaining(['--body', body]))
+  })
+
   it('propagates a failed merge call without reading the outcome', async () => {
     const execFileFn = vi.fn(async () => {
       throw new Error('head moved')
@@ -1277,5 +1294,32 @@ describe('GhPullRequestHost default gh runner', () => {
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
+  })
+})
+
+describe('GhPullRequestHost.updateBranch', () => {
+  it('delegates to the branch updater', async () => {
+    const execFileFn = vi.fn(async () => ({ stdout: '{"message":"Updating pull request branch."}', stderr: '' }))
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.updateBranch(7, 'abc123')).toEqual({ status: 'accepted', message: 'Updating pull request branch.' })
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['api', '--method', 'PUT', 'repos/o/r/pulls/7/update-branch', '-f', 'expected_head_sha=abc123'])
+  })
+})
+
+describe('GhPullRequestHost.commits', () => {
+  it('reads every page of commits and splits each message into headline and body', async () => {
+    const pages = [
+      [{ commit: { message: 'feat: a\n\nDetail line\n\nCo-authored-by: Other <other@example.com>' } }],
+      [{ commit: { message: 'fix: b' } }, { commit: { message: 'chore: c\n\nCo-authored-by: Third <third@example.com>' } }],
+    ]
+    const execFileFn = vi.fn(async () => ({ stdout: JSON.stringify(pages), stderr: '' }))
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.commits(7)).toEqual([
+      { headline: 'feat: a', body: 'Detail line\n\nCo-authored-by: Other <other@example.com>' },
+      { headline: 'fix: b', body: '' },
+      { headline: 'chore: c', body: 'Co-authored-by: Third <third@example.com>' },
+    ])
+    expect(execFileFn).toHaveBeenCalledTimes(1)
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['api', '--paginate', '--slurp', 'repos/o/r/pulls/7/commits?per_page=100'])
   })
 })

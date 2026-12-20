@@ -33,6 +33,8 @@ const makeMockHost = (
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
   rerunReview: vi.fn(),
+  updateBranch: vi.fn(),
+  commits: vi.fn().mockResolvedValue([]),
 })
 
 const testCwd = dirname(fileURLToPath(import.meta.url))
@@ -558,5 +560,22 @@ describe('pr merge-status and pr merge commands', () => {
     await expect(createPrCommand(registry).parseAsync(['merge', '5'], { from: 'user' })).rejects.toThrow(/policy-never/)
     expect(JSON.parse(out.join(''))).toMatchObject({ result: null, decision: { status: 'blocked' } })
     expect(host.mergePullRequest).not.toHaveBeenCalled()
+  })
+
+  it('update-branch prints the accepted update pinned to the head it read', async () => {
+    const { host, registry } = setup({ v: 1 }, null)
+    vi.mocked(host.updateBranch).mockResolvedValue({ status: 'accepted', message: 'Updating pull request branch.' })
+    const { out } = capture()
+    await createPrCommand(registry).parseAsync(['update-branch', '5'], { from: 'user' })
+    expect(JSON.parse(out.join(''))).toEqual({ number: 5, expectedHeadSha: 'abc', status: 'accepted', message: 'Updating pull request branch.' })
+    expect(host.updateBranch).toHaveBeenCalledWith(5, 'abc')
+  })
+
+  it('update-branch prints the rejection and exits non-zero', async () => {
+    const { host, registry } = setup({ v: 1 }, null)
+    vi.mocked(host.updateBranch).mockResolvedValue({ status: 'rejected', message: 'merge conflict' })
+    const { out } = capture()
+    await expect(createPrCommand(registry).parseAsync(['update-branch', '5'], { from: 'user' })).rejects.toThrow(/merge conflict/)
+    expect(JSON.parse(out.join(''))).toMatchObject({ status: 'rejected', message: 'merge conflict' })
   })
 })

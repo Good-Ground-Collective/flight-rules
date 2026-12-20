@@ -31,11 +31,15 @@ import type {
   ReviewThread,
   ReviewThreadComment,
   ReviewThreadReply,
+  UpdateBranchResult,
 } from './pull-request-host.js'
 import { GitHubIssueRefCodec, type IssueRefCodec } from '../../git/issue-ref/github-issue-ref-codec.js'
 import { InvalidIssueRefError } from '../../git/issue-ref/invalid-issue-ref-error.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
+import { GhCommitMessagesSchema } from './commit-messages.schema.js'
+import { GhCommandFailure } from './gh-command-failure.js'
+import { GhBranchUpdater } from './gh-branch-updater.js'
 import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
 import { MergeNotConfirmedError } from './pull-request-host-errors.js'
 
@@ -217,6 +221,7 @@ export class GhPullRequestHost implements PullRequestHost {
   private readonly execFile: ExecFileFn
   private readonly signalReader: GhPullRequestSignalsReader
   private readonly rerunner: GhReviewerRunRerunner
+  private readonly branchUpdater: GhBranchUpdater
 
   constructor(props: GhPullRequestHostProps) {
     const parsed = GhPullRequestHostPropsSchema.parse(props)
@@ -247,6 +252,7 @@ export class GhPullRequestHost implements PullRequestHost {
     this.execFile = props.execFileFn ?? runWithTokenRetry
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile })
+    this.branchUpdater = new GhBranchUpdater({ repo: this.repo, execFile: this.execFile })
   }
 
   async createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest> {
@@ -354,6 +360,7 @@ export class GhPullRequestHost implements PullRequestHost {
       '--match-head-commit',
       options.expectedHeadOid,
       ...(deleteBranch ? ['--delete-branch'] : []),
+      ...(options.body === undefined || options.method === 'rebase' ? [] : ['--body', options.body]),
     ])
     const stdout = await this.pullRequestQuery(mergeOutcomeQuery, number)
     const pullRequest = GhMergeOutcomeSchema.parse(JSON.parse(stdout)).data.repository.pullRequest
@@ -361,6 +368,20 @@ export class GhPullRequestHost implements PullRequestHost {
     if (pullRequest.mergeQueueEntry !== null) return 'queued'
     if (pullRequest.autoMergeRequest !== null) return 'auto-merge-enabled'
     throw new MergeNotConfirmedError({ number, state: pullRequest.state })
+  }
+
+  async updateBranch(number: number, expectedHeadSha: string): Promise<UpdateBranchResult> {
+    return this.branchUpdater.update(number, expectedHeadSha)
+  }
+
+  async commits(number: number): Promise<Array<{ headline: string; body: string }>> {
+    const { stdout } = await this.execFile('gh', ['api', '--paginate', '--slurp', `repos/${this.repo}/pulls/${number}/commits?per_page=100`])
+    return GhCommitMessagesSchema.parse(JSON.parse(stdout))
+      .flat()
+      .map(({ commit }) => {
+        const [headline = '', ...rest] = commit.message.split('\n')
+        return { headline, body: rest.join('\n').replace(/^\n/, '') }
+      })
   }
 
   async defaultBranch(): Promise<string> {
@@ -384,7 +405,7 @@ export class GhPullRequestHost implements PullRequestHost {
         await this.execFile('gh', ['pr', 'edit', String(number), '--repo', this.repo, '--add-reviewer', login])
         result.requested.push(login)
       } catch (err) {
-        result.failed.push({ login, error: this.describeFailure(err) })
+        result.failed.push({ login, error: new GhCommandFailure({ error: err }).describe() })
       }
     }
 
@@ -505,12 +526,6 @@ export class GhPullRequestHost implements PullRequestHost {
     return author.authorType === 'Bot' && trusted.has(`${author.authorLogin}[bot]`)
   }
 
-  private describeFailure(err: unknown): string {
-    const stderr = this.readStringProperty(err, 'stderr')?.trim()
-    const text = stderr !== undefined && stderr.length > 0 ? stderr : err instanceof Error ? err.message : String(err)
-    return text.split('\n')[0]?.trim() ?? text
-  }
-
   private async listPullRequestsByState(state: 'open' | 'merged') {
     const { stdout } = await this.execFile('gh', [
       'pr',
@@ -587,9 +602,10 @@ export class GhPullRequestHost implements PullRequestHost {
       return this.parseCreated(stdout)
     } catch (err) {
       // A failed --attach upload can still leave the PR created; treat a printed URL as success.
-      const partialStdout = this.readStringProperty(err, 'stdout')
+      const failure = new GhCommandFailure({ error: err })
+      const partialStdout = failure.stdout
       if (partialStdout !== undefined && pullUrl.test(partialStdout)) {
-        const partialStderr = this.readStringProperty(err, 'stderr')
+        const partialStderr = failure.stderr
         if (partialStderr !== undefined && partialStderr.length > 0) {
           process.stderr.write(partialStderr)
         }
@@ -617,13 +633,6 @@ export class GhPullRequestHost implements PullRequestHost {
     }
   }
 
-  private readStringProperty(err: unknown, key: 'stdout' | 'stderr'): string | undefined {
-    if (typeof err !== 'object' || err === null) return undefined
-    if (key === 'stdout' && 'stdout' in err) return typeof err.stdout === 'string' ? err.stdout : undefined
-    if (key === 'stderr' && 'stderr' in err) return typeof err.stderr === 'string' ? err.stderr : undefined
-    return undefined
-  }
-
   /**
    * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
    * repeat with a fresh token even when stdout holds a JSON error body. Any other subcommand that already printed
@@ -632,7 +641,7 @@ export class GhPullRequestHost implements PullRequestHost {
    */
   private mayRetryAfterUnauthorized(args: readonly string[], error: unknown): boolean {
     if (args[0] === 'api') return true
-    const printed = this.readStringProperty(error, 'stdout')
+    const printed = new GhCommandFailure({ error }).stdout
     return printed === undefined || printed === ''
   }
 

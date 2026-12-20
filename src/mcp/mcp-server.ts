@@ -293,6 +293,7 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
       ...new DefaultPrOperations({
         cwd,
         getHost: () => core.prHost(),
+        getMergeCoAuthor: () => core.mergeCoAuthor(),
         getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(core.tracker(), core.config()),
       }).operations(),
       ...core
