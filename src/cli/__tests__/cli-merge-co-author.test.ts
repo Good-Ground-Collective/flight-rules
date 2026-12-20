@@ -42,6 +42,7 @@ const merge = async (identity: ActingIdentity, extra: string[] = []) => {
     pullRequestSignals: vi.fn().mockResolvedValue(signals),
     mergePullRequest: vi.fn().mockResolvedValue("merged"),
     commitHeadlines: vi.fn().mockResolvedValue(["feat: one"]),
+    commitBodies: vi.fn().mockResolvedValue([""]),
   } as unknown as PullRequestHost;
   const core = createFlightRules({ cwd: directory, env: { CLAUDE_CONFIG_DIR: join(directory, "none"), FLIGHT_RULES_HOME: directory } });
   vi.spyOn(core, "identity").mockImplementation((actAs) => (actAs === "me" ? { kind: "owner" } : identity));

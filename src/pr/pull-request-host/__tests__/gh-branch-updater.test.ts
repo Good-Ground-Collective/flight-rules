@@ -11,6 +11,18 @@ describe('GhBranchUpdater', () => {
     expect(execFileFn).toHaveBeenCalledWith('gh', updateArgs)
   })
 
+  it.each(['', '{"url":"u"}', 'not json'])('falls back to the default message when stdout %j has no usable message', async (stdout) => {
+    const execFileFn = vi.fn(async () => ({ stdout, stderr: '' }))
+    const updater = new GhBranchUpdater({ repo: 'o/r', execFile: execFileFn })
+    expect(await updater.update(7, 'abc123')).toEqual({ status: 'accepted', message: 'Updating pull request branch.' })
+  })
+
+  it('returns a GitHub message that differs from the fallback verbatim', async () => {
+    const execFileFn = vi.fn(async () => ({ stdout: '{"message":"Queued for update."}', stderr: '' }))
+    const updater = new GhBranchUpdater({ repo: 'o/r', execFile: execFileFn })
+    expect(await updater.update(7, 'abc123')).toEqual({ status: 'accepted', message: 'Queued for update.' })
+  })
+
   it('reports a 422 as rejected with GitHub\'s message, once', async () => {
     const execFileFn = vi.fn(async () => {
       throw Object.assign(new Error('failed'), { stdout: '{"message":"merge conflict between base and head"}', stderr: 'gh: merge conflict (HTTP 422)' })

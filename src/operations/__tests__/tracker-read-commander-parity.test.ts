@@ -154,6 +154,7 @@ const makeHost = (): PullRequestHost => ({
   rerunReview: vi.fn(),
   updateBranch: vi.fn(),
   commitHeadlines: vi.fn(),
+  commitBodies: vi.fn().mockResolvedValue([]),
 });
 
 const makeProgram = (

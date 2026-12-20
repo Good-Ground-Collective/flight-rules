@@ -1314,3 +1314,16 @@ describe('GhPullRequestHost.commitHeadlines', () => {
     expect(execFileFn).toHaveBeenCalledWith('gh', ['pr', 'view', '7', '--repo', 'o/r', '--json', 'commits'])
   })
 })
+
+describe('GhPullRequestHost.commitBodies', () => {
+  it('reads each commit message body from the pull request', async () => {
+    const commits = [
+      { messageHeadline: 'feat: a', messageBody: 'Co-authored-by: Other <other@example.com>' },
+      { messageHeadline: 'fix: b', messageBody: '' },
+    ]
+    const execFileFn = vi.fn(async () => ({ stdout: JSON.stringify({ commits }), stderr: '' }))
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.commitBodies(7)).toEqual(['Co-authored-by: Other <other@example.com>', ''])
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['pr', 'view', '7', '--repo', 'o/r', '--json', 'commits'])
+  })
+})

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { RepositorySlugSchema } from '../../git/repository/repository-slug.schema.js'
+import { GhCommandFailure } from './gh-command-failure.js'
 import type { ExecFileFn } from './exec-file.js'
 import type { UpdateBranchResult } from './pull-request-host.js'
 import { UpdateBranchResponseSchema } from './update-branch-response.schema.js'
@@ -37,26 +38,14 @@ export class GhBranchUpdater {
       ])
       return { status: 'accepted', message: this.readMessage(stdout) ?? 'Updating pull request branch.' }
     } catch (err) {
-      if (!/HTTP 422/.test(this.readStringProperty(err, 'stderr') ?? '')) throw err
-      const message = this.readMessage(this.readStringProperty(err, 'stdout') ?? '') ?? this.describeFailure(err)
+      const failure = new GhCommandFailure({ error: err })
+      if (!/HTTP 422/.test(failure.stderr ?? '')) throw err
+      const message = this.readMessage(failure.stdout ?? '') ?? failure.describe()
       return { status: 'rejected', message }
     }
   }
 
   private readMessage(stdout: string): string | undefined {
     return UpdateBranchResponseSchema.safeParse(stdout).data
-  }
-
-  private describeFailure(err: unknown): string {
-    const stderr = this.readStringProperty(err, 'stderr')?.trim()
-    const text = stderr !== undefined && stderr.length > 0 ? stderr : err instanceof Error ? err.message : String(err)
-    return text.split('\n')[0]?.trim() ?? text
-  }
-
-  private readStringProperty(err: unknown, key: 'stdout' | 'stderr'): string | undefined {
-    if (typeof err !== 'object' || err === null) return undefined
-    if (key === 'stdout' && 'stdout' in err) return typeof err.stdout === 'string' ? err.stdout : undefined
-    if (key === 'stderr' && 'stderr' in err) return typeof err.stderr === 'string' ? err.stderr : undefined
-    return undefined
   }
 }

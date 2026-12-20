@@ -586,7 +586,7 @@ describe("orchestrate behind route", () => {
 
   it.each([
     "this route needs no worktree and runs from the clone root",
-    "flight-rules pr update-branch <number>",
+    "flight-rules --repository <owner/repo> pr update-branch <number>",
     "GitHub makes and signs the merge itself",
     "Do this at most once per PR head.",
     "A rejected update (the head moved, or the merge conflicts) exits non-zero",

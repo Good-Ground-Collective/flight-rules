@@ -4,6 +4,7 @@ import { z } from "zod";
 import { PullRequestTemplateSchema } from "../git/pr-template/pr-template.js";
 import { SemanticTypeSchema } from "../git/semantic-types.js";
 import { FindingRecordSchema } from "../code-review/review.schema.js";
+import { AttributionStripper } from "../shared/attribution-stripper/attribution-stripper.js";
 import { MergePolicyEvaluator } from "../pr/merge-policy/merge-policy-evaluator.js";
 import { MergeDecisionSchema, MergePolicySchema, type MergeDecision, type MergePolicy } from "../pr/merge-policy/merge-policy.schema.js";
 import { RepositoryMergePolicySource, type LoadedMergePolicy, type MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
@@ -304,8 +305,25 @@ export class DefaultPrOperations implements PrOperations {
     if (method === "rebase") return undefined;
     const coAuthor = this.getMergeCoAuthor?.();
     if (coAuthor === undefined) return undefined;
-    const headlines = await this.getHost().commitHeadlines(number);
-    return [...headlines.map((headline) => `* ${headline}`), "", `Co-authored-by: ${coAuthor.name} <${coAuthor.email}>`].join("\n");
+    const host = this.getHost();
+    const headlines = await host.commitHeadlines(number);
+    const bodies = await host.commitBodies(number);
+    const configured = `Co-authored-by: ${coAuthor.name} <${coAuthor.email}>`;
+    const trailers = this.carriedCoAuthors(bodies, coAuthor.email);
+    return [...headlines.map((headline) => `* ${headline}`), "", ...trailers, configured].join("\n");
+  }
+
+  private carriedCoAuthors(bodies: readonly string[], configuredEmail: string): string[] {
+    const stripper = new AttributionStripper();
+    const seen = new Set([configuredEmail.toLowerCase()]);
+    const carried: string[] = [];
+    for (const line of bodies.flatMap((body) => body.split(/\r?\n/))) {
+      const email = /^\s*co-authored-by:[^<]*<([^<>\s]+)>\s*$/i.exec(line)?.[1]?.toLowerCase();
+      if (email === undefined || seen.has(email) || stripper.isAttribution(line)) continue;
+      seen.add(email);
+      carried.push(line.trim());
+    }
+    return carried;
   }
 
   private async advanceTicket(id: string, event: TicketLifecycleEvent): Promise<TicketAdvanceResult | undefined> {

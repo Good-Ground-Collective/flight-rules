@@ -39,6 +39,7 @@ const hostFixture = (): PullRequestHost => ({
   rerunReview: vi.fn(),
   updateBranch: vi.fn(),
   commitHeadlines: vi.fn(),
+  commitBodies: vi.fn().mockResolvedValue([]),
 });
 
 const registryFor = (cwd: string, host: PullRequestHost, allowedEffects: Array<"read" | "write" | "network" | "process"> = ["read", "write", "network", "process"]) =>
@@ -276,6 +277,38 @@ describe("pr merge co-author body", () => {
     vi.mocked(host.commitHeadlines).mockResolvedValue(["feat: a"]);
     await registry.invoke("pr-merge", { number: 12 });
     expect(host.mergePullRequest).toHaveBeenCalledWith(12, expect.objectContaining({ method: "merge", body: expect.stringContaining("Co-authored-by: Jo Owner") }));
+  });
+
+  describe("carried co-authors", () => {
+    const merged = async (bodies: string[]) => {
+      const { host, registry } = await mergeRegistry(whenReady, readySignals, null, "github.com/o/r", coAuthor);
+      vi.mocked(host.commitHeadlines).mockResolvedValue(["feat: a", "fix: b"]);
+      vi.mocked(host.commitBodies).mockResolvedValue(bodies);
+      await registry.invoke("pr-merge", { number: 12 });
+      return vi.mocked(host.mergePullRequest).mock.calls[0]?.[1].body;
+    };
+    const head = "* feat: a\n* fix: b\n\n";
+    const configured = "Co-authored-by: Jo Owner <jo@example.com>";
+
+    it("carries another author's trailer ahead of the configured line", async () => {
+      expect(await merged(["Details\n\nCo-authored-by: Other <other@example.com>"])).toBe(`${head}Co-authored-by: Other <other@example.com>\n${configured}`);
+    });
+
+    it("keeps the configured line once, last, when a body repeats its email in another case", async () => {
+      expect(await merged(["Co-authored-by: Jo <JO@Example.com>\nco-authored-by: Other <other@example.com>"])).toBe(`${head}co-authored-by: Other <other@example.com>\n${configured}`);
+    });
+
+    it("carries an email found in two commits once", async () => {
+      expect(await merged(["Co-authored-by: Other <other@example.com>", "Co-authored-by: Other Again <OTHER@example.com>"])).toBe(`${head}Co-authored-by: Other <other@example.com>\n${configured}`);
+    });
+
+    it("drops Claude and anthropic trailers", async () => {
+      expect(await merged(["Co-Authored-By: Claude <noreply@anthropic.com>\nCo-authored-by: Bot <bot@anthropic.com>"])).toBe(`${head}${configured}`);
+    });
+
+    it("equals the plain output when no body has trailers", async () => {
+      expect(await merged(["", "just prose"])).toBe(`${head}${configured}`);
+    });
   });
 
   it("leaves a rebase without a body", async () => {

@@ -161,6 +161,8 @@ export interface PullRequestHost {
   updateBranch(number: number, expectedHeadSha: string): Promise<UpdateBranchResult>
   /** First line of every commit message on the PR, oldest first. */
   commitHeadlines(number: number): Promise<string[]>
+  /** Message body (everything after the first line) of every commit on the PR, oldest first. */
+  commitBodies(number: number): Promise<string[]>
   /** Name of the repository's default branch, the base a non-stacked PR targets. */
   defaultBranch(): Promise<string>
   /** Attempts every login and reports each outcome rather than stopping at the first failure. */

@@ -125,6 +125,7 @@ const makeHost = (
   rerunReview: vi.fn(),
   updateBranch: vi.fn(),
   commitHeadlines: vi.fn(),
+  commitBodies: vi.fn().mockResolvedValue([]),
 });
 
 const makeRegistry = (tracker: TaskTracker, host = makeHost()) =>

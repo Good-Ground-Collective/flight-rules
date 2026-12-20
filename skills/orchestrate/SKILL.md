@@ -484,7 +484,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
      merge itself, and the new head reruns CI and review. Do this at most once per PR head.
 
      ```bash
-     flight-rules pr update-branch <number>
+     flight-rules --repository <owner/repo> pr update-branch <number>
      ```
 
      A rejected update (the head moved, or the merge conflicts) exits non-zero with
