@@ -27,6 +27,8 @@ import {
   NodeRepositoryReadiness,
   type RepositoryReadiness,
 } from "../tasks/readiness/repository-readiness.js";
+import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
+import { ConfiguredGitHubAppIdentitySource } from "../github-app/github-app-identity-source.js";
 import { FlightRulesPropsSchema, type FlightRulesProps } from "./flight-rules.schema.js";
 import {
   DefaultLocalDiscoveryOperations,
@@ -70,10 +72,12 @@ export interface FlightRules {
   cloneLocator(): CloneLocator;
   evidence(): EvidenceLocation;
   config(overrideTracker?: string): Config;
-  tracker(overrideTracker?: string): TaskTracker;
+  tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
   /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
   trackerIdentity(overrideTracker?: string): string;
-  prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost;
+  prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
+  /** `--as me` gives the owner; otherwise the configured GitHub App, or the owner when none is configured. Makes no network call. */
+  identity(actAs?: "me"): ActingIdentity;
   git(): GitExecutor;
   probe(): ToolProbe;
   readiness(): RepositoryReadiness;
@@ -83,7 +87,7 @@ export interface FlightRules {
   /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
   mappingFieldCheck(): MappingFieldCheck;
   localOperations(): LocalDiscoveryOperations;
-  gitConfigOperations(policy?: ConfigOperationPolicy): GitConfigOperations;
+  gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
   reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
   trackerEntityOperations(): TrackerEntityOperations;
 }
@@ -97,6 +101,7 @@ export class DefaultFlightRules implements FlightRules {
   private readonly explicitConfigPath: string | undefined;
   private readonly hostSettings: HostSettingsSource | undefined;
   private readonly explicitHost: NativeHost | undefined;
+  private readonly actAs: "me" | undefined;
   private readonly configWritePolicy: FlightRulesProps["configWritePolicy"];
   private locator: CloneLocator | undefined;
   private untrackedRoot: { value: string | undefined } | undefined;
@@ -115,6 +120,7 @@ export class DefaultFlightRules implements FlightRules {
     this.explicitConfigPath = parsed.configPath;
     this.hostSettings = props.hostSettings;
     this.explicitHost = parsed.host;
+    this.actAs = parsed.actAs;
     this.configWritePolicy = parsed.configWritePolicy;
   }
 
@@ -262,16 +268,23 @@ export class DefaultFlightRules implements FlightRules {
     return new GhPullRequestHost({ repo, cwd: this.cwd, env: this.launchEnv });
   }
 
+  identity(actAs: "me" | undefined = this.actAs): ActingIdentity {
+    if (actAs === "me") return { kind: "owner" };
+    const app = new ConfiguredGitHubAppIdentitySource().resolve(this.config(), new EnvLoader().load(this.env));
+    return app === undefined ? { kind: "owner" } : { kind: "app", app };
+  }
+
   git(): GitExecutor {
     return new NodeGitExecutor({ cwd: this.cwd, env: this.gitEnv });
   }
 
-  gitConfigOperations(policy?: ConfigOperationPolicy): GitConfigOperations {
+  gitConfigOperations(policy?: ConfigOperationPolicy, getActAs: () => "me" | undefined = () => this.actAs): GitConfigOperations {
     return new DefaultGitConfigOperations({
       cwd: this.cwd,
       configStore: this.configStore(),
       git: this.git(),
       agentEnv: this.gitEnv["AI_AGENT"],
+      getActAs,
       configPolicy: policy ?? this.configWritePolicy,
     });
   }

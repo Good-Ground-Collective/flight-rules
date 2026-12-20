@@ -19,6 +19,10 @@ export const FlightRulesPropsSchema = z.object({
   host: NativeHostSchema.optional().describe(
     "Explicit configuration host; otherwise FLIGHT_RULES_HOST, the native package host, or Claude for compatibility",
   ),
+  actAs: z
+    .literal("me")
+    .optional()
+    .describe("Act as the owner instead of the configured identity; the default for identity() when it is given no argument"),
   configWritePolicy: z
     .object({
       scopes: z.array(ConfigScopeSchema).optional(),

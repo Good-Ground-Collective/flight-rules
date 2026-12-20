@@ -1,14 +1,12 @@
 import { Octokit } from "@octokit/rest";
 import { z } from "zod";
-import { BotSlugSchema, FileInstallationTokenCache } from "./installation-token-cache.js";
+import { BotSlugSchema, BotUserIdCacheSchema, BotUserSchema } from "./bot-user.schema.js";
 import type { GitIdentity } from "./github-app-identity/git-identity.schema.js";
-
-const BotUserSchema = z.object({ id: z.number().int().positive() });
 
 const GitHubBotProfilePropsSchema = z.object({
   slug: z.string().min(1),
   store: z
-    .object({ appId: z.number().int().positive(), cache: z.instanceof(FileInstallationTokenCache) })
+    .object({ appId: z.number().int().positive(), cache: BotUserIdCacheSchema })
     .optional()
     .describe("Where to keep the bot user id between runs; without it the id lives in memory only."),
   token: z

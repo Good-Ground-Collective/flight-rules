@@ -1,5 +1,5 @@
 import { createFlightRules, type FlightRules } from "../flight-rules/flight-rules.js";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { parse } from "node:path";
 import { configScopes } from "../shared/config-store.js";
 import { createDocCommand } from "../bundled-docs/commands/doc/command.js";
@@ -38,6 +38,8 @@ import { appVersion } from "../version.js";
 import { createAgentsCommand } from "../plugins/commands/agents/command.js";
 import { cliRouteCoverage } from "../operations/cli-coverage.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
+import { DefaultIdentityOperations } from "../operations/identity-operations.js";
+import { createWhoamiCommand } from "../github-app/commands/whoami/command.js";
 import { createMcpCommand } from "../mcp/command.js";
 import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import { DefaultRepositoryOperations } from "../operations/repository-operations.js";
@@ -46,9 +48,9 @@ import { DefaultPrOperations } from "../operations/pr-operations.js";
 import { TrackerTicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 
 export function buildProgram(
-  getTracker: (overrideTracker?: string) => TaskTracker,
+  getTracker: (overrideTracker?: string, actAs?: "me") => TaskTracker,
   getConfig: (overrideTracker?: string) => Config,
-  getPrHost: (overrideTracker?: string, overrideRepository?: string) => PullRequestHost,
+  getPrHost: (overrideTracker?: string, overrideRepository?: string, actAs?: "me") => PullRequestHost,
   getConfigPath: () => string = () => createFlightRules().configPath(),
   services: Pick<
     FlightRules,
@@ -65,7 +67,7 @@ export function buildProgram(
     | "ticketShapes"
     | "mappingFieldCheck"
   > &
-    Partial<Pick<FlightRules, "cloneLocator" | "trackerIdentity">> = createFlightRules(),
+    Partial<Pick<FlightRules, "cloneLocator" | "trackerIdentity" | "identity">> = createFlightRules(),
 ): Command {
   const launchCwd = process.cwd();
   const program = new Command("flight-rules");
@@ -74,21 +76,26 @@ export function buildProgram(
   program.enablePositionalOptions();
   program.option("--tracker <tracker>", "override the configured tracker for this run");
   program.option("--repository <owner/repo>", "select the pull request host repository for this run");
+  program.addOption(
+    new Option("--as <who>", "act as someone other than the configured identity for this run; only \"me\"").choices(["me"]),
+  );
 
   let overrideTracker: string | undefined;
   let overrideRepository: string | undefined;
+  let actAs: "me" | undefined;
   program.hook("preAction", () => {
     const value = program.opts()["tracker"];
     overrideTracker = typeof value === "string" ? value : undefined;
     const repository = program.opts()["repository"];
     overrideRepository = typeof repository === "string" ? repository : undefined;
+    actAs = program.opts()["as"] === "me" ? "me" : undefined;
   });
 
-  const tracker = (): TaskTracker => getTracker(overrideTracker);
+  const tracker = (): TaskTracker => getTracker(overrideTracker, actAs);
   const config = (): Config => getConfig(overrideTracker);
-  const prHost = (): PullRequestHost => getPrHost(overrideTracker, overrideRepository);
+  const prHost = (): PullRequestHost => getPrHost(overrideTracker, overrideRepository, actAs);
   const trackerIdentity = (): string =>
-    services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd }).trackerIdentity(overrideTracker);
+    services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd, actAs }).trackerIdentity(overrideTracker);
 
   program.addCommand(createAgentsCommand(() => services.installation()));
   program.addCommand(createHookCommand());
@@ -108,26 +115,36 @@ export function buildProgram(
     getFieldCheck: () => services.mappingFieldCheck(),
   });
   let cloneLocator: CloneLocator | undefined;
-  const locateClones = (): CloneLocator => (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd }).cloneLocator());
+  const locateClones = (): CloneLocator => (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd, actAs }).cloneLocator());
   const operationRegistry = new MapOperationRegistry({
     operations: [
       docOperation,
       ...localOperations.operations(),
       ...(
-        services.gitConfigOperations?.({
-          scopes: [...configScopes],
-          roots: [parse(launchCwd).root],
-        }) ??
-        createFlightRules({ cwd: launchCwd }).gitConfigOperations({
-          scopes: [...configScopes],
-          roots: [parse(launchCwd).root],
-        })
+        services.gitConfigOperations?.(
+          {
+            scopes: [...configScopes],
+            roots: [parse(launchCwd).root],
+          },
+          () => actAs,
+        ) ??
+        createFlightRules({ cwd: launchCwd }).gitConfigOperations(
+          {
+            scopes: [...configScopes],
+            roots: [parse(launchCwd).root],
+          },
+          () => actAs,
+        )
       ).operations(),
+      ...new DefaultIdentityOperations({
+        getIdentity: () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs),
+        cwd: launchCwd,
+      }).operations(),
       ...new DefaultReviewOperations({ cwd: launchCwd }).operations(),
       ...new DefaultTrackerEntityOperations({
         getTracker: tracker,
         getPrHost: prHost,
-        getPrHostFor: (repository: string) => getPrHost(overrideTracker, repository),
+        getPrHostFor: (repository: string) => getPrHost(overrideTracker, repository, actAs),
         getCloneLocator: locateClones,
         getConfig: config,
         getTrackerIdentity: trackerIdentity,
@@ -147,6 +164,7 @@ export function buildProgram(
     }),
   });
   program.addCommand(createPrCommand(operationRegistry));
+  program.addCommand(createWhoamiCommand(operationRegistry));
   program.addCommand(createEpicCommand(tracker, prHost, config, operationRegistry));
   program.addCommand(
     createAskCommand({
@@ -160,7 +178,7 @@ export function buildProgram(
   program.addCommand(createTicketCommand(tracker, operationRegistry));
   program.addCommand(createTddCommand(tracker, operationRegistry));
   program.addCommand(createUsersCommand(tracker, operationRegistry));
-  program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd }).git()));
+  program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd, actAs }).git()));
   program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()), trackerIdentity }));
   program.addCommand(createRepositoryCommand(operationRegistry));
   program.addCommand(createCommitMessageCommand(operationRegistry));
@@ -199,9 +217,13 @@ export async function run(
   flightRules: FlightRules = createFlightRules(),
 ): Promise<void> {
   await buildProgram(
-    (override) => flightRules.tracker(override),
+    (override, actAs) =>
+      actAs === undefined ? flightRules.tracker(override) : flightRules.tracker(override, actAs),
     (override) => flightRules.config(override),
-    (override, repository) => flightRules.prHost(override, repository),
+    (override, repository, actAs) =>
+      actAs === undefined
+        ? flightRules.prHost(override, repository)
+        : flightRules.prHost(override, repository, actAs),
     () => flightRules.configPath(),
     flightRules,
   ).parseAsync(argv, {

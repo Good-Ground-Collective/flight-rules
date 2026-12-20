@@ -210,6 +210,18 @@ describe("probe diagnostics", () => {
     expect(result).toMatchObject({ ok: false, required: true, code, remedy: expect.any(String) });
     if (code === "NETWORK") expect(result.remedy).toContain("does not establish sandbox denial");
   });
+  it("redacts a JWT and a PEM private key block but keeps surrounding text", () => {
+    const diagnostics = new RedactedProbeDiagnostics({ env: { FLIGHT_RULES_GITHUB_APP_TOKEN: "app-token-value" } });
+    const jwt = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxMjMifQ.c2lnbmF0dXJl-_x";
+    const pem = "-----BEGIN RSA PRIVATE KEY-----\nabc\ndef\n-----END RSA PRIVATE KEY-----";
+    const result = diagnostics.failure(
+      "probe",
+      new Error(`before ${jwt} mid ${pem} after ghs_installed app-token-value`),
+      true,
+    );
+    expect(result.detail).not.toMatch(/eyJ|abc|BEGIN|ghs_installed|app-token-value/);
+    expect(result.detail).toContain("before [REDACTED] mid [REDACTED] after");
+  });
   it("redacts known secrets, URL credentials, authorization values and token query parameters", () => {
     const diagnostics = new RedactedProbeDiagnostics({
       env: { GITHUB_TOKEN: "my+secret", JIRA_API_KEY: "jira-secret" },

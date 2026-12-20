@@ -2,14 +2,10 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { BotSlugSchema, BotUserSchema } from "./bot-user.schema.js";
+import { InstallationIdsSchema } from "./installation-ids.schema.js";
 import { CachedInstallationTokenSchema, type CachedInstallationToken } from "./installation-token.schema.js";
 import { FlightRulesHome } from "../shared/flight-rules-home/flight-rules-home.js";
-
-/** A slug becomes a file name, so it may hold no path separators or dots. */
-export const BotSlugSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/);
-const BotUserFileSchema = z.object({ id: z.number().int().positive() });
-
-const InstallationIdsSchema = z.record(z.string(), z.number());
 
 const FileCachePropsSchema = z.object({
   flightRulesHome: z.instanceof(FlightRulesHome).default(() => new FlightRulesHome()),
@@ -53,12 +49,12 @@ export class FileInstallationTokenCache {
   readBotUserId(appId: number, slug: string): number | undefined {
     const checked = BotSlugSchema.safeParse(slug);
     if (!checked.success) return undefined;
-    const parsed = BotUserFileSchema.safeParse(this.readJson(this.botUserFile(appId, checked.data)));
+    const parsed = BotUserSchema.safeParse(this.readJson(this.botUserFile(appId, checked.data)));
     return parsed.success ? parsed.data.id : undefined;
   }
 
   writeBotUserId(appId: number, slug: string, id: number): void {
-    this.writeJson(this.botUserFile(appId, BotSlugSchema.parse(slug)), BotUserFileSchema.parse({ id }));
+    this.writeJson(this.botUserFile(appId, BotSlugSchema.parse(slug)), BotUserSchema.parse({ id }));
   }
 
   private readIds(appId: number): Record<string, number> {
