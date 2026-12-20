@@ -227,7 +227,7 @@ describe("--as", () => {
     return { core, output, run };
   };
 
-  it("passes me to the PR host and the identity the command runs under", async () => {
+  it("passes me to the PR host", async () => {
     const { core, run } = await setup();
     const prHost = vi.spyOn(core, "prHost");
 
@@ -242,17 +242,23 @@ describe("--as", () => {
 
     await expect(run(["--as", "bot", "whoami"], core)).rejects.toMatchObject({ code: "commander.invalidArgument" });
 
-    expect(error.mock.calls.join("")).toContain("me");
+    expect(error.mock.calls.join("")).toContain("Allowed choices are me");
   });
 
   it("makes whoami report the owner under --as me", async () => {
+    const bin = join(tmpdir(), `fr-cli-as-gh-${Date.now()}-${Math.random()}`);
+    mkdirSync(bin, { recursive: true });
+    const gh = join(bin, "gh");
+    writeFileSync(gh, `#!/bin/sh\nprintf '%s' '{"login":"octo","id":7}'\n`, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    vi.stubEnv("CLAUDE_CONFIG_DIR", join(bin, "no-user-settings"));
+    vi.stubEnv("FLIGHT_RULES_GITHUB_APP_TOKEN", "ghs_envtoken");
+    vi.stubEnv("FLIGHT_RULES_GITHUB_APP_SLUG", "acme-bot");
     const { core, output, run } = await setup();
-    const identity = vi.spyOn(core, "identity");
 
-    await run(["--as", "me", "whoami"], core).catch(() => undefined);
+    await run(["--as", "me", "whoami"], core);
 
-    expect(identity).toHaveBeenCalledWith("me");
-    expect(output).not.toHaveBeenCalledWith(expect.stringContaining("[bot]"));
+    expect(output).toHaveBeenCalledWith(`${JSON.stringify({ login: "octo", kind: "user", id: 7 })}\n`);
   });
 });
 

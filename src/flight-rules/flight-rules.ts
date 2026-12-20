@@ -72,9 +72,11 @@ export interface FlightRules {
   cloneLocator(): CloneLocator;
   evidence(): EvidenceLocation;
   config(overrideTracker?: string): Config;
+  /** `actAs` is accepted but not yet honoured; #1073, #1074 and #1076 wire it. */
   tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
   /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
   trackerIdentity(overrideTracker?: string): string;
+  /** `actAs` is accepted but not yet honoured; #1073, #1074 and #1076 wire it. */
   prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
   /** `--as me` gives the owner; otherwise the configured GitHub App, or the owner when none is configured. Makes no network call. */
   identity(actAs?: "me"): ActingIdentity;
@@ -87,6 +89,7 @@ export interface FlightRules {
   /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
   mappingFieldCheck(): MappingFieldCheck;
   localOperations(): LocalDiscoveryOperations;
+  /** `getActAs` is accepted but not yet honoured; #1073, #1074 and #1076 wire it. */
   gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
   reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
   trackerEntityOperations(): TrackerEntityOperations;
@@ -197,7 +200,8 @@ export class DefaultFlightRules implements FlightRules {
     return { ...config, tracker: overrideTracker };
   }
 
-  tracker(overrideTracker?: string): TaskTracker {
+  tracker(overrideTracker?: string, _actAs?: "me"): TaskTracker {
+    void _actAs;
     const config = this.config(overrideTracker);
     const env = new EnvLoader().load(this.env);
 
@@ -253,7 +257,8 @@ export class DefaultFlightRules implements FlightRules {
     return `jira:${host.toLowerCase()}`;
   }
 
-  prHost(overrideTracker?: string, overrideRepository?: string): PullRequestHost {
+  prHost(overrideTracker?: string, overrideRepository?: string, _actAs?: "me"): PullRequestHost {
+    void _actAs;
     const config = this.config(overrideTracker);
     if (overrideRepository !== undefined && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
       throw new Error(`Invalid --repository "${overrideRepository}" — expected "owner/repo"`);
@@ -270,7 +275,16 @@ export class DefaultFlightRules implements FlightRules {
 
   identity(actAs: "me" | undefined = this.actAs): ActingIdentity {
     if (actAs === "me") return { kind: "owner" };
-    const app = new ConfiguredGitHubAppIdentitySource().resolve(this.config(), new EnvLoader().load(this.env));
+    const config = z
+      .object({
+        githubAppId: ConfigSchema.shape.githubAppId,
+        githubAppSlug: ConfigSchema.shape.githubAppSlug,
+        githubAppPrivateKeyPath: ConfigSchema.shape.githubAppPrivateKeyPath,
+        coAuthorName: ConfigSchema.shape.coAuthorName,
+        coAuthorEmail: ConfigSchema.shape.coAuthorEmail,
+      })
+      .parse(this.configStore().inspect().values);
+    const app = new ConfiguredGitHubAppIdentitySource().resolve(config, new EnvLoader().load(this.env));
     return app === undefined ? { kind: "owner" } : { kind: "app", app };
   }
 

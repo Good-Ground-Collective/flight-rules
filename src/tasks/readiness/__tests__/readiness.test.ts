@@ -222,6 +222,12 @@ describe("probe diagnostics", () => {
     expect(result.detail).not.toMatch(/eyJ|abc|BEGIN|ghs_installed|app-token-value/);
     expect(result.detail).toContain("before [REDACTED] mid [REDACTED] after");
   });
+  it("redacts a PEM private key block that has no END line", () => {
+    const diagnostics = new RedactedProbeDiagnostics({ env: {} });
+    const result = diagnostics.failure("probe", new Error("key -----BEGIN PRIVATE KEY-----\nabcdef123\nghijkl456"), true);
+    expect(result.detail).not.toMatch(/BEGIN|abcdef123|ghijkl456/);
+    expect(result.detail).toContain("key [REDACTED]");
+  });
   it("redacts known secrets, URL credentials, authorization values and token query parameters", () => {
     const diagnostics = new RedactedProbeDiagnostics({
       env: { GITHUB_TOKEN: "my+secret", JIRA_API_KEY: "jira-secret" },

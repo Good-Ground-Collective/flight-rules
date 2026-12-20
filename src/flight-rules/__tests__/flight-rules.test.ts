@@ -73,6 +73,15 @@ describe("identity", () => {
     expect(createFlightRules({ cwd, env: { CLAUDE_CONFIG_DIR: "none" } }).identity()).toMatchObject({ kind: "app" });
   });
 
+  it("is the owner with no config file at all", () => {
+    expect(createFlightRules({ cwd, env: { CLAUDE_CONFIG_DIR: join(cwd, "nowhere") } }).identity()).toEqual({ kind: "owner" });
+  });
+
+  it("is the app for an env-token-only setup with no config file", () => {
+    const identity = createFlightRules({ cwd, env: { ...appEnv, CLAUDE_CONFIG_DIR: join(cwd, "nowhere") } }).identity();
+    expect(identity).toMatchObject({ kind: "app", app: { login: "acme-bot[bot]" } });
+  });
+
   it("is the owner under --as me even with a token configured", () => {
     writeConfig();
     expect(createFlightRules({ cwd, env: appEnv }).identity("me")).toEqual({ kind: "owner" });

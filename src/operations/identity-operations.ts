@@ -5,6 +5,7 @@ import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
 import { WhoamiLoginUnreadableError } from "./identity-errors.js";
 import type { ExecFileFn } from "../pr/pull-request-host/exec-file.js";
 import type { OperationDescriptor } from "./operation-registry.js";
+import { WhoamiResultSchema, type WhoamiResult } from "./whoami-result.schema.js";
 
 const propsSchema = z.strictObject({
   getIdentity: z
@@ -18,11 +19,6 @@ const propsSchema = z.strictObject({
     .describe("Runs gh; defaults to execFile bound to cwd and env."),
 });
 const whoamiInput = z.strictObject({});
-const whoamiOutput = z.strictObject({
-  login: z.string().min(1),
-  kind: z.enum(["app", "user"]),
-  id: z.number().int().positive(),
-});
 const ownerUserSchema = z.object({ login: z.string().min(1), id: z.number().int().positive() });
 const runExecFile = promisify(execFile);
 
@@ -55,13 +51,13 @@ export class DefaultIdentityOperations implements IdentityOperations {
         effects: ["read", "network", "process"],
         cli: { path: ["whoami"], aliases: [] },
         inputSchema: whoamiInput,
-        outputSchema: whoamiOutput,
+        outputSchema: WhoamiResultSchema,
         handler: () => this.whoami(),
       },
     ];
   }
 
-  private async whoami(): Promise<z.output<typeof whoamiOutput>> {
+  private async whoami(): Promise<WhoamiResult> {
     const identity = this.getIdentity();
     if (identity.kind === "app") {
       return { login: identity.app.login, kind: "app", id: await identity.app.botUserId() };
