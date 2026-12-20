@@ -1320,6 +1320,6 @@ describe('GhPullRequestHost.commits', () => {
       { headline: 'chore: c', body: 'Co-authored-by: Third <third@example.com>' },
     ])
     expect(execFileFn).toHaveBeenCalledTimes(1)
-    expect(execFileFn).toHaveBeenCalledWith('gh', ['api', '--paginate', '--slurp', 'repos/o/r/pulls/7/commits'])
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['api', '--paginate', '--slurp', 'repos/o/r/pulls/7/commits?per_page=100'])
   })
 })
