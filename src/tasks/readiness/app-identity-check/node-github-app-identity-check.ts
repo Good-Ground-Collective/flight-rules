@@ -277,7 +277,14 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     } catch (error) {
       const classified = this.diagnostics.failure("identity:installation", error, true);
       if (classified.code === "AUTHENTICATION") {
-        return this.failed("identity:installation", "the supplied token was rejected by GitHub", "AUTHENTICATION");
+        return {
+          name: "identity:installation",
+          ok: false,
+          required: true,
+          code: "AUTHENTICATION",
+          detail: "the supplied token was rejected by GitHub; it may have expired or been revoked",
+          remedy: `Refresh FLIGHT_RULES_GITHUB_APP_TOKEN; installation tokens expire after an hour (${guideRemedy}).`,
+        };
       }
       if (error instanceof AppNotInstalledError || classified.code === "PERMISSION_DENIED") {
         return {

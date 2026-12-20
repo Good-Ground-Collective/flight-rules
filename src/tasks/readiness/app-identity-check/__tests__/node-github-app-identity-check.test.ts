@@ -289,7 +289,10 @@ describe("NodeGitHubAppIdentityCheck", () => {
     it("never prints the supplied token", async () => {
       world.repoRead = 401;
       const checks = await inspectToken();
-      expect(byName(checks, "identity:installation")).toMatchObject({ ok: false, code: "AUTHENTICATION" });
+      const installation = byName(checks, "identity:installation");
+      expect(installation).toMatchObject({ ok: false, required: true, code: "AUTHENTICATION" });
+      expect(installation?.remedy).toContain("FLIGHT_RULES_GITHUB_APP_TOKEN");
+      expect(installation?.remedy).not.toContain("first failing identity check");
       expect(JSON.stringify(checks)).not.toContain("ghs_supplied");
     });
   });
