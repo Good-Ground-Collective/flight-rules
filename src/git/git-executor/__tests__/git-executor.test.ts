@@ -132,22 +132,23 @@ describe("NodeGitExecutor.commit", () => {
   });
 });
 
+const gitVariablesThatRedirectCwd = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX"];
+const userLevelStripCleanupArgs = ["config", "commit.cleanup", "strip"];
+
 describe("NodeGitExecutor.commit against a real repository", () => {
   let dir: string;
   const git = promisify(execFile);
   const inRepo = (file: string, args: readonly string[]) => git(file, [...args], { cwd: dir });
 
   beforeEach(async () => {
-    // An inherited GIT_DIR or similar would make git ignore `cwd` and write to another repository.
-    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX"]) {
+    for (const name of gitVariablesThatRedirectCwd) {
       vi.stubEnv(name, undefined);
     }
     dir = mkdtempSync(join(tmpdir(), "fr-git-"));
     await inRepo("git", ["init", "-q"]);
     await inRepo("git", ["config", "user.email", "test@example.com"]);
     await inRepo("git", ["config", "user.name", "Test"]);
-    // A user-level strip setting must not reach the body.
-    await inRepo("git", ["config", "commit.cleanup", "strip"]);
+    await inRepo("git", userLevelStripCleanupArgs);
     writeFileSync(join(dir, "a.txt"), "a\n");
   });
 
@@ -437,6 +438,30 @@ describe("NodeGitExecutor merge argv", () => {
     const exec = vi.fn().mockResolvedValue({ stdout: "", stderr: "" });
     await new NodeGitExecutor({ execFile: exec }).continueMerge();
     expect(exec).toHaveBeenCalledWith("git", ["commit", "--no-edit"], expect.any(Object));
+  });
+
+  it("leaves the merge environment alone when git already has a committer identity", async () => {
+    const exec = vi.fn(async (_file: string, args: readonly string[], options?: { env?: NodeJS.ProcessEnv }) => {
+      if (args.includes("MERGE_HEAD")) throw new Error("no merge in progress");
+      return { stdout: options === undefined ? "" : "abc\n", stderr: "" };
+    });
+    await new NodeGitExecutor({ execFile: exec, env: {} }).merge("origin/main");
+    const call = exec.mock.calls.find((c) => c[1][0] === "merge");
+    expect(call?.[2]?.env).not.toHaveProperty("GIT_COMMITTER_NAME");
+  });
+
+  it("gives the merge a stand-in committer when git has no identity", async () => {
+    const exec = vi.fn(async (_file: string, args: readonly string[], options?: { env?: NodeJS.ProcessEnv }) => {
+      if (args[0] === "var" && args[1] === "GIT_COMMITTER_IDENT") throw new Error("no identity");
+      if (args.includes("MERGE_HEAD")) throw new Error("no merge in progress");
+      return { stdout: options === undefined ? "" : "abc\n", stderr: "" };
+    });
+    await new NodeGitExecutor({ execFile: exec, env: {} }).merge("origin/main");
+    const call = exec.mock.calls.find((c) => c[1][0] === "merge");
+    expect(call?.[2]?.env).toMatchObject({
+      GIT_COMMITTER_NAME: "flight-rules",
+      GIT_COMMITTER_EMAIL: "flight-rules@users.noreply.github.com",
+    });
   });
 });
 

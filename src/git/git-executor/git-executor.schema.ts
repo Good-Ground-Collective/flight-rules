@@ -14,16 +14,18 @@ export const NodeGitExecutorPropsSchema = z.object({
 });
 
 export const PushSpecSchema = z.object({
-  /** A detached HEAD makes `rev-parse --abbrev-ref` yield the literal "HEAD", which would push a ref rather than a branch. */
   branch: z
     .string()
     .min(1, "branch is required")
     .refine((branch) => branch !== "HEAD", {
       message: "cannot push from a detached HEAD — check out a branch first",
-    }),
+    })
+    .describe("A detached HEAD makes rev-parse --abbrev-ref yield the literal HEAD, which would push a ref rather than a branch"),
   remote: z.string().min(1).default("origin"),
-  /** Defaults true to match the CLI's `--no-set-upstream`, so a programmatic push tracks the branch too. */
-  setUpstream: z.boolean().default(true),
+  setUpstream: z
+    .boolean()
+    .default(true)
+    .describe("Defaults true to match the CLI's --no-set-upstream, so a programmatic push tracks the branch too"),
   force: z.boolean().default(false).describe("Overwrite the remote branch with --force-with-lease, which refuses when the remote holds commits the local clone has not fetched"),
 });
 
