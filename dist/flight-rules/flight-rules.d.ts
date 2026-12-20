@@ -33,11 +33,17 @@ export interface FlightRules {
     cloneLocator(): CloneLocator;
     evidence(): EvidenceLocation;
     config(overrideTracker?: string): Config;
-    /** `actAs` is accepted but not yet honoured: the tracker still authenticates with the configured token. */
+    /**
+     * A GitHub tracker sends the app's installation token with its requests unless `actAs` is "me" or no app is
+     * configured; in those two cases GITHUB_TOKEN is required.
+     */
     tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
     /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
     trackerIdentity(overrideTracker?: string): string;
-    /** `actAs` is accepted but not yet honoured: gh still uses its own authentication. */
+    /**
+     * gh children receive the installation token as GH_TOKEN unless `actAs` is "me" or no app is configured; then gh
+     * uses its own keyring or the inherited GH_TOKEN.
+     */
     prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
     /** `--as me` gives the owner; otherwise the configured GitHub App, or the owner when none is configured. Makes no network call. */
     identity(actAs?: "me"): ActingIdentity;
@@ -78,9 +84,9 @@ export declare class DefaultFlightRules implements FlightRules {
     cloneLocator(): CloneLocator;
     evidence(): EvidenceLocation;
     config(overrideTracker?: string): Config;
-    tracker(overrideTracker?: string, _actAs?: "me"): TaskTracker;
+    tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
     trackerIdentity(overrideTracker?: string): string;
-    prHost(overrideTracker?: string, overrideRepository?: string, _actAs?: "me"): PullRequestHost;
+    prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
     identity(actAs?: "me" | undefined): ActingIdentity;
     git(): GitExecutor;
     gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;

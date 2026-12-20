@@ -7,6 +7,8 @@ declare const GhPullRequestHostPropsSchema: z.ZodObject<{
     repo: z.ZodString;
     cwd: z.ZodOptional<z.ZodString>;
     env: z.ZodOptional<z.ZodCustom<NodeJS.ProcessEnv, NodeJS.ProcessEnv>>;
+    githubToken: z.ZodOptional<z.ZodCustom<() => Promise<string | undefined>, () => Promise<string | undefined>>>;
+    evictGithubToken: z.ZodOptional<z.ZodCustom<() => void, () => void>>;
 }, z.core.$strip>;
 export type GhPullRequestHostProps = z.input<typeof GhPullRequestHostPropsSchema> & {
     builder?: PullRequestBuilder;
@@ -22,8 +24,10 @@ export declare const defaultMaxBuffer: number;
 /**
  * Opens pull requests and posts comments by shelling out to the `gh` CLI, so
  * screenshots and video reach a PR through `--attach` — an upload path
- * Octokit cannot reach. Authentication comes from gh's own keyring (or
- * GH_TOKEN/GITHUB_TOKEN), not a token this class manages.
+ * Octokit cannot reach. When `githubToken` is supplied, an installation token
+ * is overlaid as GH_TOKEN on each gh child's environment only (never on
+ * `process.env`), and a 401 evicts the cached token and retries once. Without
+ * `githubToken`, gh's own keyring or the inherited GH_TOKEN/GITHUB_TOKEN is used.
  */
 export declare class GhPullRequestHost implements PullRequestHost {
     private readonly repo;
@@ -67,5 +71,13 @@ export declare class GhPullRequestHost implements PullRequestHost {
     private parseCreated;
     private withBodyFile;
     private readStringProperty;
+    /**
+     * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
+     * repeat with a fresh token even when stdout holds a JSON error body. Any other subcommand that already printed
+     * output did visible work (such as creating a pull request before a failed `--attach` upload), and repeating it
+     * would duplicate that work.
+     */
+    private mayRetryAfterUnauthorized;
+    private isUnauthorized;
 }
 export {};

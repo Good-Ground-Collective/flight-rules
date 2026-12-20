@@ -35054,7 +35054,9 @@ var GhPullRequestHostPropsSchema = external_exports.object({
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.custom(
     (value) => typeof value === "object" && value !== null && !Array.isArray(value)
-  ).optional()
+  ).optional(),
+  githubToken: external_exports.custom((value) => typeof value === "function").optional(),
+  evictGithubToken: external_exports.custom((value) => typeof value === "function").optional()
 });
 var GhPullRequestListSchema = external_exports.array(
   external_exports.object({
@@ -35199,7 +35201,22 @@ var GhPullRequestHost = class {
     const promisified = promisify2(execFile2);
     const cwd = parsed.cwd ?? process.cwd();
     const env = { ...props.env ?? process.env };
-    this.execFile = props.execFileFn ?? ((file2, args) => promisified(file2, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }));
+    const run4 = async (file2, args) => {
+      const token = await parsed.githubToken?.();
+      const childEnv = token === void 0 ? env : { ...env, GH_TOKEN: token };
+      return promisified(file2, [...args], { cwd, env: childEnv, maxBuffer: defaultMaxBuffer });
+    };
+    const runWithTokenRetry = async (file2, args) => {
+      try {
+        return await run4(file2, args);
+      } catch (error62) {
+        if (parsed.githubToken === void 0 || !this.isUnauthorized(error62)) throw error62;
+        if (!this.mayRetryAfterUnauthorized(args, error62)) throw error62;
+        parsed.evictGithubToken?.();
+        return run4(file2, args);
+      }
+    };
+    this.execFile = props.execFileFn ?? runWithTokenRetry;
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile });
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile });
   }
@@ -35524,6 +35541,21 @@ var GhPullRequestHost = class {
     if (key === "stdout" && "stdout" in err) return typeof err.stdout === "string" ? err.stdout : void 0;
     if (key === "stderr" && "stderr" in err) return typeof err.stderr === "string" ? err.stderr : void 0;
     return void 0;
+  }
+  /**
+   * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
+   * repeat with a fresh token even when stdout holds a JSON error body. Any other subcommand that already printed
+   * output did visible work (such as creating a pull request before a failed `--attach` upload), and repeating it
+   * would duplicate that work.
+   */
+  mayRetryAfterUnauthorized(args, error62) {
+    if (args[0] === "api") return true;
+    const printed = this.readStringProperty(error62, "stdout");
+    return printed === void 0 || printed === "";
+  }
+  isUnauthorized(error62) {
+    if (typeof error62 !== "object" || error62 === null || !("stderr" in error62)) return false;
+    return /HTTP 401/.test(String(error62.stderr));
   }
 };
 
@@ -40700,6 +40732,37 @@ var IssueRefSchema = external_exports.object({
 var IssueRefListSchema = external_exports.array(IssueRefSchema);
 var issueListPageSize = 100;
 
+// src/tasks/github-task-tracker/installation-token-request-hook.ts
+var InstallationTokenRequestHookPropsSchema = external_exports.object({
+  token: external_exports.custom((value) => typeof value === "function"),
+  evictToken: external_exports.custom((value) => typeof value === "function").optional()
+});
+var InstallationTokenRequestHook = class {
+  token;
+  evictToken;
+  constructor(props) {
+    const parsed = InstallationTokenRequestHookPropsSchema.parse(props);
+    this.token = parsed.token;
+    this.evictToken = parsed.evictToken;
+  }
+  async send(request2, options) {
+    try {
+      return await request2(await this.signed(options));
+    } catch (error62) {
+      if (!this.isUnauthorized(error62)) throw error62;
+      this.evictToken?.();
+      return request2(await this.signed(options));
+    }
+  }
+  async signed(options) {
+    const token = await this.token();
+    return { ...options, headers: { ...options.headers, authorization: `token ${token}` } };
+  }
+  isUnauthorized(error62) {
+    return typeof error62 === "object" && error62 !== null && "status" in error62 && error62.status === 401;
+  }
+};
+
 // src/tasks/github-task-tracker/epic-progress-reader.schema.ts
 var PageInfoSchema = external_exports.object({
   hasNextPage: external_exports.boolean(),
@@ -40889,8 +40952,18 @@ var GitHubTaskTracker = class {
   epicProgress;
   refs;
   constructor(config2) {
-    this.octokit = new Octokit2({ auth: config2.token });
-    this.gql = graphql2.defaults({ headers: { authorization: `token ${config2.token}` } });
+    if (typeof config2.token === "string") {
+      this.octokit = new Octokit2({ auth: config2.token });
+      this.gql = graphql2.defaults({ headers: { authorization: `token ${config2.token}` } });
+    } else {
+      const signer = new InstallationTokenRequestHook({
+        token: config2.token,
+        ...config2.evictToken === void 0 ? {} : { evictToken: config2.evictToken }
+      });
+      this.octokit = new Octokit2();
+      this.octokit.hook.wrap("request", (request2, options) => signer.send(request2, options));
+      this.gql = graphql2.defaults({ request: { hook: signer.send.bind(signer) } });
+    }
     this.owner = config2.owner;
     this.repo = config2.repo;
     this.refs = new GitHubIssueRefCodec({ owner: config2.owner, repo: config2.repo });
@@ -55540,7 +55613,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.59.0";
+var appVersion = false ? devAppVersion : "3.60.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({
@@ -61370,18 +61443,28 @@ var DefaultFlightRules = class {
     }
     return { ...config2, tracker: overrideTracker };
   }
-  tracker(overrideTracker, _actAs) {
-    void _actAs;
+  tracker(overrideTracker, actAs) {
     const config2 = this.config(overrideTracker);
     const env = new EnvLoader().load(this.env);
     if (config2.tracker === "github") {
-      if (env.githubToken === void 0)
-        throw new Error("GITHUB_TOKEN environment variable is required");
+      const identity = this.identity(actAs);
       if (config2.repo === void 0) throw new Error("repo is required when tracker is github");
       const [owner, repo] = config2.repo.split("/");
       if (owner === void 0 || repo === void 0) {
         throw new Error(`Invalid repo format "${config2.repo}" \u2014 expected "owner/repo"`);
       }
+      if (identity.kind === "app") {
+        const { app } = identity;
+        const slug = config2.repo;
+        return new GitHubTaskTracker({
+          token: () => app.installationToken(slug),
+          evictToken: () => app.evict(slug),
+          owner,
+          repo
+        });
+      }
+      if (env.githubToken === void 0)
+        throw new Error("GITHUB_TOKEN environment variable is required");
       return new GitHubTaskTracker({ token: env.githubToken, owner, repo });
     }
     if (env.jiraToken === void 0) {
@@ -61416,8 +61499,7 @@ var DefaultFlightRules = class {
     if (host === void 0) throw new Error("JIRA_HOST environment variable or jiraHost config is required");
     return `jira:${host.toLowerCase()}`;
   }
-  prHost(overrideTracker, overrideRepository, _actAs) {
-    void _actAs;
+  prHost(overrideTracker, overrideRepository, actAs) {
     const config2 = this.config(overrideTracker);
     if (overrideRepository !== void 0 && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
       throw new Error(`Invalid --repository "${overrideRepository}" \u2014 expected "owner/repo"`);
@@ -61425,6 +61507,17 @@ var DefaultFlightRules = class {
     const repo = overrideRepository ?? config2.repo;
     if (repo === void 0) {
       throw new Error("repo (owner/repo) is required in config to create pull requests");
+    }
+    const identity = this.identity(actAs);
+    if (identity.kind === "app") {
+      const { app } = identity;
+      return new GhPullRequestHost({
+        repo,
+        cwd: this.cwd,
+        env: this.launchEnv,
+        githubToken: () => app.installationToken(repo),
+        evictGithubToken: () => app.evict(repo)
+      });
     }
     return new GhPullRequestHost({ repo, cwd: this.cwd, env: this.launchEnv });
   }
