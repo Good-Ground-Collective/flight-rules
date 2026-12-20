@@ -189,6 +189,7 @@ export function buildProgram(
       () => createFlightRules({ cwd: launchCwd, actAs }).git(),
       undefined,
       () => new ActingCommitAttribution({ getIdentity: actingIdentity }).resolve(),
+      actingIdentity,
     ),
   );
   program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()), trackerIdentity }));

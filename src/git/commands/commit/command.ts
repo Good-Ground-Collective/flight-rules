@@ -4,6 +4,9 @@ import { semanticTypes } from "../../semantic-types.js";
 import { z } from "zod";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
 import type { CommitAttribution } from "../../git-executor/commit-attribution.schema.js";
+import type { ActingIdentity } from "../../../github-app/acting-identity.schema.js";
+import { SignedPushForceRefusedError } from "../../signed-push/signed-push-errors.js";
+import { SignedPushResultSchema } from "../../signed-push/signed-push-result.schema.js";
 import { GitIdentityEnv } from "../../git-executor/git-identity-env.js";
 import { type GitExecutor } from "../../git-executor/git-executor.js";
 import { NodeGitPassthrough } from "../../git-passthrough/git-passthrough.js";
@@ -72,6 +75,7 @@ export function createGitCommand(
   getGitExecutor: () => GitExecutor,
   guard: CheckoutLeaseGuard = new CheckoutLeaseGuard(),
   getCommitAttribution: () => Promise<CommitAttribution> = async () => ({}),
+  getActingIdentity: () => ActingIdentity = () => ({ kind: "owner" }),
 ): Command {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry });
@@ -216,12 +220,18 @@ export function createGitCommand(
     )
     .action(leased(async (opts: GitPushOptions) => {
       if (opts.force === true) {
+        if (getActingIdentity().kind === "app") throw new SignedPushForceRefusedError();
         const executor = getGitExecutor();
         const branch = await executor.getCurrentBranch();
         await executor.push({ branch, remote: opts.remote, setUpstream: opts.setUpstream, force: true });
-        process.stdout.write(
-          JSON.stringify({ branch, remote: opts.remote, setUpstream: opts.setUpstream }) + "\n",
-        );
+        const forced = SignedPushResultSchema.parse({
+          branch,
+          remote: opts.remote,
+          setUpstream: opts.setUpstream,
+          head: await executor.getCommitSha(),
+          commits: [],
+        });
+        process.stdout.write(JSON.stringify(forced) + "\n");
         return;
       }
       const result = await operations.invoke(
@@ -230,7 +240,7 @@ export function createGitCommand(
           remote: opts.remote,
           setUpstream: opts.setUpstream,
         },
-        z.object({ branch: z.string(), remote: z.string(), setUpstream: z.boolean() }),
+        SignedPushResultSchema,
       );
       process.stdout.write(JSON.stringify(result) + "\n");
     }));
