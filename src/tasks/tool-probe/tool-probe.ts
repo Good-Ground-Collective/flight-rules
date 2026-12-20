@@ -24,6 +24,8 @@ export interface ToolProbeInput {
   /** Omitted preserves the general environment check's existing requirements. */
   githubRequired?: boolean
   pushRequired?: boolean
+  /** True when commands act as the GitHub App, whose installation tokens do not report push entitlement to `gh api repos/<repo>`. */
+  skipPushProbe?: boolean
 }
 
 export interface ToolProbe {
@@ -69,13 +71,13 @@ export class NodeToolProbe implements ToolProbe {
     const [gh, ghAuth, ghPush, playwright, ffmpeg, curl] = await Promise.all([
       this.ghVersion(ghRequired, diagnostics),
       this.ghAuth(ghRequired, diagnostics),
-      this.ghPush(input.repo, pushRequired, diagnostics),
+      input.skipPushProbe === true ? undefined : this.ghPush(input.repo, pushRequired, diagnostics),
       this.present('tools:playwright-cli', 'playwright-cli', ['--version'], qaRequired, diagnostics),
       this.present('tools:ffmpeg', 'ffmpeg', ['-version'], qaRequired, diagnostics),
       this.present('tools:curl', 'curl', ['--version'], qaRequired, diagnostics),
     ])
 
-    return [gh, ghAuth, ghPush, playwright, ffmpeg, curl]
+    return [gh, ghAuth, ...(ghPush === undefined ? [] : [ghPush]), playwright, ffmpeg, curl]
   }
 
   private async ghVersion(required: boolean, diagnostics: RedactedProbeDiagnostics): Promise<ToolCheck> {

@@ -5,17 +5,21 @@ export class GitHubAppError extends Error {
 
 export class KeyFileModeError extends GitHubAppError {
   override name = "KeyFileModeError";
+  readonly path: string;
 
   constructor(props: { path: string; reason: string }) {
     super(`GitHub App private key ${props.path} ${props.reason}; run: chmod 600 ${props.path}`);
+    this.path = props.path;
   }
 }
 
 export class KeyFileMissingError extends GitHubAppError {
   override name = "KeyFileMissingError";
+  readonly path: string;
 
   constructor(path: string) {
     super(`GitHub App private key ${path} does not exist or cannot be read`);
+    this.path = path;
   }
 }
 

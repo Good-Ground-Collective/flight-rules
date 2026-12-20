@@ -47,6 +47,14 @@ describe('NodeToolProbe', () => {
     return notInstalled()
   }
 
+  it('leaves tools:gh-push out and never queries repo permissions when told to skip it', async () => {
+    const exec = vi.fn(allInstalled)
+    const checks = await new NodeToolProbe({ execFileFn: exec }).probe({ repo: 'acme/proj', qaInstructionsFound: false, skipPushProbe: true })
+    expect(checks.map((check) => check.name)).not.toContain('tools:gh-push')
+    expect(checks.map((check) => check.name)).toContain('tools:gh-auth')
+    expect(exec.mock.calls.some(([, args]) => args[0] === 'api')).toBe(false)
+  })
+
   it('reports tools:gh ok with the found version when at or above the minimum', async () => {
     const probe = new NodeToolProbe({ execFileFn: allInstalled })
     const checks = await probe.probe({ repo: 'acme/proj', qaInstructionsFound: false })
