@@ -35573,6 +35573,13 @@ var ConfigSchema = external_exports.object({
   repositories: external_exports.record(RepositorySlugSchema, external_exports.string()).optional().describe(
     "Explicit owner/repo to local clone path entries that win over scanning repositoryRoots; set with owner/repo=path pairs in a JSON-backed scope"
   ),
+  githubAppId: external_exports.coerce.number().int().positive().optional().describe("GitHub App id the agents act as"),
+  githubAppSlug: external_exports.string().min(1).optional().describe("GitHub App slug; the bot's login is <slug>[bot]"),
+  githubAppPrivateKeyPath: external_exports.string().min(1).optional().describe(
+    "Path to the GitHub App private key .pem (mode 0600 or 0400); user scope only because project config is committed"
+  ),
+  coAuthorName: external_exports.string().optional().describe("Name for the Co-authored-by trailer on agent commits"),
+  coAuthorEmail: external_exports.email().optional().describe("Email for the Co-authored-by trailer on agent commits"),
   defaultLabels: external_exports.array(external_exports.string()).default([]),
   rfcStorage: external_exports.enum(["local", "global"]).default("local"),
   rfcStoragePath: external_exports.string().optional(),
@@ -35712,6 +35719,14 @@ var RepositoryEntryFormatError = class extends Error {
   name = "RepositoryEntryFormatError";
   constructor(item) {
     super(`Invalid repositories entry "${item}" \u2014 expected owner/repo=path`);
+  }
+};
+var PrivateKeyPathInProjectScopeError = class extends Error {
+  name = "PrivateKeyPathInProjectScopeError";
+  constructor(path5) {
+    super(
+      path5 === void 0 ? "githubAppPrivateKeyPath cannot be set in project scope because project config is committed; use --scope user" : `githubAppPrivateKeyPath is in the committed project settings ${path5}; remove it there and set it with --scope user`
+    );
   }
 };
 
@@ -36050,6 +36065,7 @@ var ConfigStore = class {
   }
   set(key, rawValues, scope) {
     if (key === "repositories" && scope === "file") throw new RepositoriesInFileScopeError(this.filePath());
+    if (key === "githubAppPrivateKeyPath" && scope === "project") throw new PrivateKeyPathInProjectScopeError();
     const value = this.coerce(key, rawValues);
     this.write(scope, (values) => ({ ...values, [key]: value }));
     return scope;
@@ -36078,6 +36094,9 @@ var ConfigStore = class {
     const values = {};
     const sources = {};
     for (const layer of layers) {
+      if (layer.scope === "project" && "githubAppPrivateKeyPath" in layer.values) {
+        throw new PrivateKeyPathInProjectScopeError(layer.path);
+      }
       for (const [key, value] of Object.entries(layer.values)) {
         values[key] = key === "repositories" ? this.mergedRepositories(values[key], value) : value;
         sources[key] = { scope: layer.scope, path: layer.path };
@@ -36318,6 +36337,8 @@ var EvidenceLocation = class {
 // src/shared/env.ts
 var EnvSchema = external_exports.object({
   githubToken: external_exports.string().optional(),
+  githubAppToken: external_exports.string().optional(),
+  githubAppSlug: external_exports.string().optional(),
   jiraToken: external_exports.string().optional(),
   jiraEmail: external_exports.string().optional(),
   jiraHost: JiraHostSchema.optional()
@@ -36332,6 +36353,8 @@ var EnvLoader = class {
     if (!forceRefresh && this.cachedEnv) return this.cachedEnv;
     this.cachedEnv = EnvSchema.parse({
       githubToken: source["GITHUB_TOKEN"],
+      githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
+      githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
       jiraToken: source["JIRA_TOKEN"] ?? source["JIRA_API_TOKEN"] ?? source["JIRA_API_KEY"],
       jiraEmail: source["JIRA_EMAIL"],
       jiraHost: source["JIRA_HOST"]
@@ -55101,7 +55124,7 @@ ${line.trim()}`) === "";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.57.0";
+var appVersion = false ? devAppVersion : "3.58.0";
 
 // src/git/commit-message-builder/commit-message.schema.ts
 var CommitMessageInputSchema = external_exports.object({

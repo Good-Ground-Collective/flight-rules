@@ -1206,6 +1206,13 @@ var ConfigSchema = z15.object({
   repositories: z15.record(RepositorySlugSchema, z15.string()).optional().describe(
     "Explicit owner/repo to local clone path entries that win over scanning repositoryRoots; set with owner/repo=path pairs in a JSON-backed scope"
   ),
+  githubAppId: z15.coerce.number().int().positive().optional().describe("GitHub App id the agents act as"),
+  githubAppSlug: z15.string().min(1).optional().describe("GitHub App slug; the bot's login is <slug>[bot]"),
+  githubAppPrivateKeyPath: z15.string().min(1).optional().describe(
+    "Path to the GitHub App private key .pem (mode 0600 or 0400); user scope only because project config is committed"
+  ),
+  coAuthorName: z15.string().optional().describe("Name for the Co-authored-by trailer on agent commits"),
+  coAuthorEmail: z15.email().optional().describe("Email for the Co-authored-by trailer on agent commits"),
   defaultLabels: z15.array(z15.string()).default([]),
   rfcStorage: z15.enum(["local", "global"]).default("local"),
   rfcStoragePath: z15.string().optional(),
@@ -3045,6 +3052,14 @@ var RepositoryEntryFormatError = class extends Error {
     super(`Invalid repositories entry "${item}" \u2014 expected owner/repo=path`);
   }
 };
+var PrivateKeyPathInProjectScopeError = class extends Error {
+  name = "PrivateKeyPathInProjectScopeError";
+  constructor(path) {
+    super(
+      path === void 0 ? "githubAppPrivateKeyPath cannot be set in project scope because project config is committed; use --scope user" : `githubAppPrivateKeyPath is in the committed project settings ${path}; remove it there and set it with --scope user`
+    );
+  }
+};
 
 // src/shared/host-settings/claude-settings-source.ts
 import { existsSync as existsSync5, mkdirSync, readFileSync as readFileSync7, writeFileSync } from "node:fs";
@@ -3350,6 +3365,7 @@ var ConfigStore = class {
   }
   set(key, rawValues, scope) {
     if (key === "repositories" && scope === "file") throw new RepositoriesInFileScopeError(this.filePath());
+    if (key === "githubAppPrivateKeyPath" && scope === "project") throw new PrivateKeyPathInProjectScopeError();
     const value = this.coerce(key, rawValues);
     this.write(scope, (values) => ({ ...values, [key]: value }));
     return scope;
@@ -3378,6 +3394,9 @@ var ConfigStore = class {
     const values = {};
     const sources = {};
     for (const layer of layers) {
+      if (layer.scope === "project" && "githubAppPrivateKeyPath" in layer.values) {
+        throw new PrivateKeyPathInProjectScopeError(layer.path);
+      }
       for (const [key, value] of Object.entries(layer.values)) {
         values[key] = key === "repositories" ? this.mergedRepositories(values[key], value) : value;
         sources[key] = { scope: layer.scope, path: layer.path };
@@ -3473,6 +3492,8 @@ import { z as z58 } from "zod";
 import { z as z52 } from "zod";
 var EnvSchema = z52.object({
   githubToken: z52.string().optional(),
+  githubAppToken: z52.string().optional(),
+  githubAppSlug: z52.string().optional(),
   jiraToken: z52.string().optional(),
   jiraEmail: z52.string().optional(),
   jiraHost: JiraHostSchema.optional()
@@ -3487,6 +3508,8 @@ var EnvLoader = class {
     if (!forceRefresh && this.cachedEnv) return this.cachedEnv;
     this.cachedEnv = EnvSchema.parse({
       githubToken: source["GITHUB_TOKEN"],
+      githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
+      githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
       jiraToken: source["JIRA_TOKEN"] ?? source["JIRA_API_TOKEN"] ?? source["JIRA_API_KEY"],
       jiraEmail: source["JIRA_EMAIL"],
       jiraHost: source["JIRA_HOST"]

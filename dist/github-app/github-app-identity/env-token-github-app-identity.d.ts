@@ -1,0 +1,26 @@
+import { z } from "zod";
+import { type GitIdentity } from "./git-identity.schema.js";
+import type { GitHubAppIdentity } from "./github-app-identity.js";
+declare const EnvTokenPropsSchema: z.ZodObject<{
+    token: z.ZodString;
+    slug: z.ZodString;
+    coAuthor: z.ZodOptional<z.ZodObject<{
+        name: z.ZodString;
+        email: z.ZodString;
+    }, z.core.$strip>>;
+}, z.core.$strip>;
+export type EnvTokenGitHubAppIdentityProps = z.input<typeof EnvTokenPropsSchema>;
+/** Acts as the app with a ready-made token handed in through the environment. */
+export declare class EnvTokenGitHubAppIdentity implements GitHubAppIdentity {
+    readonly login: string;
+    private readonly token;
+    private readonly appCoAuthor;
+    private readonly bot;
+    constructor(props: EnvTokenGitHubAppIdentityProps);
+    installationToken(): Promise<string>;
+    evict(): void;
+    botUserId(): Promise<number>;
+    commitIdentity(): Promise<GitIdentity>;
+    coAuthor(): GitIdentity | undefined;
+}
+export {};

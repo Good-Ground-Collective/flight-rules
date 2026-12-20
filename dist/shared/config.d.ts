@@ -18,6 +18,11 @@ export declare const ConfigSchema: z.ZodObject<{
     worktreeRoot: z.ZodOptional<z.ZodString>;
     repositoryRoots: z.ZodOptional<z.ZodArray<z.ZodString>>;
     repositories: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+    githubAppId: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
+    githubAppSlug: z.ZodOptional<z.ZodString>;
+    githubAppPrivateKeyPath: z.ZodOptional<z.ZodString>;
+    coAuthorName: z.ZodOptional<z.ZodString>;
+    coAuthorEmail: z.ZodOptional<z.ZodEmail>;
     defaultLabels: z.ZodDefault<z.ZodArray<z.ZodString>>;
     rfcStorage: z.ZodDefault<z.ZodEnum<{
         local: "local";
