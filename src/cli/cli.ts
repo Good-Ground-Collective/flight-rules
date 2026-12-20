@@ -27,6 +27,7 @@ import { GitRepositoryPaths } from "../bundled-docs/charter-catalog/repository-p
 import { createHookCommand } from "../hooks/commands/hook/command.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { createWorktreeCommand } from "../git/commands/worktree/command.js";
+import { ActingCommitAttribution } from "../github-app/acting-commit-attribution.js";
 import { createGitCommand } from "../git/commands/commit/command.js";
 import {
   createBranchNameCommand,
@@ -98,7 +99,7 @@ export function buildProgram(
   const trackerIdentity = (): string =>
     services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd, actAs }).trackerIdentity(overrideTracker);
 
-  const resolveIdentity = () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
+  const actingIdentity = () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
 
   program.addCommand(createAgentsCommand(() => services.installation()));
   program.addCommand(createHookCommand());
@@ -140,7 +141,7 @@ export function buildProgram(
         )
       ).operations(),
       ...new DefaultIdentityOperations({
-        getIdentity: resolveIdentity,
+        getIdentity: actingIdentity,
         cwd: launchCwd,
       }).operations(),
       ...new DefaultReviewOperations({ cwd: launchCwd }).operations(),
@@ -159,7 +160,7 @@ export function buildProgram(
       ...new DefaultPrOperations({
         cwd: launchCwd,
         getHost: prHost,
-        getMergeCoAuthor: () => new DefaultMergeCoAuthorResolver().resolve(resolveIdentity()),
+        getMergeCoAuthor: () => new DefaultMergeCoAuthorResolver().resolve(actingIdentity()),
         getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()),
       }).operations(),
     ],
@@ -182,7 +183,14 @@ export function buildProgram(
   program.addCommand(createTicketCommand(tracker, operationRegistry));
   program.addCommand(createTddCommand(tracker, operationRegistry));
   program.addCommand(createUsersCommand(tracker, operationRegistry));
-  program.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd, actAs }).git()));
+  program.addCommand(
+    createGitCommand(
+      operationRegistry,
+      () => createFlightRules({ cwd: launchCwd, actAs }).git(),
+      undefined,
+      () => new ActingCommitAttribution({ getIdentity: actingIdentity }).resolve(),
+    ),
+  );
   program.addCommand(createWorktreeCommand(config, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()), trackerIdentity }));
   program.addCommand(createRepositoryCommand(operationRegistry));
   program.addCommand(createCommitMessageCommand(operationRegistry));

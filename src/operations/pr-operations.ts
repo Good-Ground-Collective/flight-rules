@@ -14,7 +14,7 @@ import { TicketAdvanceResultSchema, type TicketAdvanceResult, type TicketLifecyc
 import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
 import { PrUpdateBranchResultSchema } from "./pr-update-branch-result.schema.js";
-import type { GitIdentity } from "../github-app/github-app-identity/git-identity.schema.js";
+import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 
 const propsSchema = z.strictObject({
   cwd: z.string().min(1),

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { AttributionStripper } from '../../shared/attribution-stripper/attribution-stripper.js'
 import { appVersion, devAppVersion } from '../../version.js'
+import { CoAuthorTrailers } from './co-author-trailers.js'
 import {
   CommitMessageBuilderPropsSchema,
   CommitMessageHeaderSchema,
@@ -37,15 +38,13 @@ export class DefaultCommitMessageBuilder implements CommitMessageBuilder {
     sections.push(`${headerValidation.data}\n`)
 
 
-    // A blank body would leave an empty paragraph before the trailers, and
-    // Claude Code's own attribution trailers are never carried into history.
     const body = input.body === undefined ? undefined : this.stripper.strip(input.body).trim()
     if (body !== undefined && body !== '') {
       sections.push(`${body}\n`)
     }
 
     const trailers: string[] = [];
-    if (input.footers) trailers.push(...input.footers.filter((footer) => !this.stripper.isAttribution(footer)))
+    trailers.push(...new CoAuthorTrailers({ footers: input.footers, coAuthors: input.coAuthors }).list())
     trailers.push(
       `Flight-Rules-Version: ${this.pluginVersion}`,
       ...(this.harnessVersion !== undefined ? [`Harness-Version: ${this.harnessVersion}`] : []),

@@ -132,22 +132,28 @@ describe("NodeGitExecutor.commit", () => {
   });
 });
 
+const gitVariablesThatRedirectCwd = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX"];
+const userLevelStripCleanupArgs = ["config", "commit.cleanup", "strip"];
+
 describe("NodeGitExecutor.commit against a real repository", () => {
   let dir: string;
   const git = promisify(execFile);
   const inRepo = (file: string, args: readonly string[]) => git(file, [...args], { cwd: dir });
 
   beforeEach(async () => {
+    for (const name of gitVariablesThatRedirectCwd) {
+      vi.stubEnv(name, undefined);
+    }
     dir = mkdtempSync(join(tmpdir(), "fr-git-"));
     await inRepo("git", ["init", "-q"]);
     await inRepo("git", ["config", "user.email", "test@example.com"]);
     await inRepo("git", ["config", "user.name", "Test"]);
-    // A user-level strip setting must not reach the body.
-    await inRepo("git", ["config", "commit.cleanup", "strip"]);
+    await inRepo("git", userLevelStripCleanupArgs);
     writeFileSync(join(dir, "a.txt"), "a\n");
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -415,12 +421,15 @@ describe("NodeGitExecutor.push", () => {
 });
 
 describe("NodeGitExecutor merge argv", () => {
-  it("merges with --no-edit and never forces --no-ff", async () => {
-    const exec = vi.fn().mockResolvedValue({ stdout: "abc\n", stderr: "" });
+  it("merges with --no-edit --no-commit and never forces --no-ff", async () => {
+    const exec = vi.fn(async (_file: string, args: readonly string[]) => {
+      if (args.includes("MERGE_HEAD")) throw new Error("no merge in progress");
+      return { stdout: "abc\n", stderr: "" };
+    });
     await new NodeGitExecutor({ execFile: exec }).merge("origin/main");
     expect(exec).toHaveBeenCalledWith(
       "git",
-      ["merge", "--no-edit", "--", "origin/main"],
+      ["merge", "--no-edit", "--no-commit", "--", "origin/main"],
       expect.any(Object),
     );
   });
@@ -429,5 +438,57 @@ describe("NodeGitExecutor merge argv", () => {
     const exec = vi.fn().mockResolvedValue({ stdout: "", stderr: "" });
     await new NodeGitExecutor({ execFile: exec }).continueMerge();
     expect(exec).toHaveBeenCalledWith("git", ["commit", "--no-edit"], expect.any(Object));
+  });
+
+  it("leaves the merge environment alone when git already has a committer identity", async () => {
+    const exec = vi.fn(async (_file: string, args: readonly string[], options?: { env?: NodeJS.ProcessEnv }) => {
+      if (args.includes("MERGE_HEAD")) throw new Error("no merge in progress");
+      return { stdout: options === undefined ? "" : "abc\n", stderr: "" };
+    });
+    await new NodeGitExecutor({ execFile: exec, env: {} }).merge("origin/main");
+    const call = exec.mock.calls.find((c) => c[1][0] === "merge");
+    expect(call?.[2]?.env).not.toHaveProperty("GIT_COMMITTER_NAME");
+  });
+
+  it("gives the merge a stand-in committer when git has no identity", async () => {
+    const exec = vi.fn(async (_file: string, args: readonly string[], options?: { env?: NodeJS.ProcessEnv }) => {
+      if (args[0] === "var" && args[1] === "GIT_COMMITTER_IDENT") throw new Error("no identity");
+      if (args.includes("MERGE_HEAD")) throw new Error("no merge in progress");
+      return { stdout: options === undefined ? "" : "abc\n", stderr: "" };
+    });
+    await new NodeGitExecutor({ execFile: exec, env: {} }).merge("origin/main");
+    const call = exec.mock.calls.find((c) => c[1][0] === "merge");
+    expect(call?.[2]?.env).toMatchObject({
+      GIT_COMMITTER_NAME: "flight-rules",
+      GIT_COMMITTER_EMAIL: "flight-rules@users.noreply.github.com",
+    });
+  });
+});
+
+describe("NodeGitExecutor identity environment", () => {
+  const identity = { name: "bot[bot]", email: "1+bot[bot]@users.noreply.github.com" };
+
+  it("sets the author and committer variables for a commit only", async () => {
+    const exec = makeExec();
+    const executor = new NodeGitExecutor({ execFile: exec, env: { MARKER: "kept" } });
+    await executor.commit({ message: "m", identity });
+    expect(exec.mock.calls[0]?.[2].env).toEqual({
+      MARKER: "kept",
+      GIT_AUTHOR_NAME: identity.name,
+      GIT_AUTHOR_EMAIL: identity.email,
+      GIT_COMMITTER_NAME: identity.name,
+      GIT_COMMITTER_EMAIL: identity.email,
+    });
+    await executor.commit({ message: "m" });
+    expect(exec.mock.calls[1]?.[2].env).toEqual({ MARKER: "kept" });
+  });
+
+  it("never gives push or fetch the identity variables", async () => {
+    const exec = makeExec("main\n");
+    const executor = new NodeGitExecutor({ execFile: exec, env: { MARKER: "kept" } });
+    await executor.commit({ message: "m", identity });
+    await executor.push({ branch: "main" });
+    await executor.fetch("origin", "main");
+    for (const call of exec.mock.calls.slice(1)) expect(call[2].env).toEqual({ MARKER: "kept" });
   });
 });

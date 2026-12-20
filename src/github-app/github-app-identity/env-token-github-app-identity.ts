@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { GitHubBotProfile } from "../github-bot-profile.js";
-import { type GitIdentity, GitIdentitySchema } from "./git-identity.schema.js";
+import { type GitIdentity, GitIdentitySchema } from "../../git/git-identity/git-identity.schema.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 
 const EnvTokenPropsSchema = z.object({

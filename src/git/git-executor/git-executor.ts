@@ -1,46 +1,17 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { z } from "zod";
-import { branchNamer, type BranchSpec } from "../branch-namer/branch-namer.js";
+import type { BranchSpec } from "../branch-namer/branch-namer.js";
 export type { BranchSpec } from "../branch-namer/branch-namer.js";
 export { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
-import { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
 export { MissingBranchError } from "./missing-branch-error.js";
-import { MissingBranchError } from "./missing-branch-error.js";
-
-type ExecFileFn = (
-  file: string,
-  args: readonly string[],
-  options?: { cwd?: string; env?: NodeJS.ProcessEnv },
-) => Promise<{ stdout: string; stderr: string }>;
-
-const NodeGitExecutorPropsSchema = z.object({
-  cwd: z.string().min(1).optional(),
-  env: z.record(z.string(), z.string().optional()).default(() => ({ ...process.env })),
-  execFile: z.custom<ExecFileFn>((value) => typeof value === "function").optional(),
-});
+import type { CommitAttribution } from "./commit-attribution.schema.js";
+import type { CommitSpec, PushSpec } from "./git-executor.schema.js";
+export { CommitSpecSchema, PushSpecSchema, type CommitSpec, type PushSpec } from "./git-executor.schema.js";
+export { NodeGitExecutor } from "./node-git-executor.js";
 
 /** Where a branch started: a new branch, or a disposable worktree branch renamed in place. */
 export interface BranchStart {
   branch: string;
   renamedFrom: string | null;
 }
-
-export const PushSpecSchema = z.object({
-  // A detached HEAD makes `rev-parse --abbrev-ref` yield the literal "HEAD", which would push a ref rather than a branch.
-  branch: z
-    .string()
-    .min(1, "branch is required")
-    .refine((branch) => branch !== "HEAD", {
-      message: "cannot push from a detached HEAD — check out a branch first",
-    }),
-  remote: z.string().min(1).default("origin"),
-  // Defaults true to match the CLI's `--no-set-upstream`, so a programmatic push tracks the branch too.
-  setUpstream: z.boolean().default(true),
-  force: z.boolean().default(false).describe("Overwrite the remote branch with --force-with-lease, which refuses when the remote holds commits the local clone has not fetched"),
-});
-
-export type PushSpec = z.input<typeof PushSpecSchema>;
 
 /** A working tree git knows about: the main checkout or a linked worktree. */
 export interface WorktreeEntry {
@@ -55,22 +26,6 @@ export interface MergeResult {
   upToDate: boolean;
 }
 
-export const CommitSpecSchema = z
-  .object({
-    message: z.string().min(1).optional(),
-    files: z.array(z.string()).default([]),
-    all: z.boolean().default(false),
-    amend: z.boolean().default(false),
-  })
-  .refine((spec) => spec.amend || spec.message !== undefined, {
-    message: "a commit message is required unless amending",
-  })
-  .refine((spec) => !(spec.all && spec.files.length > 0), {
-    message: "--all cannot be combined with explicit files",
-  });
-
-export type CommitSpec = z.input<typeof CommitSpecSchema>;
-
 export interface GitExecutor {
   /**
    * Stages `files`. A path that exists only in HEAD is a deletion `git rm`
@@ -79,13 +34,19 @@ export interface GitExecutor {
    */
   stage(files: string[]): Promise<void>;
   /**
-   * Restricted to `files` when given: anything else in the index is left behind.
-   * `all` also commits tracked modifications and deletions; `amend` rewrites
-   * HEAD, reusing its message when `message` is omitted. Files are passed with
-   * `--only` so the commit takes exactly those paths. The commit uses
-   * `--cleanup=whitespace` so a configured `commit.cleanup=strip` cannot eat
-   * markdown `#` lines, which git would otherwise also strip from a reused
-   * `--no-edit` message.
+   * Restricted to `files` when given: anything else in the index is left
+   * behind. `all` also commits tracked modifications and deletions; `amend`
+   * rewrites HEAD, reusing its message when `message` is omitted.
+   *
+   * With an `identity`, an amend also resets the author so the identity takes
+   * effect. A `coAuthor` is added as a Co-authored-by trailer unless the
+   * message already credits that email, so an amend that hands a commit to the
+   * bot keeps the owner's credit.
+   *
+   * Files are passed with `--only` so the commit takes exactly those paths.
+   * The commit uses `--cleanup=whitespace` so a configured
+   * `commit.cleanup=strip` cannot eat markdown `#` lines, which git would
+   * otherwise also strip from a reused `--no-edit` message.
    */
   commit(spec: CommitSpec): Promise<void>;
   getHeadMessage(): Promise<string>;
@@ -108,10 +69,17 @@ export interface GitExecutor {
   abandonBranch(branch: string, returnTo: string): Promise<void>;
   getCurrentBranch(): Promise<string>;
   push(spec: PushSpec): Promise<void>;
-  /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
-  merge(ref: string): Promise<MergeResult>;
+  /**
+   * Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts.
+   * The merge runs with --no-commit and needs no identity. Whether a merge commit is pending is read from the outcome
+   * (MERGE_HEAD exists), so merge.ff=false and --no-ff branch options are covered. Only then is `attribution` called,
+   * and the commit made with the identity and co-author trailer; if the attribution is refused the merge is aborted.
+   * A fast-forward, even onto a merge commit someone else made, or an up-to-date merge never resolves an identity and
+   * is never rewritten.
+   */
+  merge(ref: string, attribution?: () => Promise<CommitAttribution>): Promise<MergeResult>;
   /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
-  continueMerge(): Promise<void>;
+  continueMerge(attribution?: CommitAttribution): Promise<void>;
   /** Fetches `ref` from `remote`, updating its remote-tracking branch. */
   fetch(remote: string, ref: string): Promise<void>;
   /**
@@ -142,306 +110,4 @@ export interface GitExecutor {
   changedPaths(cwd: string): Promise<string[]>;
   /** Whether git ignores `path`, judged by ignore rules alone so a tracked path still counts. */
   isIgnored(path: string): Promise<boolean>;
-}
-
-export class NodeGitExecutor implements GitExecutor {
-  private readonly execFile: ExecFileFn;
-  private readonly cwd: string;
-  private readonly env: NodeJS.ProcessEnv;
-
-  constructor(props: z.input<typeof NodeGitExecutorPropsSchema> = {}) {
-    const parsed = NodeGitExecutorPropsSchema.parse(props);
-    const promisified = promisify(execFile);
-    this.cwd = parsed.cwd ?? process.cwd();
-    this.env = { ...parsed.env };
-    this.execFile =
-      parsed.execFile ??
-      (async (file, args, options) => {
-        const result = await promisified(file, [...args], { ...options, encoding: "utf8" });
-        return { stdout: result.stdout, stderr: result.stderr };
-      });
-  }
-
-  async stage(files: string[]): Promise<void> {
-    const present: string[] = [];
-    for (const file of files) {
-      if (await this.lists(["ls-files", "--cached", "--others", "--", file])) present.push(file);
-      // Only in HEAD means `git rm` already staged the deletion; `git add` would reject the path.
-      else if (!(await this.lists(["ls-tree", "-r", "--name-only", "HEAD", "--", file])))
-        throw new Error(`cannot stage ${file}: it matches nothing in HEAD, the index or the working tree`);
-    }
-    if (present.length === 0) return;
-    await this.run(["add", "--", ...present]);
-  }
-
-  async commit(spec: CommitSpec): Promise<void> {
-    const { message, files, all, amend } = CommitSpecSchema.parse(spec);
-    await this.run([
-      "commit",
-      "--cleanup=whitespace",
-      ...(all ? ["-a"] : []),
-      ...(amend ? ["--amend"] : []),
-      ...(message === undefined ? ["--no-edit"] : ["-m", message]),
-      ...(files.length > 0 ? ["--only", "--", ...files] : []),
-    ]);
-  }
-
-  async getHeadMessage(): Promise<string> {
-    const { stdout } = await this.run(["log", "-1", "--format=%B"]);
-    return stdout.trimEnd();
-  }
-
-  async amendSafety(): Promise<string | undefined> {
-    if (!(await this.succeeds(["rev-parse", "-q", "--verify", "HEAD"])))
-      return "cannot amend: there is no commit to amend yet";
-    const { stdout: parents } = await this.run(["rev-list", "--parents", "-n1", "HEAD"]);
-    if (parents.trim().split(/\s+/).length > 2)
-      return "cannot amend a merge commit; pass --force to rewrite it anyway";
-    const { stdout: remotes } = await this.run(["branch", "-r", "--contains", "HEAD"]);
-    if (remotes.trim() !== "")
-      return "cannot amend: HEAD is already on a remote branch; pass --force to rewrite it anyway";
-    return undefined;
-  }
-
-  async getCommitSha(): Promise<string> {
-    const { stdout } = await this.run(["rev-parse", "HEAD"]);
-    return stdout.trim();
-  }
-
-  async checkout(spec: BranchSpec, from?: string): Promise<string> {
-    const branch = branchNamer.name(spec);
-    const args = ["checkout", "-b", branch];
-    if (from !== undefined) args.push(from);
-    await this.run(args);
-    return branch;
-  }
-
-  async startBranch(spec: BranchSpec, from?: string): Promise<BranchStart> {
-    const branch = branchNamer.name(spec);
-    const current = await this.getCurrentBranch();
-    if (current === branch) return { branch, renamedFrom: null };
-    if (await this.isDisposableWorktreeBranch(current, from)) {
-      await this.run(["branch", "-m", branch]);
-      return { branch, renamedFrom: current };
-    }
-    return { branch: await this.checkout(spec, from), renamedFrom: null };
-  }
-
-  async abandonBranch(branch: string, returnTo: string): Promise<void> {
-    await this.run(returnTo === "HEAD" ? ["checkout", "--detach"] : ["checkout", returnTo]);
-    await this.run(["branch", "-D", branch]);
-  }
-
-  async getCurrentBranch(): Promise<string> {
-    const { stdout } = await this.run(["rev-parse", "--abbrev-ref", "HEAD"]);
-    return stdout.trim();
-  }
-
-  async push(spec: PushSpec): Promise<void> {
-    const parsed = PushSpecSchema.parse(spec);
-    const args = ["push"];
-    if (parsed.force) args.push("--force-with-lease");
-    if (parsed.setUpstream) args.push("--set-upstream");
-    args.push(parsed.remote, parsed.branch);
-    await this.run(args);
-  }
-
-  async merge(ref: string): Promise<MergeResult> {
-    const before = await this.getCommitSha();
-    try {
-      await this.run(["merge", "--no-edit", "--", ref]);
-    } catch (error) {
-      if (await this.mergeInProgress()) {
-        throw new MergeConflictError(await this.conflictMessage(ref), { cause: error });
-      }
-      throw error;
-    }
-
-    const after = await this.getCommitSha();
-    if (after === before) return { fastForward: false, upToDate: true };
-    const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
-    const isMergeCommit = stdout.trim().split(/\s+/).length > 2;
-    return { fastForward: !isMergeCommit, upToDate: false };
-  }
-
-  async continueMerge(): Promise<void> {
-    if (!(await this.mergeInProgress())) throw new NoMergeInProgressError();
-    const unmerged = await this.unmergedPaths();
-    if (unmerged.length > 0) {
-      throw new MergeConflictError(
-        `unresolved conflicts remain in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``,
-      );
-    }
-    await this.run(["commit", "--no-edit"]);
-  }
-
-  async fetch(remote: string, ref: string): Promise<void> {
-    await this.run(["fetch", remote, ref]);
-  }
-
-  async worktreeAdd(path: string, branch: string, from: string): Promise<void> {
-    if (await this.succeeds(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])) {
-      await this.run(["worktree", "add", path, branch]);
-      return;
-    }
-    if (await this.succeeds(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) {
-      await this.run(["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`]);
-      return;
-    }
-    await this.run(["worktree", "add", "--no-track", "-b", branch, path, from]);
-  }
-
-  async worktreeCheckout(path: string, branch: string): Promise<void> {
-    if (await this.succeeds(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])) {
-      await this.run(["worktree", "add", path, branch]);
-      return;
-    }
-    if (await this.succeeds(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) {
-      await this.run(["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`]);
-      return;
-    }
-    throw new MissingBranchError(branch);
-  }
-
-  async worktreeRemove(path: string): Promise<void> {
-    await this.run(["worktree", "remove", path]);
-  }
-
-  async worktreePrune(): Promise<void> {
-    await this.run(["worktree", "prune"]);
-  }
-
-  async worktreeList(): Promise<WorktreeEntry[]> {
-    const { stdout } = await this.run(["worktree", "list", "--porcelain"]);
-    return stdout
-      .split("\n\n")
-      .map((block) => block.trim())
-      .filter((block) => block !== "")
-      .map((block) => {
-        const fields = new Map(
-          block.split("\n").map((line) => {
-            const space = line.indexOf(" ");
-            return space === -1 ? [line, ""] : [line.slice(0, space), line.slice(space + 1)];
-          }),
-        );
-        const ref = fields.get("branch");
-        return {
-          path: fields.get("worktree") ?? "",
-          branch: ref === undefined ? null : ref.replace(/^refs\/heads\//, ""),
-          head: fields.get("HEAD") ?? "",
-        };
-      });
-  }
-
-  async isClean(cwd: string): Promise<boolean> {
-    const { stdout } = await this.run(["status", "--porcelain"], cwd);
-    return stdout.trim() === "";
-  }
-
-  async unpushedCommits(cwd: string, base: string): Promise<number> {
-    const hasUpstream = await this.succeeds(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], cwd);
-    const range = hasUpstream ? ["@{u}..HEAD"] : ["HEAD", "--not", `origin/${base}`];
-    const { stdout } = await this.run(["rev-list", "--count", ...range], cwd);
-    return Number(stdout.trim());
-  }
-
-  async changedPaths(cwd: string): Promise<string[]> {
-    const { stdout } = await this.run(["status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd);
-    const entries = stdout.split("\0").filter((entry) => entry !== "");
-    const paths: string[] = [];
-    for (let index = 0; index < entries.length; index += 1) {
-      const entry = entries[index] ?? "";
-      paths.push(entry.slice(3));
-      if (entry[0] === "R" || entry[0] === "C" || entry[1] === "R" || entry[1] === "C") {
-        index += 1;
-        const origin = entries[index];
-        if (origin !== undefined) paths.push(origin);
-      }
-    }
-    return paths;
-  }
-
-  async isIgnored(path: string): Promise<boolean> {
-    return this.succeeds(["check-ignore", "-q", "--no-index", path]);
-  }
-
-  private mergeInProgress(): Promise<boolean> {
-    return this.succeeds(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
-  }
-
-  private async unmergedPaths(): Promise<string[]> {
-    const { stdout } = await this.run(["diff", "--name-only", "--diff-filter=U"]);
-    return stdout.split("\n").filter((path) => path !== "");
-  }
-
-  private async conflictMessage(ref: string): Promise<string> {
-    const unmerged = await this.unmergedPaths();
-    return `merge of ${ref} stopped on conflicts in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``;
-  }
-
-  private async isDisposableWorktreeBranch(
-    current: string,
-    from: string | undefined,
-  ): Promise<boolean> {
-    if (current === "HEAD") return false;
-    const { stdout: dirs } = await this.run([
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-dir",
-      "--git-common-dir",
-    ]);
-    const [gitDir, commonDir] = dirs.trim().split("\n");
-    if (gitDir === undefined || gitDir === commonDir) return false;
-    if (await this.succeeds(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]))
-      return false;
-    if (current === (await this.defaultBranch())) return false;
-    const { stdout: unique } = await this.run([
-      "rev-list",
-      "--count",
-      "HEAD",
-      "--not",
-      `--exclude=${current}`,
-      "--branches",
-      "--remotes",
-    ]);
-    if (unique.trim() !== "0") return false;
-    if (from === undefined) return true;
-    const [{ stdout: head }, { stdout: base }] = await Promise.all([
-      this.run(["rev-parse", "HEAD"]),
-      this.run(["rev-parse", `${from}^{commit}`]),
-    ]);
-    return head.trim() === base.trim();
-  }
-
-  private async defaultBranch(): Promise<string | undefined> {
-    try {
-      const { stdout } = await this.run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-      return stdout.trim().replace(/^origin\//, "");
-    } catch {
-      return undefined;
-    }
-  }
-
-  /** Whether a listing command prints anything; a failure (such as no HEAD yet) counts as empty. */
-  private async lists(args: readonly string[]): Promise<boolean> {
-    try {
-      const { stdout } = await this.run(args);
-      return stdout.trim() !== "";
-    } catch {
-      return false;
-    }
-  }
-
-  private async succeeds(args: readonly string[], cwd?: string): Promise<boolean> {
-    try {
-      await this.run(args, cwd);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  private run(args: readonly string[], cwd: string = this.cwd): Promise<{ stdout: string; stderr: string }> {
-    return this.execFile("git", args, { cwd, env: this.env });
-  }
 }

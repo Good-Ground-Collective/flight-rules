@@ -28,7 +28,8 @@ import {
   type RepositoryReadiness,
 } from "../tasks/readiness/repository-readiness.js";
 import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
-import type { GitIdentity } from "../github-app/github-app-identity/git-identity.schema.js";
+import { ActingCommitAttribution } from "../github-app/acting-commit-attribution.js";
+import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 import { DefaultMergeCoAuthorResolver } from "../github-app/merge-co-author-resolver.js";
 import { ConfiguredGitHubAppIdentitySource } from "../github-app/github-app-identity-source.js";
 import { FlightRulesPropsSchema, type FlightRulesProps } from "./flight-rules.schema.js";
@@ -99,7 +100,7 @@ export interface FlightRules {
   /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
   mappingFieldCheck(): MappingFieldCheck;
   localOperations(): LocalDiscoveryOperations;
-  /** `getActAs` is accepted but not yet read by any git or config operation. */
+  /** `getActAs` selects the acting identity: the configured GitHub App commits as the bot with the owner as co-author, and `me` commits as the owner. */
   gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
   reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
   trackerEntityOperations(): TrackerEntityOperations;
@@ -125,9 +126,7 @@ export class DefaultFlightRules implements FlightRules {
       env: props.env === undefined ? undefined : { ...props.env },
     });
     this.cwd = resolve(parsed.cwd ?? process.cwd());
-    // Keep the validated input reference: Zod clones records, hiding later environment changes.
     this.env = props.env ?? process.env;
-    // Subprocess hosts use launch-time values while config discovery keeps the live environment.
     this.launchEnv = { ...(props.env ?? process.env) };
     this.gitEnv = { ...(props.env ?? process.env) };
     this.explicitConfigPath = parsed.configPath;
@@ -142,7 +141,6 @@ export class DefaultFlightRules implements FlightRules {
   }
 
   configStore(): ConfigStore {
-    // An explicit configPath acts as FLIGHT_RULES_CONFIG; otherwise the live env is passed through.
     const env =
       this.explicitConfigPath === undefined
         ? this.env
@@ -333,7 +331,7 @@ export class DefaultFlightRules implements FlightRules {
       configStore: this.configStore(),
       git: this.git(),
       agentEnv: this.gitEnv["AI_AGENT"],
-      getActAs,
+      getCommitAttribution: () => new ActingCommitAttribution({ getIdentity: () => this.identity(getActAs()) }).resolve(),
       configPolicy: policy ?? this.configWritePolicy,
     });
   }

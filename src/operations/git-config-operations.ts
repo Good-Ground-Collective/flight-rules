@@ -4,6 +4,7 @@ import { z } from "zod";
 import { branchNamer } from "../git/branch-namer/branch-namer.js";
 import { DefaultCommitMessageBuilder } from "../git/commit-message-builder/commit-message-builder.js";
 import { CommitMessageInputSchema } from "../git/commit-message-builder/commit-message.schema.js";
+import type { CommitAttribution } from "../git/git-executor/commit-attribution.schema.js";
 import type { GitExecutor } from "../git/git-executor/git-executor.js";
 import { DetachedHeadMergeError } from "../git/git-executor/merge-errors.js";
 import type { ConfigStore, ConfigScope } from "../shared/config-store.js";
@@ -22,7 +23,7 @@ const ConfigSetInputSchema = z
 const ConfigUnsetInputSchema = z
   .object({ key: z.string().min(1), scope: ConfigScopeSchema.optional() })
   .strict();
-const commitMessageFields = ["type", "scope", "description", "body", "footers", "model"] as const;
+const commitMessageFields = ["type", "scope", "description", "body", "footers", "model", "coAuthors"] as const;
 const GitCommitInputSchema = CommitMessageInputSchema.extend({
   type: CommitMessageInputSchema.shape.type.optional(),
   scope: CommitMessageInputSchema.shape.scope.optional(),
@@ -88,10 +89,10 @@ const GitConfigOperationsPropsSchema = z.object({
   configPolicy: ConfigOperationPolicySchema.default({ scopes: ["project", "local"], roots: [] }),
   binPath: z.string().default(process.argv[1] ?? ""),
   agentEnv: z.string().optional(),
-  getActAs: z
-    .custom<() => "me" | undefined>((value) => typeof value === "function")
-    .optional()
-    .describe("Reads the --as override when an operation runs, since the CLI parses it after building the operations. Accepted but not yet read by any operation."),
+  getCommitAttribution: z
+    .custom<() => Promise<CommitAttribution>>((value) => typeof value === "function")
+    .default(() => async () => ({}))
+    .describe("Reads who commits are made as and the co-author they credit when a commit is made, never when the operations are built"),
 });
 
 export interface ConfigOperationPolicy {
@@ -322,6 +323,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
 
   private async commit(input: z.infer<typeof GitCommitInputSchema>) {
     const { all, amend, files } = input;
+    const { identity, coAuthor } = await this.props.getCommitAttribution();
     if (amend) {
       const refusal = await this.props.git.amendSafety();
       if (refusal !== undefined) throw new AmendRefusedError(refusal);
@@ -329,7 +331,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
 
     if (input.type === undefined || input.scope === undefined || input.description === undefined) {
       await this.props.git.stage(files);
-      await this.props.git.commit({ amend: true, all, files });
+      await this.props.git.commit({ amend: true, all, files, identity, coAuthor });
       const message = await this.props.git.getHeadMessage();
       return { sha: await this.props.git.getCommitSha(), message, amended: true };
     }
@@ -341,9 +343,10 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
       body: input.body,
       model: input.model,
       footers: input.footers,
+      coAuthors: [...input.coAuthors, ...(coAuthor === undefined ? [] : [coAuthor])],
     });
     await this.props.git.stage(files);
-    await this.props.git.commit({ message, all, amend, files });
+    await this.props.git.commit({ message, all, amend, files, identity });
     return { sha: await this.props.git.getCommitSha(), message, amended: amend };
   }
 
@@ -374,7 +377,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
     if ((await this.props.git.getCurrentBranch()) === "HEAD") throw new DetachedHeadMergeError();
 
     if (input.ref === undefined) {
-      await this.props.git.continueMerge();
+      await this.props.git.continueMerge(await this.props.getCommitAttribution());
       return {
         ref: null,
         sha: await this.props.git.getCommitSha(),
@@ -384,7 +387,7 @@ export class DefaultGitConfigOperations implements GitConfigOperations {
       };
     }
 
-    const result = await this.props.git.merge(input.ref);
+    const result = await this.props.git.merge(input.ref, this.props.getCommitAttribution);
     return { ref: input.ref, sha: await this.props.git.getCommitSha(), ...result, continued: false };
   }
 
