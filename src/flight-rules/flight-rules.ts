@@ -126,9 +126,7 @@ export class DefaultFlightRules implements FlightRules {
       env: props.env === undefined ? undefined : { ...props.env },
     });
     this.cwd = resolve(parsed.cwd ?? process.cwd());
-    // Keep the validated input reference: Zod clones records, hiding later environment changes.
     this.env = props.env ?? process.env;
-    // Subprocess hosts use launch-time values while config discovery keeps the live environment.
     this.launchEnv = { ...(props.env ?? process.env) };
     this.gitEnv = { ...(props.env ?? process.env) };
     this.explicitConfigPath = parsed.configPath;
@@ -143,7 +141,6 @@ export class DefaultFlightRules implements FlightRules {
   }
 
   configStore(): ConfigStore {
-    // An explicit configPath acts as FLIGHT_RULES_CONFIG; otherwise the live env is passed through.
     const env =
       this.explicitConfigPath === undefined
         ? this.env

@@ -38,8 +38,6 @@ export class DefaultCommitMessageBuilder implements CommitMessageBuilder {
     sections.push(`${headerValidation.data}\n`)
 
 
-    // A blank body would leave an empty paragraph before the trailers, and
-    // Claude Code's own attribution trailers are never carried into history.
     const body = input.body === undefined ? undefined : this.stripper.strip(input.body).trim()
     if (body !== undefined && body !== '') {
       sections.push(`${body}\n`)

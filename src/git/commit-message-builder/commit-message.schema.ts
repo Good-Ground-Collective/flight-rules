@@ -6,8 +6,7 @@ export const CoAuthorSchema = z.string().regex(/^[^<>]+ <[^<>@\s]+@[^<>\s]+>$/, 
 
 export const CommitMessageInputSchema = z.object({
     type: SemanticTypeSchema,
-    // Bare issue numbers make one-character scopes legitimate; 32 clears a 10-character tracker key plus a six-digit number.
-    scope: z.string().min(1).max(32),
+    scope: z.string().min(1).max(32).describe("Bare issue numbers make one-character scopes legitimate; 32 clears a 10-character tracker key plus a six-digit number."),
     description: z.string().min(2).max(50),
     body: z.string().optional(),
     model: z.string().max(72).optional(),

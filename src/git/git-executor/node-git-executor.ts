@@ -40,7 +40,6 @@ export class NodeGitExecutor implements GitExecutor {
     const present: string[] = [];
     for (const file of files) {
       if (await this.lists(["ls-files", "--cached", "--others", "--", file])) present.push(file);
-      // Only in HEAD means `git rm` already staged the deletion; `git add` would reject the path.
       else if (!(await this.lists(["ls-tree", "-r", "--name-only", "HEAD", "--", file])))
         throw new Error(`cannot stage ${file}: it matches nothing in HEAD, the index or the working tree`);
     }
