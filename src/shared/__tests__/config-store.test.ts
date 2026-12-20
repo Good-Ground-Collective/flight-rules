@@ -177,6 +177,7 @@ describe("ConfigStore", () => {
       writeSettings(userSettings(), jiraShared);
       writeSettings(projectSettings(), { githubAppPrivateKeyPath: "/k.pem" });
       expect(() => store().report()).toThrow(/githubAppPrivateKeyPath.*project/);
+      expect(() => store().report()).toThrow(projectSettings());
       expect(() => store().inspect()).toThrow(/githubAppPrivateKeyPath.*project/);
     });
 

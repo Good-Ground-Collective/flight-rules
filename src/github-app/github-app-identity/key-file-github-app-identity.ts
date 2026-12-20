@@ -3,11 +3,12 @@ import { z } from "zod";
 import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
 import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
 import { RsaAppJwt } from "../app-jwt.js";
-import { AppNotInstalledError, TokenMintError } from "../github-app-errors.js";
+import { AppNotInstalledError, InvalidRepositoryError, TokenMintError } from "../github-app-errors.js";
+import { InstallationSchema, MintResponseSchema } from "../installation-access-token.schema.js";
 import { GitHubBotProfile } from "../github-bot-profile.js";
 import { FileInstallationTokenCache } from "../installation-token-cache.js";
 import { KeyFileGuard } from "../key-file-guard.js";
-import { CoAuthorSchema } from "./co-author.schema.js";
+import { type CoAuthor, CoAuthorSchema } from "./co-author.schema.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 
 const refreshMarginMs = 5 * 60 * 1000;
@@ -24,15 +25,11 @@ const KeyFilePropsSchema = z.object({
 });
 export type KeyFileGitHubAppIdentityProps = z.input<typeof KeyFilePropsSchema>;
 
-const InstallationSchema = z.object({ id: z.number().int() });
-
-const MintResponseSchema = z
-  .object({
-    token: z.string().min(1),
-    expires_at: z.string().min(1),
-    permissions: z.record(z.string(), z.string()).default({}),
-  })
-  .transform((data) => ({ token: data.token, expiresAt: data.expires_at, permissions: data.permissions }));
+const ParsedRepositorySchema = RepositorySlugSchema.transform((slug) => {
+  const [owner = "", name = ""] = slug.split("/");
+  return { slug, owner, name };
+});
+type ParsedRepository = z.output<typeof ParsedRepositorySchema>;
 
 /** Acts as the app by signing a JWT with its private key and minting installation tokens. */
 export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
@@ -49,16 +46,17 @@ export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
 
   async installationToken(repo: string): Promise<string> {
     const { appId, cache } = this.props;
-    const checked = RepositorySlugSchema.safeParse(repo);
+    const checked = ParsedRepositorySchema.safeParse(repo);
     if (!checked.success) {
-      throw new Error(`Invalid repository "${repo}": ${checked.error.issues.map((i) => i.message).join("; ")}`);
+      throw new InvalidRepositoryError({ repo, reason: checked.error.issues.map((i) => i.message).join("; ") });
     }
+    const parsed = checked.data;
 
-    const installationId = await this.installationId(repo);
+    const installationId = await this.installationId(parsed);
     const cached = cache.readToken(appId, installationId);
     if (cached !== undefined && Date.parse(cached.expiresAt) - Date.now() > refreshMarginMs) return cached.token;
 
-    const minted = await this.mint(repo, installationId);
+    const minted = await this.mint(parsed.slug, installationId);
     cache.writeToken(appId, installationId, minted);
     return minted.token;
   }
@@ -73,11 +71,11 @@ export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
     return this.bot.userId();
   }
 
-  commitIdentity(): Promise<{ name: string; email: string }> {
+  commitIdentity(): Promise<CoAuthor> {
     return this.bot.commitIdentity();
   }
 
-  coAuthor(): { name: string; email: string } | undefined {
+  coAuthor(): CoAuthor | undefined {
     return this.props.coAuthor;
   }
 
@@ -91,24 +89,23 @@ export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
     return new Octokit({ auth: this.jwt.sign(this.props.appId, pem) });
   }
 
-  private async installationId(repo: string): Promise<number> {
+  private async installationId(repo: ParsedRepository): Promise<number> {
     const { appId, cache } = this.props;
-    const known = cache.readInstallationId(appId, repo);
+    const known = cache.readInstallationId(appId, repo.slug);
     if (known !== undefined) return known;
 
     const octokit = this.appOctokit();
-    const [owner, name] = repo.split("/");
     try {
       const response = await octokit.request("GET /repos/{owner}/{repo}/installation", {
-        owner: owner ?? "",
-        repo: name ?? "",
+        owner: repo.owner,
+        repo: repo.name,
       });
       const id = InstallationSchema.parse(response.data).id;
-      cache.writeInstallationId(appId, repo, id);
+      cache.writeInstallationId(appId, repo.slug, id);
       return id;
     } catch (error) {
-      if (this.statusOf(error) === 404) throw new AppNotInstalledError(repo);
-      throw new TokenMintError({ repo, status: this.statusOf(error), cause: error });
+      if (this.statusOf(error) === 404) throw new AppNotInstalledError(repo.slug);
+      throw new TokenMintError({ repo: repo.slug, status: this.statusOf(error), cause: error });
     }
   }
 

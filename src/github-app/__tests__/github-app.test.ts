@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
-import { AppNotInstalledError, TokenMintError } from "../github-app-errors.js";
+import { AppNotInstalledError, InvalidRepositoryError, TokenMintError } from "../github-app-errors.js";
 import { RsaAppJwt } from "../app-jwt.js";
 import { ConfiguredGitHubAppIdentitySource } from "../github-app-identity-source.js";
 import { KeyFileGitHubAppIdentity } from "../github-app-identity/key-file-github-app-identity.js";
@@ -179,6 +179,7 @@ describe("github-app", () => {
     });
 
     it("rejects a malformed repo before any cache read or network call", async () => {
+      await expect(identity().installationToken("acme")).rejects.toBeInstanceOf(InvalidRepositoryError);
       await expect(identity().installationToken("acme")).rejects.toThrow(/owner\/repo/);
       await expect(identity().installationToken("acme/proj/extra")).rejects.toThrow(/owner\/repo/);
       await expect(identity().installationToken("acme")).rejects.not.toBeInstanceOf(AppNotInstalledError);

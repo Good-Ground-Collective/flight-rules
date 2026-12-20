@@ -19,9 +19,11 @@ export class RepositoryEntryFormatError extends Error {
 export class PrivateKeyPathInProjectScopeError extends Error {
   override name = "PrivateKeyPathInProjectScopeError";
 
-  constructor() {
+  constructor(path?: string) {
     super(
-      "githubAppPrivateKeyPath cannot be set in project scope because project config is committed; use --scope user",
+      path === undefined
+        ? "githubAppPrivateKeyPath cannot be set in project scope because project config is committed; use --scope user"
+        : `githubAppPrivateKeyPath is in the committed project settings ${path}; remove it there and set it with --scope user`,
     );
   }
 }

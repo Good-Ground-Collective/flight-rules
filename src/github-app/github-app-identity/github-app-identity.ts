@@ -1,3 +1,5 @@
+import type { CoAuthor } from "./co-author.schema.js";
+
 export interface GitHubAppIdentity {
   /** `<slug>[bot]` */
   readonly login: string;
@@ -6,6 +8,6 @@ export interface GitHubAppIdentity {
   /** Drops the cached token for `repo` after a caller saw a 401. */
   evict(repo: string): void;
   botUserId(): Promise<number>;
-  commitIdentity(): Promise<{ name: string; email: string }>;
-  coAuthor(): { name: string; email: string } | undefined;
+  commitIdentity(): Promise<CoAuthor>;
+  coAuthor(): CoAuthor | undefined;
 }

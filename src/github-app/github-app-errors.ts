@@ -51,3 +51,11 @@ export class IncompleteAppConfigError extends GitHubAppError {
     super(`GitHub App identity is partly configured; also set ${missing.join(", ")}`);
   }
 }
+
+export class InvalidRepositoryError extends GitHubAppError {
+  override name = "InvalidRepositoryError";
+
+  constructor(props: { repo: string; reason: string }) {
+    super(`Invalid repository "${props.repo}": ${props.reason}`);
+  }
+}

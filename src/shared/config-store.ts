@@ -183,7 +183,7 @@ export class ConfigStore {
     const sources: ConfigReport["sources"] = {};
     for (const layer of layers) {
       if (layer.scope === "project" && "githubAppPrivateKeyPath" in layer.values) {
-        throw new PrivateKeyPathInProjectScopeError();
+        throw new PrivateKeyPathInProjectScopeError(layer.path);
       }
       for (const [key, value] of Object.entries(layer.values)) {
         values[key] = key === "repositories" ? this.mergedRepositories(values[key], value) : value;

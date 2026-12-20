@@ -1,5 +1,6 @@
 import { Octokit } from "@octokit/rest";
 import { z } from "zod";
+import type { CoAuthor } from "./github-app-identity/co-author.schema.js";
 
 const BotUserSchema = z.object({ id: z.number().int().positive() });
 
@@ -37,7 +38,7 @@ export class GitHubBotProfile {
     return this.id;
   }
 
-  async commitIdentity(): Promise<{ name: string; email: string }> {
+  async commitIdentity(): Promise<CoAuthor> {
     return { name: this.login(), email: `${await this.userId()}+${this.login()}@users.noreply.github.com` };
   }
 }
