@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGitCommand } from "../../git/commands/commit/command.js";
 import { NodeGitExecutor } from "../../git/git-executor/git-executor.js";
@@ -28,6 +28,7 @@ const app: ActingIdentity = {
 let repo: string;
 let acting: ActingIdentity;
 let launchHead: string;
+let emptyGlobalConfig: string;
 
 // Variables that make git ignore `-C` and `cwd`; an inherited one would send commits to another repository.
 const gitLocationVariables = [
@@ -70,6 +71,9 @@ const edit = (content: string): void => writeFileSync(join(repo, "f.txt"), conte
 
 beforeEach(() => {
   for (const name of gitLocationVariables) vi.stubEnv(name, undefined);
+  emptyGlobalConfig = join(mkdtempSync(join(tmpdir(), "fr-empty-gitconfig-")), "gitconfig");
+  writeFileSync(emptyGlobalConfig, "");
+  vi.stubEnv("GIT_CONFIG_GLOBAL", emptyGlobalConfig);
   launchHead = headOf(process.cwd());
   repo = realpathSync(mkdtempSync(join(tmpdir(), "fr-bot-commit-")));
   git("init", "-q", "-b", "main");
@@ -88,6 +92,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(repo, { recursive: true, force: true });
+  rmSync(dirname(emptyGlobalConfig), { recursive: true, force: true });
   expect(launchHeadAfter).toBe(launchHead);
 });
 
@@ -197,6 +202,46 @@ describe("commits made as the app", () => {
     expect(git("log", "-1", "--format=%B")).toBe("upstream merge");
     const output = JSON.parse(String(vi.mocked(process.stdout.write).mock.calls.at(-1)?.[0])) as { fastForward: boolean };
     expect(output.fastForward).toBe(true);
+  });
+
+  const makeDescendant = (): void => {
+    git("checkout", "-q", "-b", "ahead");
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git("add", "a.txt");
+    git("commit", "-q", "-m", "ahead");
+    git("checkout", "-q", "main");
+  };
+
+  it("attributes a merge commit that merge.ff=false forces onto a descendant ref", async () => {
+    git("config", "merge.ff", "false");
+    makeDescendant();
+    vi.mocked(process.stdout.write).mockClear();
+    await run(["merge", "ahead"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).toMatch(/Co-authored-by: Owner <owner@example.com>\n*$/);
+    expect(git("rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(3);
+    const output = JSON.parse(String(vi.mocked(process.stdout.write).mock.calls.at(-1)?.[0])) as { fastForward: boolean };
+    expect(output.fastForward).toBe(false);
+  });
+
+  it("attributes a merge commit that branch mergeOptions --no-ff forces onto a descendant ref", async () => {
+    git("config", "branch.main.mergeOptions", "--no-ff");
+    makeDescendant();
+    vi.mocked(process.stdout.write).mockClear();
+    await run(["merge", "ahead"]);
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).toMatch(/Co-authored-by: Owner <owner@example.com>\n*$/);
+    const output = JSON.parse(String(vi.mocked(process.stdout.write).mock.calls.at(-1)?.[0])) as { fastForward: boolean };
+    expect(output.fastForward).toBe(false);
+  });
+
+  it("keeps the git-config identity and adds no co-author for a forced merge commit under --as me", async () => {
+    git("config", "merge.ff", "false");
+    makeDescendant();
+    acting = { kind: "owner" };
+    await run(["merge", "ahead"]);
+    expect(who()).toBe("Owner Name <owner-config@example.com> | Owner Name <owner-config@example.com>");
+    expect(git("log", "-1", "--format=%B")).not.toContain("Co-authored-by");
   });
 
   it("refuses a malformed co-author on merge and merge --continue", async () => {

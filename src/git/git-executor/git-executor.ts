@@ -122,9 +122,11 @@ export interface GitExecutor {
   push(spec: PushSpec): Promise<void>;
   /**
    * Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts.
-   * `git merge` has no --trailer, so a co-author goes on by amending the merge commit this call created; a fast-forward,
-   * even onto a merge commit someone else made, is never rewritten. `attribution` is only called when the merge will
-   * need a merge commit, so a fast-forward or an up-to-date merge never resolves an identity.
+   * The merge runs without an identity; whether it made a merge commit is read from the outcome (a new HEAD with two
+   * parents whose first is the pre-merge HEAD), so merge.ff=false and --no-ff branch options are covered. Only then is
+   * `attribution` called, and the commit amended with the identity (--reset-author) and co-author trailer; if the
+   * attribution is refused the merge is undone. A fast-forward, even onto a merge commit someone else made, or an
+   * up-to-date merge never resolves an identity and is never rewritten.
    */
   merge(ref: string, attribution?: () => Promise<CommitAttribution>): Promise<MergeResult>;
   /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
@@ -271,11 +273,9 @@ export class NodeGitExecutor implements GitExecutor {
   }
 
   async merge(ref: string, attribution: () => Promise<CommitAttribution> = async () => ({})): Promise<MergeResult> {
-    const makesMergeCommit = !(await this.isAncestor(ref, "HEAD")) && !(await this.isAncestor("HEAD", ref));
-    const { identity, coAuthor } = makesMergeCommit ? CommitAttributionSchema.parse(await attribution()) : {};
     const before = await this.getCommitSha();
     try {
-      await this.run(["merge", "--no-edit", "--", ref], this.cwd, this.identityEnv(identity));
+      await this.run(["merge", "--no-edit", "--", ref]);
     } catch (error) {
       if (await this.mergeInProgress()) {
         throw new MergeConflictError(await this.conflictMessage(ref), { cause: error });
@@ -285,16 +285,24 @@ export class NodeGitExecutor implements GitExecutor {
 
     const after = await this.getCommitSha();
     if (after === before) return { fastForward: false, upToDate: true };
+    if (!(await this.isMergeCommitOn(before))) return { fastForward: true, upToDate: false };
 
-    const createdMergeCommit = await this.isMergeCommitOn(before);
-    if (createdMergeCommit && coAuthor !== undefined) {
+    const { identity, coAuthor } = await this.resolveAttributionOrUndoMerge(attribution, before);
+    if (identity !== undefined || coAuthor !== undefined) {
       await this.run(
-        ["commit", "--amend", "--no-edit", "--cleanup=whitespace", ...this.coAuthorTrailer(coAuthor)],
+        [
+          "commit",
+          "--amend",
+          "--no-edit",
+          "--cleanup=whitespace",
+          ...(identity === undefined ? [] : ["--reset-author"]),
+          ...(coAuthor === undefined ? [] : this.coAuthorTrailer(coAuthor)),
+        ],
         this.cwd,
         this.identityEnv(identity),
       );
     }
-    return { fastForward: !createdMergeCommit, upToDate: false };
+    return { fastForward: false, upToDate: false };
   }
 
   async continueMerge(attribution: CommitAttribution = {}): Promise<void> {
@@ -403,6 +411,19 @@ export class NodeGitExecutor implements GitExecutor {
     return this.succeeds(["check-ignore", "-q", "--no-index", path]);
   }
 
+  /** Resolves and validates the attribution for a merge commit just made; when it is refused the merge is undone so nothing is left committed. */
+  private async resolveAttributionOrUndoMerge(
+    attribution: () => Promise<CommitAttribution>,
+    before: string,
+  ): Promise<CommitAttribution> {
+    try {
+      return CommitAttributionSchema.parse(await attribution());
+    } catch (error) {
+      await this.run(["reset", "--merge", before]);
+      throw error;
+    }
+  }
+
   private mergeInProgress(): Promise<boolean> {
     return this.succeeds(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
   }
@@ -477,10 +498,6 @@ export class NodeGitExecutor implements GitExecutor {
     } catch {
       return false;
     }
-  }
-
-  private isAncestor(ancestor: string, descendant: string): Promise<boolean> {
-    return this.succeeds(["merge-base", "--is-ancestor", ancestor, descendant]);
   }
 
   /** Whether HEAD is a merge commit whose first parent is `before`, which only a merge this call made can be. */
