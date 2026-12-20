@@ -3,6 +3,7 @@ import { z } from "zod";
 declare const NodeGitPassthroughPropsSchema: z.ZodObject<{
     cwd: z.ZodOptional<z.ZodString>;
     env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
+    extraEnv: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
     spawn: z.ZodDefault<z.ZodCustom<typeof spawn, typeof spawn>>;
 }, z.core.$strip>;
 export type NodeGitPassthroughProps = z.input<typeof NodeGitPassthroughPropsSchema>;
@@ -14,6 +15,7 @@ export interface GitPassthrough {
 export declare class NodeGitPassthrough implements GitPassthrough {
     private readonly cwd;
     private readonly env;
+    private readonly extraEnv;
     private readonly spawnProcess;
     constructor(props?: NodeGitPassthroughProps);
     run(args: readonly string[]): Promise<number>;

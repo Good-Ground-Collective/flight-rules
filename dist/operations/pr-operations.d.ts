@@ -3,7 +3,7 @@ import { type MergePolicySource } from "../pr/merge-policy/repository-merge-poli
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
 import { type TicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 import type { OperationDescriptor } from "./operation-registry.js";
-import type { GitIdentity } from "../github-app/github-app-identity/git-identity.schema.js";
+import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 declare const propsSchema: z.ZodObject<{
     cwd: z.ZodString;
     getHost: z.ZodCustom<() => PullRequestHost, () => PullRequestHost>;

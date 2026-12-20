@@ -25,8 +25,8 @@ export type LeaseKey = z.infer<typeof LeaseKeySchema>;
 export declare const RepositoryLeaseSchema: z.ZodObject<{
     v: z.ZodLiteral<1>;
     kind: z.ZodEnum<{
-        checkout: "checkout";
         scope: "scope";
+        checkout: "checkout";
     }>;
     trackerIdentity: z.ZodOptional<z.ZodString>;
     scope: z.ZodOptional<z.ZodEnum<{

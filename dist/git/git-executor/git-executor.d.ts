@@ -1,32 +1,16 @@
-import { z } from "zod";
-import { type BranchSpec } from "../branch-namer/branch-namer.js";
+import type { BranchSpec } from "../branch-namer/branch-namer.js";
 export type { BranchSpec } from "../branch-namer/branch-namer.js";
 export { MergeConflictError, NoMergeInProgressError } from "./merge-errors.js";
 export { MissingBranchError } from "./missing-branch-error.js";
-type ExecFileFn = (file: string, args: readonly string[], options?: {
-    cwd?: string;
-    env?: NodeJS.ProcessEnv;
-}) => Promise<{
-    stdout: string;
-    stderr: string;
-}>;
-declare const NodeGitExecutorPropsSchema: z.ZodObject<{
-    cwd: z.ZodOptional<z.ZodString>;
-    env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
-    execFile: z.ZodOptional<z.ZodCustom<ExecFileFn, ExecFileFn>>;
-}, z.core.$strip>;
+import type { CommitAttribution } from "./commit-attribution.schema.js";
+import type { CommitSpec, PushSpec } from "./git-executor.schema.js";
+export { CommitSpecSchema, PushSpecSchema, type CommitSpec, type PushSpec } from "./git-executor.schema.js";
+export { NodeGitExecutor } from "./node-git-executor.js";
 /** Where a branch started: a new branch, or a disposable worktree branch renamed in place. */
 export interface BranchStart {
     branch: string;
     renamedFrom: string | null;
 }
-export declare const PushSpecSchema: z.ZodObject<{
-    branch: z.ZodString;
-    remote: z.ZodDefault<z.ZodString>;
-    setUpstream: z.ZodDefault<z.ZodBoolean>;
-    force: z.ZodDefault<z.ZodBoolean>;
-}, z.core.$strip>;
-export type PushSpec = z.input<typeof PushSpecSchema>;
 /** A working tree git knows about: the main checkout or a linked worktree. */
 export interface WorktreeEntry {
     path: string;
@@ -38,13 +22,6 @@ export interface MergeResult {
     fastForward: boolean;
     upToDate: boolean;
 }
-export declare const CommitSpecSchema: z.ZodObject<{
-    message: z.ZodOptional<z.ZodString>;
-    files: z.ZodDefault<z.ZodArray<z.ZodString>>;
-    all: z.ZodDefault<z.ZodBoolean>;
-    amend: z.ZodDefault<z.ZodBoolean>;
-}, z.core.$strip>;
-export type CommitSpec = z.input<typeof CommitSpecSchema>;
 export interface GitExecutor {
     /**
      * Stages `files`. A path that exists only in HEAD is a deletion `git rm`
@@ -53,13 +30,19 @@ export interface GitExecutor {
      */
     stage(files: string[]): Promise<void>;
     /**
-     * Restricted to `files` when given: anything else in the index is left behind.
-     * `all` also commits tracked modifications and deletions; `amend` rewrites
-     * HEAD, reusing its message when `message` is omitted. Files are passed with
-     * `--only` so the commit takes exactly those paths. The commit uses
-     * `--cleanup=whitespace` so a configured `commit.cleanup=strip` cannot eat
-     * markdown `#` lines, which git would otherwise also strip from a reused
-     * `--no-edit` message.
+     * Restricted to `files` when given: anything else in the index is left
+     * behind. `all` also commits tracked modifications and deletions; `amend`
+     * rewrites HEAD, reusing its message when `message` is omitted.
+     *
+     * With an `identity`, an amend also resets the author so the identity takes
+     * effect. A `coAuthor` is added as a Co-authored-by trailer unless the
+     * message already credits that email, so an amend that hands a commit to the
+     * bot keeps the owner's credit.
+     *
+     * Files are passed with `--only` so the commit takes exactly those paths.
+     * The commit uses `--cleanup=whitespace` so a configured
+     * `commit.cleanup=strip` cannot eat markdown `#` lines, which git would
+     * otherwise also strip from a reused `--no-edit` message.
      */
     commit(spec: CommitSpec): Promise<void>;
     getHeadMessage(): Promise<string>;
@@ -82,10 +65,17 @@ export interface GitExecutor {
     abandonBranch(branch: string, returnTo: string): Promise<void>;
     getCurrentBranch(): Promise<string>;
     push(spec: PushSpec): Promise<void>;
-    /** Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts. */
-    merge(ref: string): Promise<MergeResult>;
+    /**
+     * Merges `ref` into the current branch with git's default message; throws `MergeConflictError` when it stops on conflicts.
+     * The merge runs with --no-commit and needs no identity. Whether a merge commit is pending is read from the outcome
+     * (MERGE_HEAD exists), so merge.ff=false and --no-ff branch options are covered. Only then is `attribution` called,
+     * and the commit made with the identity and co-author trailer; if the attribution is refused the merge is aborted.
+     * A fast-forward, even onto a merge commit someone else made, or an up-to-date merge never resolves an identity and
+     * is never rewritten.
+     */
+    merge(ref: string, attribution?: () => Promise<CommitAttribution>): Promise<MergeResult>;
     /** Commits a conflicted merge once every path is resolved and staged. Runs bare `commit --no-edit` so the MERGE_MSG git prepared is kept (`commit()` would override it with `-m`). */
-    continueMerge(): Promise<void>;
+    continueMerge(attribution?: CommitAttribution): Promise<void>;
     /** Fetches `ref` from `remote`, updating its remote-tracking branch. */
     fetch(remote: string, ref: string): Promise<void>;
     /**
@@ -116,41 +106,4 @@ export interface GitExecutor {
     changedPaths(cwd: string): Promise<string[]>;
     /** Whether git ignores `path`, judged by ignore rules alone so a tracked path still counts. */
     isIgnored(path: string): Promise<boolean>;
-}
-export declare class NodeGitExecutor implements GitExecutor {
-    private readonly execFile;
-    private readonly cwd;
-    private readonly env;
-    constructor(props?: z.input<typeof NodeGitExecutorPropsSchema>);
-    stage(files: string[]): Promise<void>;
-    commit(spec: CommitSpec): Promise<void>;
-    getHeadMessage(): Promise<string>;
-    amendSafety(): Promise<string | undefined>;
-    getCommitSha(): Promise<string>;
-    checkout(spec: BranchSpec, from?: string): Promise<string>;
-    startBranch(spec: BranchSpec, from?: string): Promise<BranchStart>;
-    abandonBranch(branch: string, returnTo: string): Promise<void>;
-    getCurrentBranch(): Promise<string>;
-    push(spec: PushSpec): Promise<void>;
-    merge(ref: string): Promise<MergeResult>;
-    continueMerge(): Promise<void>;
-    fetch(remote: string, ref: string): Promise<void>;
-    worktreeAdd(path: string, branch: string, from: string): Promise<void>;
-    worktreeCheckout(path: string, branch: string): Promise<void>;
-    worktreeRemove(path: string): Promise<void>;
-    worktreePrune(): Promise<void>;
-    worktreeList(): Promise<WorktreeEntry[]>;
-    isClean(cwd: string): Promise<boolean>;
-    unpushedCommits(cwd: string, base: string): Promise<number>;
-    changedPaths(cwd: string): Promise<string[]>;
-    isIgnored(path: string): Promise<boolean>;
-    private mergeInProgress;
-    private unmergedPaths;
-    private conflictMessage;
-    private isDisposableWorktreeBranch;
-    private defaultBranch;
-    /** Whether a listing command prints anything; a failure (such as no HEAD yet) counts as empty. */
-    private lists;
-    private succeeds;
-    private run;
 }

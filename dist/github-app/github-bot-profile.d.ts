@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { GitIdentity } from "./github-app-identity/git-identity.schema.js";
+import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 declare const GitHubBotProfilePropsSchema: z.ZodObject<{
     slug: z.ZodString;
     store: z.ZodOptional<z.ZodObject<{

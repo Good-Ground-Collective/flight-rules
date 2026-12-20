@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type GitIdentity } from "./git-identity.schema.js";
+import { type GitIdentity } from "../../git/git-identity/git-identity.schema.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 declare const EnvTokenPropsSchema: z.ZodObject<{
     token: z.ZodString;

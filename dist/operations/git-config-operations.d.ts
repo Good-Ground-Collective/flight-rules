@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CommitAttribution } from "../git/git-executor/commit-attribution.schema.js";
 import type { GitExecutor } from "../git/git-executor/git-executor.js";
 import type { ConfigStore, ConfigScope } from "../shared/config-store.js";
 import type { OperationDescriptor } from "./operation-registry.js";
@@ -23,7 +24,7 @@ declare const GitConfigOperationsPropsSchema: z.ZodObject<{
     }, z.core.$strict>>;
     binPath: z.ZodDefault<z.ZodString>;
     agentEnv: z.ZodOptional<z.ZodString>;
-    getActAs: z.ZodOptional<z.ZodCustom<() => "me" | undefined, () => "me" | undefined>>;
+    getCommitAttribution: z.ZodDefault<z.ZodCustom<() => Promise<CommitAttribution>, () => Promise<CommitAttribution>>>;
 }, z.core.$strip>;
 export interface ConfigOperationPolicy {
     scopes: ConfigScope[];

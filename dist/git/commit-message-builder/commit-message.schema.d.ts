@@ -1,4 +1,5 @@
 import { z } from "zod";
+export declare const CoAuthorSchema: z.ZodString;
 export declare const CommitMessageInputSchema: z.ZodObject<{
     type: z.ZodEnum<{
         docs: "docs";
@@ -18,6 +19,11 @@ export declare const CommitMessageInputSchema: z.ZodObject<{
     body: z.ZodOptional<z.ZodString>;
     model: z.ZodOptional<z.ZodString>;
     footers: z.ZodDefault<z.ZodArray<z.ZodString>>;
+    coAuthors: z.ZodDefault<z.ZodArray<z.ZodString>>;
+}, z.core.$strip>;
+export declare const CoAuthorTrailersPropsSchema: z.ZodObject<{
+    footers: z.ZodDefault<z.ZodArray<z.ZodString>>;
+    coAuthors: z.ZodDefault<z.ZodArray<z.ZodString>>;
 }, z.core.$strip>;
 export declare const CommitMessageHeaderSchema: z.ZodPreprocess<z.ZodTemplateLiteral<`docs(${string}): ${string}` | `feat(${string}): ${string}` | `fix(${string}): ${string}` | `perf(${string}): ${string}` | `refactor(${string}): ${string}` | `test(${string}): ${string}` | `build(${string}): ${string}` | `ci(${string}): ${string}` | `chore(${string}): ${string}` | `style(${string}): ${string}` | `revert(${string}): ${string}`>, unknown>;
 export declare const CommitMessageBuilderPropsSchema: z.ZodObject<{
@@ -25,5 +31,6 @@ export declare const CommitMessageBuilderPropsSchema: z.ZodObject<{
     agentEnv: z.ZodOptional<z.ZodString>;
     appVersion: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
-export type CommitMessageInput = z.infer<typeof CommitMessageInputSchema>;
+export type CommitMessageInput = z.input<typeof CommitMessageInputSchema>;
+export type CoAuthorTrailersProps = z.input<typeof CoAuthorTrailersPropsSchema>;
 export type CommitMessageBuilderProps = z.infer<typeof CommitMessageBuilderPropsSchema>;

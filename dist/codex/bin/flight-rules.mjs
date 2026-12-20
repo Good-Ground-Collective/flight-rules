@@ -30479,44 +30479,6 @@ var FileDocResolver = class _FileDocResolver {
 // src/flight-rules/flight-rules.ts
 import { resolve as resolve14 } from "node:path";
 
-// src/git/git-executor/git-executor.ts
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
-// src/git/semantic-types.ts
-var semanticTypes = [
-  "feat",
-  "fix",
-  "perf",
-  "refactor",
-  "docs",
-  "test",
-  "build",
-  "ci",
-  "chore",
-  "style",
-  "revert"
-];
-var SemanticTypeSchema = external_exports.enum(semanticTypes);
-
-// src/git/branch-namer/branch-namer.ts
-var BranchNamer = class {
-  name(spec) {
-    const semanticTypeValidation = SemanticTypeSchema.safeParse(spec.type);
-    if (!semanticTypeValidation.success) {
-      throw new Error(
-        `invalid branch type "${spec.type}" \u2014 must be one of: ${semanticTypes.join(", ")}`
-      );
-    }
-    if (spec.scope.trim() === "") {
-      throw new Error("branch scope is required");
-    }
-    const slug = spec.description !== void 0 && spec.description !== "" ? `-${spec.description}` : "";
-    return `${spec.type}/${spec.scope}${slug}`;
-  }
-};
-var branchNamer = new BranchNamer();
-
 // src/git/git-executor/merge-errors.ts
 var MergeConflictError = class extends Error {
   name = "MergeConflictError";
@@ -30542,23 +30504,76 @@ var MissingBranchError = class extends Error {
   }
 };
 
-// src/git/git-executor/git-executor.ts
+// src/git/semantic-types.ts
+var semanticTypes = [
+  "feat",
+  "fix",
+  "perf",
+  "refactor",
+  "docs",
+  "test",
+  "build",
+  "ci",
+  "chore",
+  "style",
+  "revert"
+];
+var SemanticTypeSchema = external_exports.enum(semanticTypes);
+
+// src/git/commit-message-builder/commit-message.schema.ts
+var CoAuthorSchema = external_exports.string().regex(/^[^<>]+ <[^<>@\s]+@[^<>\s]+>$/, 'a co-author must look like "Name <email>"');
+var CommitMessageInputSchema = external_exports.object({
+  type: SemanticTypeSchema,
+  scope: external_exports.string().min(1).max(32).describe("Bare issue numbers make one-character scopes legitimate; 32 clears a 10-character tracker key plus a six-digit number."),
+  description: external_exports.string().min(2).max(50),
+  body: external_exports.string().optional(),
+  model: external_exports.string().max(72).optional(),
+  footers: external_exports.array(external_exports.string().regex(/^[a-zA-Z0-9-]+(: |=).*$/)).default([]),
+  coAuthors: external_exports.array(CoAuthorSchema).default([])
+});
+var CoAuthorTrailersPropsSchema = external_exports.object({
+  footers: external_exports.array(external_exports.string()).default([]),
+  coAuthors: external_exports.array(CoAuthorSchema).default([])
+});
+var CommitMessageHeaderSchema = external_exports.preprocess(
+  (arg) => {
+    return external_exports.string({ error: "Git Commit headers should be 72 characters or less" }).max(72).parse(arg);
+  },
+  external_exports.templateLiteral([SemanticTypeSchema, "(", external_exports.string(), "): ", external_exports.string()])
+);
+var CommitMessageBuilderPropsSchema = external_exports.object({
+  binPath: external_exports.string().min(1),
+  agentEnv: external_exports.string().optional(),
+  /** The version the bundle was built as; defaults to the built-in one. */
+  appVersion: external_exports.string().min(1).optional()
+});
+
+// src/git/git-identity/git-identity.schema.ts
+var GitIdentitySchema = external_exports.object({ name: external_exports.string(), email: external_exports.string() });
+
+// src/git/git-executor/commit-attribution.schema.ts
+var CommitAttributionSchema = external_exports.object({
+  identity: GitIdentitySchema.optional().describe("Author and committer of the commit; git config decides when it is absent"),
+  coAuthor: CoAuthorSchema.optional().describe('A "Name <email>" credited with a Co-authored-by trailer')
+});
+
+// src/git/git-executor/git-executor.schema.ts
 var NodeGitExecutorPropsSchema = external_exports.object({
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => ({ ...process.env })),
   execFile: external_exports.custom((value) => typeof value === "function").optional()
 });
 var PushSpecSchema = external_exports.object({
-  // A detached HEAD makes `rev-parse --abbrev-ref` yield the literal "HEAD", which would push a ref rather than a branch.
   branch: external_exports.string().min(1, "branch is required").refine((branch) => branch !== "HEAD", {
     message: "cannot push from a detached HEAD \u2014 check out a branch first"
-  }),
+  }).describe("A detached HEAD makes rev-parse --abbrev-ref yield the literal HEAD, which would push a ref rather than a branch"),
   remote: external_exports.string().min(1).default("origin"),
-  // Defaults true to match the CLI's `--no-set-upstream`, so a programmatic push tracks the branch too.
-  setUpstream: external_exports.boolean().default(true),
+  setUpstream: external_exports.boolean().default(true).describe("Defaults true to match the CLI's --no-set-upstream, so a programmatic push tracks the branch too"),
   force: external_exports.boolean().default(false).describe("Overwrite the remote branch with --force-with-lease, which refuses when the remote holds commits the local clone has not fetched")
 });
 var CommitSpecSchema = external_exports.object({
+  identity: CommitAttributionSchema.shape.identity,
+  coAuthor: CommitAttributionSchema.shape.coAuthor,
   message: external_exports.string().min(1).optional(),
   files: external_exports.array(external_exports.string()).default([]),
   all: external_exports.boolean().default(false),
@@ -30568,6 +30583,112 @@ var CommitSpecSchema = external_exports.object({
 }).refine((spec) => !(spec.all && spec.files.length > 0), {
   message: "--all cannot be combined with explicit files"
 });
+
+// src/git/git-executor/node-git-executor.ts
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+// src/git/branch-namer/branch-namer.ts
+var BranchNamer = class {
+  name(spec) {
+    const semanticTypeValidation = SemanticTypeSchema.safeParse(spec.type);
+    if (!semanticTypeValidation.success) {
+      throw new Error(
+        `invalid branch type "${spec.type}" \u2014 must be one of: ${semanticTypes.join(", ")}`
+      );
+    }
+    if (spec.scope.trim() === "") {
+      throw new Error("branch scope is required");
+    }
+    const slug = spec.description !== void 0 && spec.description !== "" ? `-${spec.description}` : "";
+    return `${spec.type}/${spec.scope}${slug}`;
+  }
+};
+var branchNamer = new BranchNamer();
+
+// src/git/git-executor/git-identity-env.schema.ts
+var GitIdentityEnvPropsSchema = external_exports.object({
+  identity: GitIdentitySchema.optional().describe("Who the git call authors and commits as; git config decides when it is absent")
+});
+
+// src/git/git-executor/git-identity-env.ts
+var GitIdentityEnv = class {
+  identity;
+  constructor(props) {
+    this.identity = GitIdentityEnvPropsSchema.parse(props).identity;
+  }
+  variables() {
+    if (this.identity === void 0) return {};
+    return {
+      GIT_AUTHOR_NAME: this.identity.name,
+      GIT_AUTHOR_EMAIL: this.identity.email,
+      GIT_COMMITTER_NAME: this.identity.name,
+      GIT_COMMITTER_EMAIL: this.identity.email
+    };
+  }
+};
+
+// src/shared/attribution-stripper/attribution-stripper.ts
+var trailerText = String.raw`(?:Co-Authored-By:[^\n"']*(?:Claude|anthropic\.com)[^\n"']*|Claude-Session:[^\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
+var lineEnd = String.raw`(?=["']?[ \t]*(?:\r?\n|$))`;
+var closingBlock = new RegExp(
+  String.raw`(?:\r?\n[ \t]*)+${trailerText}(?:\r?\n[ \t]*${trailerText})*(?=["'](?:\s|$)|$)`,
+  "gi"
+);
+var attributionLine = new RegExp(String.raw`(?:^|\r?\n)[ \t]*${trailerText}${lineEnd}`, "gi");
+var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\b(?:commit|merge)\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+(?:commit|raw)|pr\s+create)\b)/;
+var AttributionStripper = class {
+  strip(text6) {
+    const stripped = text6.replace(closingBlock, "").replace(attributionLine, "");
+    if (stripped === text6) return text6;
+    return stripped.replace(/\n{3,}/g, "\n\n");
+  }
+  /** The command with attribution removed, or undefined when it writes no message or carries none. */
+  stripCommand(command) {
+    if (!messageCommand.test(command)) return void 0;
+    const stripped = this.strip(command);
+    return stripped === command ? void 0 : stripped;
+  }
+  /** True when a single trailer line, such as one `--footer` value, is Claude attribution. */
+  isAttribution(line) {
+    return this.strip(`
+${line.trim()}`) === "";
+  }
+};
+
+// src/git/commit-message-builder/co-author-trailers.ts
+var coAuthoredBy = /^co-authored-by:\s*.*<([^<>]+)>\s*$/i;
+var CoAuthorTrailers = class _CoAuthorTrailers {
+  footers;
+  coAuthors;
+  stripper = new AttributionStripper();
+  constructor(props) {
+    const parsed = CoAuthorTrailersPropsSchema.parse(props);
+    this.footers = parsed.footers;
+    this.coAuthors = parsed.coAuthors;
+  }
+  list() {
+    const seen = /* @__PURE__ */ new Set();
+    const kept = [];
+    const candidates = [...this.footers, ...this.coAuthors.map((coAuthor) => `Co-authored-by: ${coAuthor}`)];
+    for (const line of candidates) {
+      if (this.stripper.isAttribution(line)) continue;
+      const email3 = _CoAuthorTrailers.emailOf(line);
+      if (email3 !== void 0) {
+        if (seen.has(email3)) continue;
+        seen.add(email3);
+      }
+      kept.push(line);
+    }
+    return kept;
+  }
+  /** The lower-cased email a `Co-authored-by` line credits, or `undefined` when the line is not one. */
+  static emailOf(line) {
+    return coAuthoredBy.exec(line)?.[1]?.toLowerCase();
+  }
+};
+
+// src/git/git-executor/node-git-executor.ts
 var NodeGitExecutor = class {
   execFile;
   cwd;
@@ -30593,15 +30714,21 @@ var NodeGitExecutor = class {
     await this.run(["add", "--", ...present]);
   }
   async commit(spec) {
-    const { message, files, all: all2, amend } = CommitSpecSchema.parse(spec);
-    await this.run([
-      "commit",
-      "--cleanup=whitespace",
-      ...all2 ? ["-a"] : [],
-      ...amend ? ["--amend"] : [],
-      ...message === void 0 ? ["--no-edit"] : ["-m", message],
-      ...files.length > 0 ? ["--only", "--", ...files] : []
-    ]);
+    const { message, files, all: all2, amend, identity, coAuthor } = CommitSpecSchema.parse(spec);
+    const trailer = coAuthor !== void 0 && !await this.alreadyCredits(coAuthor, message) ? this.coAuthorTrailer(coAuthor) : [];
+    await this.run(
+      [
+        "commit",
+        "--cleanup=whitespace",
+        ...all2 ? ["-a"] : [],
+        ...amend ? ["--amend", ...identity === void 0 ? [] : ["--reset-author"]] : [],
+        ...message === void 0 ? ["--no-edit"] : ["-m", message],
+        ...trailer,
+        ...files.length > 0 ? ["--only", "--", ...files] : []
+      ],
+      this.cwd,
+      this.identityEnv(identity)
+    );
   }
   async getHeadMessage() {
     const { stdout } = await this.run(["log", "-1", "--format=%B"]);
@@ -30655,23 +30782,40 @@ var NodeGitExecutor = class {
     args.push(parsed.remote, parsed.branch);
     await this.run(args);
   }
-  async merge(ref) {
+  async merge(ref, attribution = async () => ({})) {
     const before = await this.getCommitSha();
     try {
-      await this.run(["merge", "--no-edit", "--", ref]);
+      await this.run(["merge", "--no-edit", "--no-commit", "--", ref], this.cwd, await this.mergeIdentityEnv());
     } catch (error62) {
       if (await this.mergeInProgress()) {
         throw new MergeConflictError(await this.conflictMessage(ref), { cause: error62 });
       }
       throw error62;
     }
-    const after = await this.getCommitSha();
-    if (after === before) return { fastForward: false, upToDate: true };
-    const { stdout } = await this.run(["rev-list", "--parents", "-n", "1", "HEAD"]);
-    const isMergeCommit = stdout.trim().split(/\s+/).length > 2;
-    return { fastForward: !isMergeCommit, upToDate: false };
+    if (!await this.mergeInProgress()) {
+      const after = await this.getCommitSha();
+      return after === before ? { fastForward: false, upToDate: true } : { fastForward: true, upToDate: false };
+    }
+    const { identity, coAuthor } = await this.resolveAttributionOrAbortMerge(attribution);
+    try {
+      await this.run(
+        [
+          "commit",
+          "--no-edit",
+          "--cleanup=whitespace",
+          ...coAuthor === void 0 ? [] : this.coAuthorTrailer(coAuthor)
+        ],
+        this.cwd,
+        this.identityEnv(identity)
+      );
+    } catch (error62) {
+      await this.run(["merge", "--abort"]);
+      throw error62;
+    }
+    return { fastForward: false, upToDate: false };
   }
-  async continueMerge() {
+  async continueMerge(attribution = {}) {
+    const { identity, coAuthor } = CommitAttributionSchema.parse(attribution);
     if (!await this.mergeInProgress()) throw new NoMergeInProgressError();
     const unmerged = await this.unmergedPaths();
     if (unmerged.length > 0) {
@@ -30679,7 +30823,11 @@ var NodeGitExecutor = class {
         `unresolved conflicts remain in: ${unmerged.join(", ")}. Resolve them, stage them, then run \`flight-rules git merge --continue\``
       );
     }
-    await this.run(["commit", "--no-edit"]);
+    await this.run(
+      ["commit", "--no-edit", ...coAuthor === void 0 ? [] : this.coAuthorTrailer(coAuthor)],
+      this.cwd,
+      this.identityEnv(identity)
+    );
   }
   async fetch(remote, ref) {
     await this.run(["fetch", remote, ref]);
@@ -30757,6 +30905,20 @@ var NodeGitExecutor = class {
   async isIgnored(path5) {
     return this.succeeds(["check-ignore", "-q", "--no-index", path5]);
   }
+  /** Resolves and validates the attribution for a merge awaiting its commit; when it is refused the merge is aborted so nothing is left half done. */
+  async resolveAttributionOrAbortMerge(attribution) {
+    try {
+      return CommitAttributionSchema.parse(await attribution());
+    } catch (error62) {
+      await this.run(["merge", "--abort"]);
+      throw error62;
+    }
+  }
+  /** git refuses to start a merge without a committer identity, so a machine with none gets a stand-in; the commit that ends the merge replaces it. */
+  async mergeIdentityEnv() {
+    if (await this.succeeds(["var", "GIT_COMMITTER_IDENT"])) return {};
+    return new GitIdentityEnv({ identity: { name: "flight-rules", email: "flight-rules@users.noreply.github.com" } }).variables();
+  }
   mergeInProgress() {
     return this.succeeds(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
   }
@@ -30823,8 +30985,20 @@ var NodeGitExecutor = class {
       return false;
     }
   }
-  run(args, cwd = this.cwd) {
-    return this.execFile("git", args, { cwd, env: this.env });
+  /** Whether `message`, or HEAD's message when it is omitted, already has a Co-authored-by trailer for the same email. */
+  async alreadyCredits(coAuthor, message) {
+    const email3 = CoAuthorTrailers.emailOf(`Co-authored-by: ${coAuthor}`);
+    const existing = message ?? await this.getHeadMessage();
+    return existing.split("\n").some((line) => CoAuthorTrailers.emailOf(line) === email3);
+  }
+  coAuthorTrailer(coAuthor) {
+    return ["--trailer", `Co-authored-by: ${coAuthor}`];
+  }
+  identityEnv(identity) {
+    return new GitIdentityEnv({ identity }).variables();
+  }
+  run(args, cwd = this.cwd, extraEnv = {}) {
+    return this.execFile("git", args, { cwd, env: { ...this.env, ...extraEnv } });
   }
 };
 
@@ -55239,6 +55413,28 @@ var NodeRepositoryReadiness = class {
   }
 };
 
+// src/github-app/acting-commit-attribution.schema.ts
+var ActingCommitAttributionPropsSchema = external_exports.object({
+  getIdentity: external_exports.custom((value) => typeof value === "function").describe("Reads who the command acts as when a commit is made, since the CLI parses --as after building its operations")
+});
+
+// src/github-app/acting-commit-attribution.ts
+var ActingCommitAttribution = class {
+  getIdentity;
+  constructor(props) {
+    this.getIdentity = ActingCommitAttributionPropsSchema.parse(props).getIdentity;
+  }
+  async resolve() {
+    const acting = this.getIdentity();
+    if (acting.kind === "owner") return {};
+    const coAuthor = acting.app.coAuthor();
+    return {
+      identity: await acting.app.commitIdentity(),
+      ...coAuthor === void 0 ? {} : { coAuthor: `${coAuthor.name} <${coAuthor.email}>` }
+    };
+  }
+};
+
 // src/github-app/merge-co-author-resolver.ts
 var DefaultMergeCoAuthorResolver = class {
   resolve(identity) {
@@ -55287,9 +55483,6 @@ var GitHubBotProfile = class {
     return { name: this.login(), email: `${await this.userId()}+${this.login()}@users.noreply.github.com` };
   }
 };
-
-// src/github-app/github-app-identity/git-identity.schema.ts
-var GitIdentitySchema = external_exports.object({ name: external_exports.string(), email: external_exports.string() });
 
 // src/github-app/github-app-identity/env-token-github-app-identity.ts
 var EnvTokenPropsSchema = external_exports.object({
@@ -55670,60 +55863,9 @@ import { dirname as dirname11, isAbsolute as isAbsolute3, join as join14, parse 
 import { readFileSync as readFileSync11 } from "node:fs";
 import { dirname as dirname10, join as join13 } from "node:path";
 
-// src/shared/attribution-stripper/attribution-stripper.ts
-var trailerText = String.raw`(?:Co-Authored-By:[^\n"']*(?:Claude|anthropic\.com)[^\n"']*|Claude-Session:[^\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
-var lineEnd = String.raw`(?=["']?[ \t]*(?:\r?\n|$))`;
-var closingBlock = new RegExp(
-  String.raw`(?:\r?\n[ \t]*)+${trailerText}(?:\r?\n[ \t]*${trailerText})*(?=["'](?:\s|$)|$)`,
-  "gi"
-);
-var attributionLine = new RegExp(String.raw`(?:^|\r?\n)[ \t]*${trailerText}${lineEnd}`, "gi");
-var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\b(?:commit|merge)\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+(?:commit|raw)|pr\s+create)\b)/;
-var AttributionStripper = class {
-  strip(text6) {
-    const stripped = text6.replace(closingBlock, "").replace(attributionLine, "");
-    if (stripped === text6) return text6;
-    return stripped.replace(/\n{3,}/g, "\n\n");
-  }
-  /** The command with attribution removed, or undefined when it writes no message or carries none. */
-  stripCommand(command) {
-    if (!messageCommand.test(command)) return void 0;
-    const stripped = this.strip(command);
-    return stripped === command ? void 0 : stripped;
-  }
-  /** True when a single trailer line, such as one `--footer` value, is Claude attribution. */
-  isAttribution(line) {
-    return this.strip(`
-${line.trim()}`) === "";
-  }
-};
-
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.61.0";
-
-// src/git/commit-message-builder/commit-message.schema.ts
-var CommitMessageInputSchema = external_exports.object({
-  type: SemanticTypeSchema,
-  // Bare issue numbers make one-character scopes legitimate; 32 clears a 10-character tracker key plus a six-digit number.
-  scope: external_exports.string().min(1).max(32),
-  description: external_exports.string().min(2).max(50),
-  body: external_exports.string().optional(),
-  model: external_exports.string().max(72).optional(),
-  footers: external_exports.array(external_exports.string().regex(/^[a-zA-Z0-9-]+(: |=).*$/)).default([])
-});
-var CommitMessageHeaderSchema = external_exports.preprocess(
-  (arg) => {
-    return external_exports.string({ error: "Git Commit headers should be 72 characters or less" }).max(72).parse(arg);
-  },
-  external_exports.templateLiteral([SemanticTypeSchema, "(", external_exports.string(), "): ", external_exports.string()])
-);
-var CommitMessageBuilderPropsSchema = external_exports.object({
-  binPath: external_exports.string().min(1),
-  agentEnv: external_exports.string().optional(),
-  /** The version the bundle was built as; defaults to the built-in one. */
-  appVersion: external_exports.string().min(1).optional()
-});
+var appVersion = false ? devAppVersion : "3.62.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -55749,7 +55891,7 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
 `);
     }
     const trailers = [];
-    if (input2.footers) trailers.push(...input2.footers.filter((footer) => !this.stripper.isAttribution(footer)));
+    trailers.push(...new CoAuthorTrailers({ footers: input2.footers, coAuthors: input2.coAuthors }).list());
     trailers.push(
       `Flight-Rules-Version: ${this.pluginVersion}`,
       ...this.harnessVersion !== void 0 ? [`Harness-Version: ${this.harnessVersion}`] : [],
@@ -55791,7 +55933,7 @@ var ConfigSetInputSchema = external_exports.object({
   scope: ConfigScopeSchema.optional()
 }).strict();
 var ConfigUnsetInputSchema = external_exports.object({ key: external_exports.string().min(1), scope: ConfigScopeSchema.optional() }).strict();
-var commitMessageFields = ["type", "scope", "description", "body", "footers", "model"];
+var commitMessageFields = ["type", "scope", "description", "body", "footers", "model", "coAuthors"];
 var GitCommitInputSchema = CommitMessageInputSchema.extend({
   type: CommitMessageInputSchema.shape.type.optional(),
   scope: CommitMessageInputSchema.shape.scope.optional(),
@@ -55844,7 +55986,7 @@ var GitConfigOperationsPropsSchema = external_exports.object({
   configPolicy: ConfigOperationPolicySchema.default({ scopes: ["project", "local"], roots: [] }),
   binPath: external_exports.string().default(process.argv[1] ?? ""),
   agentEnv: external_exports.string().optional(),
-  getActAs: external_exports.custom((value) => typeof value === "function").optional().describe("Reads the --as override when an operation runs, since the CLI parses it after building the operations. Accepted but not yet read by any operation.")
+  getCommitAttribution: external_exports.custom((value) => typeof value === "function").default(() => async () => ({})).describe("Reads who commits are made as and the co-author they credit when a commit is made, never when the operations are built")
 });
 var LaunchConfigOperationDeniedError = class extends Error {
   name = "LaunchConfigOperationDeniedError";
@@ -56039,13 +56181,14 @@ var DefaultGitConfigOperations = class {
   }
   async commit(input2) {
     const { all: all2, amend, files } = input2;
+    const { identity, coAuthor } = await this.props.getCommitAttribution();
     if (amend) {
       const refusal = await this.props.git.amendSafety();
       if (refusal !== void 0) throw new AmendRefusedError(refusal);
     }
     if (input2.type === void 0 || input2.scope === void 0 || input2.description === void 0) {
       await this.props.git.stage(files);
-      await this.props.git.commit({ amend: true, all: all2, files });
+      await this.props.git.commit({ amend: true, all: all2, files, identity, coAuthor });
       const message2 = await this.props.git.getHeadMessage();
       return { sha: await this.props.git.getCommitSha(), message: message2, amended: true };
     }
@@ -56055,10 +56198,11 @@ var DefaultGitConfigOperations = class {
       description: input2.description,
       body: input2.body,
       model: input2.model,
-      footers: input2.footers
+      footers: input2.footers,
+      coAuthors: [...input2.coAuthors, ...coAuthor === void 0 ? [] : [coAuthor]]
     });
     await this.props.git.stage(files);
-    await this.props.git.commit({ message, all: all2, amend, files });
+    await this.props.git.commit({ message, all: all2, amend, files, identity });
     return { sha: await this.props.git.getCommitSha(), message, amended: amend };
   }
   async checkout(input2) {
@@ -56085,7 +56229,7 @@ var DefaultGitConfigOperations = class {
   async merge(input2) {
     if (await this.props.git.getCurrentBranch() === "HEAD") throw new DetachedHeadMergeError();
     if (input2.ref === void 0) {
-      await this.props.git.continueMerge();
+      await this.props.git.continueMerge(await this.props.getCommitAttribution());
       return {
         ref: null,
         sha: await this.props.git.getCommitSha(),
@@ -56094,7 +56238,7 @@ var DefaultGitConfigOperations = class {
         continued: true
       };
     }
-    const result = await this.props.git.merge(input2.ref);
+    const result = await this.props.git.merge(input2.ref, this.props.getCommitAttribution);
     return { ref: input2.ref, sha: await this.props.git.getCommitSha(), ...result, continued: false };
   }
   message(input2) {
@@ -61632,7 +61776,7 @@ var DefaultFlightRules = class {
       configStore: this.configStore(),
       git: this.git(),
       agentEnv: this.gitEnv["AI_AGENT"],
-      getActAs,
+      getCommitAttribution: () => new ActingCommitAttribution({ getIdentity: () => this.identity(getActAs()) }).resolve(),
       configPolicy: policy ?? this.configWritePolicy
     });
   }
@@ -66598,23 +66742,26 @@ import { spawn as spawn2 } from "node:child_process";
 var NodeGitPassthroughPropsSchema = external_exports.object({
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => ({ ...process.env })),
+  extraEnv: external_exports.record(external_exports.string(), external_exports.string()).default({}),
   spawn: external_exports.custom((value) => typeof value === "function").default(() => spawn2)
 });
 var NodeGitPassthrough = class {
   cwd;
   env;
+  extraEnv;
   spawnProcess;
   constructor(props = {}) {
     const valid = NodeGitPassthroughPropsSchema.parse(props);
     this.cwd = valid.cwd;
     this.env = valid.env;
+    this.extraEnv = valid.extraEnv;
     this.spawnProcess = valid.spawn;
   }
   run(args) {
     return new Promise((resolvePromise, reject) => {
       const child = this.spawnProcess("git", [...args], {
         stdio: "inherit",
-        env: this.env,
+        env: { ...this.env, ...this.extraEnv },
         ...this.cwd === void 0 ? {} : { cwd: this.cwd }
       });
       child.once("error", reject);
@@ -66659,13 +66806,17 @@ var RawGitReasonSchema = external_exports.string().trim().min(1, "--reason must 
 var RawGitInvocationPropsSchema = external_exports.object({
   args: external_exports.array(external_exports.string()).min(1, "git arguments are required"),
   reason: RawGitReasonSchema,
+  coAuthor: CoAuthorSchema.optional().describe('A "Name <email>" credited with a Co-authored-by trailer on the commit or merge'),
   cwd: external_exports.string().min(1).default(() => process.cwd()),
   readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync33(0, "utf8"))
 });
 var trailerKey = "Flight-Rules-Raw";
+var messageRewritingSubcommands = ["commit", "merge"];
+var committingSubcommands = [...messageRewritingSubcommands, "revert", "cherry-pick", "pull", "rebase", "am"];
 var RawGitInvocation = class {
   args;
   reason;
+  coAuthor;
   cwd;
   readStdin;
   stripper = new AttributionStripper();
@@ -66676,28 +66827,37 @@ var RawGitInvocation = class {
     const valid = RawGitInvocationPropsSchema.parse(props);
     this.args = valid.args;
     this.reason = valid.reason;
+    this.coAuthor = valid.coAuthor;
     this.cwd = valid.cwd;
     this.readStdin = valid.readStdin;
   }
+  /** Whether the arguments run a subcommand that makes a commit, so the acting identity is needed before `prepare()`. */
+  makesCommit() {
+    return committingSubcommands.includes(this.parse()?.subcommand ?? "");
+  }
   prepare() {
-    const tokens = ["git", ...this.args];
-    const argv = GitArgv.from({ tokens, unresolved: tokens.map(() => false) }, this.cwd);
+    const argv = this.parse();
     const subcommand = argv?.subcommand;
     if (argv === void 0 || subcommand === void 0) return this.unchanged(void 0);
+    const commits = committingSubcommands.includes(subcommand);
+    if (!messageRewritingSubcommands.includes(subcommand)) return this.unchanged(commits ? void 0 : subcommand, commits);
     const flags = argv.messageFlags();
-    if (subcommand !== "commit" && subcommand !== "merge") return this.unchanged(subcommand);
-    if (flags.length === 0) return this.unchanged(void 0);
+    if (flags.length === 0) return this.unchanged(void 0, commits);
     try {
       const rewritten = this.rewriteMessageFlags(argv, flags, subcommand);
-      return { args: [...argv.globals, subcommand, ...rewritten], note: void 0, cleanup: () => this.cleanup() };
+      return { args: [...argv.globals, subcommand, ...rewritten], note: void 0, commits, cleanup: () => this.cleanup() };
     } catch (error62) {
       this.cleanup();
       throw error62;
     }
   }
-  unchanged(subcommand) {
+  parse() {
+    const tokens = ["git", ...this.args];
+    return GitArgv.from({ tokens, unresolved: tokens.map(() => false) }, this.cwd);
+  }
+  unchanged(subcommand, commits = false) {
     const note = subcommand === void 0 ? void 0 : `flight-rules: \`git ${subcommand}\` writes no message; plain git is fine.`;
-    return { args: this.args, note, cleanup: () => void 0 };
+    return { args: this.args, note, commits, cleanup: () => void 0 };
   }
   rewriteMessageFlags(argv, flags, subcommand) {
     const out = [];
@@ -66723,8 +66883,8 @@ var RawGitInvocation = class {
     const beforeSeparator = separator === -1 ? tail : tail.slice(0, separator);
     const fromSeparator = separator === -1 ? [] : tail.slice(separator);
     out.push(...beforeSeparator);
-    if (subcommand === "commit") out.push("--trailer", this.trailer());
-    else if (flags.every((flag) => flag.kind === "message")) out.push("-m", this.trailer());
+    if (subcommand === "commit") out.push(...this.trailers().flatMap((trailer) => ["--trailer", trailer]));
+    else if (flags.every((flag) => flag.kind === "message")) out.push("-m", this.trailers().join("\n"));
     out.push(...fromSeparator);
     return out;
   }
@@ -66733,7 +66893,7 @@ var RawGitInvocation = class {
     const stripped = this.stripper.strip(original).trimEnd();
     const text6 = subcommand === "merge" ? `${stripped}
 
-${this.trailer()}
+${this.trailers().join("\n")}
 ` : `${stripped}
 `;
     this.tempDirectory ??= mkdtempSync(join34(tmpdir2(), "flight-rules-raw-"));
@@ -66758,8 +66918,11 @@ ${this.trailer()}
       throw new RawGitMessageFileError({ messageFile: path5, cause });
     }
   }
-  trailer() {
-    return `${trailerKey}: ${this.reason}`;
+  trailers() {
+    return [
+      `${trailerKey}: ${this.reason}`,
+      ...this.coAuthor === void 0 ? [] : [`Co-authored-by: ${this.coAuthor}`]
+    ];
   }
   cleanup() {
     if (this.tempDirectory === void 0) return;
@@ -66827,7 +66990,7 @@ var CheckoutLeaseGuard = class {
 function collect2(value, previous3) {
   return [...previous3, value];
 }
-function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGuard()) {
+function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGuard(), getCommitAttribution = async () => ({})) {
   const git = new Command("git");
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   const leased = (action) => (...args) => guard.run(process.cwd(), () => action(...args));
@@ -66843,10 +67006,15 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
   ).option(
     "--amend",
     "rewrite HEAD. Without message flags HEAD's message is kept verbatim, stale version trailers included; with any message flag --type, --scope and --description are all required and the message is rebuilt"
-  ).option("--force", "skip the published/merge-commit safety check on --amend").option("--body <body>", "commit body (or use --body-file)").option("--body-file <path>", "read the commit body from a file; wins over --body").option("--footer <footer>", "commit footer (repeatable)", collect2, []).option("--model <model>", "model identifier").action(leased(async (opts) => {
+  ).option("--force", "skip the published/merge-commit safety check on --amend").option("--body <body>", "commit body (or use --body-file)").option("--body-file <path>", "read the commit body from a file; wins over --body").option("--footer <footer>", "commit footer (repeatable)", collect2, []).option(
+    "--co-author <coAuthor>",
+    'add a Co-authored-by trailer, as "Name <email>" (repeatable)',
+    collect2,
+    []
+  ).option("--model <model>", "model identifier").action(leased(async (opts) => {
     const hasMessageFlag = [opts.type, opts.scope, opts.description, opts.body, opts.bodyFile, opts.model].some(
       (value) => value !== void 0
-    ) || opts.footer.length > 0;
+    ) || opts.footer.length > 0 || opts.coAuthor.length > 0;
     if (!opts.amend || hasMessageFlag) {
       for (const [flag, value] of [
         ["--type", opts.type],
@@ -66859,6 +67027,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
     const commitOutput = external_exports.object({ sha: external_exports.string(), message: external_exports.string(), amended: external_exports.boolean() });
     if (opts.amend === true && opts.force === true) {
       const executor = getGitExecutor();
+      const { identity, coAuthor } = await getCommitAttribution();
       const files = opts.file;
       const all2 = opts.all ?? false;
       await executor.stage(files);
@@ -66872,14 +67041,15 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
             description: opts.description,
             body: opts.bodyFile !== void 0 ? readFileSync34(opts.bodyFile, "utf8") : opts.body,
             footers: opts.footer,
+            coAuthors: [...opts.coAuthor, ...coAuthor === void 0 ? [] : [coAuthor]],
             model: opts.model
           },
           external_exports.object({ message: external_exports.string() })
         );
-        await executor.commit({ message: built.message, all: all2, amend: true, files });
+        await executor.commit({ message: built.message, all: all2, amend: true, files, identity });
         message = built.message;
       } else {
-        await executor.commit({ amend: true, all: all2, files });
+        await executor.commit({ amend: true, all: all2, files, identity, coAuthor });
         message = await executor.getHeadMessage();
       }
       process.stdout.write(
@@ -66895,6 +67065,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
         ...opts.description === void 0 ? {} : { description: opts.description },
         body: opts.bodyFile !== void 0 ? readFileSync34(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
+        coAuthors: opts.coAuthor,
         model: opts.model,
         files: opts.file,
         ...opts.all === void 0 ? {} : { all: opts.all },
@@ -66976,7 +67147,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
     process.stdout.write(JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
   });
   git.command("raw").exitOverride().description(
-    "run git as given, recording why. Commit and merge messages from -m and -F lose Claude attribution (-F files are copied, never edited) and the commit gains a Flight-Rules-Raw trailer. Reused messages (-c, -C, --fixup, --squash, --amend without a message) are kept as they are. Other subcommands run unchanged. CLI only; never an MCP tool"
+    "run git as given, recording why. Commit and merge messages from -m and -F lose Claude attribution (-F files are copied, never edited) and the commit gains a Flight-Rules-Raw trailer. Reused messages (-c, -C, --fixup, --squash, --amend without a message) are kept as they are. Revert, cherry-pick, pull, rebase and am commit as the acting identity with their messages untouched. Other subcommands run unchanged. CLI only; never an MCP tool"
   ).requiredOption("--reason <reason>", "why raw git is needed; one line, recorded on the commit").argument("<git-args...>", "arguments for git, after a literal --").action(async (gitArgs, opts) => {
     const reason = RawGitReasonSchema.safeParse(opts.reason);
     if (!reason.success) {
@@ -66984,11 +67155,20 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
 `);
       throw new CommanderError(1, "flight-rules.git-raw-reason", "");
     }
-    const prepared = new RawGitInvocation({ args: gitArgs, reason: reason.data }).prepare();
+    const makesCommit = new RawGitInvocation({ args: gitArgs, reason: reason.data }).makesCommit();
+    const attribution = makesCommit ? await getCommitAttribution() : {};
+    const { identity, coAuthor } = attribution;
+    const prepared = new RawGitInvocation({
+      args: gitArgs,
+      reason: reason.data,
+      ...coAuthor === void 0 ? {} : { coAuthor }
+    }).prepare();
     try {
       if (prepared.note !== void 0) process.stderr.write(`${prepared.note}
 `);
-      const code2 = await new NodeGitPassthrough().run(prepared.args);
+      const code2 = await new NodeGitPassthrough({
+        extraEnv: prepared.commits ? new GitIdentityEnv({ identity }).variables() : {}
+      }).run(prepared.args);
       if (code2 !== 0) throw new CommanderError(code2, "flight-rules.git-raw", "");
     } finally {
       prepared.cleanup();
@@ -83344,7 +83524,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   const config2 = () => getConfig(overrideTracker);
   const prHost = () => getPrHost(overrideTracker, overrideRepository, actAs);
   const trackerIdentity = () => services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd, actAs }).trackerIdentity(overrideTracker);
-  const resolveIdentity = () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
+  const actingIdentity = () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
   program2.addCommand(createAgentsCommand(() => services.installation()));
   program2.addCommand(createHookCommand());
   const docOperation = new DocOperation({ getResolver: () => services.docs() });
@@ -83382,7 +83562,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
         () => actAs
       )).operations(),
       ...new DefaultIdentityOperations({
-        getIdentity: resolveIdentity,
+        getIdentity: actingIdentity,
         cwd: launchCwd
       }).operations(),
       ...new DefaultReviewOperations({ cwd: launchCwd }).operations(),
@@ -83401,7 +83581,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
       ...new DefaultPrOperations({
         cwd: launchCwd,
         getHost: prHost,
-        getMergeCoAuthor: () => new DefaultMergeCoAuthorResolver().resolve(resolveIdentity()),
+        getMergeCoAuthor: () => new DefaultMergeCoAuthorResolver().resolve(actingIdentity()),
         getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2())
       }).operations()
     ],
@@ -83424,7 +83604,14 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
   program2.addCommand(createTicketCommand(tracker, operationRegistry));
   program2.addCommand(createTddCommand(tracker, operationRegistry));
   program2.addCommand(createUsersCommand(tracker, operationRegistry));
-  program2.addCommand(createGitCommand(operationRegistry, () => createFlightRules({ cwd: launchCwd, actAs }).git()));
+  program2.addCommand(
+    createGitCommand(
+      operationRegistry,
+      () => createFlightRules({ cwd: launchCwd, actAs }).git(),
+      void 0,
+      () => new ActingCommitAttribution({ getIdentity: actingIdentity }).resolve()
+    )
+  );
   program2.addCommand(createWorktreeCommand(config2, { getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config2()), trackerIdentity }));
   program2.addCommand(createRepositoryCommand(operationRegistry));
   program2.addCommand(createCommitMessageCommand(operationRegistry));

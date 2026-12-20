@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FileInstallationTokenCache } from "../installation-token-cache.js";
 import { KeyFileGuard } from "../key-file-guard.js";
-import { type GitIdentity } from "./git-identity.schema.js";
+import { type GitIdentity } from "../../git/git-identity/git-identity.schema.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 declare const KeyFilePropsSchema: z.ZodObject<{
     appId: z.ZodNumber;

@@ -10,7 +10,7 @@ import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import { type ToolProbe } from "../tasks/tool-probe/tool-probe.js";
 import { type RepositoryReadiness } from "../tasks/readiness/repository-readiness.js";
 import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
-import type { GitIdentity } from "../github-app/github-app-identity/git-identity.schema.js";
+import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 import { type FlightRulesProps } from "./flight-rules.schema.js";
 import { type LocalDiscoveryOperations } from "../operations/local-discovery-operations.js";
 import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
@@ -59,7 +59,7 @@ export interface FlightRules {
     /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
     mappingFieldCheck(): MappingFieldCheck;
     localOperations(): LocalDiscoveryOperations;
-    /** `getActAs` is accepted but not yet read by any git or config operation. */
+    /** `getActAs` selects the acting identity: the configured GitHub App commits as the bot with the owner as co-author, and `me` commits as the owner. */
     gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
     reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
     trackerEntityOperations(): TrackerEntityOperations;
