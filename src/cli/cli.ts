@@ -156,6 +156,10 @@ export function buildProgram(
       ...new DefaultPrOperations({
         cwd: launchCwd,
         getHost: prHost,
+        getMergeCoAuthor: () => {
+          const identity = services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
+          return identity.kind === "app" ? identity.app.coAuthor() : undefined;
+        },
         getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()),
       }).operations(),
     ],

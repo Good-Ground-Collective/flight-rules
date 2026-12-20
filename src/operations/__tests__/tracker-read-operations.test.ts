@@ -123,6 +123,8 @@ const makeHost = (
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
   rerunReview: vi.fn(),
+  updateBranch: vi.fn(),
+  commitHeadlines: vi.fn(),
 });
 
 const makeRegistry = (tracker: TaskTracker, host = makeHost()) =>

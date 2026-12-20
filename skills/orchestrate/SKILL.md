@@ -479,26 +479,17 @@ Work the items in this order on each pass, because merging first unblocks the mo
      checked out there at the PR head. Pass the PR's repository and the trusted reviewer
      logins from `run.goAhead.trustedLogins`, or it skips bot-authored threads. Run it at most once per PR head.
      If it replied to every thread without pushing, see "Re-run the review".
-   - `behind` alone: in the worktree, bring the PR branch up to date and push it. A
-     new head reruns CI and review. Do this at most once per PR head; if the merge changes
-     nothing, settle the item.
+   - `behind` alone: ask GitHub to bring the PR branch up to date. GitHub makes and signs the
+     merge itself, and the new head reruns CI and review. Do this at most once per PR head.
 
      ```bash
-     flight-rules git merge origin/<base>
-     flight-rules git push
+     flight-rules pr update-branch <number>
      ```
 
-     Before the merge, and after recreating the worktree, confirm the worktree's HEAD
-     (`git rev-parse HEAD`, read-only) equals the PR's current head SHA, from `pr.headSha` in
-     `mission status` or from `pr threads`. If it does not, bring the worktree to the PR head
-     with `flight-rules git raw --reason "fetch the PR head" -- fetch origin <headRefName>` and
-     `flight-rules git merge origin/<headRefName>`, then check again. If it still differs,
-     settle the item without merging. A rejected or non-fast-forward push settles the item:
-     never force-push, and never retry on the same head.
-
-     If the merge conflicts, abort it with
-     `flight-rules git raw --reason "abort a conflicted base merge" -- merge --abort`
-     in the worktree, remove the worktree, and settle the item.
+     A rejected update (the head moved, or the merge conflicts) exits non-zero with
+     `status: "rejected"` and GitHub's message: settle the item, and never retry on the same
+     head. An accepted update prints `status: "accepted"`; the new head shows in `mission status`
+     or `pr threads` on the next pass.
    - `checks-failed`, with or without review threads: decide the check-fix pass and the
      thread pass separately, run them in that order, and settle last. Take these steps in
      order, and stop at the first one that waits or parks the item:
@@ -506,9 +497,12 @@ Work the items in this order on each pass, because merging first unblocks the mo
      1. Note the head the item reported when the route started. The once-per-head bound
         for the check-fix pass and the `remediate-review` pass, including a pass that made
         no change, is keyed to that head.
-     2. Confirm the worktree's HEAD equals the PR's current head SHA, using the same
-        procedure as the `behind` route (fetch and merge `origin/<headRefName>`, then
-        check again). If HEAD still differs, settle the item without running either pass.
+     2. Confirm the worktree's HEAD (`git rev-parse HEAD`, read-only) equals the PR's current
+        head SHA, from `pr.headSha` in `mission status` or from `pr threads`. If it does not,
+        bring the worktree to the PR head with
+        `flight-rules git raw --reason "fetch the PR head" -- fetch origin <headRefName>` and
+        `flight-rules git merge origin/<headRefName>`, then check again. If HEAD still differs,
+        settle the item without running either pass.
      3. Decide the check-fix pass. Read the failing checks and their links from
         `gh pr checks <number>`, run in the worktree; this also names the checks when the
         reason detail does not. A check-fix pass covers only failing checks whose link names a GitHub Actions

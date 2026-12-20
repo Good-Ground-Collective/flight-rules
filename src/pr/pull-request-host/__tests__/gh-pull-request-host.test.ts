@@ -1056,6 +1056,17 @@ describe('GhPullRequestHost.mergePullRequest', () => {
     await expect(hostWith(outcome({ state: 'OPEN' })).host.mergePullRequest(7, options)).rejects.toThrow(/not merged, queued/)
   })
 
+  it('passes a body for a squash or merge, and leaves a rebase without one', async () => {
+    const body = '* one\n\nCo-authored-by: Jo <jo@example.com>'
+    const squash = hostWith(outcome({ state: 'MERGED' }))
+    await squash.host.mergePullRequest(7, { ...options, body })
+    expect(squash.merge()).toEqual(['pr', 'merge', '7', '--repo', 'o/r', '--squash', '--match-head-commit', 'abc123', '--delete-branch', '--body', body])
+
+    const rebase = hostWith(outcome({ state: 'MERGED' }))
+    await rebase.host.mergePullRequest(7, { ...options, method: 'rebase', body })
+    expect(rebase.merge()).not.toContain('--body')
+  })
+
   it('propagates a failed merge call without reading the outcome', async () => {
     const execFileFn = vi.fn(async () => {
       throw new Error('head moved')
@@ -1277,5 +1288,50 @@ describe('GhPullRequestHost default gh runner', () => {
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
+  })
+})
+
+describe('GhPullRequestHost.updateBranch', () => {
+  const updateArgs = ['api', '--method', 'PUT', 'repos/o/r/pulls/7/update-branch', '-f', 'expected_head_sha=abc123']
+
+  it('puts the expected head and reports GitHub\'s message when it accepts', async () => {
+    const execFileFn = vi.fn(async () => ({ stdout: '{"message":"Updating pull request branch.","url":"u"}', stderr: '' }))
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.updateBranch(7, 'abc123')).toEqual({ status: 'accepted', message: 'Updating pull request branch.' })
+    expect(execFileFn).toHaveBeenCalledWith('gh', updateArgs)
+  })
+
+  it('reports a 422 as rejected with GitHub\'s message, once', async () => {
+    const execFileFn = vi.fn(async () => {
+      throw Object.assign(new Error('failed'), { stdout: '{"message":"merge conflict between base and head"}', stderr: 'gh: merge conflict (HTTP 422)' })
+    })
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.updateBranch(7, 'abc123')).toEqual({ status: 'rejected', message: 'merge conflict between base and head' })
+    expect(execFileFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to the first stderr line when a 422 body has no message', async () => {
+    const execFileFn = vi.fn(async () => {
+      throw Object.assign(new Error('failed'), { stdout: '', stderr: 'gh: head moved (HTTP 422)\nmore' })
+    })
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.updateBranch(7, 'abc123')).toEqual({ status: 'rejected', message: 'gh: head moved (HTTP 422)' })
+  })
+
+  it('rethrows failures other than a 422', async () => {
+    const execFileFn = vi.fn(async () => {
+      throw Object.assign(new Error('forbidden'), { stdout: '', stderr: 'gh: Forbidden (HTTP 403)' })
+    })
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    await expect(host.updateBranch(7, 'abc123')).rejects.toThrow('forbidden')
+  })
+})
+
+describe('GhPullRequestHost.commitHeadlines', () => {
+  it('reads each commit headline from the pull request', async () => {
+    const execFileFn = vi.fn(async () => ({ stdout: JSON.stringify({ commits: [{ messageHeadline: 'feat: a' }, { messageHeadline: 'fix: b' }] }), stderr: '' }))
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.commitHeadlines(7)).toEqual(['feat: a', 'fix: b'])
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['pr', 'view', '7', '--repo', 'o/r', '--json', 'commits'])
   })
 })

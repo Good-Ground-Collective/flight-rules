@@ -37,6 +37,8 @@ const hostFixture = (): PullRequestHost => ({
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
   rerunReview: vi.fn(),
+  updateBranch: vi.fn(),
+  commitHeadlines: vi.fn(),
 });
 
 const registryFor = (cwd: string, host: PullRequestHost, allowedEffects: Array<"read" | "write" | "network" | "process"> = ["read", "write", "network", "process"]) =>
@@ -60,6 +62,7 @@ describe("shared PR operations", () => {
       ["pr-request-review", ["pr", "request-review"]],
       ["pr-rerun-review", ["pr", "rerun-review"]],
       ["pr-merge-status", ["pr", "merge-status"]],
+      ["pr-update-branch", ["pr", "update-branch"]],
       ["pr-merge", ["pr", "merge"]],
     ]);
     const create = await registry.invoke("pr-create", {
@@ -196,14 +199,14 @@ const readySignals = {
   unresolvedThreads: 0, outdatedThreads: 0, reviewerVerdict: { sha: "abc123", outcome: "APPROVED" as const }, reviewerUsageLimit: null,
 };
 
-const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "github.com/o/r") => {
+const mergeRegistry = async (policy: Record<string, unknown>, signals: Record<string, unknown> = readySignals, warning: string | null = null, origin: string | null = "github.com/o/r", coAuthor?: { name: string; email: string }) => {
   const cwd = await makeRoot();
   const host = hostFixture();
   vi.mocked(host.pullRequestSignals).mockResolvedValue(signals as never);
   vi.mocked(host.mergePullRequest).mockResolvedValue("merged");
   const read = vi.fn().mockResolvedValue({ policy: MergePolicySchema.parse(policy), warning });
   const registry = new MapOperationRegistry({
-    operations: new DefaultPrOperations({ cwd, getHost: () => host, getMergePolicySource: () => ({ read, originRepository: async () => origin }) }).operations(),
+    operations: new DefaultPrOperations({ cwd, getHost: () => host, getMergeCoAuthor: () => coAuthor, getMergePolicySource: () => ({ read, originRepository: async () => origin }) }).operations(),
     policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
   });
   return { host, read, registry };
@@ -222,6 +225,71 @@ describe("pr rerun-review", () => {
     const { host, registry } = await mergeRegistry({ v: 1 });
     vi.mocked(host.rerunReview).mockRejectedValue(Object.assign(new Error("no reviewer run"), { name: "ReviewerRunNotFoundError" }));
     expect(await registry.invoke("pr-rerun-review", { number: 12 })).toMatchObject({ status: "error", error: { name: "ReviewerRunNotFoundError" } });
+  });
+});
+
+describe("pr update-branch", () => {
+  it("pins the update to the head it read and reports GitHub's acceptance", async () => {
+    const { host, registry } = await mergeRegistry({ v: 1 });
+    vi.mocked(host.updateBranch).mockResolvedValue({ status: "accepted", message: "Updating pull request branch." });
+    expect(await registry.invoke("pr-update-branch", { number: 12 })).toEqual({
+      status: "success",
+      data: { number: 12, expectedHeadSha: "abc123", status: "accepted", message: "Updating pull request branch." },
+    });
+    expect(host.updateBranch).toHaveBeenCalledWith(12, "abc123");
+  });
+
+  it("reports a rejection as partial with GitHub's message", async () => {
+    const { host, registry } = await mergeRegistry({ v: 1 });
+    vi.mocked(host.updateBranch).mockResolvedValue({ status: "rejected", message: "merge conflict" });
+    expect(await registry.invoke("pr-update-branch", { number: 12 })).toEqual({
+      status: "partial",
+      data: { number: 12, expectedHeadSha: "abc123", status: "rejected", message: "merge conflict" },
+      error: { name: "UpdateBranchRejected", message: "merge conflict" },
+    });
+  });
+
+  it("refuses unknown input", async () => {
+    const { registry } = await mergeRegistry({ v: 1 });
+    await expect(registry.invoke("pr-update-branch", { number: 12, extra: true })).rejects.toBeInstanceOf(OperationInputError);
+  });
+});
+
+describe("pr merge co-author body", () => {
+  const whenReady = { v: 1, mode: "when-ready", reviewer: "example-review-bot[bot]" };
+  const coAuthor = { name: "Jo Owner", email: "jo@example.com" };
+
+  it("passes the commit headlines and the co-author line for a squash", async () => {
+    const { host, registry } = await mergeRegistry(whenReady, readySignals, null, "github.com/o/r", coAuthor);
+    vi.mocked(host.commitHeadlines).mockResolvedValue(["feat: a", "fix: b"]);
+    await registry.invoke("pr-merge", { number: 12 });
+    expect(host.mergePullRequest).toHaveBeenCalledWith(12, {
+      method: "squash",
+      expectedHeadOid: "abc123",
+      deleteBranch: true,
+      body: "* feat: a\n* fix: b\n\nCo-authored-by: Jo Owner <jo@example.com>",
+    });
+  });
+
+  it("passes a body for the merge method too", async () => {
+    const { host, registry } = await mergeRegistry({ ...whenReady, method: "merge" }, readySignals, null, "github.com/o/r", coAuthor);
+    vi.mocked(host.commitHeadlines).mockResolvedValue(["feat: a"]);
+    await registry.invoke("pr-merge", { number: 12 });
+    expect(host.mergePullRequest).toHaveBeenCalledWith(12, expect.objectContaining({ method: "merge", body: expect.stringContaining("Co-authored-by: Jo Owner") }));
+  });
+
+  it("leaves a rebase without a body", async () => {
+    const { host, registry } = await mergeRegistry({ ...whenReady, method: "rebase" }, readySignals, null, "github.com/o/r", coAuthor);
+    await registry.invoke("pr-merge", { number: 12 });
+    expect(host.commitHeadlines).not.toHaveBeenCalled();
+    expect(host.mergePullRequest).toHaveBeenCalledWith(12, { method: "rebase", expectedHeadOid: "abc123", deleteBranch: true });
+  });
+
+  it("leaves the merge as it is when no co-author applies", async () => {
+    const { host, registry } = await mergeRegistry(whenReady);
+    await registry.invoke("pr-merge", { number: 12 });
+    expect(host.commitHeadlines).not.toHaveBeenCalled();
+    expect(host.mergePullRequest).toHaveBeenCalledWith(12, { method: "squash", expectedHeadOid: "abc123", deleteBranch: true });
   });
 });
 
