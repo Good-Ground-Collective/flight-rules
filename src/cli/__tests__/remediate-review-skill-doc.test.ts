@@ -27,6 +27,9 @@ describe("remediate-review awaiting reviewer", () => {
     expect(text).toContain(
       "when `login` ends in `[bot]`, a comment matches when its author is a Bot whose login is the name without `[bot]`; otherwise a comment matches when its author is a User with that login",
     );
+    expect(text).toContain(
+      "(`pr threads` reports each comment's `authorLogin` with `[bot]` stripped and its `authorType`, `User` or `Bot`)",
+    );
     expect(text).not.toContain("gh api user");
   });
 });
