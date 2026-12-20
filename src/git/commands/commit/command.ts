@@ -224,9 +224,14 @@ export function createGitCommand(
         const executor = getGitExecutor();
         const branch = await executor.getCurrentBranch();
         await executor.push({ branch, remote: opts.remote, setUpstream: opts.setUpstream, force: true });
-        process.stdout.write(
-          JSON.stringify({ branch, remote: opts.remote, setUpstream: opts.setUpstream }) + "\n",
-        );
+        const forced = SignedPushResultSchema.parse({
+          branch,
+          remote: opts.remote,
+          setUpstream: opts.setUpstream,
+          head: await executor.getCommitSha(),
+          commits: [],
+        });
+        process.stdout.write(JSON.stringify(forced) + "\n");
         return;
       }
       const result = await operations.invoke(

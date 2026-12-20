@@ -458,6 +458,7 @@ describe("push", () => {
       await run(["push", "--force"]);
 
       expect(git("--git-dir", join(dirname(emptyGlobalConfig), "remote.git"), "rev-parse", "main")).toBe(git("rev-parse", "HEAD"));
+      expect(printed()).toEqual({ branch: "main", remote: "origin", setUpstream: true, head: git("rev-parse", "HEAD"), commits: [] });
     });
   });
 });

@@ -1,12 +1,13 @@
 import { Octokit } from "@octokit/rest";
 import type { z } from "zod";
-import { GitDataCommitResponseSchema } from "./git-data-commit-response.schema.js";
-import { GitDataRefResponseSchema } from "./git-data-ref-response.schema.js";
-import { GitDataRequestFailureSchema } from "./git-data-request-failure.schema.js";
-import { GitDataShaResponseSchema } from "./git-data-sha-response.schema.js";
+import { GitDataCommitResponseSchema } from "./responses/git-data-commit-response.schema.js";
+import { GitDataRefResponseSchema } from "./responses/git-data-ref-response.schema.js";
+import { GitDataRequestFailureSchema } from "./responses/git-data-request-failure.schema.js";
+import { GitDataShaResponseSchema } from "./responses/git-data-sha-response.schema.js";
 import type { CreatedCommit, GitDataApi } from "./git-data-api.js";
+import { GitDataTreeRequestSchema } from "./git-data-tree-request.schema.js";
 import { OctokitGitDataApiPropsSchema, type OctokitGitDataApiProps } from "./octokit-git-data-api.schema.js";
-import { SignedPushApiError, SignedPushNotFastForwardError } from "./signed-push-errors.js";
+import { SignedPushApiError, SignedPushNotFastForwardError } from "../signed-push-errors.js";
 import type { TreeEntry } from "./tree-entry.schema.js";
 
 /**
@@ -46,7 +47,7 @@ export class OctokitGitDataApi implements GitDataApi {
   async createTree(props: { baseTree: string | undefined; entries: TreeEntry[] }): Promise<string> {
     const tree = await this.send(
       "POST /repos/{owner}/{repo}/git/trees",
-      { tree: props.entries, ...(props.baseTree === undefined ? {} : { base_tree: props.baseTree }) },
+      GitDataTreeRequestSchema.parse(props),
       GitDataShaResponseSchema,
     );
     return tree.sha;

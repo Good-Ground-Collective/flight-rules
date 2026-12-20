@@ -64,9 +64,19 @@ export class SignedPushTreeMismatchError extends SignedPushError {
 export class SignedPushLocalBranchMovedError extends SignedPushError {
   override name = "SignedPushLocalBranchMovedError";
 
-  constructor(props: { branch: string; pushedHead: string }) {
+  constructor(props: { remote: string; branch: string; pushedHead: string }) {
     super(
-      `${props.branch} moved locally while it was being pushed, so it was left alone. The remote branch is at ${props.pushedHead}`,
+      `${props.branch} moved locally while it was being pushed, so it was left alone. The remote branch is at ${props.pushedHead}. To catch up, run git fetch ${props.remote} ${props.branch}, then git update-ref refs/heads/${props.branch} ${props.pushedHead} or git reset --hard ${props.pushedHead}`,
+    );
+  }
+}
+
+export class SignedPushLocalSyncError extends SignedPushError {
+  override name = "SignedPushLocalSyncError";
+
+  constructor(props: { remote: string; branch: string; pushedHead: string; cause: string }) {
+    super(
+      `${props.remote}/${props.branch} was pushed and is at ${props.pushedHead}, but the local branch could not be brought up to date: ${props.cause}. To catch up, run git fetch ${props.remote} ${props.branch}, then git update-ref refs/heads/${props.branch} ${props.pushedHead} or git reset --hard ${props.pushedHead}`,
     );
   }
 }

@@ -1,16 +1,17 @@
 import type { z } from "zod";
-import type { GitCommitReader, RangeCommit } from "./git-commit-reader.js";
-import type { GitDataApi } from "./git-data-api.js";
+import type { GitCommitReader, RangeCommit } from "./commit-reader/git-commit-reader.js";
+import type { GitDataApi } from "./git-data-api/git-data-api.js";
 import {
   GitDataSignedPusherPropsSchema,
   type GitDataSignedPusherProps,
 } from "./git-data-signed-pusher.schema.js";
-import { OctokitGitDataApi } from "./octokit-git-data-api.js";
-import { ProcessGitCommitReader } from "./process-git-commit-reader.js";
+import { OctokitGitDataApi } from "./git-data-api/octokit-git-data-api.js";
+import { ProcessGitCommitReader } from "./commit-reader/process-git-commit-reader.js";
 import {
   SignedPushBlobTooLargeError,
   SignedPushForeignAuthorError,
   SignedPushLocalBranchMovedError,
+  SignedPushLocalSyncError,
   SignedPushNotFastForwardError,
   SignedPushTreeMismatchError,
   SignedPushUnsignedError,
@@ -18,8 +19,8 @@ import {
 import type { SignedPushResult } from "./signed-push-result.schema.js";
 import { SignedPushSpecSchema, type SignedPushSpec } from "./signed-push-spec.schema.js";
 import type { SignedPusher } from "./signed-pusher.js";
-import type { TreeChange } from "./tree-change.schema.js";
-import type { TreeEntry } from "./tree-entry.schema.js";
+import type { TreeChange } from "./commit-reader/tree-change.schema.js";
+import type { TreeEntry } from "./git-data-api/tree-entry.schema.js";
 
 interface PlannedCommit extends RangeCommit {
   changes: TreeChange[];
@@ -166,10 +167,21 @@ export class GitDataSignedPusher implements SignedPusher {
     localHead: string;
     setUpstream: boolean;
   }): Promise<void> {
-    await this.reader.fetchBranch(props.remote, props.branch);
+    try {
+      await this.reader.fetchBranch(props.remote, props.branch);
+    } catch (error) {
+      throw new SignedPushLocalSyncError({
+        remote: props.remote,
+        branch: props.branch,
+        pushedHead: props.head,
+        cause: error instanceof Error ? error.message : String(error),
+      });
+    }
     if (props.head !== props.localHead) {
       const reset = await this.reader.resetBranch({ branch: props.branch, next: props.head, previous: props.localHead });
-      if (!reset) throw new SignedPushLocalBranchMovedError({ branch: props.branch, pushedHead: props.head });
+      if (!reset) {
+        throw new SignedPushLocalBranchMovedError({ remote: props.remote, branch: props.branch, pushedHead: props.head });
+      }
     }
     if (props.setUpstream) await this.reader.setUpstream({ remote: props.remote, branch: props.branch });
   }

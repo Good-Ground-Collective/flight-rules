@@ -8,6 +8,8 @@ import { GitDataSignedPusher } from "../git-data-signed-pusher.js";
 import {
   SignedPushBlobTooLargeError,
   SignedPushForeignAuthorError,
+  SignedPushLocalBranchMovedError,
+  SignedPushLocalSyncError,
   SignedPushNotFastForwardError,
   SignedPushUnsignedError,
 } from "../signed-push-errors.js";
@@ -283,7 +285,10 @@ describe("GitDataSignedPusher", () => {
 
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(SignedPushNotFastForwardError);
-    expect(fake.requests.filter((request) => request.route.startsWith("POST ") || request.route.startsWith("PATCH "))).toEqual([]);
+    expect((failure as Error).message).toMatch(/fetch/);
+    expect((failure as Error).message).toContain("missing.git");
+    expect(fake.requests.map((request) => request.route.split(" ")[0])).toEqual(["GET"]);
+    expect(fake.requests[0]?.route).toContain("/git/ref/heads/");
   });
 
   it("refuses a blob over 50 MB naming the file", async () => {
@@ -346,7 +351,35 @@ describe("GitDataSignedPusher", () => {
       return response;
     };
 
-    await expect(push()).rejects.toThrow(/moved locally/);
+    const failure = await push().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SignedPushLocalBranchMovedError);
+    expect((failure as Error).message).toMatch(/moved locally/);
+    expect((failure as Error).message).toMatch(/git fetch origin feat\/work/);
+    expect((failure as Error).message).toMatch(/git update-ref refs\/heads\/feat\/work [0-9a-f]{40}/);
     expect(git(["log", "-1", "--format=%s"])).toBe("change late.txt");
+  });
+
+  it("reports a typed error naming the pushed head when the local branch cannot be brought up to date after the push", async () => {
+    commitFile("a.txt", "a\n");
+    const fake = fakeGitHub();
+    const original = fake.request;
+    fake.request = async (route, params) => {
+      const response = await original(route, params);
+      if (route.startsWith("POST ") && route.endsWith("/git/refs")) {
+        git(["config", `url.${join(root, "missing.git")}.insteadOf`, "https://github.com/Acme/Proj.git"]);
+        git(["config", "--unset", `url.${bare}.insteadOf`]);
+      }
+      return response;
+    };
+
+    const failure = await push().catch((error: unknown) => error);
+
+    const pushedHead = fake.git(["rev-parse", "refs/heads/feat/work"]);
+    expect(failure).toBeInstanceOf(SignedPushLocalSyncError);
+    expect((failure as Error).message).toContain(pushedHead);
+    expect((failure as Error).message).toContain("origin/feat/work");
+    expect((failure as Error).message).toContain("git fetch origin feat/work");
+    expect((failure as Error).message).toContain(`git reset --hard ${pushedHead}`);
   });
 });

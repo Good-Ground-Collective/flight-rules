@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { z } from "zod";
-import { GitRemoteUrlSchema } from "../remote-url/git-remote-url.schema.js";
+import { GitRemoteUrlSchema } from "../../remote-url/git-remote-url.schema.js";
 import type { GitCommitReader, RangeCommit } from "./git-commit-reader.js";
 import {
   ProcessGitCommitReaderPropsSchema,
   type ProcessGitCommitReaderProps,
 } from "./process-git-commit-reader.schema.js";
+import { BlobSizeSchema } from "./blob-size.schema.js";
+import { DiffTreeRecordSchema } from "./diff-tree-record.schema.js";
+import { RangeCommitLineSchema } from "./range-commit-line.schema.js";
 import type { TreeChange } from "./tree-change.schema.js";
 
 /** Reads commits by running git in the launch checkout. */
@@ -49,10 +52,7 @@ export class ProcessGitCommitReader implements GitCommitReader {
     return listing
       .split("\n")
       .filter((line) => line !== "")
-      .map((line) => {
-        const [sha = "", ...parents] = line.split(" ");
-        return { sha, parents };
-      });
+      .map((line) => RangeCommitLineSchema.parse(line));
   }
 
   authorEmail(commit: string): Promise<string> {
@@ -70,14 +70,13 @@ export class ProcessGitCommitReader implements GitCommitReader {
     const tokens = (await this.run(args)).toString("utf8").split("\0").filter((token) => token !== "");
     const changes: TreeChange[] = [];
     for (let index = 0; index + 1 < tokens.length; index += 2) {
-      const [oldMode = "", newMode = "", , newSha = ""] = (tokens[index] ?? "").slice(1).split(" ");
-      changes.push({ path: tokens[index + 1] ?? "", oldMode, newMode, newSha });
+      changes.push(DiffTreeRecordSchema.parse([tokens[index], tokens[index + 1]]));
     }
     return changes;
   }
 
   async blobSize(sha: string): Promise<number> {
-    return Number(await this.text(["cat-file", "-s", sha]));
+    return BlobSizeSchema.parse(await this.text(["cat-file", "-s", sha]));
   }
 
   blobContent(sha: string): Promise<Buffer> {
