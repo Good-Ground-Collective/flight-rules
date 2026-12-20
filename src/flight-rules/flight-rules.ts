@@ -72,11 +72,11 @@ export interface FlightRules {
   cloneLocator(): CloneLocator;
   evidence(): EvidenceLocation;
   config(overrideTracker?: string): Config;
-  /** `actAs` is accepted but not yet honoured; #1073, #1074 and #1076 wire it. */
+  /** `actAs` is accepted but not yet honoured: the tracker still authenticates with the configured token. */
   tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
   /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
   trackerIdentity(overrideTracker?: string): string;
-  /** `actAs` is accepted but not yet honoured; #1073, #1074 and #1076 wire it. */
+  /** `actAs` is accepted but not yet honoured: gh still uses its own authentication. */
   prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
   /** `--as me` gives the owner; otherwise the configured GitHub App, or the owner when none is configured. Makes no network call. */
   identity(actAs?: "me"): ActingIdentity;
@@ -89,7 +89,7 @@ export interface FlightRules {
   /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
   mappingFieldCheck(): MappingFieldCheck;
   localOperations(): LocalDiscoveryOperations;
-  /** `getActAs` is accepted but not yet honoured; #1073, #1074 and #1076 wire it. */
+  /** `getActAs` is accepted but not yet read by any git or config operation. */
   gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
   reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
   trackerEntityOperations(): TrackerEntityOperations;

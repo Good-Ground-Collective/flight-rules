@@ -6,6 +6,7 @@ import { BotSlugSchema, BotUserSchema } from "./bot-user.schema.js";
 import { InstallationIdsSchema } from "./installation-ids.schema.js";
 import { CachedInstallationTokenSchema, type CachedInstallationToken } from "./installation-token.schema.js";
 import { FlightRulesHome } from "../shared/flight-rules-home/flight-rules-home.js";
+import type { BotUserIdCache } from "./bot-user-id-cache.js";
 
 const FileCachePropsSchema = z.object({
   flightRulesHome: z.instanceof(FlightRulesHome).default(() => new FlightRulesHome()),
@@ -13,7 +14,7 @@ const FileCachePropsSchema = z.object({
 export type FileInstallationTokenCacheProps = z.input<typeof FileCachePropsSchema>;
 
 /** Keeps installation tokens under `$FLIGHT_RULES_HOME/github-app/<app id>/`. */
-export class FileInstallationTokenCache {
+export class FileInstallationTokenCache implements BotUserIdCache {
   private readonly flightRulesHome: FlightRulesHome;
 
   constructor(props: FileInstallationTokenCacheProps = {}) {

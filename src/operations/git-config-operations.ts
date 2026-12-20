@@ -91,7 +91,7 @@ const GitConfigOperationsPropsSchema = z.object({
   getActAs: z
     .custom<() => "me" | undefined>((value) => typeof value === "function")
     .optional()
-    .describe("Reads the --as override when an operation runs, since the CLI parses it after building the operations. Accepted but not yet read; #1073, #1074 and #1076 wire it."),
+    .describe("Reads the --as override when an operation runs, since the CLI parses it after building the operations. Accepted but not yet read by any operation."),
 });
 
 export interface ConfigOperationPolicy {
