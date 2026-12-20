@@ -18,3 +18,15 @@ describe("remediate-review repository gates", () => {
     expect(text).toContain("It also gets the repository gates and the PR's changed paths");
   });
 });
+
+describe("remediate-review awaiting reviewer", () => {
+  it("resolves the running account with flight-rules whoami and pins the match rule", () => {
+    expect(text).toContain(
+      "resolve the account running the skill by running `flight-rules whoami` (read-only) and reading `login` from its output",
+    );
+    expect(text).toContain(
+      "when `login` ends in `[bot]`, a comment matches when its author is a Bot whose login is the name without `[bot]`; otherwise a comment matches when its author is a User with that login",
+    );
+    expect(text).not.toContain("gh api user");
+  });
+});
