@@ -5,6 +5,7 @@ import type { TaskTracker } from "../task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tool-probe/tool-probe.js";
 import type { QaDiscoverInput, QaInstructions } from "../qa-instructions/qa-instructions.js";
 import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
+import type { GitHubAppIdentityCheck } from "./app-identity-check/github-app-identity-check.js";
 import { NodeWorkflowPreflight } from "./workflow-preflight.js";
 import {
   CodeWorkflows,
@@ -18,6 +19,10 @@ const RepositoryReadinessPropsSchema = z.object({
   cwd: z.string().optional(),
   env: z.record(z.string(), z.string().optional()).optional(),
   timeoutMs: z.int().positive().max(60_000).default(10_000),
+  getIdentityCheck: z
+    .custom<() => GitHubAppIdentityCheck>((value) => typeof value === "function")
+    .optional()
+    .describe("Builds the check for the identity commands act as; omitted means the owner acts and no identity checks run."),
 });
 export interface ReadinessInputs {
   config(): Config;
@@ -36,6 +41,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
   private readonly cwd: string;
   private readonly env: Record<string, string | undefined>;
   private readonly timeoutMs: number;
+  private readonly getIdentityCheck: (() => GitHubAppIdentityCheck) | undefined;
 
   constructor(props: z.input<typeof RepositoryReadinessPropsSchema> = {}) {
     const input = RepositoryReadinessPropsSchema.parse({
@@ -45,6 +51,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     this.cwd = input.cwd ?? process.cwd();
     this.env = props.env ?? process.env;
     this.timeoutMs = input.timeoutMs;
+    this.getIdentityCheck = input.getIdentityCheck;
   }
 
   async inspect(input: ReadinessInputs): Promise<ReadinessReport> {
@@ -91,8 +98,10 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       detail: `tracker=${config.tracker} repo=${config.repo}`,
     });
     let missing: string[];
+    let identityCheck: GitHubAppIdentityCheck | undefined;
     try {
-      missing = this.missingCredentials(config);
+      identityCheck = this.getIdentityCheck?.();
+      missing = this.missingCredentials(config, identityCheck?.actingAsApp() === true);
     } catch (error) {
       checks.push(diagnostics.failure("credentials", error, true, "CONFIGURATION"));
       return {
@@ -168,9 +177,12 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       checks.push(diagnostics.failure("qa-instructions", error, qaWorkflow));
     }
     const codeWorkflow = CodeWorkflows.includes(options.workflow);
+    if (identityCheck !== undefined && config.repo !== undefined)
+      checks.push(...(await identityCheck.inspect(config.repo, { timeoutMs: this.timeoutMs })));
     checks.push(
       ...(await input.probe.probe({
         repo: config.repo,
+        ...(identityCheck?.actingAsApp() === true ? { skipPushProbe: true } : {}),
         qaInstructionsFound:
           options.workflow === "break-down-work" || options.workflow === "remediate-review"
             ? false
@@ -220,9 +232,9 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     };
   }
 
-  private missingCredentials(config: Config): string[] {
+  private missingCredentials(config: Config, actingAsApp: boolean): string[] {
     const env = new EnvLoader().load(this.env);
-    if (config.tracker === "github") return env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
+    if (config.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
     return [
       ...(env.jiraToken?.trim() ? [] : ["JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)"]),
       ...((env.jiraEmail ?? config.jiraEmail)?.trim()

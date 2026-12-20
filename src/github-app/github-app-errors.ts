@@ -5,17 +5,21 @@ export class GitHubAppError extends Error {
 
 export class KeyFileModeError extends GitHubAppError {
   override name = "KeyFileModeError";
+  readonly path: string;
 
   constructor(props: { path: string; reason: string }) {
     super(`GitHub App private key ${props.path} ${props.reason}; run: chmod 600 ${props.path}`);
+    this.path = props.path;
   }
 }
 
 export class KeyFileMissingError extends GitHubAppError {
   override name = "KeyFileMissingError";
+  readonly path: string;
 
   constructor(path: string) {
     super(`GitHub App private key ${path} does not exist or cannot be read`);
+    this.path = path;
   }
 }
 
@@ -29,10 +33,12 @@ export class AppNotInstalledError extends GitHubAppError {
 
 export class TokenMintError extends GitHubAppError {
   override name = "TokenMintError";
+  readonly status: number | undefined;
 
   constructor(props: { repo: string; status: number | undefined; cause?: unknown }) {
     const http = props.status === undefined ? "" : ` (HTTP ${props.status})`;
     super(`Could not mint a GitHub App installation token for ${props.repo}${http}`, { cause: props.cause });
+    this.status = props.status;
   }
 }
 

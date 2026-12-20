@@ -25,6 +25,8 @@ import { NodeRepositoryReadiness } from "../repository-readiness.js";
 import { NodeWorkflowPreflight } from "../workflow-preflight.js";
 import { createCheckCommand } from "../../commands/check/command.js";
 import type { WorkflowEvidence } from "../readiness.schema.js";
+import type { ReadinessCheck } from "../readiness.schema.js";
+import type { GitHubAppIdentityCheck } from "../app-identity-check/github-app-identity-check.js";
 
 const agents = new FileAgentRegistry().load(
   fileURLToPath(new URL("../../../../agents", import.meta.url)),
@@ -479,6 +481,139 @@ describe("workflow readiness", () => {
         options: { workflow: "remediate-review" },
       });
       expect(report.ok).toBe(false);
+    });
+  });
+  describe("app identity", () => {
+    const fakeIdentityCheck = (
+      actingAsApp: boolean,
+      checks: ReadinessCheck[],
+    ): GitHubAppIdentityCheck & { inspect: ReturnType<typeof vi.fn> } => ({
+      actingAsApp: () => actingAsApp,
+      inspect: vi.fn().mockResolvedValue(checks),
+    });
+    const failing: ReadinessCheck = {
+      name: "identity:token",
+      ok: false,
+      required: true,
+      detail: "could not mint",
+    };
+
+    it("adds the identity checks after the tracker checks and fails ok when one fails", async () => {
+      const identity = fakeIdentityCheck(true, [failing]);
+      const report = await new NodeRepositoryReadiness({
+        cwd: directory(),
+        env: {},
+        getIdentityCheck: () => identity,
+      }).inspect(inputs());
+      expect(identity.inspect).toHaveBeenCalledWith("acme/repo", { timeoutMs: 10_000 });
+      expect(report.checks.map((check) => check.name)).toEqual([
+        "config",
+        "credentials",
+        "reachable",
+        "qa-instructions",
+        "identity:token",
+      ]);
+      expect(report.ok).toBe(false);
+    });
+
+    it("passes credentials without GITHUB_TOKEN as the app", async () => {
+      const report = await new NodeRepositoryReadiness({
+        cwd: directory(),
+        env: {},
+        getIdentityCheck: () => fakeIdentityCheck(true, []),
+      }).inspect(inputs());
+      expect(report.checks.find((check) => check.name === "credentials")).toMatchObject({
+        ok: true,
+        detail: "present",
+      });
+    });
+
+    it("still requires GITHUB_TOKEN when the owner acts", async () => {
+      const identity = fakeIdentityCheck(false, []);
+      const report = await new NodeRepositoryReadiness({
+        cwd: directory(),
+        env: {},
+        getIdentityCheck: () => identity,
+      }).inspect(inputs());
+      expect(report.checks.find((check) => check.name === "credentials")).toMatchObject({
+        ok: false,
+        detail: "not set: GITHUB_TOKEN",
+      });
+    });
+
+    it("reports exactly what it does with no identity configured", async () => {
+      const withNone = await new NodeRepositoryReadiness({
+        cwd: directory(),
+        env: { GITHUB_TOKEN: "token" },
+        getIdentityCheck: () => fakeIdentityCheck(false, []),
+      }).inspect(inputs());
+      const without = await new NodeRepositoryReadiness({
+        cwd: directory(),
+        env: { GITHUB_TOKEN: "token" },
+      }).inspect(inputs());
+      expect(JSON.stringify(withNone)).toBe(JSON.stringify(without));
+    });
+
+    it("asks the tool probe to skip the push probe only as the app", async () => {
+      const asApp = inputs();
+      await new NodeRepositoryReadiness({
+        cwd: directory(),
+        env: {},
+        getIdentityCheck: () => fakeIdentityCheck(true, []),
+      }).inspect(asApp);
+      expect(asApp.probe.probe).toHaveBeenCalledWith(expect.objectContaining({ skipPushProbe: true }));
+
+      const asOwner = inputs();
+      await new NodeRepositoryReadiness({
+        cwd: directory(),
+        env: { GITHUB_TOKEN: "token" },
+        getIdentityCheck: () => fakeIdentityCheck(false, []),
+      }).inspect(asOwner);
+      expect(asOwner.probe.probe).toHaveBeenCalledWith(
+        expect.not.objectContaining({ skipPushProbe: expect.anything() }),
+      );
+    });
+
+    it("still runs and requires tools:gh-auth as the app, because raw gh runs as the owner", async () => {
+      const calls: string[] = [];
+      const exec = (file: string, args: readonly string[]) => {
+        calls.push(`${file} ${args.join(" ")}`);
+        const done = (stdout: string) => Promise.resolve({ stdout, stderr: "" });
+        if (file === "gh" && args[0] === "--version") return done("gh version 2.99.0 (2026-09-01)\n");
+        if (file === "gh" && args[0] === "auth") return done("Logged in to github.com\n");
+        return Promise.reject({ code: "ENOENT", message: "not found" });
+      };
+      const report = await new NodeRepositoryReadiness({
+        cwd: checkout(),
+        env: {},
+        getIdentityCheck: () => fakeIdentityCheck(true, []),
+      }).inspect({
+        ...inputs(),
+        probe: new NodeToolProbe({ env: {}, execFileFn: exec }),
+        options: { workflow: "remediate-review" },
+      });
+      expect(report.checks.find((check) => check.name === "tools:gh-auth")).toMatchObject({
+        ok: true,
+        required: true,
+      });
+      expect(report.checks.some((check) => check.name === "tools:gh-push")).toBe(false);
+      expect(calls.some((call) => call.startsWith("gh auth"))).toBe(true);
+      expect(calls.some((call) => call.startsWith("gh api"))).toBe(false);
+    });
+
+    it("reports a half-configured identity as a credentials failure", async () => {
+      const report = await new NodeRepositoryReadiness({
+        cwd: directory(),
+        env: {},
+        getIdentityCheck: () => {
+          throw new Error("GitHub App identity is partly configured; also set githubAppId");
+        },
+      }).inspect(inputs());
+      expect(report.ok).toBe(false);
+      expect(report.checks.find((check) => check.name === "credentials")).toMatchObject({
+        ok: false,
+        code: "CONFIGURATION",
+      });
     });
   });
   it("returns a redacted config failure as checks/ok", async () => {

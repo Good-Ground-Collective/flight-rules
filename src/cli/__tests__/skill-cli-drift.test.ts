@@ -26,6 +26,7 @@ const skillFiles = [
   join(docsDir, 'human-interaction.md'),
   join(docsDir, 'review-remediation.md'),
   join(docsDir, 'session-mailbox.md'),
+  join(docsDir, 'github-app-identity.md'),
 ]
 
 /**
