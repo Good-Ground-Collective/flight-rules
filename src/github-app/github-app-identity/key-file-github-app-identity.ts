@@ -61,15 +61,15 @@ export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
   }
 
   /** Asks GitHub which installation covers `repo`, ignoring the cached answer, and caches the new one. */
-  async lookupInstallation(repo: string): Promise<number> {
-    return this.fetchInstallationId(this.parseRepository(repo));
+  async lookupInstallation(repo: string, signal?: AbortSignal): Promise<number> {
+    return this.fetchInstallationId(this.parseRepository(repo), signal);
   }
 
   /** Mints a new installation token for `repo` regardless of any cached one, and caches it. */
-  async mintFreshToken(repo: string): Promise<CachedInstallationToken> {
+  async mintFreshToken(repo: string, signal?: AbortSignal): Promise<CachedInstallationToken> {
     const parsed = this.parseRepository(repo);
-    const installationId = await this.installationId(parsed);
-    const minted = await this.mint(parsed.slug, installationId);
+    const installationId = await this.installationId(parsed, signal);
+    const minted = await this.mint(parsed.slug, installationId, signal);
     this.props.cache.writeToken(this.props.appId, installationId, minted);
     return minted;
   }
@@ -110,20 +110,21 @@ export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
     return new Octokit({ auth: this.jwt.sign(this.props.appId, pem) });
   }
 
-  private async installationId(repo: ParsedRepository): Promise<number> {
+  private async installationId(repo: ParsedRepository, signal?: AbortSignal): Promise<number> {
     const { appId, cache } = this.props;
     const known = cache.readInstallationId(appId, repo.slug);
     if (known !== undefined) return known;
-    return this.fetchInstallationId(repo);
+    return this.fetchInstallationId(repo, signal);
   }
 
-  private async fetchInstallationId(repo: ParsedRepository): Promise<number> {
+  private async fetchInstallationId(repo: ParsedRepository, signal?: AbortSignal): Promise<number> {
     const { appId, cache } = this.props;
     const octokit = this.appOctokit();
     try {
       const response = await octokit.request("GET /repos/{owner}/{repo}/installation", {
         owner: repo.owner,
         repo: repo.name,
+        ...(signal === undefined ? {} : { request: { signal } }),
       });
       const id = InstallationSchema.parse(response.data).id;
       cache.writeInstallationId(appId, repo.slug, id);
@@ -134,11 +135,12 @@ export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {
     }
   }
 
-  private async mint(repo: string, installationId: number) {
+  private async mint(repo: string, installationId: number, signal?: AbortSignal) {
     const octokit = this.appOctokit();
     try {
       const response = await octokit.request("POST /app/installations/{installation_id}/access_tokens", {
         installation_id: installationId,
+        ...(signal === undefined ? {} : { request: { signal } }),
       });
       return MintResponseSchema.parse(response.data);
     } catch (error) {

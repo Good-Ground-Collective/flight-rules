@@ -145,7 +145,7 @@ The command prints a JSON array of `{ accountId, displayName }` pairs — the `a
   - 401/403 — token lacks `read:org` scope or doesn't have access to the org
   - 404 — the org in the repo field doesn't exist or the token can't see it
   - Parse error — the config file was written incorrectly; show the file and offer to fix it
-  - `identity:key-mode`, `identity:token`, `identity:installation`, `identity:permissions` — `flight-rules check` reports these when a GitHub App identity is configured, in which case it needs no `GITHUB_TOKEN`. They report the key file's mode, a failed token mint, an app not installed on the repository, and missing app permissions; each names its cause and remedy, and `flight-rules doc github-app-identity` has the fix.
+  - `identity:key-mode`, `identity:token`, `identity:installation`, `identity:permissions` — `flight-rules check` reports these when a GitHub App identity is configured, in which case it needs no `GITHUB_TOKEN`; `tools:gh-auth` still needs an owner `gh` login (or `GH_TOKEN`/`GITHUB_TOKEN`) because raw `gh` runs as the owner. They report the key file's mode, a failed token mint, an app not installed on the repository, and missing app permissions; each names its cause and remedy, and `flight-rules doc github-app-identity` has the fix.
 
 ---
 

@@ -1,8 +1,7 @@
-import { Octokit } from "@octokit/rest";
-import { z } from "zod";
 import type { ActingIdentity } from "../../../github-app/acting-identity.schema.js";
 import { AppIdentityCheckPropsSchema, type AppIdentityCheckProps } from "./app-identity-check.schema.js";
-import type { GitHubAppIdentityCheck } from "./github-app-identity-check.js";
+import type { GitHubAppIdentityCheck, IdentityInspectOptions } from "./github-app-identity-check.js";
+import { EnvTokenGitHubAppIdentity } from "../../../github-app/github-app-identity/env-token-github-app-identity.js";
 import { KeyFileGitHubAppIdentity } from "../../../github-app/github-app-identity/key-file-github-app-identity.js";
 import {
   AppNotInstalledError,
@@ -11,10 +10,9 @@ import {
   TokenMintError,
 } from "../../../github-app/github-app-errors.js";
 import type { CachedInstallationToken } from "../../../github-app/installation-token.schema.js";
-import { RepositorySlugSchema } from "../../../git/repository/repository-slug.schema.js";
 import { RedactedProbeDiagnostics } from "../probe-diagnostics.js";
 import type { ReadinessCheck } from "../readiness.schema.js";
-import { requiredAppPermissions } from "./required-app-permissions.js";
+import { requiredAppPermissions } from "../../../github-app/required-app-permissions.js";
 
 const guideRemedy = "see flight-rules doc github-app-identity";
 const permissionRanks: Readonly<Record<string, number>> = { read: 1, write: 2, admin: 3 };
@@ -36,14 +34,42 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     return this.identity.kind === "app";
   }
 
-  async inspect(repo: string): Promise<ReadinessCheck[]> {
+  async inspect(repo: string, options: IdentityInspectOptions): Promise<ReadinessCheck[]> {
     if (this.identity.kind !== "app") return [];
     const { app } = this.identity;
-    if (app instanceof KeyFileGitHubAppIdentity) return this.inspectKey(app, repo);
-    return this.inspectSuppliedToken(await app.installationToken(repo), repo);
+    if (app instanceof KeyFileGitHubAppIdentity) return this.inspectKey(app, repo, options.timeoutMs);
+    if (app instanceof EnvTokenGitHubAppIdentity) return this.inspectSuppliedToken(app, repo, options.timeoutMs);
+    return [
+      {
+        name: "identity:token",
+        ok: false,
+        required: true,
+        code: "CONFIGURATION",
+        detail: "check does not support this GitHub App identity kind",
+        remedy: `Use a private key or a supplied installation token (${guideRemedy}).`,
+      },
+    ];
   }
 
-  private async inspectKey(app: KeyFileGitHubAppIdentity, repo: string): Promise<ReadinessCheck[]> {
+  private async bounded<T>(timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new DOMException("GitHub request timed out", "TimeoutError")),
+      timeoutMs,
+    );
+    try {
+      return await Promise.race([
+        run(controller.signal),
+        new Promise<never>((_, reject) =>
+          controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }),
+        ),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async inspectKey(app: KeyFileGitHubAppIdentity, repo: string, timeoutMs: number): Promise<ReadinessCheck[]> {
     const keyMode = this.keyMode(app);
     if (!keyMode.ok) {
       const reason = "skipped - the private key file is not usable";
@@ -55,7 +81,7 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
       ];
     }
 
-    const installation = await this.lookup(app, repo);
+    const installation = await this.lookup(app, repo, timeoutMs);
     if (installation.kind === "not-installed") {
       return [
         keyMode,
@@ -66,11 +92,12 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     }
     if (installation.kind === "failed") {
       const reason = "skipped - the app could not sign in to GitHub";
+      const token = this.tokenFailure(installation.error, repo);
       return [
         keyMode,
-        this.tokenFailure(installation.error),
-        this.failed("identity:installation", reason, "AUTHENTICATION"),
-        this.failed("identity:permissions", reason, "AUTHENTICATION"),
+        token,
+        this.failed("identity:installation", reason, token.code ?? "UNKNOWN"),
+        this.failed("identity:permissions", reason, token.code ?? "UNKNOWN"),
       ];
     }
 
@@ -81,7 +108,7 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
       detail: `the app is installed on ${repo}`,
     };
     try {
-      const minted = await app.mintFreshToken(repo);
+      const minted = await this.bounded(timeoutMs, (signal) => app.mintFreshToken(repo, signal));
       return [
         keyMode,
         { name: "identity:token", ok: true, required: true, detail: `minted an installation token for ${repo}` },
@@ -89,16 +116,21 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
         this.permissions(minted),
       ];
     } catch (error) {
+      const token = this.tokenFailure(error, repo);
       return [
         keyMode,
-        this.tokenFailure(error),
+        token,
         installed,
-        this.failed("identity:permissions", "skipped - no token could be minted", "AUTHENTICATION"),
+        this.failed("identity:permissions", "skipped - no token could be minted", token.code ?? "UNKNOWN"),
       ];
     }
   }
 
-  private async inspectSuppliedToken(token: string, repo: string): Promise<ReadinessCheck[]> {
+  private async inspectSuppliedToken(
+    app: EnvTokenGitHubAppIdentity,
+    repo: string,
+    timeoutMs: number,
+  ): Promise<ReadinessCheck[]> {
     return [
       {
         name: "identity:key-mode",
@@ -113,7 +145,7 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
         required: true,
         detail: "using the installation token from FLIGHT_RULES_GITHUB_APP_TOKEN",
       },
-      await this.suppliedTokenReadsRepository(token, repo),
+      await this.suppliedTokenReadsRepository(app, repo, timeoutMs),
       {
         name: "identity:permissions",
         ok: true,
@@ -161,9 +193,10 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
   private async lookup(
     app: KeyFileGitHubAppIdentity,
     repo: string,
+    timeoutMs: number,
   ): Promise<{ kind: "found" } | { kind: "not-installed"; error: Error } | { kind: "failed"; error: unknown }> {
     try {
-      await app.lookupInstallation(repo);
+      await this.bounded(timeoutMs, (signal) => app.lookupInstallation(repo, signal));
       return { kind: "found" };
     } catch (error) {
       if (error instanceof AppNotInstalledError) return { kind: "not-installed", error };
@@ -182,17 +215,28 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     };
   }
 
-  private tokenFailure(error: unknown): ReadinessCheck {
+  private tokenFailure(error: unknown, repo: string): ReadinessCheck {
     const cause = error instanceof TokenMintError && error.cause instanceof Error ? `: ${error.cause.message}` : "";
     const message = error instanceof Error ? error.message : String(error);
+    const classified = this.diagnostics.failure("identity:token", error, true);
     return {
       name: "identity:token",
       ok: false,
       required: true,
-      code: "AUTHENTICATION",
+      code: classified.code ?? "UNKNOWN",
       detail: this.diagnostics.redact(`${message}${cause}`),
-      remedy: `Check that githubAppId and the private key belong to the same app and the system clock is correct (${guideRemedy}).`,
+      remedy: this.remedyFor(classified, repo),
     };
+  }
+
+  private remedyFor(classified: ReadinessCheck, repo: string): string | undefined {
+    if (classified.code === "AUTHENTICATION") {
+      return `Check that githubAppId and the private key belong to the same app and the system clock is correct (${guideRemedy}).`;
+    }
+    if (classified.code === "PERMISSION_DENIED") {
+      return `Install the GitHub App on ${repo} and accept its permissions (${guideRemedy}).`;
+    }
+    return classified.remedy;
   }
 
   private permissions(minted: CachedInstallationToken): ReadinessCheck {
@@ -217,11 +261,13 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     };
   }
 
-  private async suppliedTokenReadsRepository(token: string, repo: string): Promise<ReadinessCheck> {
-    const slug = RepositorySlugSchema.safeParse(repo);
-    const [owner = "", name = ""] = slug.success ? slug.data.split("/") : [];
+  private async suppliedTokenReadsRepository(
+    app: EnvTokenGitHubAppIdentity,
+    repo: string,
+    timeoutMs: number,
+  ): Promise<ReadinessCheck> {
     try {
-      await new Octokit({ auth: token }).request("GET /repos/{owner}/{repo}", { owner, repo: name });
+      await this.bounded(timeoutMs, (signal) => app.verifyRepositoryAccess(repo, signal));
       return {
         name: "identity:installation",
         ok: true,
@@ -229,18 +275,21 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
         detail: `the supplied token can read ${repo}`,
       };
     } catch (error) {
-      const status = z.object({ status: z.number() }).safeParse(error);
-      if (status.success && status.data.status === 401) {
+      const classified = this.diagnostics.failure("identity:installation", error, true);
+      if (classified.code === "AUTHENTICATION") {
         return this.failed("identity:installation", "the supplied token was rejected by GitHub", "AUTHENTICATION");
       }
-      return {
-        name: "identity:installation",
-        ok: false,
-        required: true,
-        code: "PERMISSION_DENIED",
-        detail: `the supplied token cannot read ${repo}`,
-        remedy: `Install the GitHub App on ${repo} and request a token for that installation (${guideRemedy}).`,
-      };
+      if (error instanceof AppNotInstalledError || classified.code === "PERMISSION_DENIED") {
+        return {
+          name: "identity:installation",
+          ok: false,
+          required: true,
+          code: "PERMISSION_DENIED",
+          detail: `the supplied token cannot read ${repo}`,
+          remedy: `Install the GitHub App on ${repo} and request a token for that installation (${guideRemedy}).`,
+        };
+      }
+      return classified;
     }
   }
 

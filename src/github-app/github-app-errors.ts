@@ -33,10 +33,12 @@ export class AppNotInstalledError extends GitHubAppError {
 
 export class TokenMintError extends GitHubAppError {
   override name = "TokenMintError";
+  readonly status: number | undefined;
 
   constructor(props: { repo: string; status: number | undefined; cause?: unknown }) {
     const http = props.status === undefined ? "" : ` (HTTP ${props.status})`;
     super(`Could not mint a GitHub App installation token for ${props.repo}${http}`, { cause: props.cause });
+    this.status = props.status;
   }
 }
 

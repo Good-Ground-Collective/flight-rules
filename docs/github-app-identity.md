@@ -91,7 +91,7 @@ flight-rules whoami
 | `identity:installation` | the app is not installed on the repository |
 | `identity:permissions` | a required permission from the table above is missing or too low; the detail lists each, for example `missing: discussions:write, members:read` |
 
-With the app active, the `credentials` check no longer needs `GITHUB_TOKEN`, and `tools:gh-push` is not run: its repository query does not report push entitlement for an installation token, so `identity:permissions` (Contents write) stands in for it. `flight-rules whoami` prints who commands act as.
+With the app active, the `credentials` check no longer needs `GITHUB_TOKEN`, and `tools:gh-push` is not run: its repository query does not report push entitlement for an installation token, so `identity:permissions` (Contents write) stands in for it. `tools:gh-auth` is still required as the app: raw `gh` runs as the owner, not the app, so the owner still needs a `gh` login (or `GH_TOKEN`/`GITHUB_TOKEN`) for the commands that shell out to it. The `identity:token` check mints a short-lived installation token, which is cached and reused by later commands. `flight-rules whoami` prints who commands act as.
 
 ## Probe signing on a scratch branch
 

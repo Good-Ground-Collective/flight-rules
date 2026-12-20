@@ -505,7 +505,7 @@ describe("workflow readiness", () => {
         env: {},
         getIdentityCheck: () => identity,
       }).inspect(inputs());
-      expect(identity.inspect).toHaveBeenCalledWith("acme/repo");
+      expect(identity.inspect).toHaveBeenCalledWith("acme/repo", { timeoutMs: 10_000 });
       expect(report.checks.map((check) => check.name)).toEqual([
         "config",
         "credentials",
@@ -572,6 +572,33 @@ describe("workflow readiness", () => {
       expect(asOwner.probe.probe).toHaveBeenCalledWith(
         expect.not.objectContaining({ skipPushProbe: expect.anything() }),
       );
+    });
+
+    it("still runs and requires tools:gh-auth as the app, because raw gh runs as the owner", async () => {
+      const calls: string[] = [];
+      const exec = (file: string, args: readonly string[]) => {
+        calls.push(`${file} ${args.join(" ")}`);
+        const done = (stdout: string) => Promise.resolve({ stdout, stderr: "" });
+        if (file === "gh" && args[0] === "--version") return done("gh version 2.99.0 (2026-09-01)\n");
+        if (file === "gh" && args[0] === "auth") return done("Logged in to github.com\n");
+        return Promise.reject({ code: "ENOENT", message: "not found" });
+      };
+      const report = await new NodeRepositoryReadiness({
+        cwd: checkout(),
+        env: {},
+        getIdentityCheck: () => fakeIdentityCheck(true, []),
+      }).inspect({
+        ...inputs(),
+        probe: new NodeToolProbe({ env: {}, execFileFn: exec }),
+        options: { workflow: "remediate-review" },
+      });
+      expect(report.checks.find((check) => check.name === "tools:gh-auth")).toMatchObject({
+        ok: true,
+        required: true,
+      });
+      expect(report.checks.some((check) => check.name === "tools:gh-push")).toBe(false);
+      expect(calls.some((call) => call.startsWith("gh auth"))).toBe(true);
+      expect(calls.some((call) => call.startsWith("gh api"))).toBe(false);
     });
 
     it("reports a half-configured identity as a credentials failure", async () => {

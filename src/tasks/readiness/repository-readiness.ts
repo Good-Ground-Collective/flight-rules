@@ -178,7 +178,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     }
     const codeWorkflow = CodeWorkflows.includes(options.workflow);
     if (identityCheck !== undefined && config.repo !== undefined)
-      checks.push(...(await identityCheck.inspect(config.repo)));
+      checks.push(...(await identityCheck.inspect(config.repo, { timeoutMs: this.timeoutMs })));
     checks.push(
       ...(await input.probe.probe({
         repo: config.repo,
