@@ -12,7 +12,7 @@ import { NodeToolProbe } from "../../tasks/tool-probe/tool-probe.js";
 
 vi.mock("@octokit/rest", () => ({
   Octokit: vi.fn().mockImplementation(function () {
-    return {};
+    return { hook: { wrap: vi.fn() } };
   }),
 }));
 vi.mock("@octokit/graphql", () => ({
@@ -86,6 +86,28 @@ describe("identity", () => {
     writeConfig();
     expect(createFlightRules({ cwd, env: appEnv }).identity("me")).toEqual({ kind: "owner" });
     expect(createFlightRules({ cwd, env: appEnv, actAs: "me" }).identity()).toEqual({ kind: "owner" });
+  });
+});
+
+describe("mergeCoAuthor", () => {
+  const appEnv = { CLAUDE_CONFIG_DIR: "no-user-settings", FLIGHT_RULES_GITHUB_APP_TOKEN: "ghs_envtoken", FLIGHT_RULES_GITHUB_APP_SLUG: "acme-bot" };
+
+  it("is the configured co-author for an app identity, and none under --as me", () => {
+    const directory = join(cwd, ".claude");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, "flight-rules.local.md"),
+      "---\ntracker: github\nrepo: acme/proj\ncoAuthorName: Jo Owner\ncoAuthorEmail: jo@example.com\n---\n",
+    );
+    const core = createFlightRules({ cwd, env: appEnv });
+    expect(core.mergeCoAuthor()).toEqual({ name: "Jo Owner", email: "jo@example.com" });
+    expect(core.mergeCoAuthor("me")).toBeUndefined();
+  });
+
+  it("is none for an app without a co-author and for the owner", () => {
+    writeConfig();
+    expect(createFlightRules({ cwd, env: appEnv }).mergeCoAuthor()).toBeUndefined();
+    expect(createFlightRules({ cwd, env: { CLAUDE_CONFIG_DIR: "none" } }).mergeCoAuthor()).toBeUndefined();
   });
 });
 
@@ -169,6 +191,52 @@ describe("createFlightRules", () => {
     expect(calls.join("\n")).not.toContain("acme/proj");
     expect(core.config().repo).toBe("acme/proj");
     expect(core.tracker()).toBeInstanceOf(GitHubTaskTracker);
+  });
+
+  describe("acting identity", () => {
+    const installGh = (): string => {
+      const fixtureBin = join(cwd, "fixture-bin");
+      mkdirSync(fixtureBin);
+      const fakeGh = join(fixtureBin, "gh");
+      writeFileSync(fakeGh, '#!/bin/sh\nprintf "%s" "${GH_TOKEN-unset}"\n');
+      chmodSync(fakeGh, 0o755);
+      return fixtureBin;
+    };
+    const envWith = (extra: Record<string, string>): Record<string, string | undefined> => ({
+      PATH: `${installGh()}:${process.env.PATH ?? ""}`,
+      CLAUDE_CONFIG_DIR: join(cwd, "no-user-settings"),
+      ...extra,
+    });
+    const appCredentials = { FLIGHT_RULES_GITHUB_APP_TOKEN: "ghs_install", FLIGHT_RULES_GITHUB_APP_SLUG: "acme-bot" };
+
+    it("gives gh the installation token as the app without touching the launch environment", async () => {
+      writeConfig();
+      const env = envWith({ ...appCredentials, GH_TOKEN: "owner-token" });
+      const core = createFlightRules({ cwd, env });
+
+      await expect(core.prHost().defaultBranch()).resolves.toBe("ghs_install");
+      expect(env["GH_TOKEN"]).toBe("owner-token");
+      expect(process.env["GH_TOKEN"]).not.toBe("ghs_install");
+    });
+
+    it("leaves the gh environment alone under --as me", async () => {
+      writeConfig();
+      const core = createFlightRules({ cwd, env: envWith({ ...appCredentials, GH_TOKEN: "owner-token" }) });
+      await expect(core.prHost(undefined, undefined, "me").defaultBranch()).resolves.toBe("owner-token");
+    });
+
+    it("leaves the gh environment alone with no identity configured", async () => {
+      writeConfig();
+      const core = createFlightRules({ cwd, env: envWith({ GH_TOKEN: "owner-token" }) });
+      await expect(core.prHost().defaultBranch()).resolves.toBe("owner-token");
+    });
+
+    it("builds the tracker as the app without GITHUB_TOKEN, and requires it as the owner", () => {
+      writeConfig();
+      const core = createFlightRules({ cwd, env: envWith(appCredentials) });
+      expect(core.tracker()).toBeInstanceOf(GitHubTaskTracker);
+      expect(() => core.tracker(undefined, "me")).toThrow("GITHUB_TOKEN environment variable is required");
+    });
   });
 
   it("rejects a malformed overridden repository before any gh call", () => {

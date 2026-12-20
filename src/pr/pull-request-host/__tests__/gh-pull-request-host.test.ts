@@ -1056,6 +1056,23 @@ describe('GhPullRequestHost.mergePullRequest', () => {
     await expect(hostWith(outcome({ state: 'OPEN' })).host.mergePullRequest(7, options)).rejects.toThrow(/not merged, queued/)
   })
 
+  it('passes a body for a squash or merge, and leaves a rebase without one', async () => {
+    const body = '* one\n\nCo-authored-by: Jo <jo@example.com>'
+    const squash = hostWith(outcome({ state: 'MERGED' }))
+    await squash.host.mergePullRequest(7, { ...options, body })
+    expect(squash.merge()).toEqual(['pr', 'merge', '7', '--repo', 'o/r', '--squash', '--match-head-commit', 'abc123', '--delete-branch', '--body', body])
+
+    const rebase = hostWith(outcome({ state: 'MERGED' }))
+    await rebase.host.mergePullRequest(7, { ...options, method: 'rebase', body })
+    expect(rebase.merge()).not.toContain('--body')
+
+    const merge = hostWith(outcome({ state: 'MERGED' }))
+    await merge.host.mergePullRequest(7, { ...options, method: 'merge', body })
+    expect(merge.merge()).toContain('--merge')
+    expect(merge.merge()).not.toContain('--squash')
+    expect(merge.merge()).toEqual(expect.arrayContaining(['--body', body]))
+  })
+
   it('propagates a failed merge call without reading the outcome', async () => {
     const execFileFn = vi.fn(async () => {
       throw new Error('head moved')
@@ -1164,5 +1181,145 @@ describe('GhPullRequestHost.rerunReview', () => {
     })
     const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
     await expect(host.rerunReview(7, { reviewer: 'rev' })).rejects.toThrow('still in progress')
+  })
+})
+
+describe('GhPullRequestHost default gh runner', () => {
+  const installFakeGh = async (script: string): Promise<{ directory: string; env: NodeJS.ProcessEnv }> => {
+    const directory = await mkdtemp(join(tmpdir(), 'fr-gh-'))
+    const fakeGh = join(directory, 'gh')
+    await writeFile(fakeGh, script)
+    await chmod(fakeGh, 0o755)
+    return { directory, env: { PATH: `${directory}:${process.env['PATH'] ?? ''}`, GH_TOKEN: 'owner-token' } }
+  }
+
+  it('sets GH_TOKEN on the child from the token callback, leaving the base env and the command line alone', async () => {
+    const { directory, env } = await installFakeGh('#!/bin/sh\nprintf "%s|%s" "$GH_TOKEN" "$*"\n')
+    try {
+      const githubToken = vi.fn(async () => 'ghs_install')
+      const host = new GhPullRequestHost({ repo: 'o/r', env, githubToken })
+
+      const branch = await host.defaultBranch()
+
+      expect(branch.startsWith('ghs_install|')).toBe(true)
+      expect(branch).not.toContain('|ghs_install')
+      expect(env['GH_TOKEN']).toBe('owner-token')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the owner env when the token callback yields nothing or is absent', async () => {
+    const { directory, env } = await installFakeGh('#!/bin/sh\nprintf "%s" "$GH_TOKEN"\n')
+    try {
+      await expect(new GhPullRequestHost({ repo: 'o/r', env }).defaultBranch()).resolves.toBe('owner-token')
+      await expect(
+        new GhPullRequestHost({ repo: 'o/r', env, githubToken: async () => undefined }).defaultBranch(),
+      ).resolves.toBe('owner-token')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('evicts the token and retries once after a 401 from gh', async () => {
+    const { directory, env } = await installFakeGh(
+      `#!/bin/sh\nif [ "$GH_TOKEN" = "stale" ]; then echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi\nprintf "%s" "$GH_TOKEN"\n`,
+    )
+    try {
+      const tokens = ['stale', 'fresh']
+      const githubToken = vi.fn(async () => tokens.shift())
+      const evictGithubToken = vi.fn()
+      const host = new GhPullRequestHost({ repo: 'o/r', env, githubToken, evictGithubToken })
+
+      await expect(host.defaultBranch()).resolves.toBe('fresh')
+      expect(evictGithubToken).toHaveBeenCalledTimes(1)
+      expect(githubToken).toHaveBeenCalledTimes(2)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('evicts and retries a gh api 401 even when stdout holds a JSON error body', async () => {
+    const reply = '{"data":{"addPullRequestReviewThreadReply":{"comment":{"id":"c1","url":"https://github.com/o/r/pull/9#c1"}}}}'
+    const { directory, env } = await installFakeGh(
+      `#!/bin/sh\necho x >> "$(dirname "$0")/runs"\nif [ "$GH_TOKEN" = "stale" ]; then echo '{"message":"Bad credentials"}'; echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi\nprintf '%s' '${reply}'\n`,
+    )
+    try {
+      const tokens = ['stale', 'fresh']
+      const githubToken = vi.fn(async () => tokens.shift())
+      const evictGithubToken = vi.fn()
+      const host = new GhPullRequestHost({ repo: 'o/r', env, githubToken, evictGithubToken })
+
+      await expect(host.replyToReviewThread('t1', 'thanks')).resolves.toEqual({
+        id: 'c1',
+        url: 'https://github.com/o/r/pull/9#c1',
+      })
+      expect(evictGithubToken).toHaveBeenCalledTimes(1)
+      expect((await readFile(join(directory, 'runs'), 'utf8')).trim().split('\n')).toHaveLength(2)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('throws without evicting or retrying when a non-api gh run printed a PR URL before a 401', async () => {
+    const { directory, env } = await installFakeGh(
+      `#!/bin/sh\necho x >> "$(dirname "$0")/runs"\necho "https://github.com/o/r/pull/9"\necho "gh: Bad credentials (HTTP 401)" >&2\nexit 1\n`,
+    )
+    try {
+      const evictGithubToken = vi.fn()
+      const host = new GhPullRequestHost({ repo: 'o/r', env, githubToken: async () => 'ghs_install', evictGithubToken })
+
+      await expect(host.commentOnPullRequest(9, 'see attached', { attach: ['shot.png'] })).rejects.toThrow()
+
+      expect((await readFile(join(directory, 'runs'), 'utf8')).trim().split('\n')).toHaveLength(1)
+      expect(evictGithubToken).not.toHaveBeenCalled()
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('does not evict or retry a 401 when gh already printed a PR URL', async () => {
+    const { directory, env } = await installFakeGh(
+      `#!/bin/sh\necho x >> "$(dirname "$0")/runs"\necho "https://github.com/o/r/pull/9"\necho "HTTP 401" >&2\nexit 1\n`,
+    )
+    try {
+      const evictGithubToken = vi.fn()
+      const host = new GhPullRequestHost({ repo: 'o/r', env, githubToken: async () => 'ghs_install', evictGithubToken })
+
+      const created = await host.createPullRequest(template)
+
+      expect(created.url).toBe('https://github.com/o/r/pull/9')
+      expect((await readFile(join(directory, 'runs'), 'utf8')).trim().split('\n')).toHaveLength(1)
+      expect(evictGithubToken).not.toHaveBeenCalled()
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('GhPullRequestHost.updateBranch', () => {
+  it('delegates to the branch updater', async () => {
+    const execFileFn = vi.fn(async () => ({ stdout: '{"message":"Updating pull request branch."}', stderr: '' }))
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.updateBranch(7, 'abc123')).toEqual({ status: 'accepted', message: 'Updating pull request branch.' })
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['api', '--method', 'PUT', 'repos/o/r/pulls/7/update-branch', '-f', 'expected_head_sha=abc123'])
+  })
+})
+
+describe('GhPullRequestHost.commits', () => {
+  it('reads every page of commits and splits each message into headline and body', async () => {
+    const pages = [
+      [{ commit: { message: 'feat: a\n\nDetail line\n\nCo-authored-by: Other <other@example.com>' } }],
+      [{ commit: { message: 'fix: b' } }, { commit: { message: 'chore: c\n\nCo-authored-by: Third <third@example.com>' } }],
+    ]
+    const execFileFn = vi.fn(async () => ({ stdout: JSON.stringify(pages), stderr: '' }))
+    const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+    expect(await host.commits(7)).toEqual([
+      { headline: 'feat: a', body: 'Detail line\n\nCo-authored-by: Other <other@example.com>' },
+      { headline: 'fix: b', body: '' },
+      { headline: 'chore: c', body: 'Co-authored-by: Third <third@example.com>' },
+    ])
+    expect(execFileFn).toHaveBeenCalledTimes(1)
+    expect(execFileFn).toHaveBeenCalledWith('gh', ['api', '--paginate', '--slurp', 'repos/o/r/pulls/7/commits?per_page=100'])
   })
 })

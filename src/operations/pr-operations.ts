@@ -4,6 +4,7 @@ import { z } from "zod";
 import { PullRequestTemplateSchema } from "../git/pr-template/pr-template.js";
 import { SemanticTypeSchema } from "../git/semantic-types.js";
 import { FindingRecordSchema } from "../code-review/review.schema.js";
+import { AttributionStripper } from "../shared/attribution-stripper/attribution-stripper.js";
 import { MergePolicyEvaluator } from "../pr/merge-policy/merge-policy-evaluator.js";
 import { MergeDecisionSchema, MergePolicySchema, type MergeDecision, type MergePolicy } from "../pr/merge-policy/merge-policy.schema.js";
 import { RepositoryMergePolicySource, type LoadedMergePolicy, type MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
@@ -12,6 +13,8 @@ import { TrackerTicketLifecycleAdvancer, type TicketLifecycleAdvancer } from "..
 import { TicketAdvanceResultSchema, type TicketAdvanceResult, type TicketLifecycleEvent } from "../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
+import { PrUpdateBranchResultSchema } from "./pr-update-branch-result.schema.js";
+import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 
 const propsSchema = z.strictObject({
   cwd: z.string().min(1),
@@ -19,6 +22,10 @@ const propsSchema = z.strictObject({
   getMergePolicySource: z
     .custom<(defaultBranch: string) => MergePolicySource>((value) => typeof value === "function")
     .optional(),
+  getMergeCoAuthor: z
+    .custom<() => GitIdentity | undefined>((value) => typeof value === "function")
+    .optional()
+    .describe("The co-author to credit on a squash or merge commit; without it, or when it returns nothing, the merge carries no co-author line."),
   getAdvancer: z
     .custom<() => TicketLifecycleAdvancer>((value) => typeof value === "function")
     .optional()
@@ -169,6 +176,7 @@ export class DefaultPrOperations implements PrOperations {
   private readonly getMergePolicySource: (defaultBranch: string) => MergePolicySource;
   private readonly evaluator = new MergePolicyEvaluator();
   private readonly getAdvancer: (() => TicketLifecycleAdvancer) | undefined;
+  private readonly getMergeCoAuthor: (() => GitIdentity | undefined) | undefined;
 
   constructor(props: z.input<typeof propsSchema>) {
     const parsed = propsSchema.parse(props);
@@ -179,6 +187,7 @@ export class DefaultPrOperations implements PrOperations {
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
     this.getAdvancer = parsed.getAdvancer;
+    this.getMergeCoAuthor = parsed.getMergeCoAuthor;
     this.getMergePolicySource =
       parsed.getMergePolicySource ??
       ((defaultBranch) => new RepositoryMergePolicySource({ cwd: this.cwd, defaultBranch }));
@@ -250,6 +259,14 @@ export class DefaultPrOperations implements PrOperations {
         const { decision, ...status } = await this.evaluate(input.number, false);
         return { number: input.number, decision, ...status };
       }),
+      this.descriptor("pr-update-branch", "Ask GitHub to merge the base branch into a pull request's branch, pinned to the current head.", effects, ["pr", "update-branch"], mergeStatusInput, PrUpdateBranchResultSchema, async (input) => {
+        const host = this.getHost();
+        const { headSha } = await host.pullRequestSignals(input.number, {});
+        const { status, message } = await host.updateBranch(input.number, headSha);
+        const data = { number: input.number, expectedHeadSha: headSha, status, message };
+        if (status === "accepted") return data;
+        return { status: "partial" as const, data, error: { name: "UpdateBranchRejected", message } };
+      }),
       this.descriptor("pr-merge", "Merge a pull request only when the repository merge policy says ready, pinned to the evaluated head.", effects, ["pr", "merge"], mergeInput, mergeResultSchema, async (input) => {
         const evaluated = await this.evaluate(input.number, true);
         const { decision } = evaluated;
@@ -264,10 +281,12 @@ export class DefaultPrOperations implements PrOperations {
             },
           };
         }
+        const body = await this.mergeBody(input.number, decision.method);
         const result = await this.getHost().mergePullRequest(input.number, {
           method: decision.method,
           expectedHeadOid: decision.headSha,
           deleteBranch: decision.deleteBranch,
+          ...(body === undefined ? {} : { body }),
         });
         if (result !== "merged" || input.ticketId === undefined) return { ...base, result };
         const ticket = await this.advanceTicket(input.ticketId, "merged");
@@ -280,6 +299,32 @@ export class DefaultPrOperations implements PrOperations {
         };
       }),
     ];
+  }
+
+  private async mergeBody(number: number, method: MergePolicy["method"]): Promise<string | undefined> {
+    if (method === "rebase") return undefined;
+    const coAuthor = this.getMergeCoAuthor?.();
+    if (coAuthor === undefined) return undefined;
+    const host = this.getHost();
+    const commits = await host.commits(number);
+    const headlines = commits.map((commit) => commit.headline);
+    const bodies = commits.map((commit) => commit.body);
+    const configured = `Co-authored-by: ${coAuthor.name} <${coAuthor.email}>`;
+    const trailers = this.carriedCoAuthors(bodies, coAuthor.email);
+    return [...headlines.map((headline) => `* ${headline}`), "", ...trailers, configured].join("\n");
+  }
+
+  private carriedCoAuthors(bodies: readonly string[], configuredEmail: string): string[] {
+    const stripper = new AttributionStripper();
+    const seen = new Set([configuredEmail.toLowerCase()]);
+    const carried: string[] = [];
+    for (const line of bodies.flatMap((body) => body.split(/\r?\n/))) {
+      const email = /^\s*co-authored-by:[^<]*<([^<>\s]+)>\s*$/i.exec(line)?.[1]?.toLowerCase();
+      if (email === undefined || seen.has(email) || stripper.isAttribution(line)) continue;
+      seen.add(email);
+      carried.push(line.trim());
+    }
+    return carried;
   }
 
   private async advanceTicket(id: string, event: TicketLifecycleEvent): Promise<TicketAdvanceResult | undefined> {

@@ -29,6 +29,8 @@ import {
 } from "../tasks/readiness/repository-readiness.js";
 import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
 import { ActingCommitAttribution } from "../github-app/acting-commit-attribution.js";
+import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
+import { DefaultMergeCoAuthorResolver } from "../github-app/merge-co-author-resolver.js";
 import { ConfiguredGitHubAppIdentitySource } from "../github-app/github-app-identity-source.js";
 import { FlightRulesPropsSchema, type FlightRulesProps } from "./flight-rules.schema.js";
 import {
@@ -73,14 +75,22 @@ export interface FlightRules {
   cloneLocator(): CloneLocator;
   evidence(): EvidenceLocation;
   config(overrideTracker?: string): Config;
-  /** `actAs` is accepted but not yet honoured: the tracker still authenticates with the configured token. */
+  /**
+   * A GitHub tracker sends the app's installation token with its requests unless `actAs` is "me" or no app is
+   * configured; in those two cases GITHUB_TOKEN is required.
+   */
   tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
   /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
   trackerIdentity(overrideTracker?: string): string;
-  /** `actAs` is accepted but not yet honoured: gh still uses its own authentication. */
+  /**
+   * gh children receive the installation token as GH_TOKEN unless `actAs` is "me" or no app is configured; then gh
+   * uses its own keyring or the inherited GH_TOKEN.
+   */
   prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
   /** `--as me` gives the owner; otherwise the configured GitHub App, or the owner when none is configured. Makes no network call. */
   identity(actAs?: "me"): ActingIdentity;
+  /** The co-author a squash or merge credits for the acting identity: the app's configured co-author, or none for the owner and `--as me`. */
+  mergeCoAuthor(actAs?: "me"): GitIdentity | undefined;
   git(): GitExecutor;
   probe(): ToolProbe;
   readiness(): RepositoryReadiness;
@@ -201,14 +211,12 @@ export class DefaultFlightRules implements FlightRules {
     return { ...config, tracker: overrideTracker };
   }
 
-  tracker(overrideTracker?: string, _actAs?: "me"): TaskTracker {
-    void _actAs;
+  tracker(overrideTracker?: string, actAs?: "me"): TaskTracker {
     const config = this.config(overrideTracker);
     const env = new EnvLoader().load(this.env);
 
     if (config.tracker === "github") {
-      if (env.githubToken === undefined)
-        throw new Error("GITHUB_TOKEN environment variable is required");
+      const identity = this.identity(actAs);
       if (config.repo === undefined) throw new Error("repo is required when tracker is github");
 
       const [owner, repo] = config.repo.split("/");
@@ -216,6 +224,19 @@ export class DefaultFlightRules implements FlightRules {
         throw new Error(`Invalid repo format "${config.repo}" — expected "owner/repo"`);
       }
 
+      if (identity.kind === "app") {
+        const { app } = identity;
+        const slug = config.repo;
+        return new GitHubTaskTracker({
+          token: () => app.installationToken(slug),
+          evictToken: () => app.evict(slug),
+          owner,
+          repo,
+        });
+      }
+
+      if (env.githubToken === undefined)
+        throw new Error("GITHUB_TOKEN environment variable is required");
       return new GitHubTaskTracker({ token: env.githubToken, owner, repo });
     }
 
@@ -258,8 +279,7 @@ export class DefaultFlightRules implements FlightRules {
     return `jira:${host.toLowerCase()}`;
   }
 
-  prHost(overrideTracker?: string, overrideRepository?: string, _actAs?: "me"): PullRequestHost {
-    void _actAs;
+  prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost {
     const config = this.config(overrideTracker);
     if (overrideRepository !== undefined && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
       throw new Error(`Invalid --repository "${overrideRepository}" — expected "owner/repo"`);
@@ -270,7 +290,18 @@ export class DefaultFlightRules implements FlightRules {
       throw new Error("repo (owner/repo) is required in config to create pull requests");
     }
 
-    // gh authenticates itself from its own keyring or GH_TOKEN/GITHUB_TOKEN.
+    const identity = this.identity(actAs);
+    if (identity.kind === "app") {
+      const { app } = identity;
+      return new GhPullRequestHost({
+        repo,
+        cwd: this.cwd,
+        env: this.launchEnv,
+        githubToken: () => app.installationToken(repo),
+        evictGithubToken: () => app.evict(repo),
+      });
+    }
+
     return new GhPullRequestHost({ repo, cwd: this.cwd, env: this.launchEnv });
   }
 
@@ -287,6 +318,10 @@ export class DefaultFlightRules implements FlightRules {
       .parse(this.configStore().inspect().values);
     const app = new ConfiguredGitHubAppIdentitySource().resolve(config, new EnvLoader().load(this.env));
     return app === undefined ? { kind: "owner" } : { kind: "app", app };
+  }
+
+  mergeCoAuthor(actAs: "me" | undefined = this.actAs): GitIdentity | undefined {
+    return new DefaultMergeCoAuthorResolver().resolve(this.identity(actAs));
   }
 
   git(): GitExecutor {

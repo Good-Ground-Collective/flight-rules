@@ -164,6 +164,13 @@ export class CommanderPrCommand implements PrCommandAdapter {
         await this.invokeAndPrint("pr-merge", { number, ...(opts.ticketId === undefined ? {} : { ticketId: opts.ticketId }) }, command);
       });
 
+    pr.command("update-branch")
+      .exitOverride()
+      .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))
+      .action(async (number: number, _opts: unknown, command: Command) => {
+        await this.invokeAndPrint("pr-update-branch", { number }, command);
+      });
+
     return pr;
   }
 

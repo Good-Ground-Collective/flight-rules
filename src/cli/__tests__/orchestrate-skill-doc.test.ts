@@ -577,3 +577,33 @@ describe("orchestrate handoff refusal", () => {
     expect(orchestrate).toContain("- **Handoff**: the saved `noteId`");
   });
 });
+
+describe("orchestrate behind route", () => {
+  const route = orchestrate.slice(
+    orchestrate.indexOf("- `behind` alone"),
+    orchestrate.indexOf(routeStart),
+  );
+
+  it.each([
+    "this route needs no worktree and runs from the clone root",
+    "flight-rules --repository <owner/repo> pr update-branch <number>",
+    "GitHub makes and signs the merge itself",
+    "Do this at most once per PR head.",
+    "A rejected update (the head moved, or the merge conflicts) exits non-zero",
+    "settle the item, and never retry on the same head",
+    "the new head shows in `mission status` or `pr threads` on the next pass",
+  ])('keeps "%s" in the route', (sentence) => {
+    expect(route).toContain(sentence);
+  });
+
+  it("no longer merges the base locally or pushes in the route", () => {
+    expect(route).not.toContain("flight-rules git merge");
+    expect(route).not.toContain("flight-rules git push");
+  });
+
+  it("keeps the worktree head check in the checks-failed route", () => {
+    const checksFailed = orchestrate.slice(orchestrate.indexOf(routeStart), orchestrate.indexOf(routeEnd));
+    expect(checksFailed).toContain("Confirm the worktree's HEAD (`git rev-parse HEAD`, read-only) equals the PR's current head SHA");
+    expect(checksFailed).not.toContain("as the `behind` route");
+  });
+});

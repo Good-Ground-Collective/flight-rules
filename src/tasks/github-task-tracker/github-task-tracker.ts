@@ -19,6 +19,7 @@ import {
   type IssueRef,
   type IssueTarget,
 } from "./github-issue-list.schema.js";
+import { InstallationTokenRequestHook } from "./installation-token-request-hook.js";
 import { GraphqlEpicProgressReader, type EpicProgressReader } from "./epic-progress-reader.js";
 import type {
   Attachment,
@@ -42,7 +43,8 @@ import type {
 } from "../task-tracker/task-tracker.js";
 
 export interface GitHubTrackerConfig {
-  token: string;
+  token: string | (() => Promise<string>);
+  evictToken?: () => void;
   owner: string;
   repo: string;
 }
@@ -123,8 +125,18 @@ export class GitHubTaskTracker implements TaskTracker {
   private readonly refs: IssueRefCodec;
 
   constructor(config: GitHubTrackerConfig) {
-    this.octokit = new Octokit({ auth: config.token });
-    this.gql = graphql.defaults({ headers: { authorization: `token ${config.token}` } });
+    if (typeof config.token === "string") {
+      this.octokit = new Octokit({ auth: config.token });
+      this.gql = graphql.defaults({ headers: { authorization: `token ${config.token}` } });
+    } else {
+      const signer = new InstallationTokenRequestHook({
+        token: config.token,
+        ...(config.evictToken === undefined ? {} : { evictToken: config.evictToken }),
+      });
+      this.octokit = new Octokit();
+      this.octokit.hook.wrap("request", (request, options) => signer.send(request, options));
+      this.gql = graphql.defaults({ request: { hook: signer.send.bind(signer) } });
+    }
     this.owner = config.owner;
     this.repo = config.repo;
     this.refs = new GitHubIssueRefCodec({ owner: config.owner, repo: config.repo });

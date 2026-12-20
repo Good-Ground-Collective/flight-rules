@@ -378,6 +378,7 @@ export const cliRouteCoverage: CliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr rerun-review", "pr-rerun-review"],
       ["pr merge-status", "pr-merge-status"],
       ["pr merge", "pr-merge"],
+      ["pr update-branch", "pr-update-branch"],
       ["whoami", "whoami"],
     ].map(([path, operationId]) => ({
       status: "supported" as const,
