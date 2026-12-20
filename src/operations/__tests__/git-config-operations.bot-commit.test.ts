@@ -285,6 +285,27 @@ describe("commits made as the app", () => {
     expect(git("log", "-1", "--format=%B")).toContain("Co-authored-by: Owner <owner@example.com>");
   });
 
+  it("makes a merge commit as the app where no user identity is configured", async () => {
+    git("checkout", "-q", "-b", "side");
+    writeFileSync(join(repo, "s.txt"), "s\n");
+    git("add", "s.txt");
+    git("commit", "-q", "-m", "side work");
+    git("checkout", "-q", "main");
+    edit("main\n");
+    git("commit", "-q", "-am", "main work");
+    git("config", "--unset", "user.name");
+    git("config", "--unset", "user.email");
+    git("config", "user.useConfigOnly", "true");
+    expect(() => git("var", "GIT_COMMITTER_IDENT")).toThrow();
+
+    await run(["merge", "side"]);
+
+    expect(who()).toBe(botWho);
+    expect(git("log", "-1", "--format=%B")).toContain("Co-authored-by: Owner <owner@example.com>");
+    expect(git("rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(3);
+    expect(headOf(process.cwd())).toBe(launchHead);
+  });
+
   it("amends an owner commit without a message into a bot commit that keeps the owner credit once", async () => {
     git("commit", "-q", "--allow-empty", "-m", "owner work");
     expect(who()).not.toBe(botWho);

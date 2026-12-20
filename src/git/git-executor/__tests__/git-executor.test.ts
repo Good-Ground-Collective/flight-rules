@@ -420,12 +420,15 @@ describe("NodeGitExecutor.push", () => {
 });
 
 describe("NodeGitExecutor merge argv", () => {
-  it("merges with --no-edit and never forces --no-ff", async () => {
-    const exec = vi.fn().mockResolvedValue({ stdout: "abc\n", stderr: "" });
+  it("merges with --no-edit --no-commit and never forces --no-ff", async () => {
+    const exec = vi.fn(async (_file: string, args: readonly string[]) => {
+      if (args.includes("MERGE_HEAD")) throw new Error("no merge in progress");
+      return { stdout: "abc\n", stderr: "" };
+    });
     await new NodeGitExecutor({ execFile: exec }).merge("origin/main");
     expect(exec).toHaveBeenCalledWith(
       "git",
-      ["merge", "--no-edit", "--", "origin/main"],
+      ["merge", "--no-edit", "--no-commit", "--", "origin/main"],
       expect.any(Object),
     );
   });
