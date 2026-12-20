@@ -8,6 +8,7 @@ export declare const FlightRulesPropsSchema: z.ZodObject<{
         claude: "claude";
         codex: "codex";
     }>>;
+    actAs: z.ZodOptional<z.ZodLiteral<"me">>;
     configWritePolicy: z.ZodOptional<z.ZodObject<{
         scopes: z.ZodOptional<z.ZodArray<z.ZodEnum<{
             file: "file";

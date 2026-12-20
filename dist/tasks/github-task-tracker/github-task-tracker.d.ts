@@ -1,6 +1,7 @@
 import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTicketInput, CreateTechnicalDesignInput, EntityMetadata, Epic, EpicProgress, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTicketInput } from "../task-tracker/task-tracker.js";
 export interface GitHubTrackerConfig {
-    token: string;
+    token: string | (() => Promise<string>);
+    evictToken?: () => void;
     owner: string;
     repo: string;
 }

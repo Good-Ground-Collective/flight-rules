@@ -1,14 +1,13 @@
 import { z } from "zod";
 import { type CachedInstallationToken } from "./installation-token.schema.js";
 import { FlightRulesHome } from "../shared/flight-rules-home/flight-rules-home.js";
-/** A slug becomes a file name, so it may hold no path separators or dots. */
-export declare const BotSlugSchema: z.ZodString;
+import type { BotUserIdCache } from "./bot-user-id-cache.js";
 declare const FileCachePropsSchema: z.ZodObject<{
     flightRulesHome: z.ZodDefault<z.ZodInstanceOf<FlightRulesHome>>;
 }, z.core.$strip>;
 export type FileInstallationTokenCacheProps = z.input<typeof FileCachePropsSchema>;
 /** Keeps installation tokens under `$FLIGHT_RULES_HOME/github-app/<app id>/`. */
-export declare class FileInstallationTokenCache {
+export declare class FileInstallationTokenCache implements BotUserIdCache {
     private readonly flightRulesHome;
     constructor(props?: FileInstallationTokenCacheProps);
     readToken(appId: number, installationId: number): CachedInstallationToken | undefined;
