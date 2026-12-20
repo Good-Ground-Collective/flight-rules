@@ -239,9 +239,7 @@ export class GhPullRequestHost implements PullRequestHost {
         return await run(file, args)
       } catch (error) {
         if (parsed.githubToken === undefined || !this.isUnauthorized(error)) throw error
-        // Printed stdout means gh already did work (e.g. created a PR before a failed upload); a retry would repeat it.
-        const printed = this.readStringProperty(error, 'stdout')
-        if (printed !== undefined && printed !== '') throw error
+        if (!this.mayRetryAfterUnauthorized(args, error)) throw error
         parsed.evictGithubToken?.()
         return run(file, args)
       }
@@ -624,6 +622,18 @@ export class GhPullRequestHost implements PullRequestHost {
     if (key === 'stdout' && 'stdout' in err) return typeof err.stdout === 'string' ? err.stdout : undefined
     if (key === 'stderr' && 'stderr' in err) return typeof err.stderr === 'string' ? err.stderr : undefined
     return undefined
+  }
+
+  /**
+   * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
+   * repeat with a fresh token even when stdout holds a JSON error body. Any other subcommand that already printed
+   * output did visible work (such as creating a pull request before a failed `--attach` upload), and repeating it
+   * would duplicate that work.
+   */
+  private mayRetryAfterUnauthorized(args: readonly string[], error: unknown): boolean {
+    if (args[0] === 'api') return true
+    const printed = this.readStringProperty(error, 'stdout')
+    return printed === undefined || printed === ''
   }
 
   private isUnauthorized(error: unknown): boolean {

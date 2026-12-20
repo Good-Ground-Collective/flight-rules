@@ -205,8 +205,8 @@ describe("createFlightRules", () => {
 
     it("leaves the gh environment alone with no identity configured", async () => {
       writeConfig();
-      const core = createFlightRules({ cwd, env: envWith({}) });
-      await expect(core.prHost().defaultBranch()).resolves.toBe(process.env["GH_TOKEN"] ?? "unset");
+      const core = createFlightRules({ cwd, env: envWith({ GH_TOKEN: "owner-token" }) });
+      await expect(core.prHost().defaultBranch()).resolves.toBe("owner-token");
     });
 
     it("builds the tracker as the app without GITHUB_TOKEN, and requires it as the owner", () => {

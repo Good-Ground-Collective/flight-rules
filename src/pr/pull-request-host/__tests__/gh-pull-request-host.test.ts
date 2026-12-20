@@ -1222,6 +1222,45 @@ describe('GhPullRequestHost default gh runner', () => {
     }
   })
 
+  it('evicts and retries a gh api 401 even when stdout holds a JSON error body', async () => {
+    const reply = '{"data":{"addPullRequestReviewThreadReply":{"comment":{"id":"c1","url":"https://github.com/o/r/pull/9#c1"}}}}'
+    const { directory, env } = await installFakeGh(
+      `#!/bin/sh\necho x >> "$(dirname "$0")/runs"\nif [ "$GH_TOKEN" = "stale" ]; then echo '{"message":"Bad credentials"}'; echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi\nprintf '%s' '${reply}'\n`,
+    )
+    try {
+      const tokens = ['stale', 'fresh']
+      const githubToken = vi.fn(async () => tokens.shift())
+      const evictGithubToken = vi.fn()
+      const host = new GhPullRequestHost({ repo: 'o/r', env, githubToken, evictGithubToken })
+
+      await expect(host.replyToReviewThread('t1', 'thanks')).resolves.toEqual({
+        id: 'c1',
+        url: 'https://github.com/o/r/pull/9#c1',
+      })
+      expect(evictGithubToken).toHaveBeenCalledTimes(1)
+      expect((await readFile(join(directory, 'runs'), 'utf8')).trim().split('\n')).toHaveLength(2)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('throws without evicting or retrying when a non-api gh run printed a PR URL before a 401', async () => {
+    const { directory, env } = await installFakeGh(
+      `#!/bin/sh\necho x >> "$(dirname "$0")/runs"\necho "https://github.com/o/r/pull/9"\necho "gh: Bad credentials (HTTP 401)" >&2\nexit 1\n`,
+    )
+    try {
+      const evictGithubToken = vi.fn()
+      const host = new GhPullRequestHost({ repo: 'o/r', env, githubToken: async () => 'ghs_install', evictGithubToken })
+
+      await expect(host.commentOnPullRequest(9, 'see attached', { attach: ['shot.png'] })).rejects.toThrow()
+
+      expect((await readFile(join(directory, 'runs'), 'utf8')).trim().split('\n')).toHaveLength(1)
+      expect(evictGithubToken).not.toHaveBeenCalled()
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('does not evict or retry a 401 when gh already printed a PR URL', async () => {
     const { directory, env } = await installFakeGh(
       `#!/bin/sh\necho x >> "$(dirname "$0")/runs"\necho "https://github.com/o/r/pull/9"\necho "HTTP 401" >&2\nexit 1\n`,

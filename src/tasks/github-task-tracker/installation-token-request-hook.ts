@@ -1,14 +1,11 @@
 import { z } from "zod";
+import type { TokenizedRequestOptions } from "./tokenized-request-options.js";
 
 const InstallationTokenRequestHookPropsSchema = z.object({
   token: z.custom<() => Promise<string>>((value) => typeof value === "function"),
   evictToken: z.custom<() => void>((value) => typeof value === "function").optional(),
 });
 export type InstallationTokenRequestHookProps = z.input<typeof InstallationTokenRequestHookPropsSchema>;
-
-export interface TokenizedRequestOptions {
-  headers?: Record<string, unknown> | undefined;
-}
 
 /**
  * Signs each tracker request with the acting app's installation token, asking
