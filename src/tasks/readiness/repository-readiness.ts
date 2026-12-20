@@ -5,7 +5,7 @@ import type { TaskTracker } from "../task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tool-probe/tool-probe.js";
 import type { QaDiscoverInput, QaInstructions } from "../qa-instructions/qa-instructions.js";
 import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
-import type { GitHubAppIdentityCheck } from "./app-identity-check.js";
+import type { GitHubAppIdentityCheck } from "./app-identity-check/github-app-identity-check.js";
 import { NodeWorkflowPreflight } from "./workflow-preflight.js";
 import {
   CodeWorkflows,

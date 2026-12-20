@@ -3,13 +3,13 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FlightRulesHome } from "../../../shared/flight-rules-home/flight-rules-home.js";
-import { EnvTokenGitHubAppIdentity } from "../../../github-app/github-app-identity/env-token-github-app-identity.js";
-import { KeyFileGitHubAppIdentity } from "../../../github-app/github-app-identity/key-file-github-app-identity.js";
-import { FileInstallationTokenCache } from "../../../github-app/installation-token-cache.js";
-import { KeyFileGuard } from "../../../github-app/key-file-guard.js";
-import type { ReadinessCheck } from "../readiness.schema.js";
-import { NodeGitHubAppIdentityCheck } from "../app-identity-check.js";
+import { FlightRulesHome } from "../../../../shared/flight-rules-home/flight-rules-home.js";
+import { EnvTokenGitHubAppIdentity } from "../../../../github-app/github-app-identity/env-token-github-app-identity.js";
+import { KeyFileGitHubAppIdentity } from "../../../../github-app/github-app-identity/key-file-github-app-identity.js";
+import { FileInstallationTokenCache } from "../../../../github-app/installation-token-cache.js";
+import { KeyFileGuard } from "../../../../github-app/key-file-guard.js";
+import type { ReadinessCheck } from "../../readiness.schema.js";
+import { NodeGitHubAppIdentityCheck } from "../node-github-app-identity-check.js";
 import { requiredAppPermissions } from "../required-app-permissions.js";
 
 const world = {
@@ -60,7 +60,7 @@ const pair = generateKeyPairSync("rsa", {
   publicKeyEncoding: { type: "spki", format: "pem" },
 });
 
-const everyPermission = (): Record<string, string> => ({ ...requiredAppPermissions });
+const everyPermission = (): Record<string, string> => Object.fromEntries(requiredAppPermissions.map((entry) => [entry.permission, entry.level]));
 
 describe("NodeGitHubAppIdentityCheck", () => {
   let root: string;

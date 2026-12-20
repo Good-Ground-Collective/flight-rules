@@ -1,34 +1,23 @@
 import { Octokit } from "@octokit/rest";
 import { z } from "zod";
-import type { ActingIdentity } from "../../github-app/acting-identity.schema.js";
-import { KeyFileGitHubAppIdentity } from "../../github-app/github-app-identity/key-file-github-app-identity.js";
+import type { ActingIdentity } from "../../../github-app/acting-identity.schema.js";
+import { AppIdentityCheckPropsSchema, type AppIdentityCheckProps } from "./app-identity-check.schema.js";
+import type { GitHubAppIdentityCheck } from "./github-app-identity-check.js";
+import { KeyFileGitHubAppIdentity } from "../../../github-app/github-app-identity/key-file-github-app-identity.js";
 import {
   AppNotInstalledError,
   KeyFileMissingError,
   KeyFileModeError,
   TokenMintError,
-} from "../../github-app/github-app-errors.js";
-import type { CachedInstallationToken } from "../../github-app/installation-token.schema.js";
-import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
-import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
-import type { ReadinessCheck } from "./readiness.schema.js";
+} from "../../../github-app/github-app-errors.js";
+import type { CachedInstallationToken } from "../../../github-app/installation-token.schema.js";
+import { RepositorySlugSchema } from "../../../git/repository/repository-slug.schema.js";
+import { RedactedProbeDiagnostics } from "../probe-diagnostics.js";
+import type { ReadinessCheck } from "../readiness.schema.js";
 import { requiredAppPermissions } from "./required-app-permissions.js";
 
 const guideRemedy = "see flight-rules doc github-app-identity";
 const permissionRanks: Readonly<Record<string, number>> = { read: 1, write: 2, admin: 3 };
-
-const AppIdentityCheckPropsSchema = z.object({
-  identity: z.custom<ActingIdentity>((value) => typeof value === "object" && value !== null),
-});
-export type AppIdentityCheckProps = z.input<typeof AppIdentityCheckPropsSchema>;
-
-/** Confirms the GitHub App identity agents act as can sign in, reach the repository and do the work. */
-export interface GitHubAppIdentityCheck {
-  /** True when commands act as the app, which replaces the owner's token and push probes. */
-  actingAsApp(): boolean;
-  /** Empty when the owner is acting. `repo` is `owner/name`. */
-  inspect(repo: string): Promise<ReadinessCheck[]>;
-}
 
 /**
  * Walks the app identity from key file to granted permissions, one check per step.
@@ -207,9 +196,9 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
   }
 
   private permissions(minted: CachedInstallationToken): ReadinessCheck {
-    const missing = Object.entries(requiredAppPermissions)
-      .filter(([name, level]) => (permissionRanks[minted.permissions[name] ?? ""] ?? 0) < (permissionRanks[level] ?? 0))
-      .map(([name, level]) => `${name}:${level}`);
+    const missing = requiredAppPermissions
+      .filter((entry) => (permissionRanks[minted.permissions[entry.permission] ?? ""] ?? 0) < (permissionRanks[entry.level] ?? 0))
+      .map((entry) => `${entry.permission}:${entry.level}`);
     if (missing.length === 0) {
       return {
         name: "identity:permissions",

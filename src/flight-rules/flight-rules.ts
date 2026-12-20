@@ -32,7 +32,7 @@ import { ActingCommitAttribution } from "../github-app/acting-commit-attribution
 import { GitDataSignedPusher } from "../git/signed-push/git-data-signed-pusher.js";
 import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 import { DefaultMergeCoAuthorResolver } from "../github-app/merge-co-author-resolver.js";
-import { NodeGitHubAppIdentityCheck } from "../tasks/readiness/app-identity-check.js";
+import { NodeGitHubAppIdentityCheck } from "../tasks/readiness/app-identity-check/node-github-app-identity-check.js";
 import { ConfiguredGitHubAppIdentitySource } from "../github-app/github-app-identity-source.js";
 import { FlightRulesPropsSchema, type FlightRulesProps } from "./flight-rules.schema.js";
 import {

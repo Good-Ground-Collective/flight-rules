@@ -26,7 +26,7 @@ import { NodeWorkflowPreflight } from "../workflow-preflight.js";
 import { createCheckCommand } from "../../commands/check/command.js";
 import type { WorkflowEvidence } from "../readiness.schema.js";
 import type { ReadinessCheck } from "../readiness.schema.js";
-import type { GitHubAppIdentityCheck } from "../app-identity-check.js";
+import type { GitHubAppIdentityCheck } from "../app-identity-check/github-app-identity-check.js";
 
 const agents = new FileAgentRegistry().load(
   fileURLToPath(new URL("../../../../agents", import.meta.url)),
