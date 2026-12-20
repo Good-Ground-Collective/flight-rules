@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import type { z } from "zod";
 import { ConfigSchema, parseFrontmatter, resolveConfigPath } from "./config.js";
 import type { Config, PathProbe } from "./config.js";
-import { RepositoriesInFileScopeError, RepositoryEntryFormatError } from "./config-errors.js";
+import { PrivateKeyPathInProjectScopeError, RepositoriesInFileScopeError, RepositoryEntryFormatError } from "./config-errors.js";
 import { ClaudeSettingsSource } from "./host-settings/claude-settings-source.js";
 import { NeutralSettingsSource } from "./host-settings/neutral-settings-source.js";
 import { NativeHostSchema, type NativeHost } from "../plugins/native-installation/native-installation.js";
@@ -148,6 +148,7 @@ export class ConfigStore {
 
   set(key: string, rawValues: readonly string[], scope: ConfigScope): ConfigScope {
     if (key === "repositories" && scope === "file") throw new RepositoriesInFileScopeError(this.filePath());
+    if (key === "githubAppPrivateKeyPath" && scope === "project") throw new PrivateKeyPathInProjectScopeError();
     const value = this.coerce(key, rawValues);
     this.write(scope, (values) => ({ ...values, [key]: value }));
     return scope;

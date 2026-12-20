@@ -81,6 +81,32 @@ export const ConfigSchema = z
       .describe(
         "Explicit owner/repo to local clone path entries that win over scanning repositoryRoots; set with owner/repo=path pairs in a JSON-backed scope",
       ),
+    githubAppId: z.coerce
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("GitHub App id the agents act as"),
+    githubAppSlug: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("GitHub App slug; the bot's login is <slug>[bot]"),
+    githubAppPrivateKeyPath: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Path to the GitHub App private key .pem (mode 0600 or 0400); user scope only because project config is committed",
+      ),
+    coAuthorName: z
+      .string()
+      .optional()
+      .describe("Name for the Co-authored-by trailer on agent commits"),
+    coAuthorEmail: z
+      .email()
+      .optional()
+      .describe("Email for the Co-authored-by trailer on agent commits"),
     defaultLabels: z.array(z.string()).default([]),
     rfcStorage: z.enum(["local", "global"]).default("local"),
     rfcStoragePath: z.string().optional(),

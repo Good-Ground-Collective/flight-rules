@@ -17,6 +17,15 @@ describe("EnvLoader", () => {
     });
   });
 
+  it("reads the GitHub App variables", () => {
+    const env = new EnvLoader().load({
+      FLIGHT_RULES_GITHUB_APP_TOKEN: "ghs",
+      FLIGHT_RULES_GITHUB_APP_SLUG: "dash",
+    });
+    expect(env.githubAppToken).toBe("ghs");
+    expect(env.githubAppSlug).toBe("dash");
+  });
+
   it("falls back to JIRA_API_TOKEN then JIRA_API_KEY for the jira token", () => {
     expect(
       new EnvLoader().load({ JIRA_API_TOKEN: "from-api-token" }).jiraToken,
