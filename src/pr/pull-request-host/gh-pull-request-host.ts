@@ -38,9 +38,9 @@ import { InvalidIssueRefError } from '../../git/issue-ref/invalid-issue-ref-erro
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
 import { GhCommitHeadlinesSchema } from './commit-headlines.schema.js'
+import { GhBranchUpdater } from './gh-branch-updater.js'
 import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
 import { MergeNotConfirmedError } from './pull-request-host-errors.js'
-import { UpdateBranchResponseSchema } from './update-branch-response.schema.js'
 
 const GhPullRequestHostPropsSchema = z.object({
   repo: RepositorySlugSchema,
@@ -220,6 +220,7 @@ export class GhPullRequestHost implements PullRequestHost {
   private readonly execFile: ExecFileFn
   private readonly signalReader: GhPullRequestSignalsReader
   private readonly rerunner: GhReviewerRunRerunner
+  private readonly branchUpdater: GhBranchUpdater
 
   constructor(props: GhPullRequestHostProps) {
     const parsed = GhPullRequestHostPropsSchema.parse(props)
@@ -250,6 +251,7 @@ export class GhPullRequestHost implements PullRequestHost {
     this.execFile = props.execFileFn ?? runWithTokenRetry
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile })
+    this.branchUpdater = new GhBranchUpdater({ repo: this.repo, execFile: this.execFile })
   }
 
   async createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest> {
@@ -368,21 +370,7 @@ export class GhPullRequestHost implements PullRequestHost {
   }
 
   async updateBranch(number: number, expectedHeadSha: string): Promise<UpdateBranchResult> {
-    try {
-      const { stdout } = await this.execFile('gh', [
-        'api',
-        '--method',
-        'PUT',
-        `repos/${this.repo}/pulls/${number}/update-branch`,
-        '-f',
-        `expected_head_sha=${expectedHeadSha}`,
-      ])
-      return { status: 'accepted', message: this.readUpdateBranchMessage(stdout) ?? 'Updating pull request branch.' }
-    } catch (err) {
-      if (!/HTTP 422/.test(this.readStringProperty(err, 'stderr') ?? '')) throw err
-      const message = this.readUpdateBranchMessage(this.readStringProperty(err, 'stdout') ?? '') ?? this.describeFailure(err)
-      return { status: 'rejected', message }
-    }
+    return this.branchUpdater.update(number, expectedHeadSha)
   }
 
   async commitHeadlines(number: number): Promise<string[]> {
@@ -530,10 +518,6 @@ export class GhPullRequestHost implements PullRequestHost {
   private isTrusted(author: ReviewThreadComment, trusted: ReadonlySet<string>): boolean {
     if (trusted.has(author.authorLogin)) return true
     return author.authorType === 'Bot' && trusted.has(`${author.authorLogin}[bot]`)
-  }
-
-  private readUpdateBranchMessage(stdout: string): string | undefined {
-    return UpdateBranchResponseSchema.safeParse(stdout).data
   }
 
   private describeFailure(err: unknown): string {

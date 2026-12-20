@@ -28,6 +28,8 @@ import {
   type RepositoryReadiness,
 } from "../tasks/readiness/repository-readiness.js";
 import type { ActingIdentity } from "../github-app/acting-identity.schema.js";
+import type { GitIdentity } from "../github-app/github-app-identity/git-identity.schema.js";
+import { DefaultMergeCoAuthorResolver } from "../github-app/merge-co-author-resolver.js";
 import { ConfiguredGitHubAppIdentitySource } from "../github-app/github-app-identity-source.js";
 import { FlightRulesPropsSchema, type FlightRulesProps } from "./flight-rules.schema.js";
 import {
@@ -86,6 +88,8 @@ export interface FlightRules {
   prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost;
   /** `--as me` gives the owner; otherwise the configured GitHub App, or the owner when none is configured. Makes no network call. */
   identity(actAs?: "me"): ActingIdentity;
+  /** The co-author a squash or merge credits for the acting identity: the app's configured co-author, or none for the owner and `--as me`. */
+  mergeCoAuthor(actAs?: "me"): GitIdentity | undefined;
   git(): GitExecutor;
   probe(): ToolProbe;
   readiness(): RepositoryReadiness;
@@ -313,6 +317,10 @@ export class DefaultFlightRules implements FlightRules {
       .parse(this.configStore().inspect().values);
     const app = new ConfiguredGitHubAppIdentitySource().resolve(config, new EnvLoader().load(this.env));
     return app === undefined ? { kind: "owner" } : { kind: "app", app };
+  }
+
+  mergeCoAuthor(actAs: "me" | undefined = this.actAs): GitIdentity | undefined {
+    return new DefaultMergeCoAuthorResolver().resolve(this.identity(actAs));
   }
 
   git(): GitExecutor {

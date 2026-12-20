@@ -479,7 +479,8 @@ Work the items in this order on each pass, because merging first unblocks the mo
      checked out there at the PR head. Pass the PR's repository and the trusted reviewer
      logins from `run.goAhead.trustedLogins`, or it skips bot-authored threads. Run it at most once per PR head.
      If it replied to every thread without pushing, see "Re-run the review".
-   - `behind` alone: ask GitHub to bring the PR branch up to date. GitHub makes and signs the
+   - `behind` alone: this route needs no worktree and runs from the clone root; skip the worktree
+     steps above for it. Ask GitHub to bring the PR branch up to date. GitHub makes and signs the
      merge itself, and the new head reruns CI and review. Do this at most once per PR head.
 
      ```bash

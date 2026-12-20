@@ -12,7 +12,7 @@ import { TrackerTicketLifecycleAdvancer, type TicketLifecycleAdvancer } from "..
 import { TicketAdvanceResultSchema, type TicketAdvanceResult, type TicketLifecycleEvent } from "../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
-import { prUpdateBranchResultSchema } from "./pr-update-branch-result.schema.js";
+import { PrUpdateBranchResultSchema } from "./pr-update-branch-result.schema.js";
 import type { GitIdentity } from "../github-app/github-app-identity/git-identity.schema.js";
 
 const propsSchema = z.strictObject({
@@ -258,7 +258,7 @@ export class DefaultPrOperations implements PrOperations {
         const { decision, ...status } = await this.evaluate(input.number, false);
         return { number: input.number, decision, ...status };
       }),
-      this.descriptor("pr-update-branch", "Ask GitHub to merge the base branch into a pull request's branch, pinned to the current head.", effects, ["pr", "update-branch"], mergeStatusInput, prUpdateBranchResultSchema, async (input) => {
+      this.descriptor("pr-update-branch", "Ask GitHub to merge the base branch into a pull request's branch, pinned to the current head.", effects, ["pr", "update-branch"], mergeStatusInput, PrUpdateBranchResultSchema, async (input) => {
         const host = this.getHost();
         const { headSha } = await host.pullRequestSignals(input.number, {});
         const { status, message } = await host.updateBranch(input.number, headSha);

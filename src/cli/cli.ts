@@ -38,6 +38,7 @@ import { appVersion } from "../version.js";
 import { createAgentsCommand } from "../plugins/commands/agents/command.js";
 import { cliRouteCoverage } from "../operations/cli-coverage.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
+import { DefaultMergeCoAuthorResolver } from "../github-app/merge-co-author-resolver.js";
 import { DefaultIdentityOperations } from "../operations/identity-operations.js";
 import { createWhoamiCommand } from "../github-app/commands/whoami/command.js";
 import { createMcpCommand } from "../mcp/command.js";
@@ -158,10 +159,7 @@ export function buildProgram(
       ...new DefaultPrOperations({
         cwd: launchCwd,
         getHost: prHost,
-        getMergeCoAuthor: () => {
-          const identity = resolveIdentity();
-          return identity.kind === "app" ? identity.app.coAuthor() : undefined;
-        },
+        getMergeCoAuthor: () => new DefaultMergeCoAuthorResolver().resolve(resolveIdentity()),
         getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()),
       }).operations(),
     ],

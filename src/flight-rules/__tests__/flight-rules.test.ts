@@ -89,6 +89,28 @@ describe("identity", () => {
   });
 });
 
+describe("mergeCoAuthor", () => {
+  const appEnv = { CLAUDE_CONFIG_DIR: "no-user-settings", FLIGHT_RULES_GITHUB_APP_TOKEN: "ghs_envtoken", FLIGHT_RULES_GITHUB_APP_SLUG: "acme-bot" };
+
+  it("is the configured co-author for an app identity, and none under --as me", () => {
+    const directory = join(cwd, ".claude");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, "flight-rules.local.md"),
+      "---\ntracker: github\nrepo: acme/proj\ncoAuthorName: Jo Owner\ncoAuthorEmail: jo@example.com\n---\n",
+    );
+    const core = createFlightRules({ cwd, env: appEnv });
+    expect(core.mergeCoAuthor()).toEqual({ name: "Jo Owner", email: "jo@example.com" });
+    expect(core.mergeCoAuthor("me")).toBeUndefined();
+  });
+
+  it("is none for an app without a co-author and for the owner", () => {
+    writeConfig();
+    expect(createFlightRules({ cwd, env: appEnv }).mergeCoAuthor()).toBeUndefined();
+    expect(createFlightRules({ cwd, env: { CLAUDE_CONFIG_DIR: "none" } }).mergeCoAuthor()).toBeUndefined();
+  });
+});
+
 describe("host resolution", () => {
   const withInstallation = (props: ConstructorParameters<typeof DefaultFlightRules>[0], host: "claude" | "codex" | undefined): DefaultFlightRules => {
     const core = new DefaultFlightRules({ cwd, ...props });
