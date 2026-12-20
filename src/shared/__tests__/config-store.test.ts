@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -145,6 +145,42 @@ describe("ConfigStore", () => {
   });
 
   describe("set", () => {
+    it("accepts the GitHub App identity keys in user scope", () => {
+      writeSettings(userSettings(), jiraShared);
+      store().set("githubAppId", ["12345"], "user");
+      store().set("githubAppSlug", ["dash"], "user");
+      store().set("githubAppPrivateKeyPath", ["~/app.pem"], "user");
+      store().set("coAuthorName", ["Pat", "Smith"], "user");
+      store().set("coAuthorEmail", ["pat@example.com"], "user");
+      expect(store().report().config).toMatchObject({
+        githubAppId: 12345,
+        githubAppSlug: "dash",
+        githubAppPrivateKeyPath: "~/app.pem",
+        coAuthorName: "Pat Smith",
+        coAuthorEmail: "pat@example.com",
+      });
+    });
+
+    it("refuses a malformed coAuthorEmail", () => {
+      writeSettings(userSettings(), jiraShared);
+      expect(() => store().set("coAuthorEmail", ["not-an-email"], "user")).toThrow(/coAuthorEmail/);
+    });
+
+    it("refuses githubAppPrivateKeyPath in project scope and writes nothing", () => {
+      expect(() => store().set("githubAppPrivateKeyPath", ["/k.pem"], "project")).toThrow(
+        /githubAppPrivateKeyPath.*project/,
+      );
+      expect(existsSync(projectSettings())).toBe(false);
+    });
+
+    it("refuses a githubAppPrivateKeyPath already present in project settings when loading", () => {
+      writeSettings(userSettings(), jiraShared);
+      writeSettings(projectSettings(), { githubAppPrivateKeyPath: "/k.pem" });
+      expect(() => store().report()).toThrow(/githubAppPrivateKeyPath.*project/);
+      expect(() => store().report()).toThrow(projectSettings());
+      expect(() => store().inspect()).toThrow(/githubAppPrivateKeyPath.*project/);
+    });
+
     it("writes into pluginConfigs and preserves the rest of the settings file", () => {
       writeSettings(userSettings(), jiraShared);
       store().set("inReviewStatus", ["Ready", "for", "Review"], "user");

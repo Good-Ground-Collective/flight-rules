@@ -15,3 +15,15 @@ export class RepositoryEntryFormatError extends Error {
     super(`Invalid repositories entry "${item}" — expected owner/repo=path`);
   }
 }
+
+export class PrivateKeyPathInProjectScopeError extends Error {
+  override name = "PrivateKeyPathInProjectScopeError";
+
+  constructor(path?: string) {
+    super(
+      path === undefined
+        ? "githubAppPrivateKeyPath cannot be set in project scope because project config is committed; use --scope user"
+        : `githubAppPrivateKeyPath is in the committed project settings ${path}; remove it there and set it with --scope user`,
+    );
+  }
+}
