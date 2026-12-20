@@ -1,6 +1,7 @@
 import { TicketStatusClassifier } from "../../ticket-status/ticket-status-classifier.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GitHubTaskTracker } from "../github-task-tracker.js";
+import { graphql } from "@octokit/graphql";
 import { BodyMetadataService } from "../../body-metadata/body-metadata.js";
 import { UnsupportedTrackerOperationError } from "../../task-tracker/unsupported-tracker-operation-error.js";
 import {
@@ -17,6 +18,7 @@ vi.mock("@octokit/rest", () => ({
   Octokit: vi.fn().mockImplementation(function () {
     return {
       request: vi.fn(),
+      hook: { wrap: vi.fn() },
       // Defaults to no repo labels, which is the pre-existing behaviour: with
       // nothing to reuse, transitionTicket falls back to the slug it derived.
       paginate: vi.fn().mockResolvedValue([]),
@@ -2785,5 +2787,33 @@ describe("GitHubTracker.getTicket status precedence", () => {
 
     expect(ticket.status).toBe(expected);
     expect(new TicketStatusClassifier().isDone(ticket.status)).toBe(state === "closed");
+  });
+});
+
+describe("GitHubTracker with a token callback", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("routes REST and GraphQL requests through one signing hook and mints nothing at construction", async () => {
+    const token = vi.fn(async () => "ghs_install");
+    const tracker = new GitHubTaskTracker({ token, owner: "acme", repo: "proj" });
+    expect(token).not.toHaveBeenCalled();
+
+    // @ts-expect-error — accessing private field for test setup
+    const wrap = vi.mocked(tracker.octokit.hook.wrap);
+    expect(wrap).toHaveBeenCalledWith("request", expect.any(Function));
+    const restHook = wrap.mock.calls[0]?.[1] as unknown as (
+      request: (options: object) => Promise<unknown>,
+      options: object,
+    ) => Promise<unknown>;
+    const restRequest = vi.fn(async () => "ok");
+    await restHook(restRequest, {});
+    expect(restRequest).toHaveBeenCalledWith({ headers: { authorization: "token ghs_install" } });
+
+    const defaultsCall = vi.mocked(graphql.defaults).mock.calls.at(-1)?.[0] as unknown as {
+      request: { hook: (request: (options: object) => Promise<unknown>, options: object) => Promise<unknown> };
+    };
+    const gqlRequest = vi.fn(async () => "ok");
+    await defaultsCall.request.hook(gqlRequest, {});
+    expect(gqlRequest).toHaveBeenCalledWith({ headers: { authorization: "token ghs_install" } });
   });
 });

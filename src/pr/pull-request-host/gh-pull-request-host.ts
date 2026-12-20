@@ -46,6 +46,8 @@ const GhPullRequestHostPropsSchema = z.object({
     (value): value is NodeJS.ProcessEnv =>
       typeof value === 'object' && value !== null && !Array.isArray(value),
   ).optional(),
+  githubToken: z.custom<() => Promise<string | undefined>>((value) => typeof value === 'function').optional(),
+  evictGithubToken: z.custom<() => void>((value) => typeof value === 'function').optional(),
 })
 
 export type GhPullRequestHostProps = z.input<typeof GhPullRequestHostPropsSchema> & {
@@ -225,7 +227,21 @@ export class GhPullRequestHost implements PullRequestHost {
     const promisified = promisify(execFile)
     const cwd = parsed.cwd ?? process.cwd()
     const env = { ...(props.env ?? process.env) }
-    this.execFile = props.execFileFn ?? ((file, args) => promisified(file, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }))
+    const run = async (file: string, args: readonly string[]) => {
+      const token = await parsed.githubToken?.()
+      const childEnv = token === undefined ? env : { ...env, GH_TOKEN: token }
+      return promisified(file, [...args], { cwd, env: childEnv, maxBuffer: defaultMaxBuffer })
+    }
+    const runWithTokenRetry: ExecFileFn = async (file, args) => {
+      try {
+        return await run(file, args)
+      } catch (error) {
+        if (parsed.githubToken === undefined || !this.isUnauthorized(error)) throw error
+        parsed.evictGithubToken?.()
+        return run(file, args)
+      }
+    }
+    this.execFile = props.execFileFn ?? runWithTokenRetry
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile })
   }
@@ -603,5 +619,10 @@ export class GhPullRequestHost implements PullRequestHost {
     if (key === 'stdout' && 'stdout' in err) return typeof err.stdout === 'string' ? err.stdout : undefined
     if (key === 'stderr' && 'stderr' in err) return typeof err.stderr === 'string' ? err.stderr : undefined
     return undefined
+  }
+
+  private isUnauthorized(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null || !('stderr' in error)) return false
+    return /HTTP 401/.test(String(error.stderr))
   }
 }

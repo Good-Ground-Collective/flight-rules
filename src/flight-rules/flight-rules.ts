@@ -200,14 +200,12 @@ export class DefaultFlightRules implements FlightRules {
     return { ...config, tracker: overrideTracker };
   }
 
-  tracker(overrideTracker?: string, _actAs?: "me"): TaskTracker {
-    void _actAs;
+  tracker(overrideTracker?: string, actAs?: "me"): TaskTracker {
     const config = this.config(overrideTracker);
     const env = new EnvLoader().load(this.env);
 
     if (config.tracker === "github") {
-      if (env.githubToken === undefined)
-        throw new Error("GITHUB_TOKEN environment variable is required");
+      const identity = this.identity(actAs);
       if (config.repo === undefined) throw new Error("repo is required when tracker is github");
 
       const [owner, repo] = config.repo.split("/");
@@ -215,6 +213,19 @@ export class DefaultFlightRules implements FlightRules {
         throw new Error(`Invalid repo format "${config.repo}" — expected "owner/repo"`);
       }
 
+      if (identity.kind === "app") {
+        const { app } = identity;
+        const slug = config.repo;
+        return new GitHubTaskTracker({
+          token: () => app.installationToken(slug),
+          evictToken: () => app.evict(slug),
+          owner,
+          repo,
+        });
+      }
+
+      if (env.githubToken === undefined)
+        throw new Error("GITHUB_TOKEN environment variable is required");
       return new GitHubTaskTracker({ token: env.githubToken, owner, repo });
     }
 
@@ -257,8 +268,7 @@ export class DefaultFlightRules implements FlightRules {
     return `jira:${host.toLowerCase()}`;
   }
 
-  prHost(overrideTracker?: string, overrideRepository?: string, _actAs?: "me"): PullRequestHost {
-    void _actAs;
+  prHost(overrideTracker?: string, overrideRepository?: string, actAs?: "me"): PullRequestHost {
     const config = this.config(overrideTracker);
     if (overrideRepository !== undefined && !/^[^/\s]+\/[^/\s]+$/.test(overrideRepository)) {
       throw new Error(`Invalid --repository "${overrideRepository}" — expected "owner/repo"`);
@@ -269,7 +279,18 @@ export class DefaultFlightRules implements FlightRules {
       throw new Error("repo (owner/repo) is required in config to create pull requests");
     }
 
-    // gh authenticates itself from its own keyring or GH_TOKEN/GITHUB_TOKEN.
+    const identity = this.identity(actAs);
+    if (identity.kind === "app") {
+      const { app } = identity;
+      return new GhPullRequestHost({
+        repo,
+        cwd: this.cwd,
+        env: this.launchEnv,
+        githubToken: () => app.installationToken(repo),
+        evictGithubToken: () => app.evict(repo),
+      });
+    }
+
     return new GhPullRequestHost({ repo, cwd: this.cwd, env: this.launchEnv });
   }
 
