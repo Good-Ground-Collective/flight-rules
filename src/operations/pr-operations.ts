@@ -306,8 +306,9 @@ export class DefaultPrOperations implements PrOperations {
     const coAuthor = this.getMergeCoAuthor?.();
     if (coAuthor === undefined) return undefined;
     const host = this.getHost();
-    const headlines = await host.commitHeadlines(number);
-    const bodies = await host.commitBodies(number);
+    const commits = await host.commits(number);
+    const headlines = commits.map((commit) => commit.headline);
+    const bodies = commits.map((commit) => commit.body);
     const configured = `Co-authored-by: ${coAuthor.name} <${coAuthor.email}>`;
     const trailers = this.carriedCoAuthors(bodies, coAuthor.email);
     return [...headlines.map((headline) => `* ${headline}`), "", ...trailers, configured].join("\n");

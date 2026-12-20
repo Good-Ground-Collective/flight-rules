@@ -76,8 +76,7 @@ const makeHost = (open: OpenPullRequest[] = []): PullRequestHost => ({
   replyToReviewThread: vi.fn(),
   rerunReview: vi.fn(),
   updateBranch: vi.fn(),
-  commitHeadlines: vi.fn(),
-  commitBodies: vi.fn().mockResolvedValue([]),
+  commits: vi.fn().mockResolvedValue([]),
 });
 
 const run = (tracker: InitiativeTracker, args: string[], host: PullRequestHost = makeHost()) =>

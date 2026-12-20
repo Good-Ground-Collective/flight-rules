@@ -34,8 +34,7 @@ const makeMockHost = (
   replyToReviewThread: vi.fn(),
   rerunReview: vi.fn(),
   updateBranch: vi.fn(),
-  commitHeadlines: vi.fn(),
-  commitBodies: vi.fn().mockResolvedValue([]),
+  commits: vi.fn().mockResolvedValue([]),
 })
 
 const testCwd = dirname(fileURLToPath(import.meta.url))

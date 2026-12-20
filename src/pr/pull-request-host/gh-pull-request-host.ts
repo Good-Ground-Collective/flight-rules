@@ -37,7 +37,7 @@ import { GitHubIssueRefCodec, type IssueRefCodec } from '../../git/issue-ref/git
 import { InvalidIssueRefError } from '../../git/issue-ref/invalid-issue-ref-error.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
-import { GhCommitHeadlinesSchema } from './commit-headlines.schema.js'
+import { GhCommitMessagesSchema } from './commit-messages.schema.js'
 import { GhCommandFailure } from './gh-command-failure.js'
 import { GhBranchUpdater } from './gh-branch-updater.js'
 import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
@@ -374,14 +374,9 @@ export class GhPullRequestHost implements PullRequestHost {
     return this.branchUpdater.update(number, expectedHeadSha)
   }
 
-  async commitHeadlines(number: number): Promise<string[]> {
+  async commits(number: number): Promise<Array<{ headline: string; body: string }>> {
     const { stdout } = await this.execFile('gh', ['pr', 'view', String(number), '--repo', this.repo, '--json', 'commits'])
-    return GhCommitHeadlinesSchema.parse(JSON.parse(stdout)).commits.map((commit) => commit.messageHeadline)
-  }
-
-  async commitBodies(number: number): Promise<string[]> {
-    const { stdout } = await this.execFile('gh', ['pr', 'view', String(number), '--repo', this.repo, '--json', 'commits'])
-    return GhCommitHeadlinesSchema.parse(JSON.parse(stdout)).commits.map((commit) => commit.messageBody)
+    return GhCommitMessagesSchema.parse(JSON.parse(stdout)).commits.map((commit) => ({ headline: commit.messageHeadline, body: commit.messageBody }))
   }
 
   async defaultBranch(): Promise<string> {
@@ -602,9 +597,10 @@ export class GhPullRequestHost implements PullRequestHost {
       return this.parseCreated(stdout)
     } catch (err) {
       // A failed --attach upload can still leave the PR created; treat a printed URL as success.
-      const partialStdout = new GhCommandFailure({ error: err }).stdout
+      const failure = new GhCommandFailure({ error: err })
+      const partialStdout = failure.stdout
       if (partialStdout !== undefined && pullUrl.test(partialStdout)) {
-        const partialStderr = new GhCommandFailure({ error: err }).stderr
+        const partialStderr = failure.stderr
         if (partialStderr !== undefined && partialStderr.length > 0) {
           process.stderr.write(partialStderr)
         }

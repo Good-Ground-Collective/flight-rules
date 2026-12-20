@@ -38,8 +38,7 @@ const hostFixture = (): PullRequestHost => ({
   replyToReviewThread: vi.fn(),
   rerunReview: vi.fn(),
   updateBranch: vi.fn(),
-  commitHeadlines: vi.fn(),
-  commitBodies: vi.fn().mockResolvedValue([]),
+  commits: vi.fn().mockResolvedValue([]),
 });
 
 const registryFor = (cwd: string, host: PullRequestHost, allowedEffects: Array<"read" | "write" | "network" | "process"> = ["read", "write", "network", "process"]) =>
@@ -262,7 +261,7 @@ describe("pr merge co-author body", () => {
 
   it("passes the commit headlines and the co-author line for a squash", async () => {
     const { host, registry } = await mergeRegistry(whenReady, readySignals, null, "github.com/o/r", coAuthor);
-    vi.mocked(host.commitHeadlines).mockResolvedValue(["feat: a", "fix: b"]);
+    vi.mocked(host.commits).mockResolvedValue([{ headline: "feat: a", body: "" }, { headline: "fix: b", body: "" }]);
     await registry.invoke("pr-merge", { number: 12 });
     expect(host.mergePullRequest).toHaveBeenCalledWith(12, {
       method: "squash",
@@ -274,7 +273,7 @@ describe("pr merge co-author body", () => {
 
   it("passes a body for the merge method too", async () => {
     const { host, registry } = await mergeRegistry({ ...whenReady, method: "merge" }, readySignals, null, "github.com/o/r", coAuthor);
-    vi.mocked(host.commitHeadlines).mockResolvedValue(["feat: a"]);
+    vi.mocked(host.commits).mockResolvedValue([{ headline: "feat: a", body: "" }]);
     await registry.invoke("pr-merge", { number: 12 });
     expect(host.mergePullRequest).toHaveBeenCalledWith(12, expect.objectContaining({ method: "merge", body: expect.stringContaining("Co-authored-by: Jo Owner") }));
   });
@@ -282,8 +281,10 @@ describe("pr merge co-author body", () => {
   describe("carried co-authors", () => {
     const merged = async (bodies: string[]) => {
       const { host, registry } = await mergeRegistry(whenReady, readySignals, null, "github.com/o/r", coAuthor);
-      vi.mocked(host.commitHeadlines).mockResolvedValue(["feat: a", "fix: b"]);
-      vi.mocked(host.commitBodies).mockResolvedValue(bodies);
+      vi.mocked(host.commits).mockResolvedValue([
+        { headline: "feat: a", body: bodies[0] ?? "" },
+        { headline: "fix: b", body: bodies[1] ?? "" },
+      ]);
       await registry.invoke("pr-merge", { number: 12 });
       return vi.mocked(host.mergePullRequest).mock.calls[0]?.[1].body;
     };
@@ -314,14 +315,14 @@ describe("pr merge co-author body", () => {
   it("leaves a rebase without a body", async () => {
     const { host, registry } = await mergeRegistry({ ...whenReady, method: "rebase" }, readySignals, null, "github.com/o/r", coAuthor);
     await registry.invoke("pr-merge", { number: 12 });
-    expect(host.commitHeadlines).not.toHaveBeenCalled();
+    expect(host.commits).not.toHaveBeenCalled();
     expect(host.mergePullRequest).toHaveBeenCalledWith(12, { method: "rebase", expectedHeadOid: "abc123", deleteBranch: true });
   });
 
   it("leaves the merge as it is when no co-author applies", async () => {
     const { host, registry } = await mergeRegistry(whenReady);
     await registry.invoke("pr-merge", { number: 12 });
-    expect(host.commitHeadlines).not.toHaveBeenCalled();
+    expect(host.commits).not.toHaveBeenCalled();
     expect(host.mergePullRequest).toHaveBeenCalledWith(12, { method: "squash", expectedHeadOid: "abc123", deleteBranch: true });
   });
 });
