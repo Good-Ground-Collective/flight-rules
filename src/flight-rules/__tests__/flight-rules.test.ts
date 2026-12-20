@@ -12,7 +12,7 @@ import { NodeToolProbe } from "../../tasks/tool-probe/tool-probe.js";
 
 vi.mock("@octokit/rest", () => ({
   Octokit: vi.fn().mockImplementation(function () {
-    return {};
+    return { hook: { wrap: vi.fn() } };
   }),
 }));
 vi.mock("@octokit/graphql", () => ({
@@ -169,6 +169,52 @@ describe("createFlightRules", () => {
     expect(calls.join("\n")).not.toContain("acme/proj");
     expect(core.config().repo).toBe("acme/proj");
     expect(core.tracker()).toBeInstanceOf(GitHubTaskTracker);
+  });
+
+  describe("acting identity", () => {
+    const installGh = (): string => {
+      const fixtureBin = join(cwd, "fixture-bin");
+      mkdirSync(fixtureBin);
+      const fakeGh = join(fixtureBin, "gh");
+      writeFileSync(fakeGh, '#!/bin/sh\nprintf "%s" "${GH_TOKEN-unset}"\n');
+      chmodSync(fakeGh, 0o755);
+      return fixtureBin;
+    };
+    const envWith = (extra: Record<string, string>): Record<string, string | undefined> => ({
+      PATH: `${installGh()}:${process.env.PATH ?? ""}`,
+      CLAUDE_CONFIG_DIR: join(cwd, "no-user-settings"),
+      ...extra,
+    });
+    const appCredentials = { FLIGHT_RULES_GITHUB_APP_TOKEN: "ghs_install", FLIGHT_RULES_GITHUB_APP_SLUG: "acme-bot" };
+
+    it("gives gh the installation token as the app without touching the launch environment", async () => {
+      writeConfig();
+      const env = envWith({ ...appCredentials, GH_TOKEN: "owner-token" });
+      const core = createFlightRules({ cwd, env });
+
+      await expect(core.prHost().defaultBranch()).resolves.toBe("ghs_install");
+      expect(env["GH_TOKEN"]).toBe("owner-token");
+      expect(process.env["GH_TOKEN"]).not.toBe("ghs_install");
+    });
+
+    it("leaves the gh environment alone under --as me", async () => {
+      writeConfig();
+      const core = createFlightRules({ cwd, env: envWith({ ...appCredentials, GH_TOKEN: "owner-token" }) });
+      await expect(core.prHost(undefined, undefined, "me").defaultBranch()).resolves.toBe("owner-token");
+    });
+
+    it("leaves the gh environment alone with no identity configured", async () => {
+      writeConfig();
+      const core = createFlightRules({ cwd, env: envWith({ GH_TOKEN: "owner-token" }) });
+      await expect(core.prHost().defaultBranch()).resolves.toBe("owner-token");
+    });
+
+    it("builds the tracker as the app without GITHUB_TOKEN, and requires it as the owner", () => {
+      writeConfig();
+      const core = createFlightRules({ cwd, env: envWith(appCredentials) });
+      expect(core.tracker()).toBeInstanceOf(GitHubTaskTracker);
+      expect(() => core.tracker(undefined, "me")).toThrow("GITHUB_TOKEN environment variable is required");
+    });
   });
 
   it("rejects a malformed overridden repository before any gh call", () => {

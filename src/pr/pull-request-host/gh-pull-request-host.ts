@@ -46,6 +46,8 @@ const GhPullRequestHostPropsSchema = z.object({
     (value): value is NodeJS.ProcessEnv =>
       typeof value === 'object' && value !== null && !Array.isArray(value),
   ).optional(),
+  githubToken: z.custom<() => Promise<string | undefined>>((value) => typeof value === 'function').optional(),
+  evictGithubToken: z.custom<() => void>((value) => typeof value === 'function').optional(),
 })
 
 export type GhPullRequestHostProps = z.input<typeof GhPullRequestHostPropsSchema> & {
@@ -202,8 +204,10 @@ export const defaultMaxBuffer = 64 * 1024 * 1024
 /**
  * Opens pull requests and posts comments by shelling out to the `gh` CLI, so
  * screenshots and video reach a PR through `--attach` — an upload path
- * Octokit cannot reach. Authentication comes from gh's own keyring (or
- * GH_TOKEN/GITHUB_TOKEN), not a token this class manages.
+ * Octokit cannot reach. When `githubToken` is supplied, an installation token
+ * is overlaid as GH_TOKEN on each gh child's environment only (never on
+ * `process.env`), and a 401 evicts the cached token and retries once. Without
+ * `githubToken`, gh's own keyring or the inherited GH_TOKEN/GITHUB_TOKEN is used.
  */
 export class GhPullRequestHost implements PullRequestHost {
   private readonly repo: string
@@ -225,7 +229,22 @@ export class GhPullRequestHost implements PullRequestHost {
     const promisified = promisify(execFile)
     const cwd = parsed.cwd ?? process.cwd()
     const env = { ...(props.env ?? process.env) }
-    this.execFile = props.execFileFn ?? ((file, args) => promisified(file, [...args], { cwd, env, maxBuffer: defaultMaxBuffer }))
+    const run = async (file: string, args: readonly string[]) => {
+      const token = await parsed.githubToken?.()
+      const childEnv = token === undefined ? env : { ...env, GH_TOKEN: token }
+      return promisified(file, [...args], { cwd, env: childEnv, maxBuffer: defaultMaxBuffer })
+    }
+    const runWithTokenRetry: ExecFileFn = async (file, args) => {
+      try {
+        return await run(file, args)
+      } catch (error) {
+        if (parsed.githubToken === undefined || !this.isUnauthorized(error)) throw error
+        if (!this.mayRetryAfterUnauthorized(args, error)) throw error
+        parsed.evictGithubToken?.()
+        return run(file, args)
+      }
+    }
+    this.execFile = props.execFileFn ?? runWithTokenRetry
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile })
   }
@@ -603,5 +622,22 @@ export class GhPullRequestHost implements PullRequestHost {
     if (key === 'stdout' && 'stdout' in err) return typeof err.stdout === 'string' ? err.stdout : undefined
     if (key === 'stderr' && 'stderr' in err) return typeof err.stderr === 'string' ? err.stderr : undefined
     return undefined
+  }
+
+  /**
+   * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
+   * repeat with a fresh token even when stdout holds a JSON error body. Any other subcommand that already printed
+   * output did visible work (such as creating a pull request before a failed `--attach` upload), and repeating it
+   * would duplicate that work.
+   */
+  private mayRetryAfterUnauthorized(args: readonly string[], error: unknown): boolean {
+    if (args[0] === 'api') return true
+    const printed = this.readStringProperty(error, 'stdout')
+    return printed === undefined || printed === ''
+  }
+
+  private isUnauthorized(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null || !('stderr' in error)) return false
+    return /HTTP 401/.test(String(error.stderr))
   }
 }
