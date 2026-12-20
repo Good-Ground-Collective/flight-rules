@@ -97,6 +97,8 @@ export function buildProgram(
   const trackerIdentity = (): string =>
     services.trackerIdentity?.(overrideTracker) ?? createFlightRules({ cwd: launchCwd, actAs }).trackerIdentity(overrideTracker);
 
+  const resolveIdentity = () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
+
   program.addCommand(createAgentsCommand(() => services.installation()));
   program.addCommand(createHookCommand());
   const docOperation = new DocOperation({ getResolver: () => services.docs() });
@@ -137,7 +139,7 @@ export function buildProgram(
         )
       ).operations(),
       ...new DefaultIdentityOperations({
-        getIdentity: () => services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs),
+        getIdentity: resolveIdentity,
         cwd: launchCwd,
       }).operations(),
       ...new DefaultReviewOperations({ cwd: launchCwd }).operations(),
@@ -157,7 +159,7 @@ export function buildProgram(
         cwd: launchCwd,
         getHost: prHost,
         getMergeCoAuthor: () => {
-          const identity = services.identity?.(actAs) ?? createFlightRules({ cwd: launchCwd, actAs }).identity(actAs);
+          const identity = resolveIdentity();
           return identity.kind === "app" ? identity.app.coAuthor() : undefined;
         },
         getAdvancer: () => TrackerTicketLifecycleAdvancer.fromConfig(tracker(), config()),

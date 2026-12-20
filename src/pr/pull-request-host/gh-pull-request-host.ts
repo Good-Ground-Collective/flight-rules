@@ -37,6 +37,7 @@ import { GitHubIssueRefCodec, type IssueRefCodec } from '../../git/issue-ref/git
 import { InvalidIssueRefError } from '../../git/issue-ref/invalid-issue-ref-error.js'
 import { GhPullRequestSignalsReader } from './gh-pull-request-signals-reader.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
+import { GhCommitHeadlinesSchema } from './commit-headlines.schema.js'
 import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
 import { MergeNotConfirmedError } from './pull-request-host-errors.js'
 import { UpdateBranchResponseSchema } from './update-branch-response.schema.js'
@@ -134,10 +135,6 @@ const GhMergeOutcomeSchema = z.object({
       }),
     }),
   }),
-})
-
-const GhCommitHeadlinesSchema = z.object({
-  commits: z.array(z.object({ messageHeadline: z.string() })),
 })
 
 const GhReplyToReviewThreadSchema = z.object({
