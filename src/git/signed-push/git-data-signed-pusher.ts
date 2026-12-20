@@ -78,7 +78,7 @@ export class GitDataSignedPusher implements SignedPusher {
   }
 
   private async requireFastForward(props: { remote: string; branch: string; remoteHead: string; localHead: string }): Promise<void> {
-    await this.reader.fetchBranch(props.remote, props.branch).catch(() => undefined);
+    await this.reader.fetchBranch(props.remote, props.branch);
     if (!(await this.reader.isAncestor(props.remoteHead, props.localHead))) {
       throw new SignedPushNotFastForwardError({
         branch: props.branch,

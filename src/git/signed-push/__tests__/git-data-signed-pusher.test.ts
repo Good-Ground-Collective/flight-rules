@@ -250,6 +250,42 @@ describe("GitDataSignedPusher", () => {
     expect(fake.requests.filter((request) => request.route.startsWith("POST ") || request.route.startsWith("PATCH "))).toEqual([]);
   });
 
+  it("recreates only the merge commit when origin main was merged into the branch", async () => {
+    commitFile("a.txt", "a\n");
+    fakeGitHub();
+    await push();
+    git(["checkout", "main"]);
+    commitFile("upstream.txt", "upstream\n", "feat: by owner", "owner@example.com");
+    git(["push", "origin", "main"]);
+    const mainHead = git(["rev-parse", "HEAD"]);
+    git(["checkout", "feat/work"]);
+    git(["-c", `user.email=${botEmail}`, "-c", "user.name=app[bot]", "merge", "--no-ff", "-m", "merge main", "origin/main"]);
+    const fake = fakeGitHub();
+
+    const result = await push();
+
+    expect(result.commits).toHaveLength(1);
+    const parents = fake.git(["rev-list", "--parents", "-n", "1", result.head]).split(" ").slice(1);
+    expect(parents).toHaveLength(2);
+    expect(parents).toContain(mainHead);
+  });
+
+  it("propagates a failed fetch instead of reporting a non-fast-forward", async () => {
+    commitFile("a.txt", "a\n");
+    fakeGitHub();
+    await push();
+    commitFile("b.txt", "b\n");
+    git(["config", `url.${join(root, "missing.git")}.insteadOf`, "https://github.com/Acme/Proj.git"]);
+    git(["config", "--unset", `url.${bare}.insteadOf`]);
+    const fake = fakeGitHub();
+
+    const failure = await push().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(SignedPushNotFastForwardError);
+    expect(fake.requests.filter((request) => request.route.startsWith("POST ") || request.route.startsWith("PATCH "))).toEqual([]);
+  });
+
   it("refuses a blob over 50 MB naming the file", async () => {
     commitFile("small.txt", "x\n");
     writeFileSync(join(work, "big.dat"), Buffer.alloc(50 * 1024 * 1024 + 1, 1));

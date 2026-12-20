@@ -43,8 +43,8 @@ export class ProcessGitCommitReader implements GitCommitReader {
   }
 
   async commitRange(props: { remote: string; remoteHead: string | undefined }): Promise<RangeCommit[]> {
-    const range =
-      props.remoteHead === undefined ? ["HEAD", "--not", `--remotes=${props.remote}`] : [`${props.remoteHead}..HEAD`];
+    const range = ["HEAD", "--not", `--remotes=${props.remote}`];
+    if (props.remoteHead !== undefined) range.push(`^${props.remoteHead}`);
     const listing = await this.text(["rev-list", "--reverse", "--topo-order", "--parents", ...range]);
     return listing
       .split("\n")
