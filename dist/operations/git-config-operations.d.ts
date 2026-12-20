@@ -23,6 +23,7 @@ declare const GitConfigOperationsPropsSchema: z.ZodObject<{
     }, z.core.$strict>>;
     binPath: z.ZodDefault<z.ZodString>;
     agentEnv: z.ZodOptional<z.ZodString>;
+    getActAs: z.ZodOptional<z.ZodCustom<() => "me" | undefined, () => "me" | undefined>>;
 }, z.core.$strip>;
 export interface ConfigOperationPolicy {
     scopes: ConfigScope[];
