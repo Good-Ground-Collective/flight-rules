@@ -88,6 +88,10 @@ const GitConfigOperationsPropsSchema = z.object({
   configPolicy: ConfigOperationPolicySchema.default({ scopes: ["project", "local"], roots: [] }),
   binPath: z.string().default(process.argv[1] ?? ""),
   agentEnv: z.string().optional(),
+  getActAs: z
+    .custom<() => "me" | undefined>((value) => typeof value === "function")
+    .optional()
+    .describe("Reads the --as override when an operation runs, since the CLI parses it after building the operations. Accepted but not yet read by any operation."),
 });
 
 export interface ConfigOperationPolicy {

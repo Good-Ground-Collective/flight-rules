@@ -209,6 +209,59 @@ describe("--repository", () => {
   });
 });
 
+describe("--as", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  const setup = async () => {
+    const dir = join(tmpdir(), `fr-cli-as-${Date.now()}-${Math.random()}`);
+    const configPath = writeConfig(dir, `---\ntracker: github\nrepo: acme/proj\n---\n`);
+    vi.stubEnv("GITHUB_TOKEN", "gh-token");
+    vi.stubEnv("FLIGHT_RULES_CONFIG", configPath);
+    const { createFlightRules } = await import("../../flight-rules/flight-rules.js");
+    const core = createFlightRules();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const { run } = await import("../cli.js");
+    return { core, output, run };
+  };
+
+  it("passes me to the PR host", async () => {
+    const { core, run } = await setup();
+    const prHost = vi.spyOn(core, "prHost");
+
+    await run(["--as", "me", "pr", "threads", "1"], core).catch(() => undefined);
+
+    expect(prHost).toHaveBeenCalledWith(undefined, undefined, "me");
+  });
+
+  it("rejects any value but me and names me", async () => {
+    const { core, run } = await setup();
+    const error = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await expect(run(["--as", "bot", "whoami"], core)).rejects.toMatchObject({ code: "commander.invalidArgument" });
+
+    expect(error.mock.calls.join("")).toContain("Allowed choices are me");
+  });
+
+  it("makes whoami report the owner under --as me", async () => {
+    const bin = join(tmpdir(), `fr-cli-as-gh-${Date.now()}-${Math.random()}`);
+    mkdirSync(bin, { recursive: true });
+    const gh = join(bin, "gh");
+    writeFileSync(gh, `#!/bin/sh\nprintf '%s' '{"login":"octo","id":7}'\n`, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    vi.stubEnv("CLAUDE_CONFIG_DIR", join(bin, "no-user-settings"));
+    vi.stubEnv("FLIGHT_RULES_GITHUB_APP_TOKEN", "ghs_envtoken");
+    vi.stubEnv("FLIGHT_RULES_GITHUB_APP_SLUG", "acme-bot");
+    const { core, output, run } = await setup();
+
+    await run(["--as", "me", "whoami"], core);
+
+    expect(output).toHaveBeenCalledWith(`${JSON.stringify({ login: "octo", kind: "user", id: 7 })}\n`);
+  });
+});
+
 describe("root options and ticket --repository", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -299,6 +352,7 @@ describe("injected core", () => {
       mainCheckout: vi.fn(),
       evidence: vi.fn(),
       cloneLocator: vi.fn(),
+      identity: vi.fn(),
     };
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     try {

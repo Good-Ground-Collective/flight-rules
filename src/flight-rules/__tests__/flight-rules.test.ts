@@ -45,6 +45,50 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+describe("identity", () => {
+  const appEnv = {
+    CLAUDE_CONFIG_DIR: "no-user-settings",
+    FLIGHT_RULES_GITHUB_APP_TOKEN: "ghs_envtoken",
+    FLIGHT_RULES_GITHUB_APP_SLUG: "acme-bot",
+  };
+
+  it("is the owner when no identity is configured", () => {
+    writeConfig();
+    expect(createFlightRules({ cwd, env: { CLAUDE_CONFIG_DIR: "none" } }).identity()).toEqual({ kind: "owner" });
+  });
+
+  it("is the app, with login from the slug, when an env token is configured", () => {
+    writeConfig();
+    const identity = createFlightRules({ cwd, env: appEnv }).identity();
+    expect(identity).toMatchObject({ kind: "app", app: { login: "acme-bot[bot]" } });
+  });
+
+  it("is the app for a key identity without reading the key file or the network", () => {
+    const directory = join(cwd, ".claude");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, "flight-rules.local.md"),
+      `---\ntracker: github\nrepo: acme/proj\ngithubAppId: 5\ngithubAppSlug: acme-bot\ngithubAppPrivateKeyPath: ${join(cwd, "missing.pem")}\n---\n`,
+    );
+    expect(createFlightRules({ cwd, env: { CLAUDE_CONFIG_DIR: "none" } }).identity()).toMatchObject({ kind: "app" });
+  });
+
+  it("is the owner with no config file at all", () => {
+    expect(createFlightRules({ cwd, env: { CLAUDE_CONFIG_DIR: join(cwd, "nowhere") } }).identity()).toEqual({ kind: "owner" });
+  });
+
+  it("is the app for an env-token-only setup with no config file", () => {
+    const identity = createFlightRules({ cwd, env: { ...appEnv, CLAUDE_CONFIG_DIR: join(cwd, "nowhere") } }).identity();
+    expect(identity).toMatchObject({ kind: "app", app: { login: "acme-bot[bot]" } });
+  });
+
+  it("is the owner under --as me even with a token configured", () => {
+    writeConfig();
+    expect(createFlightRules({ cwd, env: appEnv }).identity("me")).toEqual({ kind: "owner" });
+    expect(createFlightRules({ cwd, env: appEnv, actAs: "me" }).identity()).toEqual({ kind: "owner" });
+  });
+});
+
 describe("host resolution", () => {
   const withInstallation = (props: ConstructorParameters<typeof DefaultFlightRules>[0], host: "claude" | "codex" | undefined): DefaultFlightRules => {
     const core = new DefaultFlightRules({ cwd, ...props });

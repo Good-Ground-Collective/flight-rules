@@ -1,6 +1,5 @@
 import { Octokit } from "@octokit/rest";
 import { z } from "zod";
-import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
 import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
 import { RsaAppJwt } from "../app-jwt.js";
 import { AppNotInstalledError, InvalidRepositoryError, TokenMintError } from "../github-app-errors.js";
@@ -8,6 +7,7 @@ import { InstallationSchema, MintResponseSchema } from "../installation-access-t
 import { GitHubBotProfile } from "../github-bot-profile.js";
 import { FileInstallationTokenCache } from "../installation-token-cache.js";
 import { KeyFileGuard } from "../key-file-guard.js";
+import { ParsedRepositorySchema, type ParsedRepository } from "./parsed-repository.schema.js";
 import { type GitIdentity, GitIdentitySchema } from "./git-identity.schema.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 
@@ -24,12 +24,6 @@ const KeyFilePropsSchema = z.object({
     .default(() => new FileInstallationTokenCache({ flightRulesHome: new FlightRulesHome() })),
 });
 export type KeyFileGitHubAppIdentityProps = z.input<typeof KeyFilePropsSchema>;
-
-const ParsedRepositorySchema = RepositorySlugSchema.transform((slug) => {
-  const [owner = "", name = ""] = slug.split("/");
-  return { slug, owner, name };
-});
-type ParsedRepository = z.output<typeof ParsedRepositorySchema>;
 
 /** Acts as the app by signing a JWT with its private key and minting installation tokens. */
 export class KeyFileGitHubAppIdentity implements GitHubAppIdentity {

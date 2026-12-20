@@ -20,6 +20,7 @@ import { createFlightRules } from "../../flight-rules/flight-rules.js";
 import type { DocResolver } from "../../bundled-docs/doc-resolver/doc-resolver.js";
 import { DefaultRepositoryOperations } from "../repository-operations.js";
 import { DefaultPrOperations } from "../pr-operations.js";
+import { DefaultIdentityOperations } from "../identity-operations.js";
 
 const resolver: DocResolver = {
   list: () => ["workflow"],
@@ -227,6 +228,7 @@ describe("shared operations", () => {
       operations: [
         new DocOperation({ getResolver: () => core.docs() }),
         ...core.localOperations().operations(),
+        ...new DefaultIdentityOperations({ getIdentity: () => core.identity(), cwd: process.cwd(), env: {} }).operations(),
         ...core.gitConfigOperations().operations(),
         ...core.reviewOperations().operations(),
         ...core.trackerEntityOperations().operations(),
@@ -239,8 +241,8 @@ describe("shared operations", () => {
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "process", "network"] }),
     });
     const routes = cliRouteCoverage.check(program, registry);
-    expect(routes).toHaveLength(89);
-    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(64);
+    expect(routes).toHaveLength(90);
+    expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(65);
     expect(
       cliRouteCoverage.list().filter((item) => item.status === "pending-migration"),
     ).toHaveLength(0);
@@ -294,6 +296,7 @@ describe("shared operations", () => {
       "config-path",
       "config-show",
       "check",
+      "whoami",
       "config-set",
       "config-unset",
       "git-commit",
