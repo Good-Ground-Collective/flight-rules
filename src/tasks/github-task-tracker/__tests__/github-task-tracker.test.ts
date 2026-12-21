@@ -87,6 +87,12 @@ const clients = (tracker: GitHubTaskTracker) => {
 
 const gqlOf = (tracker: GitHubTaskTracker) => clients(tracker).gql;
 
+describe("GitHubTaskTracker construction", () => {
+  it("rejects props that do not match the tracker config schema", () => {
+    expect(() => new GitHubTaskTracker({ token: "t", owner: "o", repo: "r", baseUrl: "not a url" })).toThrow();
+  });
+});
+
 describe("GitHubTracker.createEpic", () => {
   beforeEach(() => vi.clearAllMocks());
 

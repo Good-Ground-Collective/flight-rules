@@ -1,7 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Octokit } from "@octokit/rest";
 import { GitHubTaskTracker } from "../github-task-tracker.js";
 
 interface Seen {
@@ -26,6 +25,18 @@ describe("GitHubTaskTracker authorization on the wire", () => {
     html_url: "http://x",
   };
 
+  const epicPage = {
+    data: {
+      repository: {
+        issue: {
+          title: "e",
+          state: "OPEN",
+          subIssues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+        },
+      },
+    },
+  };
+
   beforeEach(async () => {
     seen = [];
     unauthorizedFirst = false;
@@ -41,11 +52,12 @@ describe("GitHubTaskTracker authorization on the wire", () => {
           return;
         }
         if (req.url === "/graphql") {
-          res.end(JSON.stringify({ data: { viewer: { login: "app" } } }));
+          res.end(JSON.stringify(epicPage));
           return;
         }
         res.statusCode = req.method === "POST" ? 201 : 200;
-        res.end(JSON.stringify(req.method === "GET" && req.url?.includes("/labels") ? [] : issue));
+        const listing = req.method === "GET" && /\/(comments|labels|dependencies)/.test(req.url ?? "");
+        res.end(JSON.stringify(listing ? [] : issue));
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -68,44 +80,56 @@ describe("GitHubTaskTracker authorization on the wire", () => {
     });
   }
 
-  it("sends the installation token on GET, POST and PATCH REST calls", async () => {
-    const tracker = appTracker(["ghs_a", "ghs_a", "ghs_a"], { count: 0 });
-    const octokit = (tracker as unknown as { octokit: Octokit }).octokit;
+  function constantTracker(): GitHubTaskTracker {
+    return new GitHubTaskTracker({ token: async () => "ghs_a", owner: "o", repo: "r", baseUrl });
+  }
 
-    await octokit.rest.issues.get({ owner: "o", repo: "r", issue_number: 7 });
-    await octokit.rest.issues.create({ owner: "o", repo: "r", title: "t" });
-    await octokit.rest.issues.update({ owner: "o", repo: "r", issue_number: 7, state: "closed" });
+  function authorizationsFor(method: string): Array<string | undefined> {
+    return seen.filter((s) => s.method === method).map((s) => s.authorization);
+  }
 
-    expect(seen.map((s) => s.method)).toEqual(["GET", "POST", "PATCH"]);
-    expect(seen.map((s) => s.authorization)).toEqual(["token ghs_a", "token ghs_a", "token ghs_a"]);
+  it("sends the installation token on a GET", async () => {
+    await constantTracker().getTicket("7");
+
+    const gets = authorizationsFor("GET");
+    expect(gets.length).toBeGreaterThan(0);
+    expect(gets.every((authorization) => authorization === "token ghs_a")).toBe(true);
+  });
+
+  it("sends the installation token on a POST", async () => {
+    await constantTracker().createTicket({ title: "t", body: "b", labels: [] });
+
+    expect(authorizationsFor("POST")).toEqual(["token ghs_a"]);
+  });
+
+  it("sends the installation token on a PATCH", async () => {
+    await constantTracker().updateTicketDescription("7", { body: "new" });
+
+    expect(authorizationsFor("PATCH")).toEqual(["token ghs_a"]);
+    expect(seen.every((s) => s.authorization === "token ghs_a")).toBe(true);
   });
 
   it("evicts the token after a 401 and retries with the fresh token", async () => {
     const evicted = { count: 0 };
     const tracker = appTracker(["stale", "fresh"], evicted);
-    const octokit = (tracker as unknown as { octokit: Octokit }).octokit;
     unauthorizedFirst = true;
 
-    await octokit.rest.issues.get({ owner: "o", repo: "r", issue_number: 7 });
+    await tracker.getTicketStatus("7");
 
     expect(evicted.count).toBe(1);
     expect(seen.map((s) => s.authorization)).toEqual(["token stale", "token fresh"]);
   });
 
-  it("sends the installation token on GraphQL calls", async () => {
-    const tracker = appTracker(["ghs_g"], { count: 0 });
-    const gql = (tracker as unknown as { gql: (q: string) => Promise<unknown> }).gql;
+  it("sends the installation token on a GraphQL read", async () => {
+    await constantTracker().getEpicProgress("7");
 
-    await gql("{ viewer { login } }");
-
-    expect(seen).toEqual([{ method: "POST", url: "/graphql", authorization: "token ghs_g" }]);
+    expect(seen).toEqual([{ method: "POST", url: "/graphql", authorization: "token ghs_a" }]);
   });
 
   it("keeps the string token path unchanged", async () => {
     const tracker = new GitHubTaskTracker({ token: "ghp_plain", owner: "o", repo: "r", baseUrl });
-    const octokit = (tracker as unknown as { octokit: Octokit }).octokit;
 
-    await octokit.rest.issues.get({ owner: "o", repo: "r", issue_number: 7 });
+    await tracker.getTicketStatus("7");
 
     expect(seen[0]?.authorization).toBe("token ghp_plain");
   });

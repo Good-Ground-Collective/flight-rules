@@ -1,10 +1,7 @@
-import { z } from "zod";
+import type { z } from "zod";
+import { InstallationTokenRequestHookPropsSchema } from "./installation-token-request-hook-props.schema.js";
 import type { TokenizedRequestOptions } from "./tokenized-request-options.js";
 
-const InstallationTokenRequestHookPropsSchema = z.object({
-  token: z.custom<() => Promise<string>>((value) => typeof value === "function"),
-  evictToken: z.custom<() => void>((value) => typeof value === "function").optional(),
-});
 export type InstallationTokenRequestHookProps = z.input<typeof InstallationTokenRequestHookPropsSchema>;
 
 /**
@@ -29,18 +26,20 @@ export class InstallationTokenRequestHook {
     options: Options,
   ): Promise<Response> {
     try {
-      return await request(await this.signed(options));
+      await this.sign(options);
+      return await request(options);
     } catch (error) {
       if (!this.isUnauthorized(error)) throw error;
+
       this.evictToken?.();
-      return request(await this.signed(options));
+      await this.sign(options);
+      return await request(options);
     }
   }
 
-  private async signed<Options extends TokenizedRequestOptions>(options: Options): Promise<Options> {
+  private async sign(options: TokenizedRequestOptions): Promise<void> {
     const token = await this.token();
     options.headers = { ...options.headers, authorization: `token ${token}` };
-    return options;
   }
 
   private isUnauthorized(error: unknown): boolean {
