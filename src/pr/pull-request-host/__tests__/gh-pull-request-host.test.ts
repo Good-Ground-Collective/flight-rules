@@ -1,8 +1,9 @@
+import { existsSync } from 'node:fs'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { PullRequestTemplate } from '../../../git/pr-template/pr-template.js'
+import { DefaultPullRequestBuilder, type PullRequestTemplate } from '../../../git/pr-template/pr-template.js'
 import { FindingRecordSchema } from '../../../code-review/review.schema.js'
 import { JsonReviewCodec } from '../../../code-review/review-codec.js'
 import { GhPullRequestHost } from '../gh-pull-request-host.js'
@@ -115,12 +116,34 @@ describe('GhPullRequestHost.createPullRequest', () => {
       expect(createArgs.slice(0, 2)).toEqual(['pr', 'create'])
       expect(createArgs).not.toContain('--attach')
       expect(optionsSeen[0]).toBeUndefined()
-      expect(calls.slice(1)).toEqual([
-        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--attach', './a.png#A']],
-        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--attach', './b.png#B']],
+      expect(calls.slice(1).map(([file, args]) => [file, args.filter((arg) => !arg.endsWith('body.md'))])).toEqual([
+        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--body-file', '--attach', './a.png#A']],
+        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--body-file', '--attach', './b.png#B']],
       ])
       expect(optionsSeen.slice(1)).toEqual([{ asOwner: true }, { asOwner: true }])
       expect(result).toEqual({ number: 42, url: 'https://github.com/o/r/pull/42' })
+    })
+
+    it('passes the rendered body through --body-file on each upload and removes the temp file afterwards', async () => {
+      const rendered = new DefaultPullRequestBuilder().build(template).body
+      const seen: Array<{ file: string; contents: string }> = []
+      execFileFn.mockImplementation(async (file: string, args: readonly string[]) => {
+        calls.push([file, args])
+        if (args.includes('--attach')) {
+          const bodyFile = args[args.indexOf('--body-file') + 1] as string
+          seen.push({ file: bodyFile, contents: await readFile(bodyFile, 'utf8') })
+          if (args.includes('./b.png#B')) throw new Error('failed')
+        }
+        return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
+      })
+
+      await appHost().createPullRequest(template, { attach: ['./a.png#A', './b.png#B'] })
+
+      expect(seen).toHaveLength(2)
+      for (const { file, contents } of seen) {
+        expect(contents).toBe(rendered)
+        expect(existsSync(file)).toBe(false)
+      }
     })
 
     it('keeps the pull request and lists each unsent file with its reason when an upload fails', async () => {
@@ -1297,7 +1320,8 @@ describe('GhPullRequestHost default gh runner', () => {
       const [create = '', upload = ''] = lines
       expect(create.startsWith('ghs_installation|')).toBe(true)
       expect(create).toContain('pr create')
-      expect(upload).toContain('pr edit 42 --repo o/r --attach ./a.png#A')
+      expect(upload).toContain('pr edit 42 --repo o/r --body-file')
+      expect(upload).toContain('--attach ./a.png#A')
       expect(upload.startsWith('owner_pat|')).toBe(true)
       expect(upload).not.toContain('ghs_installation')
       expect(await readFile(`${logFile}.edit.env`, 'utf8')).not.toContain('ghs_installation')

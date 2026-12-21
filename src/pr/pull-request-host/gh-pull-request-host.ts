@@ -237,7 +237,7 @@ export class GhPullRequestHost implements PullRequestHost {
     const cwd = parsed.cwd ?? process.cwd()
     const env = { ...(props.env ?? process.env) }
     const runAsOwner = async (file: string, args: readonly string[]) => {
-      return promisified(file, [...args], { cwd, env: { ...env }, maxBuffer: defaultMaxBuffer })
+      return promisified(file, [...args], { cwd, env, maxBuffer: defaultMaxBuffer })
     }
     const run = async (file: string, args: readonly string[]) => {
       const token = await parsed.githubToken?.()
@@ -271,7 +271,7 @@ export class GhPullRequestHost implements PullRequestHost {
     const opened = await this.withBodyFile(body, (bodyFile) =>
       this.runCreate(template, title, bodyFile, attachOnCreate),
     )
-    const unsentAttachments = this.actsAsApp ? await this.attachAsOwner(opened.number, attach) : []
+    const unsentAttachments = this.actsAsApp ? await this.attachAsOwner(opened.number, attach, body) : []
     const created: CreatedPullRequest = unsentAttachments.length === 0 ? opened : { ...opened, unsentAttachments }
 
     for (const reviewer of template.reviewers) {
@@ -630,12 +630,15 @@ export class GhPullRequestHost implements PullRequestHost {
    * failure is attributed to its own file. GitHub's upload endpoint rejects installation tokens, so the pull
    * request itself is always opened by the app and only the evidence is sent by the owner.
    */
-  private async attachAsOwner(number: number, attach: readonly string[]): Promise<UnsentAttachment[]> {
+  private async attachAsOwner(number: number, attach: readonly string[], body: string): Promise<UnsentAttachment[]> {
     const unsent: UnsentAttachment[] = []
 
     for (const attachment of attach) {
       try {
-        await this.execFile('gh', ['pr', 'edit', String(number), '--repo', this.repo, '--attach', attachment], { asOwner: true })
+        // The rendered body is passed again so gh rewrites its `![caption](path)` references to the uploaded URLs.
+        await this.withBodyFile(body, (bodyFile) =>
+          this.execFile('gh', ['pr', 'edit', String(number), '--repo', this.repo, '--body-file', bodyFile, '--attach', attachment], { asOwner: true }),
+        )
       } catch (err) {
         unsent.push({ attachment, reason: new GhCommandFailure({ error: err }).describe() })
       }
