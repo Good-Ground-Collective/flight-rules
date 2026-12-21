@@ -134,13 +134,21 @@ describe('GhPullRequestHost.createPullRequest', () => {
         return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
       })
 
-      const result = await appHost().createPullRequest(template, { attach: ['./a.png#A', './b.png#B'] })
+      const result = await appHost().createPullRequest(
+        { ...template, reviewers: ['alice'] },
+        { attach: ['./a.png#A', './b.png#B'] },
+      )
 
       expect(result).toEqual({
         number: 42,
         url: 'https://github.com/o/r/pull/42',
         unsentAttachments: [{ attachment: './b.png#B', reason: 'gh: not logged in' }],
       })
+      const failedAt = calls.findIndex(([, args]) => args.includes('./b.png#B'))
+      expect(calls.slice(failedAt + 1)).toContainEqual([
+        'gh',
+        ['pr', 'edit', 'https://github.com/o/r/pull/42', '--add-reviewer', 'alice'],
+      ])
     })
 
     it('makes no upload call when there is nothing to attach', async () => {
@@ -1268,6 +1276,33 @@ describe('GhPullRequestHost default gh runner', () => {
       expect(branch.startsWith('ghs_install|')).toBe(true)
       expect(branch).not.toContain('|ghs_install')
       expect(env['GH_TOKEN']).toBe('owner-token')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('gives the owner upload the injected owner token and never the installation token', async () => {
+    const { directory, env } = await installFakeGh(
+      '#!/bin/sh\nprintf "%s|%s|%s\\n" "$GH_TOKEN" "$GITHUB_TOKEN" "$*" >> "$LOG_FILE"\nenv >> "$LOG_FILE.$2.env"\nif [ "$2" = "create" ]; then echo https://github.com/o/r/pull/42; fi\n',
+    )
+    try {
+      const logFile = join(directory, 'log.txt')
+      const githubToken = vi.fn(async () => 'ghs_installation')
+      const host = new GhPullRequestHost({ repo: 'o/r', env: { ...env, LOG_FILE: logFile, GH_TOKEN: 'owner_pat' }, githubToken })
+
+      await host.createPullRequest(template, { attach: ['./a.png#A'] })
+
+      const lines = (await readFile(logFile, 'utf8')).trim().split('\n')
+      expect(lines).toHaveLength(2)
+      const [create = '', upload = ''] = lines
+      expect(create.startsWith('ghs_installation|')).toBe(true)
+      expect(create).toContain('pr create')
+      expect(upload).toContain('pr edit 42 --repo o/r --attach ./a.png#A')
+      expect(upload.startsWith('owner_pat|')).toBe(true)
+      expect(upload).not.toContain('ghs_installation')
+      expect(await readFile(`${logFile}.edit.env`, 'utf8')).not.toContain('ghs_installation')
+      expect(await readFile(`${logFile}.create.env`, 'utf8')).toContain('GH_TOKEN=ghs_installation')
+      expect(githubToken).toHaveBeenCalledTimes(1)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }

@@ -85,19 +85,24 @@ describe("shared PR operations", () => {
     });
   });
 
-  it("reports a partial result naming each unsent attachment while keeping the opened PR", async () => {
+  it("reports a partial result naming each unsent attachment while keeping the opened PR and its ticket move", async () => {
     const cwd = await makeRoot();
     const host = hostFixture();
     const unsentAttachments = [{ attachment: "./capture.png#Screen", reason: "not logged in" }];
     vi.mocked(host.createPullRequest).mockResolvedValueOnce({ number: 12, url: "https://github.com/o/r/pull/12", unsentAttachments });
-    const registry = registryFor(cwd, host);
+    const ticket = { id: "FRT-9", event: "pr-opened", outcome: "moved", from: "In Progress", moved: ["In Review"], reason: null };
+    const advance = vi.fn().mockResolvedValue(ticket);
+    const registry = new MapOperationRegistry({
+      operations: new DefaultPrOperations({ cwd, getHost: () => host, getAdvancer: () => ({ advance }) }).operations(),
+      policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "write", "network", "process"] }),
+    });
     const result = await registry.invoke("pr-create", {
-      type: "feat", scope: "KAN-31", description: "add support", why: "Because.", what: ["Added it."],
-      base: "main", head: "feat/KAN-31-add-support", attach: ["./capture.png#Screen"],
+      type: "feat", scope: "FRT-9", description: "add support", why: "Because.", what: ["Added it."],
+      base: "main", head: "feat/FRT-9-add-support", attach: ["./capture.png#Screen"], ticketId: "FRT-9",
     });
     expect(result).toEqual({
       status: "partial",
-      data: { number: 12, url: "https://github.com/o/r/pull/12", unsentAttachments },
+      data: { number: 12, url: "https://github.com/o/r/pull/12", unsentAttachments, ticket },
       error: { name: "AttachmentsNotSent", message: "PR opened without 1 attachment(s): ./capture.png#Screen (not logged in)" },
     });
   });

@@ -237,10 +237,7 @@ export class GhPullRequestHost implements PullRequestHost {
     const cwd = parsed.cwd ?? process.cwd()
     const env = { ...(props.env ?? process.env) }
     const runAsOwner = async (file: string, args: readonly string[]) => {
-      const ownerEnv = { ...env }
-      delete ownerEnv.GH_TOKEN
-      delete ownerEnv.GITHUB_TOKEN
-      return promisified(file, [...args], { cwd, env: ownerEnv, maxBuffer: defaultMaxBuffer })
+      return promisified(file, [...args], { cwd, env: { ...env }, maxBuffer: defaultMaxBuffer })
     }
     const run = async (file: string, args: readonly string[]) => {
       const token = await parsed.githubToken?.()

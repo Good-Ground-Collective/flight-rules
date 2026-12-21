@@ -1,4 +1,4 @@
-/** `asOwner` runs the command with the owner's own gh login: no installation token and no token variables from the environment. */
+/** `asOwner` runs the command with the owner's own gh login: no installation token is overlaid, and the injected environment, including any GH_TOKEN or GITHUB_TOKEN the owner supplied, reaches the child unchanged. */
 export interface ExecFileOptions {
   asOwner?: boolean
 }
