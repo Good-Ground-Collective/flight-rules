@@ -1,10 +1,7 @@
+import type { z } from "zod";
+import { GitHubTrackerConfigSchema } from "./github-tracker-config.schema.js";
 import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTicketInput, CreateTechnicalDesignInput, EntityMetadata, Epic, EpicProgress, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTicketInput } from "../task-tracker/task-tracker.js";
-export interface GitHubTrackerConfig {
-    token: string | (() => Promise<string>);
-    evictToken?: () => void;
-    owner: string;
-    repo: string;
-}
+export type GitHubTrackerConfig = z.input<typeof GitHubTrackerConfigSchema>;
 export declare class GitHubTaskTracker implements TaskTracker {
     private octokit;
     private gql;
@@ -15,8 +12,13 @@ export declare class GitHubTaskTracker implements TaskTracker {
     private readonly linkPollIntervalMs;
     private readonly epicProgress;
     private readonly refs;
-    constructor(config: GitHubTrackerConfig);
+    constructor(props: GitHubTrackerConfig);
     createEpic(input: CreateEpicInput): Promise<Epic>;
+    /**
+     * Initiatives are GitHub Projects (v2) owned by the repo owner and linked to
+     * the repo. The layered body lives in the project README; epics are project
+     * items. Project numbers are owner-scoped, so they can collide with issue numbers.
+     */
     createInitiative(input: CreateInitiativeInput): Promise<Initiative>;
     getInitiative(id: string): Promise<Initiative>;
     linkEpicToInitiative(epicId: string, initiativeId: string): Promise<void>;
@@ -44,6 +46,10 @@ export declare class GitHubTaskTracker implements TaskTracker {
      * of either signal sees a finished epic.
      */
     closeEpic(id: string): Promise<void>;
+    /**
+     * The status vocabulary is repo-wide, so no ticket id is needed. Values are
+     * lowercased so they round-trip through transitionTicket to the same label.
+     */
     listTransitions(): Promise<string[]>;
     /**
      * GitHub labels double as the tracker's type system — `epic`/`ticket` and

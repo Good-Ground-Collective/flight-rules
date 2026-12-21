@@ -35,9 +35,12 @@ export declare class GhPullRequestHost implements PullRequestHost {
     private readonly builder;
     private readonly codec;
     private readonly execFile;
+    private readonly actsAsApp;
     private readonly signalReader;
     private readonly rerunner;
     private readonly branchUpdater;
+    private readonly attachmentUploader;
+    private readonly bodyFiles;
     constructor(props: GhPullRequestHostProps);
     createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest>;
     commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment>;
@@ -74,7 +77,6 @@ export declare class GhPullRequestHost implements PullRequestHost {
     private escapeRegExp;
     private runCreate;
     private parseCreated;
-    private withBodyFile;
     /**
      * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
      * repeat with a fresh token even when stdout holds a JSON error body. Any other subcommand that already printed

@@ -31004,9 +31004,6 @@ var NodeGitExecutor = class {
 
 // src/pr/pull-request-host/gh-pull-request-host.ts
 import { execFile as execFile2 } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join as join2 } from "node:path";
 import { promisify as promisify2 } from "node:util";
 
 // src/git/repository/repository-slug.schema.ts
@@ -35299,6 +35296,62 @@ var GhReviewerRunRerunner = class {
   }
 };
 
+// src/pr/pull-request-host/temp-body-file.ts
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join as join2 } from "node:path";
+var TempBodyFile = class {
+  /** Writes `body` to a temporary file, hands its path to `run`, and removes the file whether `run` resolves or throws. */
+  async with(body, run4) {
+    const dir = await mkdtemp(join2(tmpdir(), "flight-rules-"));
+    const bodyFile = join2(dir, "body.md");
+    try {
+      await writeFile(bodyFile, body, "utf8");
+      return await run4(bodyFile);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+};
+
+// src/pr/pull-request-host/gh-owner-attachment-uploader.ts
+var GhOwnerAttachmentUploaderPropsSchema = external_exports.object({
+  repo: RepositorySlugSchema,
+  execFile: external_exports.custom((value) => typeof value === "function")
+});
+var GhOwnerAttachmentUploader = class {
+  repo;
+  execFile;
+  bodyFiles = new TempBodyFile();
+  constructor(props) {
+    const parsed = GhOwnerAttachmentUploaderPropsSchema.parse(props);
+    this.repo = parsed.repo;
+    this.execFile = parsed.execFile;
+  }
+  /**
+   * Sends every attachment in a single `gh pr edit --attach` call, so a failure marks all of them unsent with the
+   * same reason. The rendered body is passed again so gh rewrites its `![caption](path)` references to the uploaded
+   * URLs. Makes no call when there is nothing to attach.
+   */
+  async upload(number4, attach, body) {
+    if (attach.length === 0) return [];
+    try {
+      await this.bodyFiles.with(
+        body,
+        (bodyFile) => this.execFile(
+          "gh",
+          ["pr", "edit", String(number4), "--repo", this.repo, "--body-file", bodyFile, ...attach.flatMap((spec) => ["--attach", spec])],
+          { asOwner: true }
+        )
+      );
+      return [];
+    } catch (err) {
+      const reason = new GhCommandFailure({ error: err }).describe();
+      return attach.map((attachment) => ({ attachment, reason }));
+    }
+  }
+};
+
 // src/pr/pull-request-host/gh-pull-request-host.ts
 var GhPullRequestHostPropsSchema = external_exports.object({
   repo: RepositorySlugSchema,
@@ -35440,9 +35493,12 @@ var GhPullRequestHost = class {
   builder;
   codec;
   execFile;
+  actsAsApp;
   signalReader;
   rerunner;
   branchUpdater;
+  attachmentUploader;
+  bodyFiles = new TempBodyFile();
   constructor(props) {
     const parsed = GhPullRequestHostPropsSchema.parse(props);
     this.repo = parsed.repo;
@@ -35453,12 +35509,16 @@ var GhPullRequestHost = class {
     const promisified = promisify2(execFile2);
     const cwd = parsed.cwd ?? process.cwd();
     const env = { ...props.env ?? process.env };
+    const runAsOwner = async (file2, args) => {
+      return promisified(file2, [...args], { cwd, env, maxBuffer: defaultMaxBuffer });
+    };
     const run4 = async (file2, args) => {
       const token = await parsed.githubToken?.();
       const childEnv = token === void 0 ? env : { ...env, GH_TOKEN: token };
       return promisified(file2, [...args], { cwd, env: childEnv, maxBuffer: defaultMaxBuffer });
     };
-    const runWithTokenRetry = async (file2, args) => {
+    const runWithTokenRetry = async (file2, args, options) => {
+      if (options?.asOwner === true) return runAsOwner(file2, args);
       try {
         return await run4(file2, args);
       } catch (error62) {
@@ -35469,18 +35529,23 @@ var GhPullRequestHost = class {
       }
     };
     this.execFile = props.execFileFn ?? runWithTokenRetry;
+    this.actsAsApp = parsed.githubToken !== void 0;
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile });
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile });
     this.branchUpdater = new GhBranchUpdater({ repo: this.repo, execFile: this.execFile });
+    this.attachmentUploader = new GhOwnerAttachmentUploader({ repo: this.repo, execFile: this.execFile });
   }
   async createPullRequest(input2, options) {
     const template = PullRequestTemplateSchema.parse(input2);
     const { title, body } = this.builder.build(template);
     const attach = options?.attach ?? [];
-    const created = await this.withBodyFile(
+    const attachOnCreate = this.actsAsApp ? [] : attach;
+    const opened = await this.bodyFiles.with(
       body,
-      (bodyFile) => this.runCreate(template, title, bodyFile, attach)
+      (bodyFile) => this.runCreate(template, title, bodyFile, attachOnCreate)
     );
+    const unsentAttachments = this.actsAsApp ? await this.attachmentUploader.upload(opened.number, attach, body) : [];
+    const created = unsentAttachments.length === 0 ? opened : { ...opened, unsentAttachments };
     for (const reviewer of template.reviewers) {
       try {
         await this.execFile("gh", ["pr", "edit", created.url, "--add-reviewer", reviewer]);
@@ -35491,7 +35556,7 @@ var GhPullRequestHost = class {
   }
   async commentOnPullRequest(number4, body, options) {
     const attach = options?.attach ?? [];
-    const { stdout } = await this.withBodyFile(
+    const { stdout } = await this.bodyFiles.with(
       body,
       (bodyFile) => this.execFile("gh", [
         "pr",
@@ -35509,7 +35574,7 @@ var GhPullRequestHost = class {
   async editPullRequest(number4, changes) {
     const title = changes.title === void 0 ? [] : ["--title", changes.title];
     const edit = (bodyArgs) => this.execFile("gh", ["pr", "edit", String(number4), "--repo", this.repo, ...title, ...bodyArgs]);
-    const { stdout } = changes.body === void 0 ? await edit([]) : await this.withBodyFile(changes.body, (bodyFile) => edit(["--body-file", bodyFile]));
+    const { stdout } = changes.body === void 0 ? await edit([]) : await this.bodyFiles.with(changes.body, (bodyFile) => edit(["--body-file", bodyFile]));
     const url2 = stdout.trim().split("\n").at(-1)?.trim() ?? "";
     return { number: number4, url: url2 === "" ? `https://github.com/${this.repo}/pull/${number4}` : url2 };
   }
@@ -35648,7 +35713,7 @@ var GhPullRequestHost = class {
     };
   }
   async replyToReviewThread(threadId, body) {
-    const { stdout } = await this.withBodyFile(
+    const { stdout } = await this.bodyFiles.with(
       body,
       (bodyFile) => this.execFile("gh", [
         "api",
@@ -35785,16 +35850,6 @@ var GhPullRequestHost = class {
     const match = pullUrl.exec(url2);
     if (match?.[1] === void 0) throw new GhOutputParseError(url2);
     return { number: Number(match[1]), url: url2 };
-  }
-  async withBodyFile(body, run4) {
-    const dir = await mkdtemp(join2(tmpdir(), "flight-rules-"));
-    const bodyFile = join2(dir, "body.md");
-    try {
-      await writeFile(bodyFile, body, "utf8");
-      return await run4(bodyFile);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
   }
   /**
    * A `gh api` call is an idempotent read or a request GitHub rejected before acting, so a 401 is always safe to
@@ -40910,6 +40965,38 @@ ${block}`;
   }
 };
 
+// src/tasks/github-task-tracker/github-tracker-config.schema.ts
+var GitHubTrackerConfigSchema = external_exports.object({
+  token: external_exports.union([
+    external_exports.string(),
+    external_exports.custom((value) => typeof value === "function")
+  ]).describe("A personal access token, or a callback returning the acting app's installation token each time a request is made"),
+  evictToken: external_exports.custom((value) => typeof value === "function").optional().describe("Drops the cached installation token after the tracker answers 401, so the retry asks for a fresh one"),
+  owner: external_exports.string().min(1).describe("Account or organization that owns the tracker repository"),
+  repo: external_exports.string().min(1).describe("Name of the tracker repository"),
+  baseUrl: external_exports.url({ protocol: /^https?$/ }).optional().describe("GitHub API root; defaults to api.github.com")
+});
+
+// src/tasks/github-task-tracker/parent-not-found.schema.ts
+var ParentNotFoundSchema = external_exports.object({
+  status: external_exports.literal(404).describe("GitHub answers 404 when an issue is not a sub-issue and so has no parent")
+});
+
+// src/tasks/github-task-tracker/unprocessable.schema.ts
+var UnprocessableSchema = external_exports.object({
+  status: external_exports.literal(422).describe("GitHub answers 422 when it refuses a request it understood")
+});
+
+// src/tasks/github-task-tracker/project-not-found.schema.ts
+var ProjectNotFoundSchema = external_exports.object({
+  errors: external_exports.array(
+    external_exports.object({
+      type: external_exports.string().optional().describe("GraphQL error type, such as NOT_FOUND"),
+      path: external_exports.array(external_exports.union([external_exports.string(), external_exports.number()])).optional().describe("Response field the error belongs to")
+    })
+  ).describe("Errors GitHub returned alongside the failed project lookup")
+});
+
 // src/tasks/task-tracker/unsupported-tracker-operation-error.ts
 var UnsupportedTrackerOperationPropsSchema = external_exports.object({
   tracker: external_exports.string().min(1),
@@ -40986,11 +41073,13 @@ var IssueRefSchema = external_exports.object({
 var IssueRefListSchema = external_exports.array(IssueRefSchema);
 var issueListPageSize = 100;
 
-// src/tasks/github-task-tracker/installation-token-request-hook.ts
+// src/tasks/github-task-tracker/installation-token-request-hook-props.schema.ts
 var InstallationTokenRequestHookPropsSchema = external_exports.object({
-  token: external_exports.custom((value) => typeof value === "function"),
-  evictToken: external_exports.custom((value) => typeof value === "function").optional()
+  token: external_exports.custom((value) => typeof value === "function").describe("Returns the installation token, called each time a request is signed"),
+  evictToken: external_exports.custom((value) => typeof value === "function").optional().describe("Drops the cached installation token after a 401 so the retry asks for a fresh one")
 });
+
+// src/tasks/github-task-tracker/installation-token-request-hook.ts
 var InstallationTokenRequestHook = class {
   token;
   evictToken;
@@ -41001,16 +41090,18 @@ var InstallationTokenRequestHook = class {
   }
   async send(request2, options) {
     try {
-      return await request2(await this.signed(options));
+      await this.sign(options);
+      return await request2(options);
     } catch (error62) {
       if (!this.isUnauthorized(error62)) throw error62;
       this.evictToken?.();
-      return request2(await this.signed(options));
+      await this.sign(options);
+      return await request2(options);
     }
   }
-  async signed(options) {
+  async sign(options) {
     const token = await this.token();
-    return { ...options, headers: { ...options.headers, authorization: `token ${token}` } };
+    options.headers = { ...options.headers, authorization: `token ${token}` };
   }
   isUnauthorized(error62) {
     return typeof error62 === "object" && error62 !== null && "status" in error62 && error62.status === 401;
@@ -41185,16 +41276,6 @@ var GraphqlEpicProgressReader = class {
 };
 
 // src/tasks/github-task-tracker/github-task-tracker.ts
-var ParentNotFoundSchema = external_exports.object({ status: external_exports.literal(404) });
-var UnprocessableSchema = external_exports.object({ status: external_exports.literal(422) });
-var ProjectNotFoundSchema = external_exports.object({
-  errors: external_exports.array(
-    external_exports.object({
-      type: external_exports.string().optional(),
-      path: external_exports.array(external_exports.union([external_exports.string(), external_exports.number()])).optional()
-    })
-  )
-});
 var GitHubTaskTracker = class {
   octokit;
   gql;
@@ -41205,18 +41286,20 @@ var GitHubTaskTracker = class {
   linkPollIntervalMs = 1e3;
   epicProgress;
   refs;
-  constructor(config2) {
+  constructor(props) {
+    const config2 = GitHubTrackerConfigSchema.parse(props);
+    const baseUrl = config2.baseUrl === void 0 ? {} : { baseUrl: config2.baseUrl };
     if (typeof config2.token === "string") {
-      this.octokit = new Octokit2({ auth: config2.token });
-      this.gql = graphql2.defaults({ headers: { authorization: `token ${config2.token}` } });
+      this.octokit = new Octokit2({ auth: config2.token, ...baseUrl });
+      this.gql = graphql2.defaults({ ...baseUrl, headers: { authorization: `token ${config2.token}` } });
     } else {
       const signer = new InstallationTokenRequestHook({
         token: config2.token,
         ...config2.evictToken === void 0 ? {} : { evictToken: config2.evictToken }
       });
-      this.octokit = new Octokit2();
+      this.octokit = new Octokit2(baseUrl);
       this.octokit.hook.wrap("request", (request2, options) => signer.send(request2, options));
-      this.gql = graphql2.defaults({ request: { hook: signer.send.bind(signer) } });
+      this.gql = graphql2.defaults({ ...baseUrl, request: { hook: signer.send.bind(signer) } });
     }
     this.owner = config2.owner;
     this.repo = config2.repo;
@@ -41249,9 +41332,11 @@ var GitHubTaskTracker = class {
       updatedAt: data.updated_at
     };
   }
-  // Initiatives are GitHub Projects (v2) owned by the repo owner and linked to
-  // the repo. The layered body lives in the project README; epics are project
-  // items. Project numbers are owner-scoped, so they can collide with issue numbers.
+  /**
+   * Initiatives are GitHub Projects (v2) owned by the repo owner and linked to
+   * the repo. The layered body lives in the project README; epics are project
+   * items. Project numbers are owner-scoped, so they can collide with issue numbers.
+   */
   async createInitiative(input2) {
     const { repository } = await this.gql(
       `query InitiativeOwner($owner: String!, $repo: String!) {
@@ -41546,6 +41631,10 @@ var GitHubTaskTracker = class {
     });
     await this.swapStatusLabel(target, "closed");
   }
+  /**
+   * The status vocabulary is repo-wide, so no ticket id is needed. Values are
+   * lowercased so they round-trip through transitionTicket to the same label.
+   */
   async listTransitions() {
     return (await this.statusLabelNames()).map(
       (name) => name.slice("status:".length).replace(/-/g, " ").toLowerCase()
@@ -56691,7 +56780,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.64.0";
+var appVersion = false ? devAppVersion : "3.64.1";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -83483,6 +83572,12 @@ var PrUpdateBranchResultSchema = external_exports.strictObject({
   message: external_exports.string().describe("GitHub's own message for the outcome.")
 });
 
+// src/operations/unsent-attachment.schema.ts
+var UnsentAttachmentSchema = external_exports.strictObject({
+  attachment: external_exports.string().describe("The attachment spec, formatted as path#caption, that did not reach the pull request."),
+  reason: external_exports.string().describe("Why the attachment could not be sent.")
+});
+
 // src/operations/pr-operations.ts
 var propsSchema8 = external_exports.strictObject({
   cwd: external_exports.string().min(1),
@@ -83587,7 +83682,8 @@ var createdSchema = external_exports.object({
   number: external_exports.number().int().positive(),
   url: external_exports.string().url(),
   ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move to in review, present when a ticket id was given."),
-  warning: external_exports.string().optional()
+  warning: external_exports.string().optional(),
+  unsentAttachments: external_exports.array(UnsentAttachmentSchema).optional().describe("Attachments the pull request was opened without, each with the reason it could not be sent.")
 });
 var commentResultSchema = external_exports.object({ url: external_exports.string() });
 var openPullRequestSchema = external_exports.object({
@@ -83656,13 +83752,21 @@ var DefaultPrOperations = class {
         });
         this.validateAttachments(input2.attach);
         const created = await this.getHost().createPullRequest(template, { attach: input2.attach });
-        if (input2.ticketId === void 0) return created;
-        const ticket = await this.advanceTicket(input2.ticketId, "pr-opened");
-        if (ticket === void 0) return created;
-        return {
+        const ticket = input2.ticketId === void 0 ? void 0 : await this.advanceTicket(input2.ticketId, "pr-opened");
+        const data = {
           ...created,
-          ticket,
-          ...ticket.outcome === "failed" ? { warning: `PR opened but ticket ${input2.ticketId} did not move to in review: ${ticket.reason ?? "unknown error"}` } : {}
+          ...ticket === void 0 ? {} : { ticket },
+          ...ticket?.outcome === "failed" ? { warning: `PR opened but ticket ${input2.ticketId} did not move to in review: ${ticket.reason ?? "unknown error"}` } : {}
+        };
+        const unsent = created.unsentAttachments ?? [];
+        if (unsent.length === 0) return data;
+        return {
+          status: "partial",
+          data,
+          error: {
+            name: "AttachmentsNotSent",
+            message: `PR opened without ${unsent.length} attachment(s): ${unsent.map(({ attachment, reason }) => `${attachment} (${reason})`).join("; ")}`
+          }
         };
       }),
       this.descriptor("pr-comment", "Post a comment on a pull request.", effects, ["pr", "comment"], commentInput2, commentResultSchema, (input2) => {
