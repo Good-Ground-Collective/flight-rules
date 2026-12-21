@@ -31,6 +31,7 @@ import type {
   ReviewThread,
   ReviewThreadComment,
   ReviewThreadReply,
+  UnsentAttachment,
   UpdateBranchResult,
 } from './pull-request-host.js'
 import { GitHubIssueRefCodec, type IssueRefCodec } from '../../git/issue-ref/github-issue-ref-codec.js'
@@ -219,6 +220,7 @@ export class GhPullRequestHost implements PullRequestHost {
   private readonly builder: PullRequestBuilder
   private readonly codec: ReviewCodec
   private readonly execFile: ExecFileFn
+  private readonly actsAsApp: boolean
   private readonly signalReader: GhPullRequestSignalsReader
   private readonly rerunner: GhReviewerRunRerunner
   private readonly branchUpdater: GhBranchUpdater
@@ -234,12 +236,19 @@ export class GhPullRequestHost implements PullRequestHost {
     const promisified = promisify(execFile)
     const cwd = parsed.cwd ?? process.cwd()
     const env = { ...(props.env ?? process.env) }
+    const runAsOwner = async (file: string, args: readonly string[]) => {
+      const ownerEnv = { ...env }
+      delete ownerEnv.GH_TOKEN
+      delete ownerEnv.GITHUB_TOKEN
+      return promisified(file, [...args], { cwd, env: ownerEnv, maxBuffer: defaultMaxBuffer })
+    }
     const run = async (file: string, args: readonly string[]) => {
       const token = await parsed.githubToken?.()
       const childEnv = token === undefined ? env : { ...env, GH_TOKEN: token }
       return promisified(file, [...args], { cwd, env: childEnv, maxBuffer: defaultMaxBuffer })
     }
-    const runWithTokenRetry: ExecFileFn = async (file, args) => {
+    const runWithTokenRetry: ExecFileFn = async (file, args, options) => {
+      if (options?.asOwner === true) return runAsOwner(file, args)
       try {
         return await run(file, args)
       } catch (error) {
@@ -250,6 +259,7 @@ export class GhPullRequestHost implements PullRequestHost {
       }
     }
     this.execFile = props.execFileFn ?? runWithTokenRetry
+    this.actsAsApp = parsed.githubToken !== undefined
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile })
     this.branchUpdater = new GhBranchUpdater({ repo: this.repo, execFile: this.execFile })
@@ -260,9 +270,12 @@ export class GhPullRequestHost implements PullRequestHost {
     const { title, body } = this.builder.build(template)
     const attach = options?.attach ?? []
 
-    const created = await this.withBodyFile(body, (bodyFile) =>
-      this.runCreate(template, title, bodyFile, attach),
+    const attachOnCreate = this.actsAsApp ? [] : attach
+    const opened = await this.withBodyFile(body, (bodyFile) =>
+      this.runCreate(template, title, bodyFile, attachOnCreate),
     )
+    const unsentAttachments = this.actsAsApp ? await this.attachAsOwner(opened.number, attach) : []
+    const created: CreatedPullRequest = unsentAttachments.length === 0 ? opened : { ...opened, unsentAttachments }
 
     for (const reviewer of template.reviewers) {
       try {
@@ -613,6 +626,25 @@ export class GhPullRequestHost implements PullRequestHost {
       }
       throw err
     }
+  }
+
+  /**
+   * Gives an already-opened pull request its attachments with the owner's gh login, one upload per file so each
+   * failure is attributed to its own file. GitHub's upload endpoint rejects installation tokens, so the pull
+   * request itself is always opened by the app and only the evidence is sent by the owner.
+   */
+  private async attachAsOwner(number: number, attach: readonly string[]): Promise<UnsentAttachment[]> {
+    const unsent: UnsentAttachment[] = []
+
+    for (const attachment of attach) {
+      try {
+        await this.execFile('gh', ['pr', 'edit', String(number), '--repo', this.repo, '--attach', attachment], { asOwner: true })
+      } catch (err) {
+        unsent.push({ attachment, reason: new GhCommandFailure({ error: err }).describe() })
+      }
+    }
+
+    return unsent
   }
 
   private parseCreated(stdout: string): CreatedPullRequest {

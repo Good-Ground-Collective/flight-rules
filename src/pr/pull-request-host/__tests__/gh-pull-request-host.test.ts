@@ -97,6 +97,70 @@ describe('GhPullRequestHost.createPullRequest', () => {
     ])
   })
 
+  describe('under the app identity', () => {
+    const appHost = () => new GhPullRequestHost({ repo: 'o/r', execFileFn, githubToken: async () => 'ghs_installation' })
+    const attachCalls = () => calls.filter(([, args]) => args.includes('--attach'))
+
+    it('opens the pull request without --attach and uploads each file afterwards as the owner', async () => {
+      const optionsSeen: unknown[] = []
+      execFileFn.mockImplementation(async (file: string, args: readonly string[], options?: unknown) => {
+        calls.push([file, args])
+        optionsSeen.push(options)
+        return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
+      })
+
+      const result = await appHost().createPullRequest(template, { attach: ['./a.png#A', './b.png#B'] })
+
+      const [, createArgs] = calls[0] as [string, readonly string[]]
+      expect(createArgs.slice(0, 2)).toEqual(['pr', 'create'])
+      expect(createArgs).not.toContain('--attach')
+      expect(optionsSeen[0]).toBeUndefined()
+      expect(calls.slice(1)).toEqual([
+        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--attach', './a.png#A']],
+        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--attach', './b.png#B']],
+      ])
+      expect(optionsSeen.slice(1)).toEqual([{ asOwner: true }, { asOwner: true }])
+      expect(result).toEqual({ number: 42, url: 'https://github.com/o/r/pull/42' })
+    })
+
+    it('keeps the pull request and lists each unsent file with its reason when an upload fails', async () => {
+      execFileFn.mockImplementation(async (file: string, args: readonly string[]) => {
+        calls.push([file, args])
+        if (args.includes('./b.png#B')) {
+          const error: Error & { stderr?: string } = new Error('failed')
+          error.stderr = 'gh: not logged in\n'
+          throw error
+        }
+        return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
+      })
+
+      const result = await appHost().createPullRequest(template, { attach: ['./a.png#A', './b.png#B'] })
+
+      expect(result).toEqual({
+        number: 42,
+        url: 'https://github.com/o/r/pull/42',
+        unsentAttachments: [{ attachment: './b.png#B', reason: 'gh: not logged in' }],
+      })
+    })
+
+    it('makes no upload call when there is nothing to attach', async () => {
+      await appHost().createPullRequest(template)
+      expect(attachCalls()).toHaveLength(0)
+      expect(calls).toHaveLength(1)
+    })
+  })
+
+  describe('as the owner', () => {
+    it('passes --attach to gh pr create and makes no separate upload', async () => {
+      const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+      const result = await host.createPullRequest(template, { attach: ['./a.png#A'] })
+
+      expect(calls).toHaveLength(1)
+      expect((calls[0] as [string, readonly string[]])[1]).toContain('--attach')
+      expect(result).toEqual({ number: 42, url: 'https://github.com/o/r/pull/42' })
+    })
+  })
+
   it('requests each reviewer with a separate gh pr edit call after creation', async () => {
     const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
     await host.createPullRequest({ ...template, reviewers: ['alice', 'bob'] })

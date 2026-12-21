@@ -85,6 +85,23 @@ describe("shared PR operations", () => {
     });
   });
 
+  it("reports a partial result naming each unsent attachment while keeping the opened PR", async () => {
+    const cwd = await makeRoot();
+    const host = hostFixture();
+    const unsentAttachments = [{ attachment: "./capture.png#Screen", reason: "not logged in" }];
+    vi.mocked(host.createPullRequest).mockResolvedValueOnce({ number: 12, url: "https://github.com/o/r/pull/12", unsentAttachments });
+    const registry = registryFor(cwd, host);
+    const result = await registry.invoke("pr-create", {
+      type: "feat", scope: "KAN-31", description: "add support", why: "Because.", what: ["Added it."],
+      base: "main", head: "feat/KAN-31-add-support", attach: ["./capture.png#Screen"],
+    });
+    expect(result).toEqual({
+      status: "partial",
+      data: { number: 12, url: "https://github.com/o/r/pull/12", unsentAttachments },
+      error: { name: "AttachmentsNotSent", message: "PR opened without 1 attachment(s): ./capture.png#Screen (not logged in)" },
+    });
+  });
+
   it("validates PR numbers, reviewers, ticket IDs, and template constraints before the host", async () => {
     const cwd = await makeRoot();
     const host = hostFixture();

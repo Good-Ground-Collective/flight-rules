@@ -133,6 +133,10 @@ const createdSchema = z.object({
   url: z.string().url(),
   ticket: TicketAdvanceResultSchema.optional().describe("The linked ticket's move to in review, present when a ticket id was given."),
   warning: z.string().optional(),
+  unsentAttachments: z
+    .array(z.object({ attachment: z.string(), reason: z.string() }))
+    .optional()
+    .describe("Attachments the pull request was opened without, each with the reason it could not be sent."),
 });
 const commentResultSchema = z.object({ url: z.string() });
 const openPullRequestSchema = z.object({
@@ -214,13 +218,21 @@ export class DefaultPrOperations implements PrOperations {
         });
         this.validateAttachments(input.attach);
         const created = await this.getHost().createPullRequest(template, { attach: input.attach });
-        if (input.ticketId === undefined) return created;
-        const ticket = await this.advanceTicket(input.ticketId, "pr-opened");
-        if (ticket === undefined) return created;
-        return {
+        const ticket = input.ticketId === undefined ? undefined : await this.advanceTicket(input.ticketId, "pr-opened");
+        const data = {
           ...created,
-          ticket,
-          ...(ticket.outcome === "failed" ? { warning: `PR opened but ticket ${input.ticketId} did not move to in review: ${ticket.reason ?? "unknown error"}` } : {}),
+          ...(ticket === undefined ? {} : { ticket }),
+          ...(ticket?.outcome === "failed" ? { warning: `PR opened but ticket ${input.ticketId} did not move to in review: ${ticket.reason ?? "unknown error"}` } : {}),
+        };
+        const unsent = created.unsentAttachments ?? [];
+        if (unsent.length === 0) return data;
+        return {
+          status: "partial" as const,
+          data,
+          error: {
+            name: "AttachmentsNotSent",
+            message: `PR opened without ${unsent.length} attachment(s): ${unsent.map(({ attachment, reason }) => `${attachment} (${reason})`).join("; ")}`,
+          },
         };
       }),
       this.descriptor("pr-comment", "Post a comment on a pull request.", effects, ["pr", "comment"], commentInput, commentResultSchema, (input) => {
