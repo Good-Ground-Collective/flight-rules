@@ -13,5 +13,5 @@ export const GitHubTrackerConfigSchema = z.object({
     .describe("Drops the cached installation token after the tracker answers 401, so the retry asks for a fresh one"),
   owner: z.string().min(1).describe("Account or organization that owns the tracker repository"),
   repo: z.string().min(1).describe("Name of the tracker repository"),
-  baseUrl: z.url({ protocol: /^https?$/ }).optional().describe("GitHub API root, set only for GitHub Enterprise or a local test server"),
+  baseUrl: z.url({ protocol: /^https?$/ }).optional().describe("GitHub API root; defaults to api.github.com"),
 });
