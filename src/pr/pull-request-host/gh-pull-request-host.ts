@@ -1,7 +1,4 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { RepositorySlugSchema } from '../../git/repository/repository-slug.schema.js'
@@ -41,6 +38,8 @@ import { GhCommitMessagesSchema } from './commit-messages.schema.js'
 import { GhCommandFailure } from './gh-command-failure.js'
 import { GhBranchUpdater } from './gh-branch-updater.js'
 import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
+import { GhOwnerAttachmentUploader } from './gh-owner-attachment-uploader.js'
+import { TempBodyFile } from './temp-body-file.js'
 import { MergeNotConfirmedError } from './pull-request-host-errors.js'
 
 const GhPullRequestHostPropsSchema = z.object({
@@ -219,9 +218,12 @@ export class GhPullRequestHost implements PullRequestHost {
   private readonly builder: PullRequestBuilder
   private readonly codec: ReviewCodec
   private readonly execFile: ExecFileFn
+  private readonly actsAsApp: boolean
   private readonly signalReader: GhPullRequestSignalsReader
   private readonly rerunner: GhReviewerRunRerunner
   private readonly branchUpdater: GhBranchUpdater
+  private readonly attachmentUploader: GhOwnerAttachmentUploader
+  private readonly bodyFiles = new TempBodyFile()
 
   constructor(props: GhPullRequestHostProps) {
     const parsed = GhPullRequestHostPropsSchema.parse(props)
@@ -234,12 +236,16 @@ export class GhPullRequestHost implements PullRequestHost {
     const promisified = promisify(execFile)
     const cwd = parsed.cwd ?? process.cwd()
     const env = { ...(props.env ?? process.env) }
+    const runAsOwner = async (file: string, args: readonly string[]) => {
+      return promisified(file, [...args], { cwd, env, maxBuffer: defaultMaxBuffer })
+    }
     const run = async (file: string, args: readonly string[]) => {
       const token = await parsed.githubToken?.()
       const childEnv = token === undefined ? env : { ...env, GH_TOKEN: token }
       return promisified(file, [...args], { cwd, env: childEnv, maxBuffer: defaultMaxBuffer })
     }
-    const runWithTokenRetry: ExecFileFn = async (file, args) => {
+    const runWithTokenRetry: ExecFileFn = async (file, args, options) => {
+      if (options?.asOwner === true) return runAsOwner(file, args)
       try {
         return await run(file, args)
       } catch (error) {
@@ -250,9 +256,11 @@ export class GhPullRequestHost implements PullRequestHost {
       }
     }
     this.execFile = props.execFileFn ?? runWithTokenRetry
+    this.actsAsApp = parsed.githubToken !== undefined
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile })
     this.branchUpdater = new GhBranchUpdater({ repo: this.repo, execFile: this.execFile })
+    this.attachmentUploader = new GhOwnerAttachmentUploader({ repo: this.repo, execFile: this.execFile })
   }
 
   async createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest> {
@@ -260,9 +268,12 @@ export class GhPullRequestHost implements PullRequestHost {
     const { title, body } = this.builder.build(template)
     const attach = options?.attach ?? []
 
-    const created = await this.withBodyFile(body, (bodyFile) =>
-      this.runCreate(template, title, bodyFile, attach),
+    const attachOnCreate = this.actsAsApp ? [] : attach
+    const opened = await this.bodyFiles.with(body, (bodyFile) =>
+      this.runCreate(template, title, bodyFile, attachOnCreate),
     )
+    const unsentAttachments = this.actsAsApp ? await this.attachmentUploader.upload(opened.number, attach, body) : []
+    const created: CreatedPullRequest = unsentAttachments.length === 0 ? opened : { ...opened, unsentAttachments }
 
     for (const reviewer of template.reviewers) {
       try {
@@ -278,7 +289,7 @@ export class GhPullRequestHost implements PullRequestHost {
   async commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment> {
     const attach = options?.attach ?? []
 
-    const { stdout } = await this.withBodyFile(body, (bodyFile) =>
+    const { stdout } = await this.bodyFiles.with(body, (bodyFile) =>
       this.execFile('gh', [
         'pr',
         'comment',
@@ -298,7 +309,7 @@ export class GhPullRequestHost implements PullRequestHost {
     const title = changes.title === undefined ? [] : ['--title', changes.title]
     const edit = (bodyArgs: string[]) => this.execFile('gh', ['pr', 'edit', String(number), '--repo', this.repo, ...title, ...bodyArgs])
     const { stdout } =
-      changes.body === undefined ? await edit([]) : await this.withBodyFile(changes.body, (bodyFile) => edit(['--body-file', bodyFile]))
+      changes.body === undefined ? await edit([]) : await this.bodyFiles.with(changes.body, (bodyFile) => edit(['--body-file', bodyFile]))
     const url = stdout.trim().split('\n').at(-1)?.trim() ?? ''
     return { number, url: url === '' ? `https://github.com/${this.repo}/pull/${number}` : url }
   }
@@ -461,7 +472,7 @@ export class GhPullRequestHost implements PullRequestHost {
   }
 
   async replyToReviewThread(threadId: string, body: string): Promise<ReviewThreadReply> {
-    const { stdout } = await this.withBodyFile(body, (bodyFile) =>
+    const { stdout } = await this.bodyFiles.with(body, (bodyFile) =>
       this.execFile('gh', [
         'api',
         'graphql',
@@ -620,17 +631,6 @@ export class GhPullRequestHost implements PullRequestHost {
     const match = pullUrl.exec(url)
     if (match?.[1] === undefined) throw new GhOutputParseError(url)
     return { number: Number(match[1]), url }
-  }
-
-  private async withBodyFile<T>(body: string, run: (bodyFile: string) => Promise<T>): Promise<T> {
-    const dir = await mkdtemp(join(tmpdir(), 'flight-rules-'))
-    const bodyFile = join(dir, 'body.md')
-    try {
-      await writeFile(bodyFile, body, 'utf8')
-      return await run(bodyFile)
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
   }
 
   /**

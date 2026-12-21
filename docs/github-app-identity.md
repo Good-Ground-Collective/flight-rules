@@ -91,7 +91,7 @@ flight-rules whoami
 | `identity:installation` | the app is not installed on the repository |
 | `identity:permissions` | a required permission from the table above is missing or too low; the detail lists each, for example `missing: discussions:write, members:read` |
 
-With the app active, the `credentials` check no longer needs `GITHUB_TOKEN`, and `tools:gh-push` is not run: its repository query does not report push entitlement for an installation token, so `identity:permissions` (Contents write) stands in for it. `tools:gh-auth` is still required as the app: raw `gh` runs as the owner, not the app, so the owner still needs a `gh` login (or `GH_TOKEN`/`GITHUB_TOKEN`) for the commands that shell out to it. The `identity:token` check mints a short-lived installation token, which is cached and reused by later commands. `flight-rules whoami` prints who commands act as.
+With the app active, the `credentials` check no longer needs `GITHUB_TOKEN`, and `tools:gh-push` is not run: its repository query does not report push entitlement for an installation token, so `identity:permissions` (Contents write) stands in for it. `tools:gh-auth` is still required as the app: raw `gh` runs as the owner, not the app, so the owner still needs a `gh` login (or `GH_TOKEN`/`GITHUB_TOKEN`) for the commands that shell out to it. In particular, `pr create --attach` needs it: the app opens the pull request, then every attachment is uploaded in a single call by the owner's own `gh` login (a `gh` keyring login, or `GH_TOKEN`/`GITHUB_TOKEN` inherited unchanged), because GitHub's upload endpoint rejects installation tokens. `pr comment --attach` still fails as the app. The `identity:token` check mints a short-lived installation token, which is cached and reused by later commands. `flight-rules whoami` prints who commands act as.
 
 ## Probe signing on a scratch branch
 
@@ -112,7 +112,7 @@ If the merge commit is refused with `SignedPushUnsignedError`, that is the safe 
 flight-rules pr update-branch <number>
 ```
 
-Then confirm uploads and replies work through an installation token. Open a pull request from the scratch branch with an attachment, then reply on one of its review threads:
+Then confirm attachments and replies work. Open a pull request from the scratch branch with an attachment, then reply on one of its review threads. The app opens the pull request and your own `gh` login uploads the attachments afterwards in one `gh pr edit --attach` call; if that call fails, every attachment is reported as `AttachmentsNotSent` with the reason and the command exits non-zero. Replies use the installation token:
 
 ```bash
 flight-rules pr create --type chore --scope probe --description "app identity probe" --why "confirm uploads" --what "scratch change" --attach <path>#<caption> --base main --head scratch/app-identity-probe

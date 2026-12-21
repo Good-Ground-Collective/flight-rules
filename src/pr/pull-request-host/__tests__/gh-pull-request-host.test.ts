@@ -1,8 +1,9 @@
+import { existsSync } from 'node:fs'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { PullRequestTemplate } from '../../../git/pr-template/pr-template.js'
+import { DefaultPullRequestBuilder, type PullRequestTemplate } from '../../../git/pr-template/pr-template.js'
 import { FindingRecordSchema } from '../../../code-review/review.schema.js'
 import { JsonReviewCodec } from '../../../code-review/review-codec.js'
 import { GhPullRequestHost } from '../gh-pull-request-host.js'
@@ -95,6 +96,98 @@ describe('GhPullRequestHost.createPullRequest', () => {
       '--attach', './before.png#Before',
       '--attach', './after.png#After',
     ])
+  })
+
+  describe('under the app identity', () => {
+    const appHost = () => new GhPullRequestHost({ repo: 'o/r', execFileFn, githubToken: async () => 'ghs_installation' })
+    const attachCalls = () => calls.filter(([, args]) => args.includes('--attach'))
+
+    it('opens the pull request without --attach and uploads every file afterwards in one owner call', async () => {
+      const optionsSeen: unknown[] = []
+      execFileFn.mockImplementation(async (file: string, args: readonly string[], options?: unknown) => {
+        calls.push([file, args])
+        optionsSeen.push(options)
+        return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
+      })
+
+      const result = await appHost().createPullRequest(template, { attach: ['./a.png#A', './b.png#B'] })
+
+      const [, createArgs] = calls[0] as [string, readonly string[]]
+      expect(createArgs.slice(0, 2)).toEqual(['pr', 'create'])
+      expect(createArgs).not.toContain('--attach')
+      expect(optionsSeen[0]).toBeUndefined()
+      expect(calls.slice(1).map(([file, args]) => [file, args.filter((arg) => !arg.endsWith('body.md'))])).toEqual([
+        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--body-file', '--attach', './a.png#A', '--attach', './b.png#B']],
+      ])
+      expect(optionsSeen.slice(1)).toEqual([{ asOwner: true }])
+      expect(result).toEqual({ number: 42, url: 'https://github.com/o/r/pull/42' })
+    })
+
+    it('passes the rendered body through --body-file on the single upload and removes the temp file afterwards', async () => {
+      const rendered = new DefaultPullRequestBuilder().build(template).body
+      const seen: Array<{ file: string; contents: string }> = []
+      execFileFn.mockImplementation(async (file: string, args: readonly string[]) => {
+        calls.push([file, args])
+        if (args.includes('--attach')) {
+          const bodyFile = args[args.indexOf('--body-file') + 1] as string
+          seen.push({ file: bodyFile, contents: await readFile(bodyFile, 'utf8') })
+        }
+        return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
+      })
+
+      await appHost().createPullRequest(template, { attach: ['./a.png#A', './b.png#B'] })
+
+      expect(seen).toHaveLength(1)
+      for (const { file, contents } of seen) {
+        expect(contents).toBe(rendered)
+        expect(existsSync(file)).toBe(false)
+      }
+    })
+
+    it('keeps the pull request, lists every file unsent with the reason and still requests reviewers when the upload fails', async () => {
+      execFileFn.mockImplementation(async (file: string, args: readonly string[]) => {
+        calls.push([file, args])
+        if (args.includes('--attach')) {
+          const error: Error & { stderr?: string } = new Error('failed')
+          error.stderr = 'gh: not logged in\n'
+          throw error
+        }
+        return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
+      })
+
+      const result = await appHost().createPullRequest(
+        { ...template, reviewers: ['alice'] },
+        { attach: ['./a.png#A', './b.png#B'] },
+      )
+
+      expect(result).toEqual({
+        number: 42,
+        url: 'https://github.com/o/r/pull/42',
+        unsentAttachments: [
+          { attachment: './a.png#A', reason: 'gh: not logged in' },
+          { attachment: './b.png#B', reason: 'gh: not logged in' },
+        ],
+      })
+      expect(attachCalls()).toHaveLength(1)
+      expect(calls.at(-1)).toEqual(['gh', ['pr', 'edit', 'https://github.com/o/r/pull/42', '--add-reviewer', 'alice']])
+    })
+
+    it('makes no upload call when there is nothing to attach', async () => {
+      await appHost().createPullRequest(template)
+      expect(attachCalls()).toHaveLength(0)
+      expect(calls).toHaveLength(1)
+    })
+  })
+
+  describe('as the owner', () => {
+    it('passes --attach to gh pr create and makes no separate upload', async () => {
+      const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
+      const result = await host.createPullRequest(template, { attach: ['./a.png#A'] })
+
+      expect(calls).toHaveLength(1)
+      expect((calls[0] as [string, readonly string[]])[1]).toContain('--attach')
+      expect(result).toEqual({ number: 42, url: 'https://github.com/o/r/pull/42' })
+    })
   })
 
   it('requests each reviewer with a separate gh pr edit call after creation', async () => {
@@ -1204,6 +1297,34 @@ describe('GhPullRequestHost default gh runner', () => {
       expect(branch.startsWith('ghs_install|')).toBe(true)
       expect(branch).not.toContain('|ghs_install')
       expect(env['GH_TOKEN']).toBe('owner-token')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('gives the owner upload the injected owner token and never the installation token', async () => {
+    const { directory, env } = await installFakeGh(
+      '#!/bin/sh\nprintf "%s|%s|%s\\n" "$GH_TOKEN" "$GITHUB_TOKEN" "$*" >> "$LOG_FILE"\nenv >> "$LOG_FILE.$2.env"\nif [ "$2" = "create" ]; then echo https://github.com/o/r/pull/42; fi\n',
+    )
+    try {
+      const logFile = join(directory, 'log.txt')
+      const githubToken = vi.fn(async () => 'ghs_installation')
+      const host = new GhPullRequestHost({ repo: 'o/r', env: { ...env, LOG_FILE: logFile, GH_TOKEN: 'owner_pat' }, githubToken })
+
+      await host.createPullRequest(template, { attach: ['./a.png#A'] })
+
+      const lines = (await readFile(logFile, 'utf8')).trim().split('\n')
+      expect(lines).toHaveLength(2)
+      const [create = '', upload = ''] = lines
+      expect(create.startsWith('ghs_installation|')).toBe(true)
+      expect(create).toContain('pr create')
+      expect(upload).toContain('pr edit 42 --repo o/r --body-file')
+      expect(upload).toContain('--attach ./a.png#A')
+      expect(upload.startsWith('owner_pat|')).toBe(true)
+      expect(upload).not.toContain('ghs_installation')
+      expect(await readFile(`${logFile}.edit.env`, 'utf8')).not.toContain('ghs_installation')
+      expect(await readFile(`${logFile}.create.env`, 'utf8')).toContain('GH_TOKEN=ghs_installation')
+      expect(githubToken).toHaveBeenCalledTimes(1)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }

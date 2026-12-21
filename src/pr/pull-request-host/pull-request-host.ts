@@ -2,9 +2,17 @@ import type { FindingRecord } from '../../code-review/review.schema.js'
 import type { PullRequestTemplate } from '../../git/pr-template/pr-template.js'
 import type { PullRequestSignals, PullRequestSignalsOptions, PullRequestStatus } from './pull-request-signals.schema.js'
 
+/** An attachment the pull request was opened without, and why it could not be sent. */
+export interface UnsentAttachment {
+  attachment: string
+  reason: string
+}
+
 export interface CreatedPullRequest {
   number: number
   url: string
+  /** Present only when some attachments did not reach the opened pull request. */
+  unsentAttachments?: UnsentAttachment[]
 }
 
 export interface PullRequestComment {
