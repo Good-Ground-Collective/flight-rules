@@ -180,11 +180,13 @@ decision and the mandate is **reviewed**. The same goes for a rule missing from
 the file and off by default.
 
 SwiftLint coverage lives in `.swiftlint.yml`, including nested files and any
-`parent_config` or `child_config`. A rule that is on by default or listed under
-`opt_in_rules` or `only_rules` is **enforced**, unless `disabled_rules` names it
-or `excluded` covers the file, which is **waived**. An opt-in rule nobody listed
-is **reviewed**. `swiftlint rules` prints each rule and whether the configuration
-enables it.
+`parent_config` or `child_config`. In a config with `only_rules`, only the listed
+rules are **enforced**, and a charter rule missing from the list, even one on by
+default, is **reviewed**. In a config without it, a rule that is on by default or
+listed under `opt_in_rules` is **enforced**, unless `disabled_rules` names it,
+which is **waived**; an opt-in rule nobody listed is **reviewed**. In either, a
+file that `excluded` covers is **waived**. `swiftlint rules` prints each rule and
+whether the configuration enables it.
 
 Run both on the changed files, in check mode:
 

@@ -16,13 +16,13 @@ The mandates target the mistakes code written by habit makes in Swift: patterns 
 
 ## How the core charter applies to Swift
 
-- **M-2.** Doc comments are `///` lines. Tool directives are `// swift-tools-version:`, `// swift-format-ignore`, `// swiftlint:` and `// MARK:`, which Xcode reads to build its jump bar.
+- **M-2.** Doc comments are `///` lines. Tool directives are `// swift-tools-version:`, `// swift-format-ignore: <RuleName>`, `// swiftlint:` and `// MARK:`, which Xcode reads to build its jump bar.
 - **M-10.** A nested `if` inside a `case` becomes a `where` clause or a pattern.
-- **M-11.** A named error is an `enum` or `struct` conforming to `Error`, not a class (S-4).
+- **M-11.** A named error is an `enum` or `struct` conforming to `Error` (S-4), not a class (S-5).
 - **M-15.** A target is Swift's only namespace, so files in different folders of one target share it. Folders still follow the domain: group by feature, never by `Views/`, `ViewModels/` and `Models/` at the root of an app.
 - **M-16.** A type's protocol conformances, and the small private subviews only it uses, may stay in its file.
 - **M-17.** Swift tests live in a test target: `Tests/<Target>Tests/` in a package, the app's test target in an Xcode project. Inside it they mirror the source folders, and `ScheduleBuilder.swift` is tested by `ScheduleBuilderTests.swift`. There is no `__tests__/` folder.
-- **M-20.** A suppression names one rule, covers one line, and gives a reason: `// swiftlint:disable:next <rule> - <reason>`. Compiler warnings are silenced with `@diagnose(<Group>, as: ignored, reason: "...")`.
+- **M-20.** A suppression names one rule, covers as little as the tool allows, and gives a reason. SwiftLint covers one line: `// swiftlint:disable:next <rule> - <reason>`. `// swift-format-ignore: <RuleName>` covers the following declaration or statement. swift-format reads everything after the colon as rule names, so the reason goes in the doc comment of that declaration, or of the one enclosing the statement. The bare `// swift-format-ignore` is banned. Compiler warnings are silenced with [`@diagnose(<Group>, as: ignored, reason: "...")`](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0522-source-warning-control.md).
 
 ## S-1 — Swift 6 mode, formatted and free of warnings
 
@@ -44,7 +44,7 @@ Source: [Naming](https://www.swift.org/documentation/api-design-guidelines/#nami
 
 ## S-3 — Optionals are unwrapped, never forced
 
-`!`, `try!`, `as!` and implicitly unwrapped properties are banned outside tests; `@IBOutlet` is the one exception. Unwrap with `if let value`, `guard let value` or `??`. When absence means a programmer error, say so: `guard let url else { preconditionFailure("Bundled config is missing") }`.
+Force unwrapping (the postfix `value!`), `try!`, `as!` and implicitly unwrapped properties are banned outside tests; `@IBOutlet` is the one exception. Unwrap with `if let value`, `guard let value` or `??`. When absence means a programmer error, say so: `guard let url else { preconditionFailure("Bundled config is missing") }`.
 
 A `??` default must be a correct answer, not a way to hide missing data. Preconditions are checked with `guard` and leave early, so the success path stays unindented.
 

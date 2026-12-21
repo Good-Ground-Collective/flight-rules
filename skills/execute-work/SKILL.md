@@ -246,8 +246,10 @@ separately. The first source that yields a command wins:
 3. The tool's default config, with this command: an eslint config gives `npx eslint .`
    run in the package's directory; `tsconfig.json` gives `npx tsc --noEmit`; for Go,
    `golangci-lint run ./...` where a golangci config exists, else `go vet ./...` in a Go
-   module; for Swift, `swiftlint lint --strict` where a `.swiftlint.yml` exists, else
-   `swift format lint --strict --recursive .` where a `.swift-format` exists.
+   module; for Swift, `swiftlint lint --strict` where a `.swiftlint.yml` exists and
+   `swift format lint --strict --recursive .` where a `.swift-format` exists. With both,
+   join them so each runs and either failure fails the gate:
+   `(swiftlint lint --strict; s=$?; swift format lint --strict --recursive . && exit $s)`.
 
 When none yields a command there is no such gate. Say so in the step 9 report; never
 invent one.
