@@ -1,7 +1,4 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { RepositorySlugSchema } from '../../git/repository/repository-slug.schema.js'
@@ -31,7 +28,6 @@ import type {
   ReviewThread,
   ReviewThreadComment,
   ReviewThreadReply,
-  UnsentAttachment,
   UpdateBranchResult,
 } from './pull-request-host.js'
 import { GitHubIssueRefCodec, type IssueRefCodec } from '../../git/issue-ref/github-issue-ref-codec.js'
@@ -42,6 +38,8 @@ import { GhCommitMessagesSchema } from './commit-messages.schema.js'
 import { GhCommandFailure } from './gh-command-failure.js'
 import { GhBranchUpdater } from './gh-branch-updater.js'
 import { GhReviewerRunRerunner } from './gh-reviewer-run-rerunner.js'
+import { GhOwnerAttachmentUploader } from './gh-owner-attachment-uploader.js'
+import { TempBodyFile } from './temp-body-file.js'
 import { MergeNotConfirmedError } from './pull-request-host-errors.js'
 
 const GhPullRequestHostPropsSchema = z.object({
@@ -224,6 +222,8 @@ export class GhPullRequestHost implements PullRequestHost {
   private readonly signalReader: GhPullRequestSignalsReader
   private readonly rerunner: GhReviewerRunRerunner
   private readonly branchUpdater: GhBranchUpdater
+  private readonly attachmentUploader: GhOwnerAttachmentUploader
+  private readonly bodyFiles = new TempBodyFile()
 
   constructor(props: GhPullRequestHostProps) {
     const parsed = GhPullRequestHostPropsSchema.parse(props)
@@ -260,6 +260,7 @@ export class GhPullRequestHost implements PullRequestHost {
     this.signalReader = new GhPullRequestSignalsReader({ repo: this.repo, execFile: this.execFile })
     this.rerunner = new GhReviewerRunRerunner({ repo: this.repo, execFile: this.execFile })
     this.branchUpdater = new GhBranchUpdater({ repo: this.repo, execFile: this.execFile })
+    this.attachmentUploader = new GhOwnerAttachmentUploader({ repo: this.repo, execFile: this.execFile })
   }
 
   async createPullRequest(input: PullRequestTemplate, options?: PullRequestAttachOptions): Promise<CreatedPullRequest> {
@@ -268,10 +269,10 @@ export class GhPullRequestHost implements PullRequestHost {
     const attach = options?.attach ?? []
 
     const attachOnCreate = this.actsAsApp ? [] : attach
-    const opened = await this.withBodyFile(body, (bodyFile) =>
+    const opened = await this.bodyFiles.with(body, (bodyFile) =>
       this.runCreate(template, title, bodyFile, attachOnCreate),
     )
-    const unsentAttachments = this.actsAsApp ? await this.attachAsOwner(opened.number, attach, body) : []
+    const unsentAttachments = this.actsAsApp ? await this.attachmentUploader.upload(opened.number, attach, body) : []
     const created: CreatedPullRequest = unsentAttachments.length === 0 ? opened : { ...opened, unsentAttachments }
 
     for (const reviewer of template.reviewers) {
@@ -288,7 +289,7 @@ export class GhPullRequestHost implements PullRequestHost {
   async commentOnPullRequest(number: number, body: string, options?: PullRequestAttachOptions): Promise<PullRequestComment> {
     const attach = options?.attach ?? []
 
-    const { stdout } = await this.withBodyFile(body, (bodyFile) =>
+    const { stdout } = await this.bodyFiles.with(body, (bodyFile) =>
       this.execFile('gh', [
         'pr',
         'comment',
@@ -308,7 +309,7 @@ export class GhPullRequestHost implements PullRequestHost {
     const title = changes.title === undefined ? [] : ['--title', changes.title]
     const edit = (bodyArgs: string[]) => this.execFile('gh', ['pr', 'edit', String(number), '--repo', this.repo, ...title, ...bodyArgs])
     const { stdout } =
-      changes.body === undefined ? await edit([]) : await this.withBodyFile(changes.body, (bodyFile) => edit(['--body-file', bodyFile]))
+      changes.body === undefined ? await edit([]) : await this.bodyFiles.with(changes.body, (bodyFile) => edit(['--body-file', bodyFile]))
     const url = stdout.trim().split('\n').at(-1)?.trim() ?? ''
     return { number, url: url === '' ? `https://github.com/${this.repo}/pull/${number}` : url }
   }
@@ -471,7 +472,7 @@ export class GhPullRequestHost implements PullRequestHost {
   }
 
   async replyToReviewThread(threadId: string, body: string): Promise<ReviewThreadReply> {
-    const { stdout } = await this.withBodyFile(body, (bodyFile) =>
+    const { stdout } = await this.bodyFiles.with(body, (bodyFile) =>
       this.execFile('gh', [
         'api',
         'graphql',
@@ -625,44 +626,11 @@ export class GhPullRequestHost implements PullRequestHost {
     }
   }
 
-  /**
-   * Gives an already-opened pull request its attachments with the owner's gh login, one upload per file so each
-   * failure is attributed to its own file. GitHub's upload endpoint rejects installation tokens, so the pull
-   * request itself is always opened by the app and only the evidence is sent by the owner.
-   */
-  private async attachAsOwner(number: number, attach: readonly string[], body: string): Promise<UnsentAttachment[]> {
-    const unsent: UnsentAttachment[] = []
-
-    for (const attachment of attach) {
-      try {
-        // The rendered body is passed again so gh rewrites its `![caption](path)` references to the uploaded URLs.
-        await this.withBodyFile(body, (bodyFile) =>
-          this.execFile('gh', ['pr', 'edit', String(number), '--repo', this.repo, '--body-file', bodyFile, '--attach', attachment], { asOwner: true }),
-        )
-      } catch (err) {
-        unsent.push({ attachment, reason: new GhCommandFailure({ error: err }).describe() })
-      }
-    }
-
-    return unsent
-  }
-
   private parseCreated(stdout: string): CreatedPullRequest {
     const url = stdout.trim()
     const match = pullUrl.exec(url)
     if (match?.[1] === undefined) throw new GhOutputParseError(url)
     return { number: Number(match[1]), url }
-  }
-
-  private async withBodyFile<T>(body: string, run: (bodyFile: string) => Promise<T>): Promise<T> {
-    const dir = await mkdtemp(join(tmpdir(), 'flight-rules-'))
-    const bodyFile = join(dir, 'body.md')
-    try {
-      await writeFile(bodyFile, body, 'utf8')
-      return await run(bodyFile)
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
   }
 
   /**

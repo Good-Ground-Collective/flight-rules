@@ -102,7 +102,7 @@ describe('GhPullRequestHost.createPullRequest', () => {
     const appHost = () => new GhPullRequestHost({ repo: 'o/r', execFileFn, githubToken: async () => 'ghs_installation' })
     const attachCalls = () => calls.filter(([, args]) => args.includes('--attach'))
 
-    it('opens the pull request without --attach and uploads each file afterwards as the owner', async () => {
+    it('opens the pull request without --attach and uploads every file afterwards in one owner call', async () => {
       const optionsSeen: unknown[] = []
       execFileFn.mockImplementation(async (file: string, args: readonly string[], options?: unknown) => {
         calls.push([file, args])
@@ -117,14 +117,13 @@ describe('GhPullRequestHost.createPullRequest', () => {
       expect(createArgs).not.toContain('--attach')
       expect(optionsSeen[0]).toBeUndefined()
       expect(calls.slice(1).map(([file, args]) => [file, args.filter((arg) => !arg.endsWith('body.md'))])).toEqual([
-        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--body-file', '--attach', './a.png#A']],
-        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--body-file', '--attach', './b.png#B']],
+        ['gh', ['pr', 'edit', '42', '--repo', 'o/r', '--body-file', '--attach', './a.png#A', '--attach', './b.png#B']],
       ])
-      expect(optionsSeen.slice(1)).toEqual([{ asOwner: true }, { asOwner: true }])
+      expect(optionsSeen.slice(1)).toEqual([{ asOwner: true }])
       expect(result).toEqual({ number: 42, url: 'https://github.com/o/r/pull/42' })
     })
 
-    it('passes the rendered body through --body-file on each upload and removes the temp file afterwards', async () => {
+    it('passes the rendered body through --body-file on the single upload and removes the temp file afterwards', async () => {
       const rendered = new DefaultPullRequestBuilder().build(template).body
       const seen: Array<{ file: string; contents: string }> = []
       execFileFn.mockImplementation(async (file: string, args: readonly string[]) => {
@@ -132,24 +131,23 @@ describe('GhPullRequestHost.createPullRequest', () => {
         if (args.includes('--attach')) {
           const bodyFile = args[args.indexOf('--body-file') + 1] as string
           seen.push({ file: bodyFile, contents: await readFile(bodyFile, 'utf8') })
-          if (args.includes('./b.png#B')) throw new Error('failed')
         }
         return { stdout: 'https://github.com/o/r/pull/42\n', stderr: '' }
       })
 
       await appHost().createPullRequest(template, { attach: ['./a.png#A', './b.png#B'] })
 
-      expect(seen).toHaveLength(2)
+      expect(seen).toHaveLength(1)
       for (const { file, contents } of seen) {
         expect(contents).toBe(rendered)
         expect(existsSync(file)).toBe(false)
       }
     })
 
-    it('keeps the pull request and lists each unsent file with its reason when an upload fails', async () => {
+    it('keeps the pull request, lists every file unsent with the reason and still requests reviewers when the upload fails', async () => {
       execFileFn.mockImplementation(async (file: string, args: readonly string[]) => {
         calls.push([file, args])
-        if (args.includes('./b.png#B')) {
+        if (args.includes('--attach')) {
           const error: Error & { stderr?: string } = new Error('failed')
           error.stderr = 'gh: not logged in\n'
           throw error
@@ -165,13 +163,13 @@ describe('GhPullRequestHost.createPullRequest', () => {
       expect(result).toEqual({
         number: 42,
         url: 'https://github.com/o/r/pull/42',
-        unsentAttachments: [{ attachment: './b.png#B', reason: 'gh: not logged in' }],
+        unsentAttachments: [
+          { attachment: './a.png#A', reason: 'gh: not logged in' },
+          { attachment: './b.png#B', reason: 'gh: not logged in' },
+        ],
       })
-      const failedAt = calls.findIndex(([, args]) => args.includes('./b.png#B'))
-      expect(calls.slice(failedAt + 1)).toContainEqual([
-        'gh',
-        ['pr', 'edit', 'https://github.com/o/r/pull/42', '--add-reviewer', 'alice'],
-      ])
+      expect(attachCalls()).toHaveLength(1)
+      expect(calls.at(-1)).toEqual(['gh', ['pr', 'edit', 'https://github.com/o/r/pull/42', '--add-reviewer', 'alice']])
     })
 
     it('makes no upload call when there is nothing to attach', async () => {
