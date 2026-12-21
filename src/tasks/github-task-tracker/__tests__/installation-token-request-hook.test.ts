@@ -13,20 +13,38 @@ describe("InstallationTokenRequestHook", () => {
     expect(request).toHaveBeenCalledWith({ headers: { accept: "json", authorization: "token ghs_install" } });
   });
 
+  it("writes the authorization header onto the options object it was given", async () => {
+    const hook = new InstallationTokenRequestHook({ token: async () => "ghs_install" });
+    const request = vi.fn(async (options: unknown) => (options === undefined ? "none" : "ok"));
+    const options = { headers: { accept: "json" } as Record<string, unknown> };
+
+    await hook.send(request, options);
+
+    expect(request.mock.calls[0]?.[0]).toBe(options);
+    expect(options.headers.authorization).toBe("token ghs_install");
+  });
+
   it("evicts the token and repeats the request once after a 401", async () => {
     const tokens = ["stale", "fresh"];
     const token = vi.fn(async () => tokens.shift() ?? "none");
     const evictToken = vi.fn();
     const hook = new InstallationTokenRequestHook({ token, evictToken });
+    const seen: unknown[] = [];
     const request = vi
       .fn()
-      .mockRejectedValueOnce(Object.assign(new Error("Bad credentials"), { status: 401 }))
-      .mockResolvedValueOnce("ok");
+      .mockImplementationOnce(async (o: { headers: Record<string, unknown> }) => {
+        seen.push(o.headers.authorization);
+        throw Object.assign(new Error("Bad credentials"), { status: 401 });
+      })
+      .mockImplementationOnce(async (o: { headers: Record<string, unknown> }) => {
+        seen.push(o.headers.authorization);
+        return "ok";
+      });
 
     await expect(hook.send(request, {})).resolves.toBe("ok");
 
     expect(evictToken).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenNthCalledWith(2, { headers: { authorization: "token fresh" } });
+    expect(seen).toEqual(["token stale", "token fresh"]);
   });
 
   it("surfaces a second 401 and other failures without retrying again", async () => {

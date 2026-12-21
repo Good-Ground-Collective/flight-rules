@@ -1,6 +1,7 @@
 import { TicketStatusClassifier } from "../../ticket-status/ticket-status-classifier.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GitHubTaskTracker } from "../github-task-tracker.js";
+import { ZodError } from "zod";
 import { graphql } from "@octokit/graphql";
 import { BodyMetadataService } from "../../body-metadata/body-metadata.js";
 import { UnsupportedTrackerOperationError } from "../../task-tracker/unsupported-tracker-operation-error.js";
@@ -86,6 +87,23 @@ const clients = (tracker: GitHubTaskTracker) => {
 };
 
 const gqlOf = (tracker: GitHubTaskTracker) => clients(tracker).gql;
+
+describe("GitHubTaskTracker construction", () => {
+  it.each(["not a url", "ftp://example.com"])("rejects baseUrl %s through schema validation", (baseUrl) => {
+    let caught: unknown;
+    try {
+      new GitHubTaskTracker({ token: "t", owner: "o", repo: "r", baseUrl });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ZodError);
+    expect((caught as ZodError).issues[0]?.path).toEqual(["baseUrl"]);
+  });
+
+  it("accepts an http baseUrl", () => {
+    expect(() => new GitHubTaskTracker({ token: "t", owner: "o", repo: "r", baseUrl: "http://127.0.0.1:1" })).not.toThrow();
+  });
+});
 
 describe("GitHubTracker.createEpic", () => {
   beforeEach(() => vi.clearAllMocks());

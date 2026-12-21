@@ -2,7 +2,11 @@ import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema
 import { Octokit } from "@octokit/rest";
 import { graphql } from "@octokit/graphql";
 import { BodyMetadataService } from "../body-metadata/body-metadata.js";
-import { z } from "zod";
+import type { z } from "zod";
+import { GitHubTrackerConfigSchema } from "./github-tracker-config.schema.js";
+import { ParentNotFoundSchema } from "./parent-not-found.schema.js";
+import { UnprocessableSchema } from "./unprocessable.schema.js";
+import { ProjectNotFoundSchema } from "./project-not-found.schema.js";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
 import { TicketStatusClassifier } from "../ticket-status/ticket-status-classifier.js";
@@ -42,12 +46,7 @@ import type {
   UpdateTicketInput,
 } from "../task-tracker/task-tracker.js";
 
-export interface GitHubTrackerConfig {
-  token: string | (() => Promise<string>);
-  evictToken?: () => void;
-  owner: string;
-  repo: string;
-}
+export type GitHubTrackerConfig = z.input<typeof GitHubTrackerConfigSchema>;
 
 type OctokitIssueData = Awaited<ReturnType<Octokit["rest"]["issues"]["get"]>>["data"];
 type OctokitCommentData = Awaited<
@@ -72,17 +71,6 @@ type CreateIssueRequest = {
   labels: string[];
   assignee?: string;
 };
-
-const ParentNotFoundSchema = z.object({ status: z.literal(404) });
-const UnprocessableSchema = z.object({ status: z.literal(422) });
-const ProjectNotFoundSchema = z.object({
-  errors: z.array(
-    z.object({
-      type: z.string().optional(),
-      path: z.array(z.union([z.string(), z.number()])).optional(),
-    }),
-  ),
-});
 
 type ProjectItemsResponse = {
   repositoryOwner: {
@@ -124,18 +112,20 @@ export class GitHubTaskTracker implements TaskTracker {
   private readonly epicProgress: EpicProgressReader;
   private readonly refs: IssueRefCodec;
 
-  constructor(config: GitHubTrackerConfig) {
+  constructor(props: GitHubTrackerConfig) {
+    const config = GitHubTrackerConfigSchema.parse(props);
+    const baseUrl = config.baseUrl === undefined ? {} : { baseUrl: config.baseUrl };
     if (typeof config.token === "string") {
-      this.octokit = new Octokit({ auth: config.token });
-      this.gql = graphql.defaults({ headers: { authorization: `token ${config.token}` } });
+      this.octokit = new Octokit({ auth: config.token, ...baseUrl });
+      this.gql = graphql.defaults({ ...baseUrl, headers: { authorization: `token ${config.token}` } });
     } else {
       const signer = new InstallationTokenRequestHook({
         token: config.token,
         ...(config.evictToken === undefined ? {} : { evictToken: config.evictToken }),
       });
-      this.octokit = new Octokit();
+      this.octokit = new Octokit(baseUrl);
       this.octokit.hook.wrap("request", (request, options) => signer.send(request, options));
-      this.gql = graphql.defaults({ request: { hook: signer.send.bind(signer) } });
+      this.gql = graphql.defaults({ ...baseUrl, request: { hook: signer.send.bind(signer) } });
     }
     this.owner = config.owner;
     this.repo = config.repo;
@@ -171,9 +161,11 @@ export class GitHubTaskTracker implements TaskTracker {
     };
   }
 
-  // Initiatives are GitHub Projects (v2) owned by the repo owner and linked to
-  // the repo. The layered body lives in the project README; epics are project
-  // items. Project numbers are owner-scoped, so they can collide with issue numbers.
+  /**
+   * Initiatives are GitHub Projects (v2) owned by the repo owner and linked to
+   * the repo. The layered body lives in the project README; epics are project
+   * items. Project numbers are owner-scoped, so they can collide with issue numbers.
+   */
   async createInitiative(input: CreateInitiativeInput): Promise<Initiative> {
     const { repository } = await this.gql<{ repository: { id: string; owner: { id: string } } }>(
       `query InitiativeOwner($owner: String!, $repo: String!) {
@@ -451,7 +443,6 @@ export class GitHubTaskTracker implements TaskTracker {
       );
       return this.issueRefId(IssueRefSchema.parse(data));
     } catch (error) {
-      // GitHub answers 404 "No parent issue found" for an issue that is not a sub-issue.
       if (ParentNotFoundSchema.safeParse(error).success) return null;
       throw error;
     }
@@ -502,8 +493,11 @@ export class GitHubTaskTracker implements TaskTracker {
     await this.swapStatusLabel(target, "closed");
   }
 
+  /**
+   * The status vocabulary is repo-wide, so no ticket id is needed. Values are
+   * lowercased so they round-trip through transitionTicket to the same label.
+   */
   async listTransitions(): Promise<string[]> {
-    // The vocabulary is repo-wide, so the ticket id is irrelevant; lowercased so the value round-trips through transitionTicket to the same label.
     return (await this.statusLabelNames()).map((name) =>
       name.slice("status:".length).replace(/-/g, " ").toLowerCase(),
     );
@@ -576,7 +570,6 @@ export class GitHubTaskTracker implements TaskTracker {
     initiativeId: string,
     input: UpdateInitiativeInput,
   ): Promise<Initiative> {
-    // Initiatives are projects: a title and README body, no labels or metadata.
     const projectId = await this.projectNodeId(initiativeId);
     await this.updateProjectReadme(projectId, input.body, input.title);
     try {
@@ -988,8 +981,6 @@ export class GitHubTaskTracker implements TaskTracker {
   ): Promise<void> {
     const target = this.issueTarget(id);
     const { data } = await this.octokit.rest.issues.get(target);
-    // Preserve the entity-metadata block: re-splice the metadata carried on the
-    // existing body into the new body via the same path create uses.
     const body = this.bodyMetadata.splice(input.body, this.bodyMetadata.parse(data.body ?? ""));
     await this.octokit.rest.issues.update({
       ...target,
