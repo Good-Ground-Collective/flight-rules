@@ -10,7 +10,9 @@ export type InstallationTokenRequestHookProps = z.input<typeof InstallationToken
 /**
  * Signs each tracker request with the acting app's installation token, asking
  * for the token only when a request is made. A 401 drops the cached token and
- * the request is repeated once with a fresh one.
+ * the request is repeated once with a fresh one. The header is written onto
+ * the options object the HTTP client passed in, because the client ignores a
+ * copy handed on to the next request step.
  */
 export class InstallationTokenRequestHook {
   private readonly token: () => Promise<string>;
@@ -37,7 +39,8 @@ export class InstallationTokenRequestHook {
 
   private async signed<Options extends TokenizedRequestOptions>(options: Options): Promise<Options> {
     const token = await this.token();
-    return { ...options, headers: { ...options.headers, authorization: `token ${token}` } };
+    options.headers = { ...options.headers, authorization: `token ${token}` };
+    return options;
   }
 
   private isUnauthorized(error: unknown): boolean {

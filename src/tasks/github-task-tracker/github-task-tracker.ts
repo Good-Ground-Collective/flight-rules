@@ -47,6 +47,7 @@ export interface GitHubTrackerConfig {
   evictToken?: () => void;
   owner: string;
   repo: string;
+  baseUrl?: string;
 }
 
 type OctokitIssueData = Awaited<ReturnType<Octokit["rest"]["issues"]["get"]>>["data"];
@@ -125,17 +126,18 @@ export class GitHubTaskTracker implements TaskTracker {
   private readonly refs: IssueRefCodec;
 
   constructor(config: GitHubTrackerConfig) {
+    const baseUrl = config.baseUrl === undefined ? {} : { baseUrl: config.baseUrl };
     if (typeof config.token === "string") {
-      this.octokit = new Octokit({ auth: config.token });
-      this.gql = graphql.defaults({ headers: { authorization: `token ${config.token}` } });
+      this.octokit = new Octokit({ auth: config.token, ...baseUrl });
+      this.gql = graphql.defaults({ ...baseUrl, headers: { authorization: `token ${config.token}` } });
     } else {
       const signer = new InstallationTokenRequestHook({
         token: config.token,
         ...(config.evictToken === undefined ? {} : { evictToken: config.evictToken }),
       });
-      this.octokit = new Octokit();
+      this.octokit = new Octokit(baseUrl);
       this.octokit.hook.wrap("request", (request, options) => signer.send(request, options));
-      this.gql = graphql.defaults({ request: { hook: signer.send.bind(signer) } });
+      this.gql = graphql.defaults({ ...baseUrl, request: { hook: signer.send.bind(signer) } });
     }
     this.owner = config.owner;
     this.repo = config.repo;
