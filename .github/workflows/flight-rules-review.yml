@@ -29,3 +29,5 @@ jobs:
           app-id: ${{ vars.FLIGHT_RULES_REVIEW_APP_ID }}
           app-private-key: ${{ secrets.FLIGHT_RULES_REVIEW_PRIVATE_KEY }}
           decision-owners: SethAngell
+          # `flight-rules git push` pushes as this app; without it those runs end INCOMPLETE.
+          allowed-bots: goodie-coding-agent[bot]

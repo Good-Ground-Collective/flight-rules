@@ -160,6 +160,45 @@ golangci-lint run --new-from-merge-base=origin/<base> \
 Each entry in `Issues` gives `FromLinter`, `Text` and `Pos` (`Filename`,
 `Line`, `Column`).
 
+### swift-format and SwiftLint (Swift)
+
+The Swift charter names rules from two linters, so resolve each row against the
+tool it names. A repo that runs only one leaves the other's rows **reviewed**.
+
+swift-format coverage lives in the nearest `.swift-format` file above the source.
+From the file's directory, print what it resolves to:
+
+```bash
+swift format dump-configuration --effective
+```
+
+In the `rules` map, `true` is **enforced**. `false` is **waived** only when the
+repo's own `.swift-format` says so and differs from a generated default: several
+charter rules are off by default, and `swift format dump-configuration` writes
+every default into the file it creates, so an unedited `false` is nobody's
+decision and the mandate is **reviewed**. The same goes for a rule missing from
+the file and off by default.
+
+SwiftLint coverage lives in `.swiftlint.yml`, including nested files and any
+`parent_config` or `child_config`. In a config with `only_rules`, only the listed
+rules are **enforced**, and a charter rule missing from the list, even one on by
+default, is **reviewed**. In a config without it, a rule that is on by default or
+listed under `opt_in_rules` is **enforced**, unless `disabled_rules` names it,
+which is **waived**; an opt-in rule nobody listed is **reviewed**. In either, a
+file that `excluded` covers is **waived**. `swiftlint rules` prints each rule and
+whether the configuration enables it.
+
+Run both on the changed files, in check mode:
+
+```bash
+swift format lint --strict <changed files>
+swiftlint lint --force-exclude --reporter json <changed files>
+```
+
+swift-format prints `path:line:column: severity: [Rule] message`. SwiftLint
+entries give `file`, `line`, `rule_id` and `reason`. Without `--force-exclude`,
+SwiftLint lints files the repo excludes when they are named on the command line.
+
 ### Waivers, and no linter at all
 
 **On waived mandates.** `flight-rules` itself waives four rules for
