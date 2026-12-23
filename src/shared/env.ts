@@ -4,6 +4,7 @@ import { JiraHostSchema } from "../tasks/jira-task-tracker/jira-host.js";
 const EnvSchema = z.object({
   githubToken: z.string().optional(),
   githubAppToken: z.string().optional(),
+  githubAppTokenFile: z.string().optional(),
   githubAppSlug: z.string().optional(),
   jiraToken: z.string().optional(),
   jiraEmail: z.string().optional(),
@@ -29,6 +30,7 @@ export class EnvLoader {
     this.cachedEnv = EnvSchema.parse({
       githubToken: source["GITHUB_TOKEN"],
       githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
+      githubAppTokenFile: source["FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"],
       githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
       jiraToken:
         source["JIRA_TOKEN"] ??

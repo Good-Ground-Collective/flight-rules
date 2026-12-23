@@ -7,6 +7,7 @@ import { AppNotInstalledError, TokenMintError } from "../../../../github-app/git
 import type { CachedInstallationToken } from "../../../../github-app/installation-token.schema.js";
 import { FlightRulesHome } from "../../../../shared/flight-rules-home/flight-rules-home.js";
 import { EnvTokenGitHubAppIdentity } from "../../../../github-app/github-app-identity/env-token-github-app-identity.js";
+import { FileTokenGitHubAppIdentity } from "../../../../github-app/github-app-identity/file-token-github-app-identity.js";
 import { KeyFileGitHubAppIdentity } from "../../../../github-app/github-app-identity/key-file-github-app-identity.js";
 import { requiredAppPermissions } from "../../../../github-app/required-app-permissions.js";
 import type { GitHubAppIdentity } from "../../../../github-app/github-app-identity/github-app-identity.js";
@@ -58,6 +59,12 @@ class FakeEnvTokenIdentity extends EnvTokenGitHubAppIdentity {
     return settle(world.repoRead, "read", undefined, (status) =>
       status === 404 ? new AppNotInstalledError(repo) : Object.assign(new Error("denied"), { status }),
     );
+  }
+}
+
+class FakeFileTokenIdentity extends FileTokenGitHubAppIdentity {
+  override verifyRepositoryAccess(): Promise<void> {
+    return settle(world.repoRead, "read", undefined, (status) => Object.assign(new Error("denied"), { status }));
   }
 }
 
@@ -240,6 +247,52 @@ describe("NodeGitHubAppIdentityCheck", () => {
     await inspectKey();
     await inspectKey();
     expect(world.requests.filter((request) => request === "mint").length).toBe(2);
+  });
+
+  describe("with FLIGHT_RULES_GITHUB_APP_TOKEN_FILE", () => {
+    const inspectFile = async () =>
+      new NodeGitHubAppIdentityCheck({
+        identity: { kind: "app", app: new FakeFileTokenIdentity({ tokenFile: join(root, "token"), slug: "dash" }) },
+      }).inspect("acme/repo", { timeoutMs });
+
+    it("says the token came from the file and keeps permissions advisory", async () => {
+      writeFileSync(join(root, "token"), "ghs_filed");
+
+      const checks = await inspectFile();
+
+      expect(byName(checks, "identity:key-mode")).toMatchObject({ ok: true, required: false });
+      expect(byName(checks, "identity:token")).toMatchObject({
+        ok: true,
+        detail: "read an installation token from FLIGHT_RULES_GITHUB_APP_TOKEN_FILE",
+      });
+      expect(byName(checks, "identity:installation")).toMatchObject({ ok: true, required: true });
+      expect(byName(checks, "identity:permissions")).toMatchObject({ ok: true, required: false });
+      expect(JSON.stringify(checks)).not.toContain("ghs_filed");
+    });
+
+    it("fails token and reads nothing from GitHub when the file is missing", async () => {
+      const checks = await inspectFile();
+
+      expect(byName(checks, "identity:token")).toMatchObject({
+        ok: false,
+        required: true,
+        code: "CONFIGURATION",
+        detail: expect.stringContaining("FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"),
+      });
+      expect(byName(checks, "identity:installation")?.ok).toBe(false);
+      expect(world.requests).toEqual([]);
+    });
+
+    it("asks for the file to be refreshed when GitHub rejects the token", async () => {
+      writeFileSync(join(root, "token"), "ghs_filed");
+      world.repoRead = 401;
+
+      expect(byName(await inspectFile(), "identity:installation")).toMatchObject({
+        ok: false,
+        code: "AUTHENTICATION",
+        remedy: expect.stringContaining("Refresh FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"),
+      });
+    });
   });
 
   describe("with FLIGHT_RULES_GITHUB_APP_TOKEN", () => {

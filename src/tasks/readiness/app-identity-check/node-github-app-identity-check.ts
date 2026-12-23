@@ -2,6 +2,7 @@ import type { ActingIdentity } from "../../../github-app/acting-identity.schema.
 import { AppIdentityCheckPropsSchema, type AppIdentityCheckProps } from "./app-identity-check.schema.js";
 import type { GitHubAppIdentityCheck, IdentityInspectOptions } from "./github-app-identity-check.js";
 import { EnvTokenGitHubAppIdentity } from "../../../github-app/github-app-identity/env-token-github-app-identity.js";
+import { FileTokenGitHubAppIdentity } from "../../../github-app/github-app-identity/file-token-github-app-identity.js";
 import { KeyFileGitHubAppIdentity } from "../../../github-app/github-app-identity/key-file-github-app-identity.js";
 import {
   AppNotInstalledError,
@@ -38,7 +39,8 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     if (this.identity.kind !== "app") return [];
     const { app } = this.identity;
     if (app instanceof KeyFileGitHubAppIdentity) return this.inspectKey(app, repo, options.timeoutMs);
-    if (app instanceof EnvTokenGitHubAppIdentity) return this.inspectSuppliedToken(app, repo, options.timeoutMs);
+    if (app instanceof EnvTokenGitHubAppIdentity) return this.inspectEnvToken(app, repo, options.timeoutMs);
+    if (app instanceof FileTokenGitHubAppIdentity) return this.inspectFileToken(app, repo, options.timeoutMs);
     return [
       {
         name: "identity:token",
@@ -126,34 +128,76 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     }
   }
 
-  private async inspectSuppliedToken(
+  private async inspectEnvToken(
     app: EnvTokenGitHubAppIdentity,
     repo: string,
     timeoutMs: number,
   ): Promise<ReadinessCheck[]> {
     return [
-      {
-        name: "identity:key-mode",
-        ok: true,
-        required: false,
-        code: "SKIPPED",
-        detail: "skipped - FLIGHT_RULES_GITHUB_APP_TOKEN is set, so the private key is never read",
-      },
+      this.keyNeverRead("FLIGHT_RULES_GITHUB_APP_TOKEN"),
       {
         name: "identity:token",
         ok: true,
         required: true,
         detail: "using the installation token from FLIGHT_RULES_GITHUB_APP_TOKEN",
       },
-      await this.suppliedTokenReadsRepository(app, repo, timeoutMs),
-      {
-        name: "identity:permissions",
-        ok: true,
-        required: false,
-        code: "SKIPPED",
-        detail: "a supplied token cannot list its permissions, so they are not checked",
-      },
+      await this.suppliedTokenReadsRepository(app, "FLIGHT_RULES_GITHUB_APP_TOKEN", repo, timeoutMs),
+      this.permissionsUnlisted(),
     ];
+  }
+
+  private async inspectFileToken(
+    app: FileTokenGitHubAppIdentity,
+    repo: string,
+    timeoutMs: number,
+  ): Promise<ReadinessCheck[]> {
+    const keyMode = this.keyNeverRead("FLIGHT_RULES_GITHUB_APP_TOKEN_FILE");
+    try {
+      await app.installationToken();
+    } catch (error) {
+      const reason = "skipped - no installation token could be read";
+      return [
+        keyMode,
+        {
+          ...this.failed("identity:token", this.diagnostics.redact(String(error)), "CONFIGURATION"),
+          remedy: `Point FLIGHT_RULES_GITHUB_APP_TOKEN_FILE at a readable file holding the installation token (${guideRemedy}).`,
+        },
+        this.failed("identity:installation", reason, "CONFIGURATION"),
+        this.permissionsUnlisted(),
+      ];
+    }
+
+    return [
+      keyMode,
+      {
+        name: "identity:token",
+        ok: true,
+        required: true,
+        detail: "read an installation token from FLIGHT_RULES_GITHUB_APP_TOKEN_FILE",
+      },
+      await this.suppliedTokenReadsRepository(app, "FLIGHT_RULES_GITHUB_APP_TOKEN_FILE", repo, timeoutMs),
+      this.permissionsUnlisted(),
+    ];
+  }
+
+  private keyNeverRead(variable: string): ReadinessCheck {
+    return {
+      name: "identity:key-mode",
+      ok: true,
+      required: false,
+      code: "SKIPPED",
+      detail: `skipped - ${variable} is set, so the private key is never read`,
+    };
+  }
+
+  private permissionsUnlisted(): ReadinessCheck {
+    return {
+      name: "identity:permissions",
+      ok: true,
+      required: false,
+      code: "SKIPPED",
+      detail: "a supplied token cannot list its permissions, so they are not checked",
+    };
   }
 
   private keyMode(app: KeyFileGitHubAppIdentity): ReadinessCheck {
@@ -262,7 +306,8 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
   }
 
   private async suppliedTokenReadsRepository(
-    app: EnvTokenGitHubAppIdentity,
+    app: EnvTokenGitHubAppIdentity | FileTokenGitHubAppIdentity,
+    variable: string,
     repo: string,
     timeoutMs: number,
   ): Promise<ReadinessCheck> {
@@ -283,7 +328,7 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
           required: true,
           code: "AUTHENTICATION",
           detail: "the supplied token was rejected by GitHub; it may have expired or been revoked",
-          remedy: `Refresh FLIGHT_RULES_GITHUB_APP_TOKEN; installation tokens expire after an hour (${guideRemedy}).`,
+          remedy: `Refresh ${variable}; installation tokens expire after an hour (${guideRemedy}).`,
         };
       }
       if (error instanceof AppNotInstalledError || classified.code === "PERMISSION_DENIED") {

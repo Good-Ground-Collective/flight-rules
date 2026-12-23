@@ -71,7 +71,10 @@ The co-author is you: commits and squash merges made as the app end with a `Co-a
 When something else holds the key and hands you short-lived installation tokens, put the token in the environment and flight-rules never reads a key:
 
 - `FLIGHT_RULES_GITHUB_APP_TOKEN` is the installation token. It overrides the key.
+- `FLIGHT_RULES_GITHUB_APP_TOKEN_FILE` is the path of a file holding the installation token. It overrides both `FLIGHT_RULES_GITHUB_APP_TOKEN` and the key.
 - `FLIGHT_RULES_GITHUB_APP_SLUG` is the app's slug, needed when `githubAppSlug` is not configured, because a token cannot say which app it belongs to.
+
+Installation tokens expire after an hour. For a session that runs longer, use the token file: flight-rules reads it each time it needs a token, so whoever started the session can rewrite it before the token expires. Keep the file readable only by you (mode 0600), and replace it by writing a new file and renaming it over the old one, so a read never sees half a token. A missing or empty file is an error; flight-rules does not fall back to the other variable or the key.
 
 A supplied token cannot list its own permissions, so `flight-rules check` cannot verify them. It confirms the token can read the repository, and reports the permissions check as advisory.
 
