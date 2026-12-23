@@ -14,7 +14,12 @@ export declare class NodeGitHubAppIdentityCheck implements GitHubAppIdentityChec
     inspect(repo: string, options: IdentityInspectOptions): Promise<ReadinessCheck[]>;
     private bounded;
     private inspectKey;
-    private inspectSuppliedToken;
+    private inspectEnvToken;
+    private inspectFileToken;
+    /** Advisory, because whoever supplies the token owns the file. */
+    private tokenFileMode;
+    private keyNeverRead;
+    private permissionsUnlisted;
     private keyMode;
     private lookup;
     private notInstalled;

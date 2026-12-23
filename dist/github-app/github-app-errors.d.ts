@@ -32,6 +32,14 @@ export declare class MissingAppSlugError extends GitHubAppError {
     name: string;
     constructor();
 }
+export declare class UnusableTokenFileError extends GitHubAppError {
+    name: string;
+    constructor(reason: string);
+}
+export declare class TokenFileModeError extends GitHubAppError {
+    name: string;
+    constructor(mode: number);
+}
 export declare class IncompleteAppConfigError extends GitHubAppError {
     name: string;
     constructor(missing: readonly string[]);

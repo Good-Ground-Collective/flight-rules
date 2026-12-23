@@ -36679,6 +36679,7 @@ var EvidenceLocation = class {
 var EnvSchema = external_exports.object({
   githubToken: external_exports.string().optional(),
   githubAppToken: external_exports.string().optional(),
+  githubAppTokenFile: external_exports.string().optional(),
   githubAppSlug: external_exports.string().optional(),
   jiraToken: external_exports.string().optional(),
   jiraEmail: external_exports.string().optional(),
@@ -36695,6 +36696,7 @@ var EnvLoader = class {
     this.cachedEnv = EnvSchema.parse({
       githubToken: source["GITHUB_TOKEN"],
       githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
+      githubAppTokenFile: source["FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"],
       githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
       jiraToken: source["JIRA_TOKEN"] ?? source["JIRA_API_TOKEN"] ?? source["JIRA_API_KEY"],
       jiraEmail: source["JIRA_EMAIL"],
@@ -56077,6 +56079,20 @@ var MissingAppSlugError = class extends GitHubAppError {
     super("The GitHub App slug is unknown; set githubAppSlug in config or FLIGHT_RULES_GITHUB_APP_SLUG in the environment");
   }
 };
+var UnusableTokenFileError = class extends GitHubAppError {
+  name = "UnusableTokenFileError";
+  constructor(reason) {
+    super(`The installation token file named by FLIGHT_RULES_GITHUB_APP_TOKEN_FILE ${reason}`);
+  }
+};
+var TokenFileModeError = class extends GitHubAppError {
+  name = "TokenFileModeError";
+  constructor(mode) {
+    super(
+      `The installation token file named by FLIGHT_RULES_GITHUB_APP_TOKEN_FILE has mode ${mode.toString(8).padStart(3, "0")}, which lets other users access it`
+    );
+  }
+};
 var IncompleteAppConfigError = class extends GitHubAppError {
   name = "IncompleteAppConfigError";
   constructor(missing) {
@@ -56188,6 +56204,72 @@ var EnvTokenGitHubAppIdentity = class {
   }
   coAuthor() {
     return this.appCoAuthor;
+  }
+};
+
+// src/github-app/github-app-identity/file-token-github-app-identity.ts
+import { readFile as readFile3, stat as stat2 } from "node:fs/promises";
+var FileTokenPropsSchema = external_exports.object({
+  tokenFile: external_exports.string().min(1),
+  slug: external_exports.string().min(1),
+  coAuthor: GitIdentitySchema.optional()
+});
+var FileTokenGitHubAppIdentity = class {
+  login;
+  props;
+  knownBot;
+  constructor(props) {
+    this.props = FileTokenPropsSchema.parse(props);
+    this.login = new GitHubBotProfile({ slug: this.props.slug }).login();
+  }
+  async installationToken() {
+    const token = (await this.readTokenFile()).trim();
+    if (token === "") throw new UnusableTokenFileError("is empty");
+    return token;
+  }
+  evict() {
+  }
+  async verifyTokenFileMode() {
+    const mode = (await this.tokenFileStats()).mode & 511;
+    if ((mode & 63) !== 0) throw new TokenFileModeError(mode);
+  }
+  /** As {@link EnvTokenGitHubAppIdentity.verifyRepositoryAccess}, with the token the file holds now. */
+  async verifyRepositoryAccess(repo, signal) {
+    const token = await this.installationToken();
+    await new EnvTokenGitHubAppIdentity({ token, slug: this.props.slug }).verifyRepositoryAccess(repo, signal);
+  }
+  async botUserId() {
+    return (await this.bot()).userId();
+  }
+  async commitIdentity() {
+    return (await this.bot()).commitIdentity();
+  }
+  coAuthor() {
+    return this.props.coAuthor;
+  }
+  /** Keeps a profile only once its lookup succeeds, so a retry after a failed one uses the current token. */
+  async bot() {
+    if (this.knownBot !== void 0) return this.knownBot;
+    const bot = new GitHubBotProfile({ slug: this.props.slug, token: await this.installationToken() });
+    await bot.userId();
+    this.knownBot = bot;
+    return bot;
+  }
+  /** Drops the underlying error for the same reason as {@link FileTokenGitHubAppIdentity.readTokenFile}. */
+  async tokenFileStats() {
+    try {
+      return await stat2(this.props.tokenFile);
+    } catch {
+      throw new UnusableTokenFileError("is missing or cannot be read");
+    }
+  }
+  /** The underlying error is dropped because it quotes the variable's value, which may be a misplaced token. */
+  async readTokenFile() {
+    try {
+      return await readFile3(this.props.tokenFile, "utf8");
+    } catch {
+      throw new UnusableTokenFileError("is missing or cannot be read");
+    }
   }
 };
 
@@ -56492,7 +56574,8 @@ var NodeGitHubAppIdentityCheck = class {
     if (this.identity.kind !== "app") return [];
     const { app } = this.identity;
     if (app instanceof KeyFileGitHubAppIdentity) return this.inspectKey(app, repo, options.timeoutMs);
-    if (app instanceof EnvTokenGitHubAppIdentity) return this.inspectSuppliedToken(app, repo, options.timeoutMs);
+    if (app instanceof EnvTokenGitHubAppIdentity) return this.inspectEnvToken(app, repo, options.timeoutMs);
+    if (app instanceof FileTokenGitHubAppIdentity) return this.inspectFileToken(app, repo, options.timeoutMs);
     return [
       {
         name: "identity:token",
@@ -56575,30 +56658,87 @@ var NodeGitHubAppIdentityCheck = class {
       ];
     }
   }
-  async inspectSuppliedToken(app, repo, timeoutMs) {
+  async inspectEnvToken(app, repo, timeoutMs) {
     return [
-      {
-        name: "identity:key-mode",
-        ok: true,
-        required: false,
-        code: "SKIPPED",
-        detail: "skipped - FLIGHT_RULES_GITHUB_APP_TOKEN is set, so the private key is never read"
-      },
+      this.keyNeverRead("FLIGHT_RULES_GITHUB_APP_TOKEN"),
       {
         name: "identity:token",
         ok: true,
         required: true,
         detail: "using the installation token from FLIGHT_RULES_GITHUB_APP_TOKEN"
       },
-      await this.suppliedTokenReadsRepository(app, repo, timeoutMs),
+      await this.suppliedTokenReadsRepository(app, "FLIGHT_RULES_GITHUB_APP_TOKEN", repo, timeoutMs),
+      this.permissionsUnlisted()
+    ];
+  }
+  async inspectFileToken(app, repo, timeoutMs) {
+    try {
+      await app.installationToken();
+    } catch (error62) {
+      const reason = "skipped - no installation token could be read";
+      return [
+        this.keyNeverRead("FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"),
+        {
+          ...this.failed("identity:token", this.diagnostics.redact(String(error62)), "CONFIGURATION"),
+          remedy: `Point FLIGHT_RULES_GITHUB_APP_TOKEN_FILE at a readable file holding the installation token (${guideRemedy}).`
+        },
+        this.failed("identity:installation", reason, "CONFIGURATION"),
+        this.permissionsUnlisted()
+      ];
+    }
+    return [
+      await this.tokenFileMode(app),
       {
-        name: "identity:permissions",
+        name: "identity:token",
+        ok: true,
+        required: true,
+        detail: "read an installation token from FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"
+      },
+      await this.suppliedTokenReadsRepository(app, "FLIGHT_RULES_GITHUB_APP_TOKEN_FILE", repo, timeoutMs),
+      this.permissionsUnlisted()
+    ];
+  }
+  /** Advisory, because whoever supplies the token owns the file. */
+  async tokenFileMode(app) {
+    try {
+      await app.verifyTokenFileMode();
+      return {
+        name: "identity:key-mode",
         ok: true,
         required: false,
-        code: "SKIPPED",
-        detail: "a supplied token cannot list its permissions, so they are not checked"
+        detail: "the installation token file is accessible only to its owner; the private key is never read"
+      };
+    } catch (error62) {
+      if (error62 instanceof TokenFileModeError) {
+        return {
+          name: "identity:key-mode",
+          ok: false,
+          required: false,
+          code: "PERMISSION_DENIED",
+          detail: error62.message,
+          remedy: `Run chmod 600 on the file named by FLIGHT_RULES_GITHUB_APP_TOKEN_FILE (${guideRemedy}).`
+        };
       }
-    ];
+      return this.diagnostics.failure("identity:key-mode", error62, false, "CONFIGURATION");
+    }
+  }
+  keyNeverRead(variable) {
+    return {
+      name: "identity:key-mode",
+      ok: true,
+      required: false,
+      code: "SKIPPED",
+      detail: `skipped - ${variable} is set, so the private key is never read`
+    };
+  }
+  permissionsUnlisted() {
+    return {
+      name: "identity:permissions",
+      ok: true,
+      required: false,
+      code: "SKIPPED",
+      detail: "a supplied token cannot list its permissions, so they are not checked"
+    };
   }
   keyMode(app) {
     try {
@@ -56693,7 +56833,7 @@ var NodeGitHubAppIdentityCheck = class {
       remedy: `Grant these permissions in the app's settings and accept the update on the installation (${guideRemedy}).`
     };
   }
-  async suppliedTokenReadsRepository(app, repo, timeoutMs) {
+  async suppliedTokenReadsRepository(app, variable, repo, timeoutMs) {
     try {
       await this.bounded(timeoutMs, (signal) => app.verifyRepositoryAccess(repo, signal));
       return {
@@ -56711,7 +56851,7 @@ var NodeGitHubAppIdentityCheck = class {
           required: true,
           code: "AUTHENTICATION",
           detail: "the supplied token was rejected by GitHub; it may have expired or been revoked",
-          remedy: `Refresh FLIGHT_RULES_GITHUB_APP_TOKEN; installation tokens expire after an hour (${guideRemedy}).`
+          remedy: `Refresh ${variable}; installation tokens expire after an hour (${guideRemedy}).`
         };
       }
       if (error62 instanceof AppNotInstalledError || classified.code === "PERMISSION_DENIED") {
@@ -56744,9 +56884,12 @@ var ConfiguredGitHubAppIdentitySource = class {
   }
   resolve(config2, env) {
     const coAuthor = config2.coAuthorName !== void 0 && config2.coAuthorEmail !== void 0 ? { name: config2.coAuthorName, email: config2.coAuthorEmail } : void 0;
+    if (env.githubAppTokenFile !== void 0 && env.githubAppTokenFile !== "") {
+      const slug = this.suppliedTokenSlug(config2, env);
+      return new FileTokenGitHubAppIdentity({ tokenFile: env.githubAppTokenFile, slug, coAuthor });
+    }
     if (env.githubAppToken !== void 0 && env.githubAppToken !== "") {
-      const slug = config2.githubAppSlug ?? env.githubAppSlug;
-      if (slug === void 0 || slug === "") throw new MissingAppSlugError();
+      const slug = this.suppliedTokenSlug(config2, env);
       return new EnvTokenGitHubAppIdentity({ token: env.githubAppToken, slug, coAuthor });
     }
     const { githubAppId, githubAppSlug, githubAppPrivateKeyPath } = config2;
@@ -56768,6 +56911,11 @@ var ConfiguredGitHubAppIdentitySource = class {
       ...this.props.cache === void 0 ? {} : { cache: this.props.cache }
     });
   }
+  suppliedTokenSlug(config2, env) {
+    const slug = config2.githubAppSlug ?? env.githubAppSlug;
+    if (slug === void 0 || slug === "") throw new MissingAppSlugError();
+    return slug;
+  }
 };
 
 // src/operations/git-config-operations.ts
@@ -56780,7 +56928,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.65.0";
+var appVersion = false ? devAppVersion : "3.66.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -61895,12 +62043,12 @@ var DefaultTicketLifecycleOperations = class {
     const absolute = isAbsolute6(path5) ? path5 : resolve12(this.props.cwd, path5);
     if (!existsSync9(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
     const realPath = realpathSync6(absolute);
-    const stat2 = statSync8(realPath);
+    const stat3 = statSync8(realPath);
     const contained = this.roots.some((root) => {
       const fromRoot = relative4(root, realPath);
       return fromRoot === "" || !fromRoot.startsWith("..") && !isAbsolute6(fromRoot);
     });
-    if (!contained || !stat2.isFile())
+    if (!contained || !stat3.isFile())
       throw new Error(`Attachment file is outside trusted roots: ${path5}`);
     return realPath;
   }
@@ -62521,12 +62669,12 @@ var DefaultTrackerEntityOperations = class {
     const absolute = isAbsolute7(path5) ? path5 : resolve13(this.props.cwd, path5);
     if (!existsSync10(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
     const realPath = realpathSync7(absolute);
-    const stat2 = statSync9(realPath);
+    const stat3 = statSync9(realPath);
     const contained = this.roots.some((root) => {
       const fromRoot = relative5(root, realPath);
       return fromRoot === "" || !fromRoot.startsWith("..") && !isAbsolute7(fromRoot);
     });
-    if (!contained || !stat2.isFile())
+    if (!contained || !stat3.isFile())
       throw new Error(`Attachment file is outside trusted roots: ${path5}`);
     return realPath;
   }
@@ -66520,8 +66668,8 @@ var DotGitMainCheckoutDetector = class {
   }
   kindOf(path5) {
     try {
-      const stat2 = statSync14(path5);
-      if (stat2.isDirectory()) return "directory";
+      const stat3 = statSync14(path5);
+      if (stat3.isDirectory()) return "directory";
       return /^gitdir:/.test(readFileSync31(path5, "utf-8")) ? "file" : void 0;
     } catch {
       return void 0;

@@ -2,6 +2,7 @@ import { z } from "zod";
 declare const EnvSchema: z.ZodObject<{
     githubToken: z.ZodOptional<z.ZodString>;
     githubAppToken: z.ZodOptional<z.ZodString>;
+    githubAppTokenFile: z.ZodOptional<z.ZodString>;
     githubAppSlug: z.ZodOptional<z.ZodString>;
     jiraToken: z.ZodOptional<z.ZodString>;
     jiraEmail: z.ZodOptional<z.ZodString>;
