@@ -474,7 +474,7 @@ Work the items in this order on each pass, because merging first unblocks the mo
    `path` as its working directory, including `gh` and every `flight-rules pr` command, and run
    `flight-rules worktree remove <ticket>` from the clone root when the route is done.
 
-   - `unresolved-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
+   - `unresolved-threads`, `outdated-threads` or `verdict-not-approved`: invoke `remediate-review` as a sibling
      skill on the PR in that worktree, with human questions disabled. The branch is already
      checked out there at the PR head. Pass the PR's repository and the trusted reviewer
      logins from `run.goAhead.trustedLogins`, or it skips bot-authored threads. Run it at most once per PR head.
@@ -540,12 +540,10 @@ Work the items in this order on each pass, because merging first unblocks the mo
         from the `head` in `flight-rules git push` output, never from a SHA recorded before the
         push: acting as the app, GitHub recreates and signs each commit.
      6. Decide the thread pass, whatever steps 3 to 5 decided. When the reasons include
-        `unresolved-threads` or `verdict-not-approved`, run `remediate-review` as in the
+        `unresolved-threads`, `outdated-threads` or `verdict-not-approved`, run `remediate-review` as in the
         route above, but only after the check-fix pass pushed or made no change and the
         worktree is clean at the PR's current head; otherwise park the item under
-        "Park on failure". Without those reasons there is no thread pass, and an
-        `outdated-threads` reason alone is covered by the question in step 6 of this
-        skill.
+        "Park on failure". Without those reasons there is no thread pass.
      7. Settle last. If a pass pushed, do not settle: the new head reruns CI and review.
         If the thread pass owes a re-run of the review ("Re-run the review"), do not
         settle until that re-run has run and finished. Otherwise, if any check is noted
@@ -644,8 +642,8 @@ Decide in this order; the first line that applies wins:
    differs from the policy's `reviewer`, with a trailing `[bot]` ignored on either), so
    the bot's own comments never owe one. A
    usage-limit re-run from before the replies leaves it owed, and a review that started
-   after the replies is not repeated. Threads that are `isOutdated` owe no re-run: they
-   go to the outdated-threads question in step 6. When it is owed, run `pr rerun-review`.
+   after the replies is not repeated. Threads the pass resolved are no longer open and owe
+   none. When it is owed, run `pr rerun-review`.
    When `startedAt` is after the newest such reply, the review has run and finished:
    settle the item as usual, because `remediate-review` already ran on that head.
 
@@ -798,9 +796,19 @@ Questions come from a sibling's `openQuestions` or `QUESTIONS_DISABLED` result, 
    return them as `QUESTIONS_DISABLED`. With no way to ask, return them as
    `QUESTIONS_UNAVAILABLE`.
 
-An item whose reasons include `outdated-threads` becomes this question: "resolve the
-outdated threads on #N, or say which still apply." `remediate-review` skips outdated
-threads, so never settle it with a reason that hides them.
+**Never ask a person to do something on GitHub that you can do.** Do not ask them to
+resolve a thread or confirm what a ticket already says. `remediate-review` resolves
+answered non-blocking threads, outdated ones included. When a person tells you to
+resolve a thread, run `flight-rules --repository <owner/repo> pr thread-resolve <number>
+<thread-id> --requested`; pass `--requested` only then.
+
+A `decide` finding, which is what an `ESCALATE` verdict reports, is the one thing a person
+answers on GitHub. Ask them to reply in the decision's thread: link it, and give the
+finding's options, its trade-off and the reviewer's recommendation, so that one short reply
+settles it. Never post a decision for them, from any account, even when they tell you the
+answer elsewhere. Do not settle the item first. When their reply is in the thread, run
+`pr rerun-review` under the bounds in "Re-run the review". The reviewer records the decision
+and closes the thread or turns it into a `fix`, which the next pass remediates.
 
 A PR blocked only by policy or branch protection (`policy-never`, `merge-state-blocked`,
 `hold-label`) becomes this boundary question: "merge #N to unblock M tickets." Count M from

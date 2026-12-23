@@ -6,7 +6,7 @@ How to turn review findings into verified fixes and replies: triage first, one b
 
 Two points are decided by the calling skill, not by this doc:
 
-- **Which findings are in scope.** `execute-work`: its private review's findings plus other reviewers' existing threads on the PR. `remediate-review`: the PR's unresolved, non-outdated, untruncated public threads, with no private review.
+- **Which findings are in scope.** `execute-work`: its private review's findings plus other reviewers' existing threads on the PR. `remediate-review`: the PR's unresolved, untruncated public threads, outdated ones included, with no private review.
 - **Whether a summary comment is allowed.** `execute-work`: none. Replies in existing external threads are the only review comments it authorizes. `remediate-review`: exactly one summary comment is allowed.
 
 Everything below applies to whichever findings the caller puts in scope.
@@ -41,7 +41,7 @@ Dispatch a fresh `code-verifier` with `mode: triage`, the original ordered ticke
 
 The verifier reads the code and returns `ReviewTriageReportSchema`: one `fix`, `ignore`, or `needs_input` disposition per supplied finding, with evidence. A `fix` includes a concrete verification criterion; `ignore` requires a reason grounded in code, applicable rules or existing evidence. Unanswered policy decisions and unavailable evidence require `needs_input`; the verifier cannot waive a mandatory requirement or another reviewer's blocking finding. This triage evaluates findings, not the implementer's rationale, and does not count as an implementation attempt or a verifier rejection.
 
-Validate the dispatch receipt and triage schema. Require the same head SHA and exactly the supplied finding IDs, each once, with no omissions or additions. Stop for any `needs_input` or `openQuestions` and return the questions under the invocation's question policy. Do not let a malformed report, missing finding or changed head silently remove work. An `ignore` disposition is private triage, not authority to resolve a public review thread or overwrite a bot's records.
+Validate the dispatch receipt and triage schema. Require the same head SHA and exactly the supplied finding IDs, each once, with no omissions or additions. Stop for any `needs_input` or `openQuestions` and return the questions under the invocation's question policy. Do not let a malformed report, missing finding or changed head silently remove work. An `ignore` disposition is private triage, not by itself authority to resolve a public review thread; resolve it only after replying, as section 3 says. It is never authority to overwrite a bot's records.
 
 If the caller supplies the requested evidence or decision before remediation starts, preserve the original review and triage receipts, recheck the PR/local head, and dispatch a fresh triage worker with the same findings plus that evidence. Validate the new receipt and complete ID coverage again; never hand-edit a `needs_input` into `fix` or `ignore`. A changed head requires a fresh private review first. This does not consume an implementation attempt or reset an existing remediation budget.
 
@@ -99,6 +99,14 @@ skip implementation and retain the original verification plus triage evidence.
 
 After successful remediation, commit the union of paths changed in this pass and push to the existing PR using the calling skill's commit/push procedure. Do not create another PR or repeat the ticket transition. Reconcile the current PR head before pushing; unexpected commits require a caller decision, not a stale verification claim. Refresh affected visual evidence and PR body details when behavior changed. Preserve the original and remediation receipts and report both attempt counts separately.
 
-When other reviewers have left feedback, reply in their existing threads with `flight-rules pr thread-reply`: the verified fix with commit/test evidence, or an evidence-backed explanation for a disagreement. The implementation report supplies the fix details; the verifier's evidence supports the response. Never claim an unverified fix is complete. Do not publish replies to private findings, a full self-review, a decision summary, or edits to another reviewer's state markers. Never resolve a thread: leave public finding closure to its reviewer; triage alone cannot resolve it. Replies to existing external feedback are the only review comments this procedure authorizes, unless the caller allows more.
+When other reviewers have left feedback, reply in their existing threads with `flight-rules pr thread-reply`: the verified fix with commit/test evidence, or an evidence-backed explanation for a disagreement. The implementation report supplies the fix details; the verifier's evidence supports the response. Never claim an unverified fix is complete. Do not publish replies to private findings, a full self-review, a decision summary, or edits to another reviewer's state markers. Replies to existing external feedback are the only review comments this procedure authorizes, unless the caller allows more.
+
+After a reply that reports a pushed fix or an evidence-backed explanation, resolve the thread:
+
+```bash
+flight-rules pr thread-resolve <number> <thread-id> --trusted-author <bot-name>[bot]
+```
+
+It resolves only a trusted reviewer's answered, non-blocking `fix` or `clarify`, outdated or not. It refuses blocking findings, which the reviewer's next pass closes, every `decide`, which a person answers, and threads a person opened. Leave a refused thread open. `--requested` lifts the refusal only for a thread a person explicitly asked to have resolved; when they ask, do it rather than sending them to GitHub.
 
 If review, triage or remediation stops, retain the existing PR and ticket status and report the incomplete work privately. Leave unverified local edits uncommitted and unpushed. Do not restart the initial loop, invent a successful outcome, or post a self-review explaining the stop.

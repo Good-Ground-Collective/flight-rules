@@ -14,9 +14,6 @@ declare const propsSchema: z.ZodObject<{
 export interface PrOperations {
     operations(): OperationDescriptor[];
 }
-export declare class PullRequestAttachmentPathError extends Error {
-    name: string;
-}
 /** Shares pull-request behavior between CLI and operation transports, binding file access to launch cwd. */
 export declare class DefaultPrOperations implements PrOperations {
     private readonly cwd;
@@ -26,6 +23,7 @@ export declare class DefaultPrOperations implements PrOperations {
     private readonly getHost;
     private readonly getMergePolicySource;
     private readonly evaluator;
+    private readonly threadResolution;
     private readonly getAdvancer;
     private readonly getMergeCoAuthor;
     constructor(props: z.input<typeof propsSchema>);

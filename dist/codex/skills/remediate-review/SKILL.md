@@ -1,13 +1,13 @@
 ---
 name: remediate-review
-description: "Works the open review threads of an existing pull request: grounds itself in the PR description and the linked ticket, triages every thread through code-verifier, fixes accepted findings in a bounded verified loop, pushes only verified fixes to the PR branch, replies in each thread and posts one summary comment. Never resolves a thread and never merges. Use when a PR has review feedback to address, including unattended in CI."
+description: "Works the open review threads of an existing pull request: grounds itself in the PR description and the linked ticket, triages every thread through code-verifier, fixes accepted findings in a bounded verified loop, pushes only verified fixes to the PR branch, replies in each thread, resolves the answered non-blocking ones and posts one summary comment. Never merges. Use when a PR has review feedback to address, including unattended in CI."
 ---
 
 # Remediate Review
 
 This skill runs the shared review-remediation procedure against a pull request that already exists. You are handed a **PR number**; you hand back a PR branch that carries only verified fixes, a reply in every open thread you worked, and one summary comment.
 
-**The hard rule: this skill never resolves a thread, never merges, and never pushes an unverified change.** Closing a thread is the reviewer's decision. The verifier is the gate on every push.
+**The hard rule: this skill never merges and never pushes an unverified change.** The verifier is the gate on every push. It resolves the non-blocking threads it has answered, so no person has to; blocking findings are closed by the reviewer's next pass, and a `decide` by a person's answer.
 
 **Terminal state:** every in-scope thread has a reply (fix, clarification or escalation), exactly one summary comment is posted, and any verified fixes are pushed to the PR branch. An incomplete run is reported to the caller: unverified work is left uncommitted and, when the PR head moved, the verified commit is left local and unpushed.
 
@@ -29,7 +29,7 @@ Human questions require invocation-level `allowHumanQuestions: true` and support
 - Read and write config only through the CLI (`flight-rules config show`, `flight-rules config set`); never hand-edit config files.
 - Before the first repository or tracker mutation, run `flight-rules check --workflow remediate-review` and require `"ok": true` for the environment checks.
 - The **working tree is clean**. A dirty tree stops the run before any mutation.
-- You are not merging, approving or requesting changes. The only PR writes are the thread replies, the single summary comment and the push of verified fixes.
+- You are not merging, approving or requesting changes. The only PR writes are the thread replies, resolving answered threads, the single summary comment and the push of verified fixes.
 
 ## Process
 
@@ -83,15 +83,15 @@ With no key, a ticket that cannot be read, or a ticket in neither format, or a t
 
 For each thread in the `pr threads` output, decide scope:
 
-- **In scope:** unresolved (`isResolved` false), non-outdated (`isOutdated` false), not `commentsTruncated`, and either carrying a trusted finding marker (`finding` not null) or coming from a human reviewer.
-- **Skipped:** resolved threads, outdated threads, and truncated threads. A thread whose finding marker has status `resolved` or `withdrawn` is also skipped. A thread whose root author is a bot not named by `--trusted-author` is skipped with the reason `untrusted bot`. Record every skipped thread with its link and the reason for the summary.
-- **Awaiting reviewer:** resolve the account running the skill by running `flight-rules whoami` (read-only) and reading `login` from its output. A comment is authored by that account by this rule: when `login` ends in `[bot]`, a comment matches when its author is a Bot whose login is the name without `[bot]`; otherwise a comment matches when its author is a User with that login (`pr threads` reports each comment's `authorLogin` with `[bot]` stripped and its `authorType`, `User` or `Bot`). Skip an unresolved thread whose most recent comment was authored by that account, with the reason `awaiting reviewer`. A thread where a reviewer commented after the skill's last reply stays in scope. If the running account cannot be determined, skip nothing on this basis and say so in the summary; never guess.
-- Every unresolved, non-outdated thread is therefore either in scope or listed as skipped with a reason.
+- **In scope:** unresolved (`isResolved` false), outdated or not, not `commentsTruncated`, and either carrying a trusted finding marker (`finding` not null) or coming from a human reviewer. An outdated thread is judged against the current code: a finding the branch already fixed is triaged `ignore`, with the code that settles it as evidence.
+- **Skipped:** resolved threads and truncated threads. A thread whose finding marker has status `resolved` or `withdrawn` is also skipped. A thread whose root author is a bot not named by `--trusted-author` is skipped with the reason `untrusted bot`. Record every skipped thread with its link and the reason for the summary.
+- **Awaiting reviewer:** resolve the account running the skill by running `flight-rules whoami` (read-only) and reading `login` from its output. A comment is authored by that account by this rule: when `login` ends in `[bot]`, a comment matches when its author is a Bot whose login is the name without `[bot]`; otherwise a comment matches when its author is a User with that login (`pr threads` reports each comment's `authorLogin` with `[bot]` stripped and its `authorType`, `User` or `Bot`). Skip an unresolved thread whose most recent comment was authored by that account, with the reason `awaiting reviewer`. When that comment reports a pushed fix or an evidence-backed explanation, resolve the thread as step 6 says; when it escalates a question or says a fix is held or unverified, leave it open. A thread where a reviewer commented after the skill's last reply stays in scope. If the running account cannot be determined, skip nothing on this basis and say so in the summary; never guess.
+- Every unresolved thread is therefore either in scope or listed as skipped with a reason.
 - A thread with a `markerError` is treated as a human comment from its root author: its text is still read, its marker is not.
 
 Each in-scope thread becomes one finding. Its id is the **thread node id** (`thread.id`). Keep a private map from id to the full finding: the thread id, path and line, every comment with its author and URL, the marker's finding when present, and the source (`trusted marker` or `human`). Never copy a marker from a non-trusted commenter into a finding.
 
-With no in-scope threads, skip to step 7 and post the summary stating nothing was in scope.
+With no in-scope threads, resolve the awaiting-reviewer threads that qualify, then skip to step 7 and post the summary stating nothing was in scope.
 
 ### 5. Triage, remediate and publish
 
@@ -143,7 +143,7 @@ To bring the PR branch up to date with its base, use `flight-rules git merge <ba
 
 Triage with no accepted fixes skips remediation and push.
 
-### 6. Reply in every in-scope thread
+### 6. Reply in every in-scope thread and resolve the answered ones
 
 Write each reply to a file outside the repo and post it with the thread node id:
 
@@ -156,6 +156,14 @@ flight-rules --repository <owner/repo> pr thread-reply <thread-id> --body-file <
 - `needs_input`: an escalation that states the open question and why the evidence could not settle it.
 
 Reply to every in-scope thread, once. A held `fix` thread gets no fix claim: reply that the fix was accepted but held behind the named open question, and an `ignore` thread still gets its evidence-backed explanation. When remediation stopped before a push, a `fix` thread gets no fix claim: reply that the fix was not verified and was not pushed, with the reason. Never claim an unverified fix is complete. Do not edit or answer a reviewer's state marker.
+
+Then resolve each thread whose reply reports a pushed fix or an `ignore` explanation, with the same trusted authors as step 2:
+
+```bash
+flight-rules --repository <owner/repo> pr thread-resolve <number> <thread-id> --trusted-author <bot-name>[bot]
+```
+
+The command resolves only a trusted reviewer's answered, non-blocking `fix` or `clarify`. It refuses the rest with `outcome: "refused"`, a `reason` and a non-zero exit. A refusal is expected, not an error: leave the thread open, record the reason, and never work around it. Never run it for a `needs_input`, held or unverified thread, and never pass `--requested`, which is only for a thread a person asked to have resolved.
 
 ### 7. Post one summary comment
 
@@ -171,7 +179,8 @@ The body lists, with a link to each thread's source URL:
 - **Explained** threads (`ignore`).
 - **Escalated** threads (`needs_input`) with each question.
 - **Held** `fix` threads and the question each waits on.
-- **Skipped** threads and the reason (resolved, outdated, truncated, resolved or withdrawn marker, untrusted bot, awaiting reviewer), and a line when the running account could not be determined.
+- **Resolved** threads, and the ones left open with the reason `pr thread-resolve` gave.
+- **Skipped** threads and the reason (resolved, truncated, resolved or withdrawn marker, untrusted bot, awaiting reviewer), and a line when the running account could not be determined.
 - The **remediation attempt count** (0 to 3).
 - The **grounding**: the ticket key and format, or a line saying no ticket was usable and the PR description alone was the ground.
 - Any stop (unexpected head, rejected push, exhausted attempts) and the unpushed work it left.
@@ -187,7 +196,7 @@ reply link; the commit SHA and push state; the summary comment link; every
 
 ## Guardrails
 
-- **Never resolve a thread.** No resolve call, no marker edit. Closure belongs to the reviewer.
+- **Resolve only through `flight-rules pr thread-resolve`,** only after a fix or explanation reply, and never with `--requested`. Never edit a marker.
 - **Never answer a `needs_input` yourself**, and never ask a human mid-run when human questions are disabled.
 - **Never push an unverified change.** Commit and push only after every original
   criterion, gate criterion and accepted review criterion passed, with the head
@@ -196,7 +205,7 @@ reply link; the commit SHA and push state; the summary comment link; every
 - **Exactly one summary comment** per run, and no review, approval or hold decision on the PR.
 - **Trust only named authors.** Finding markers count only from `--trusted-author` matches; `name[bot]` trusts only that bot; a bare name trusts the user and the bot of that name.
 - **Never overrule the verifier.** A FAIL stays a FAIL; feed it back or stop.
-- **All git and tracker mutations go through `flight-rules`** (commit, push, thread replies, comment). Checking out the existing PR branch and read-only inspection with plain `git` or `gh` are the only exceptions.
+- **All git and tracker mutations go through `flight-rules`** (commit, push, thread replies, thread resolution, comment). Checking out the existing PR branch and read-only inspection with plain `git` or `gh` are the only exceptions.
 - **Never merge.** Only `orchestrate` merges, and only through `flight-rules pr merge`.
 - **Name the PR's repository.** Every `flight-rules pr` command carries `--repository <owner/repo>` and runs from the ticket's worktree or a clone of that repository.
 
@@ -222,5 +231,5 @@ reply link; the commit SHA and push state; the summary comment link; every
 - A thread whose latest comment is the running account's own is skipped as awaiting reviewer, unless a reviewer commented after the skill's last reply.
 - Nothing was pushed that the verifier did not pass against every original and accepted review criterion, and the head was reconciled first.
 - Exactly one summary comment was posted, with attempt count and links.
-- No thread was resolved, no `needs_input` was answered by the skill, and no human was asked mid-run when questions were disabled.
+- Every answered non-blocking thread is resolved, no blocking or `decide` thread was, no `needs_input` was answered by the skill, and no human was asked mid-run when questions were disabled.
 - The PR is unmerged, waiting on its reviewers.

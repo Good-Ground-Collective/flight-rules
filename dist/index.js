@@ -5079,7 +5079,7 @@ var reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!, 
           id isResolved isOutdated path line originalLine
           comments(first: 100) {
             totalCount
-            nodes { id url body createdAt author { type: __typename login } }
+            nodes { id url body createdAt viewerDidAuthor author { type: __typename login } }
           }
         }
       }
@@ -5089,6 +5089,11 @@ var reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!, 
 var replyToReviewThreadMutation = `mutation($id: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) {
     comment { id url }
+  }
+}`;
+var resolveReviewThreadMutation = `mutation($id: ID!) {
+  resolveReviewThread(input: {threadId: $id}) {
+    thread { isResolved }
   }
 }`;
 var mergeOutcomeQuery = `query($owner: String!, $name: String!, $number: Int!) {
@@ -5126,6 +5131,9 @@ var GhReplyToReviewThreadSchema = z62.object({
     })
   })
 });
+var GhResolveReviewThreadSchema = z62.object({
+  data: z62.object({ resolveReviewThread: z62.object({ thread: z62.object({ isResolved: z62.literal(true) }) }) })
+});
 var GhReviewThreadsPageSchema = z62.object({
   data: z62.object({
     repository: z62.object({
@@ -5156,6 +5164,7 @@ var GhReviewThreadsPageSchema = z62.object({
                     url: z62.string(),
                     body: z62.string(),
                     createdAt: z62.string(),
+                    viewerDidAuthor: z62.boolean(),
                     author: z62.object({ type: z62.string(), login: z62.string() }).nullable()
                   })
                 )
@@ -5416,6 +5425,10 @@ var GhPullRequestHost = class {
     );
     return GhReplyToReviewThreadSchema.parse(JSON.parse(stdout)).data.addPullRequestReviewThreadReply.comment;
   }
+  async resolveReviewThread(threadId) {
+    const { stdout } = await this.execFile("gh", ["api", "graphql", "-f", `query=${resolveReviewThreadMutation}`, "-f", `id=${threadId}`]);
+    GhResolveReviewThreadSchema.parse(JSON.parse(stdout));
+  }
   async pullRequestQuery(query, number) {
     const [owner = "", name = ""] = this.repo.split("/");
     const { stdout } = await this.execFile("gh", ["api", "graphql", "-f", `query=${query}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`]);
@@ -5428,7 +5441,8 @@ var GhPullRequestHost = class {
       authorLogin: (comment.author?.login ?? "ghost").replace(/\[bot\]$/, ""),
       authorType: comment.author?.type === "Bot" ? "Bot" : "User",
       body: comment.body,
-      createdAt: comment.createdAt
+      createdAt: comment.createdAt,
+      viewerDidAuthor: comment.viewerDidAuthor
     }));
     const root = comments[0];
     let finding = null;
@@ -13805,7 +13819,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.66.0";
+var appVersion = false ? devAppVersion : "3.67.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -16768,6 +16782,7 @@ var missionMaxTicketsInFlightDefault = 3;
 // src/tasks/mission-status/mission-classifier.ts
 var remediableCodes = /* @__PURE__ */ new Set([
   "unresolved-threads",
+  "outdated-threads",
   "verdict-not-approved",
   "conflicting",
   "behind",
@@ -17146,7 +17161,7 @@ var MissionRepositoryResolver = class {
 import { z as z165 } from "zod";
 
 // src/pr/merge-policy/merge-policy-evaluator.ts
-var humanCodes2 = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
+var humanCodes2 = /* @__PURE__ */ new Set(["policy-never", "hold-label", "merge-state-blocked"]);
 var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
 var MergePolicyEvaluator = class {
   reviewerChecks = new ReviewerCheckMatcher();
@@ -17188,7 +17203,7 @@ var MergePolicyEvaluator = class {
     const current = signals.unresolvedThreads - outdated;
     if (current > 0) block("unresolved-threads", `${current} unresolved review thread(s)`);
     if (outdated > 0) {
-      block("outdated-threads", `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`);
+      block("outdated-threads", `${outdated} unresolved outdated review thread(s)`);
     }
     if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
     if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {

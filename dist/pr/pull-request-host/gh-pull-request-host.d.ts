@@ -59,6 +59,7 @@ export declare class GhPullRequestHost implements PullRequestHost {
     rerunReview(number: number, options: RerunReviewOptions): Promise<RerunReview>;
     listReviewThreads(number: number, options: ListReviewThreadsOptions): Promise<PullRequestThreads>;
     replyToReviewThread(threadId: string, body: string): Promise<ReviewThreadReply>;
+    resolveReviewThread(threadId: string): Promise<void>;
     private pullRequestQuery;
     private toReviewThread;
     /**

@@ -7255,6 +7255,7 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
       ["pr list", "pr-list"],
       ["pr threads", "pr-threads"],
       ["pr thread-reply", "pr-thread-reply"],
+      ["pr thread-resolve", "pr-thread-resolve"],
       ["pr request-review", "pr-request-review"],
       ["pr rerun-review", "pr-rerun-review"],
       ["pr merge-status", "pr-merge-status"],
@@ -8413,6 +8414,7 @@ var missionMaxTicketsInFlightDefault = 3;
 // src/tasks/mission-status/mission-classifier.ts
 var remediableCodes = /* @__PURE__ */ new Set([
   "unresolved-threads",
+  "outdated-threads",
   "verdict-not-approved",
   "conflicting",
   "behind",
@@ -8809,7 +8811,7 @@ var ReviewerCheckMatcher = class {
 };
 
 // src/pr/merge-policy/merge-policy-evaluator.ts
-var humanCodes2 = /* @__PURE__ */ new Set(["policy-never", "hold-label", "outdated-threads", "merge-state-blocked"]);
+var humanCodes2 = /* @__PURE__ */ new Set(["policy-never", "hold-label", "merge-state-blocked"]);
 var passingConclusions = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
 var MergePolicyEvaluator = class {
   reviewerChecks = new ReviewerCheckMatcher();
@@ -8851,7 +8853,7 @@ var MergePolicyEvaluator = class {
     const current = signals.unresolvedThreads - outdated;
     if (current > 0) block("unresolved-threads", `${current} unresolved review thread(s)`);
     if (outdated > 0) {
-      block("outdated-threads", `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`);
+      block("outdated-threads", `${outdated} unresolved outdated review thread(s)`);
     }
     if (signals.mergeable === "CONFLICTING") block("conflicting", "pull request has merge conflicts");
     if (signals.mergeable === "UNKNOWN" || signals.mergeStateStatus === "UNKNOWN") {
@@ -10724,7 +10726,7 @@ var reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!, 
           id isResolved isOutdated path line originalLine
           comments(first: 100) {
             totalCount
-            nodes { id url body createdAt author { type: __typename login } }
+            nodes { id url body createdAt viewerDidAuthor author { type: __typename login } }
           }
         }
       }
@@ -10734,6 +10736,11 @@ var reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!, 
 var replyToReviewThreadMutation = `mutation($id: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) {
     comment { id url }
+  }
+}`;
+var resolveReviewThreadMutation = `mutation($id: ID!) {
+  resolveReviewThread(input: {threadId: $id}) {
+    thread { isResolved }
   }
 }`;
 var mergeOutcomeQuery = `query($owner: String!, $name: String!, $number: Int!) {
@@ -10771,6 +10778,9 @@ var GhReplyToReviewThreadSchema = z105.object({
     })
   })
 });
+var GhResolveReviewThreadSchema = z105.object({
+  data: z105.object({ resolveReviewThread: z105.object({ thread: z105.object({ isResolved: z105.literal(true) }) }) })
+});
 var GhReviewThreadsPageSchema = z105.object({
   data: z105.object({
     repository: z105.object({
@@ -10801,6 +10811,7 @@ var GhReviewThreadsPageSchema = z105.object({
                     url: z105.string(),
                     body: z105.string(),
                     createdAt: z105.string(),
+                    viewerDidAuthor: z105.boolean(),
                     author: z105.object({ type: z105.string(), login: z105.string() }).nullable()
                   })
                 )
@@ -11061,6 +11072,10 @@ var GhPullRequestHost = class {
     );
     return GhReplyToReviewThreadSchema.parse(JSON.parse(stdout)).data.addPullRequestReviewThreadReply.comment;
   }
+  async resolveReviewThread(threadId) {
+    const { stdout } = await this.execFile("gh", ["api", "graphql", "-f", `query=${resolveReviewThreadMutation}`, "-f", `id=${threadId}`]);
+    GhResolveReviewThreadSchema.parse(JSON.parse(stdout));
+  }
   async pullRequestQuery(query, number) {
     const [owner = "", name = ""] = this.repo.split("/");
     const { stdout } = await this.execFile("gh", ["api", "graphql", "-f", `query=${query}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`]);
@@ -11073,7 +11088,8 @@ var GhPullRequestHost = class {
       authorLogin: (comment.author?.login ?? "ghost").replace(/\[bot\]$/, ""),
       authorType: comment.author?.type === "Bot" ? "Bot" : "User",
       body: comment.body,
-      createdAt: comment.createdAt
+      createdAt: comment.createdAt,
+      viewerDidAuthor: comment.viewerDidAuthor
     }));
     const root = comments[0];
     let finding = null;
@@ -20752,6 +20768,30 @@ import { realpathSync as realpathSync9, statSync as statSync11 } from "node:fs";
 import { isAbsolute as isAbsolute9, relative as relative7, resolve as resolve16 } from "node:path";
 import { z as z192 } from "zod";
 
+// src/pr/thread-resolution/thread-resolution-policy.ts
+var ThreadResolutionPolicy = class {
+  refusal(thread) {
+    if (thread.markerError !== null) return `the reviewer's finding marker is malformed: ${thread.markerError}`;
+    if (thread.finding === null) return "it carries no finding from a trusted reviewer, so its author closes it";
+    const { finding } = thread.finding;
+    if (finding.type === "decide") return "it is a decision, which a person answers";
+    if (finding.blocking) return "it is blocking, so the reviewer closes it on its next pass";
+    if (thread.commentsTruncated) return "it has more comments than were read, so its last reply is unknown";
+    if (thread.comments.at(-1)?.viewerDidAuthor !== true) {
+      return "the last comment is not from the account resolving it; reply with the fix or the explanation first";
+    }
+    return null;
+  }
+};
+
+// src/operations/pr-operation-errors.ts
+var PullRequestAttachmentPathError = class extends Error {
+  name = "PullRequestAttachmentPathError";
+};
+var ReviewThreadNotFoundError = class extends Error {
+  name = "ReviewThreadNotFoundError";
+};
+
 // src/operations/pr-update-branch-result.schema.ts
 import { z as z190 } from "zod";
 var PrUpdateBranchResultSchema = z190.strictObject({
@@ -20817,13 +20857,26 @@ var threadReplyInput = z192.strictObject({
   body: z192.string().min(1)
 });
 var threadReplyResultSchema = z192.strictObject({ id: z192.string(), url: z192.string() });
+var threadResolveInput = z192.strictObject({
+  number: z192.number().int().positive(),
+  threadId: z192.string().min(1),
+  trustedAuthors: z192.array(z192.string().min(1)).default([]),
+  requested: z192.boolean().default(false).describe("A person asked for this thread to be resolved, so the resolution rules do not apply.")
+});
+var threadResolveResultSchema = z192.strictObject({
+  threadId: z192.string(),
+  url: z192.string().nullable(),
+  outcome: z192.enum(["resolved", "already-resolved", "refused"]),
+  reason: z192.string().nullable().describe("Why the thread was left open; null unless refused.")
+});
 var threadCommentSchema = z192.strictObject({
   id: z192.string(),
   url: z192.string(),
   authorLogin: z192.string(),
   authorType: z192.enum(["User", "Bot"]),
   body: z192.string(),
-  createdAt: z192.string()
+  createdAt: z192.string(),
+  viewerDidAuthor: z192.boolean()
 });
 var reviewThreadSchema = z192.strictObject({
   id: z192.string(),
@@ -20896,9 +20949,6 @@ var reviewerResultSchema = z192.object({
   requested: z192.array(z192.string()),
   failed: z192.array(z192.object({ login: z192.string(), error: z192.string() }))
 });
-var PullRequestAttachmentPathError = class extends Error {
-  name = "PullRequestAttachmentPathError";
-};
 var DefaultPrOperations = class {
   cwd;
   launchRoot;
@@ -20907,6 +20957,7 @@ var DefaultPrOperations = class {
   getHost;
   getMergePolicySource;
   evaluator = new MergePolicyEvaluator();
+  threadResolution = new ThreadResolutionPolicy();
   getAdvancer;
   getMergeCoAuthor;
   constructor(props) {
@@ -20978,6 +21029,24 @@ var DefaultPrOperations = class {
       this.descriptor("pr-list", "List open pull requests matched to ticket identifiers.", ["read", "network", "process"], ["pr", "list"], listInput, z192.array(openPullRequestSchema), (input) => this.getHost().listOpenPullRequestsForTickets(input.ticket)),
       this.descriptor("pr-threads", "List a pull request's review threads with trusted finding markers.", ["read", "network", "process"], ["pr", "threads"], threadsInput, pullRequestThreadsSchema, (input) => this.getHost().listReviewThreads(input.number, { trustedAuthors: input.trustedAuthors })),
       this.descriptor("pr-thread-reply", "Reply in an existing pull request review thread.", ["write", "network", "process"], ["pr", "thread-reply"], threadReplyInput, threadReplyResultSchema, (input) => this.getHost().replyToReviewThread(input.threadId, input.body)),
+      this.descriptor("pr-thread-resolve", "Resolve an answered, non-blocking review thread, or one a person asked to resolve.", effects, ["pr", "thread-resolve"], threadResolveInput, threadResolveResultSchema, async (input) => {
+        const host = this.getHost();
+        const { threads } = await host.listReviewThreads(input.number, { trustedAuthors: input.trustedAuthors });
+        const thread = threads.find(({ id }) => id === input.threadId);
+        if (thread === void 0) throw new ReviewThreadNotFoundError(`pull request #${input.number} has no review thread ${input.threadId}`);
+        const data = { threadId: thread.id, url: thread.comments[0]?.url ?? null, reason: null };
+        if (thread.isResolved) return { ...data, outcome: "already-resolved" };
+        const reason = input.requested ? null : this.threadResolution.refusal(thread);
+        if (reason !== null) {
+          return {
+            status: "partial",
+            data: { ...data, outcome: "refused", reason },
+            error: { name: "ThreadResolutionRefused", message: `thread left open: ${reason}` }
+          };
+        }
+        await host.resolveReviewThread(thread.id);
+        return { ...data, outcome: "resolved" };
+      }),
       this.descriptor("pr-request-review", "Request reviewers for a pull request and preserve each outcome.", effects, ["pr", "request-review"], reviewInput2, reviewerResultSchema, async (input) => {
         const result = await this.getHost().requestReviewers(input.number, input.reviewer);
         if (result.failed.length > 0) {
