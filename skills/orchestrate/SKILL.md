@@ -797,22 +797,18 @@ Questions come from a sibling's `openQuestions` or `QUESTIONS_DISABLED` result, 
    `QUESTIONS_UNAVAILABLE`.
 
 **Never ask a person to do something on GitHub that you can do.** Do not ask them to
-resolve a thread, post a reply or confirm what a ticket already says. `remediate-review`
-resolves answered non-blocking threads, outdated ones included. When a person tells you to
+resolve a thread or confirm what a ticket already says. `remediate-review` resolves
+answered non-blocking threads, outdated ones included. When a person tells you to
 resolve a thread, run `flight-rules --repository <owner/repo> pr thread-resolve <number>
 <thread-id> --requested`; pass `--requested` only then.
 
-A `decide` finding, which is what an `ESCALATE` verdict reports, becomes a question whose
-options are the finding's own decision options, with the reviewer's recommendation. The
-answer is all the person does. Do not settle the item first. When it arrives:
-
-1. Check that plain `gh api user --jq .login` is the person who answered. If it is not,
-   ask them to reply in the thread themselves, since nobody else's account can authorize it.
-2. Post the selected option and any text they added, word for word, in the decision's
-   thread from that account, with plain `gh` and not `pr thread-reply`, which may post as
-   the app. Never post an answer they did not give.
-3. Run `pr rerun-review` under the bounds in "Re-run the review". The reviewer records the
-   decision and closes the thread or turns it into a `fix`, which the next pass remediates.
+A `decide` finding, which is what an `ESCALATE` verdict reports, is the one thing a person
+answers on GitHub. Ask them to reply in the decision's thread: link it, and give the
+finding's options, its trade-off and the reviewer's recommendation, so that one short reply
+settles it. Never post a decision for them, from any account, even when they tell you the
+answer elsewhere. Do not settle the item first. When their reply is in the thread, run
+`pr rerun-review` under the bounds in "Re-run the review". The reviewer records the decision
+and closes the thread or turns it into a `fix`, which the next pass remediates.
 
 A PR blocked only by policy or branch protection (`policy-never`, `merge-state-blocked`,
 `hold-label`) becomes this boundary question: "merge #N to unblock M tickets." Count M from

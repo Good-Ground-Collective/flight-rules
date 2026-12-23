@@ -396,6 +396,8 @@ describe("orchestrate keeps its limits on answers", () => {
     ["posts the decision as a ticket comment", "six", "Post the decision as a comment on that ticket with `flight-rules ticket comment <ticket>"],
     ["reports the decision", "six", "so the next run has it, and report it."],
     ["asks a person only for decisions", "six", "Never ask a person to do something on GitHub that you can do."],
+    ["leaves posting a decision to the person", "six", "Never post a decision for them, from any account, even when they tell you the answer elsewhere."],
+    ["keeps --requested for a person's own request", "six", "pass `--requested` only then"],
     ["keeps the boundary question", "six", 'becomes this boundary question: "merge #N to unblock M tickets."'],
     ["never answers the boundary question itself and never merges outside pr merge", "six", "Never answer it yourself, never merge outside `flight-rules pr merge`, and never pass `--admin`."],
   ]);

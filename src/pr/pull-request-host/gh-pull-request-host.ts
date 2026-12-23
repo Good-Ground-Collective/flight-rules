@@ -89,7 +89,7 @@ const reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!
           id isResolved isOutdated path line originalLine
           comments(first: 100) {
             totalCount
-            nodes { id url body createdAt author { type: __typename login } }
+            nodes { id url body createdAt viewerDidAuthor author { type: __typename login } }
           }
         }
       }
@@ -185,6 +185,7 @@ const GhReviewThreadsPageSchema = z.object({
                     url: z.string(),
                     body: z.string(),
                     createdAt: z.string(),
+                    viewerDidAuthor: z.boolean(),
                     author: z.object({ type: z.string(), login: z.string() }).nullable(),
                   }),
                 ),
@@ -516,6 +517,7 @@ export class GhPullRequestHost implements PullRequestHost {
       authorType: comment.author?.type === 'Bot' ? 'Bot' : 'User',
       body: comment.body,
       createdAt: comment.createdAt,
+      viewerDidAuthor: comment.viewerDidAuthor,
     }))
     const root = comments[0]
     let finding: ReviewThread['finding'] = null

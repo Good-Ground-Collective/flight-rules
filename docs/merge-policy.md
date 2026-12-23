@@ -45,7 +45,6 @@ The evaluator lists every failed rule, not only the first.
 | `policy-never` | human |
 | `hold-label` | human |
 | `verdict-not-approved` when the outcome is `ESCALATE` | human |
-
 | `merge-state-blocked` when no agent-cleared reason is also listed | human |
 | `merge-state-blocked` alongside an agent-cleared reason | agent |
 | `verdict-not-approved` for any other outcome | agent |

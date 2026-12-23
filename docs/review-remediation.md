@@ -99,14 +99,14 @@ skip implementation and retain the original verification plus triage evidence.
 
 After successful remediation, commit the union of paths changed in this pass and push to the existing PR using the calling skill's commit/push procedure. Do not create another PR or repeat the ticket transition. Reconcile the current PR head before pushing; unexpected commits require a caller decision, not a stale verification claim. Refresh affected visual evidence and PR body details when behavior changed. Preserve the original and remediation receipts and report both attempt counts separately.
 
-When other reviewers have left feedback, reply in their existing threads with `flight-rules pr thread-reply`: the verified fix with commit/test evidence, or an evidence-backed explanation for a disagreement. The implementation report supplies the fix details; the verifier's evidence supports the response. Never claim an unverified fix is complete. Do not publish replies to private findings, a full self-review, a decision summary, or edits to another reviewer's state markers. After a reply that reports a pushed fix or an evidence-backed explanation, resolve the thread:
+When other reviewers have left feedback, reply in their existing threads with `flight-rules pr thread-reply`: the verified fix with commit/test evidence, or an evidence-backed explanation for a disagreement. The implementation report supplies the fix details; the verifier's evidence supports the response. Never claim an unverified fix is complete. Do not publish replies to private findings, a full self-review, a decision summary, or edits to another reviewer's state markers. Replies to existing external feedback are the only review comments this procedure authorizes, unless the caller allows more.
+
+After a reply that reports a pushed fix or an evidence-backed explanation, resolve the thread:
 
 ```bash
 flight-rules pr thread-resolve <number> <thread-id> --trusted-author <bot-name>[bot]
 ```
 
 It resolves only a trusted reviewer's answered, non-blocking `fix` or `clarify`, outdated or not. It refuses blocking findings, which the reviewer's next pass closes, every `decide`, which a person answers, and threads a person opened. Leave a refused thread open. `--requested` lifts the refusal only for a thread a person explicitly asked to have resolved; when they ask, do it rather than sending them to GitHub.
-
- Replies to existing external feedback are the only review comments this procedure authorizes, unless the caller allows more.
 
 If review, triage or remediation stops, retain the existing PR and ticket status and report the incomplete work privately. Leave unverified local edits uncommitted and unpushed. Do not restart the initial loop, invent a successful outcome, or post a self-review explaining the stop.

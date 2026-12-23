@@ -114,7 +114,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `remediate` | `inFlight` | An agent can fix what blocks the pull request: threads, a changes-needed verdict, conflicts, a stale branch, failing checks or a draft. |
 | `close` | `inFlight` | The pull request merged but the ticket is still open; or every ticket of an open epic is done (the item's subject is the epic); or a ticket is closed but still carries a non-done status label. |
 | `wait` | `inFlight` | Nothing to fix; time clears it, such as pending checks, a review bot at its usage limit (`reviewer-usage-limit`, with its reset time in the detail when known) or a ticket in progress with no pull request yet. |
-| `human` | `awaitingHuman` | Only a person can clear it: a ticket whose repository is unset in a mixed mission or has no single clone (reported before dependency blocking), a hold label, a `never` policy, branch protection that no other reason explains,  an escalated verdict, truncated checks, or a ticket in review with no pull request. |
+| `human` | `awaitingHuman` | Only a person can clear it: a ticket whose repository is unset in a mixed mission or has no single clone (reported before dependency blocking), a hold label, a `never` policy, branch protection that no other reason explains, an escalated verdict, truncated checks, or a ticket in review with no pull request. |
 | `none` | `blocked` or `done` | A done ticket is in `done`; a ticket that cannot start yet, or that the work-in-progress cap holds back, is in `blocked`. |
 
 ## Reason codes

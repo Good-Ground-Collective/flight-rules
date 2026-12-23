@@ -146,7 +146,7 @@ describe("shared PR operations", () => {
       threads: [{
         id: "T1", path: "a.ts", line: null, originalLine: 4, isResolved: false, isOutdated: true,
         commentsTruncated: false, finding: null, markerError: "bad marker",
-        comments: [{ id: "C1", url: "u", authorLogin: "bot", authorType: "Bot" as const, body: "x", createdAt: "2026-01-01T00:00:00Z" }],
+        comments: [{ id: "C1", url: "u", authorLogin: "bot", authorType: "Bot" as const, body: "x", createdAt: "2026-01-01T00:00:00Z", viewerDidAuthor: false }],
       }],
     };
     vi.mocked(host.listReviewThreads).mockResolvedValue(result);
@@ -177,7 +177,7 @@ describe("shared PR operations", () => {
         id: "PRRT_1", path: "a.ts", line: 1, originalLine: 1, isResolved, isOutdated: true, commentsTruncated: false, markerError: null,
         finding: { finding: { type: "fix", blocking } } as never,
         comments: (["reviewer", "coder"] as const).map((authorLogin) => ({
-          id: authorLogin, url: `https://github.com/o/r/pull/12#${authorLogin}`, authorLogin, authorType: "Bot" as const, body: "x", createdAt: "2026-12-22T00:00:00Z",
+          id: authorLogin, url: `https://github.com/o/r/pull/12#${authorLogin}`, authorLogin, authorType: "Bot" as const, body: "x", createdAt: "2026-12-22T00:00:00Z", viewerDidAuthor: authorLogin === "coder",
         })),
       }],
     });

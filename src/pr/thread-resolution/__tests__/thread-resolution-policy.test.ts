@@ -4,7 +4,7 @@ import type { ReviewThread, ReviewThreadComment } from '../../pull-request-host/
 import { ThreadResolutionPolicy } from '../thread-resolution-policy.js'
 
 const comment = (authorLogin: string, authorType: 'User' | 'Bot' = 'Bot'): ReviewThreadComment => ({
-  id: 'C', url: 'https://github.com/o/r/pull/1#discussion_r1', authorLogin, authorType, body: 'x', createdAt: '2026-12-22T00:00:00Z',
+  id: 'C', url: 'https://github.com/o/r/pull/1#discussion_r1', authorLogin, authorType, body: 'x', createdAt: '2026-12-22T00:00:00Z', viewerDidAuthor: authorLogin === 'coder',
 })
 const record = (type: 'fix' | 'clarify' | 'decide', blocking: boolean): FindingRecord =>
   ({ status: 'open', evidence: [], finding: { type, blocking } }) as unknown as FindingRecord
@@ -19,7 +19,6 @@ describe('ThreadResolutionPolicy', () => {
     ['an answered non-blocking fix', {}],
     ['an answered non-blocking clarify', { finding: record('clarify', false) }],
     ['an answered outdated thread', { isOutdated: true }],
-    ['a thread a person answered', { comments: [comment('reviewer'), comment('owner', 'User')] }],
   ])('allows %s', (_name, patch) => {
     expect(policy.refusal(thread(patch))).toBeNull()
   })
@@ -28,8 +27,10 @@ describe('ThreadResolutionPolicy', () => {
     ['a non-blocking decide', { finding: record('decide', false) }, 'a person answers'],
     ['a blocking decide', { finding: record('decide', true) }, 'a person answers'],
     ['a blocking fix', { finding: record('fix', true) }, 'it is blocking'],
-    ['an unanswered thread', { comments: [comment('reviewer')] }, 'last word'],
-    ['a thread the reviewer pushed back on', { comments: [comment('reviewer'), comment('coder'), comment('reviewer')] }, 'last word'],
+    ['an unanswered thread', { comments: [comment('reviewer')] }, 'last comment'],
+    ['a thread the reviewer pushed back on', { comments: [comment('reviewer'), comment('coder'), comment('reviewer')] }, 'last comment'],
+    ['a thread a person pushed back on', { comments: [comment('reviewer'), comment('coder'), comment('owner', 'User')] }, 'last comment'],
+    ['a thread another bot answered', { comments: [comment('reviewer'), comment('other-bot')] }, 'last comment'],
     ['a thread with no trusted finding', { finding: null }, 'no finding'],
     ['a malformed marker', { finding: null, markerError: 'invalid JSON' }, 'malformed'],
     ['a truncated thread', { commentsTruncated: true }, 'more comments'],

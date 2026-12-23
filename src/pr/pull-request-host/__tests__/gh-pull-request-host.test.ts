@@ -529,7 +529,7 @@ const commentNode = (id: string, login: string | null, body: string, typename = 
   id,
   url: `https://github.com/o/r/pull/9#discussion_${id}`,
   body,
-  createdAt: '2026-01-01T00:00:00Z',
+  createdAt: '2026-01-01T00:00:00Z', viewerDidAuthor: false,
   author: login === null ? null : { type: typename, login },
 })
 

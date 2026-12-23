@@ -14,6 +14,7 @@ import { TrackerTicketLifecycleAdvancer, type TicketLifecycleAdvancer } from "..
 import { TicketAdvanceResultSchema, type TicketAdvanceResult, type TicketLifecycleEvent } from "../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
+import { PullRequestAttachmentPathError, ReviewThreadNotFoundError } from "./pr-operation-errors.js";
 import { PrUpdateBranchResultSchema } from "./pr-update-branch-result.schema.js";
 import { UnsentAttachmentSchema } from "./unsent-attachment.schema.js";
 import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
@@ -95,6 +96,7 @@ const threadCommentSchema = z.strictObject({
   authorType: z.enum(["User", "Bot"]),
   body: z.string(),
   createdAt: z.string(),
+  viewerDidAuthor: z.boolean(),
 });
 const reviewThreadSchema = z.strictObject({
   id: z.string(),
@@ -178,14 +180,6 @@ type PartialOr<TOutput> = TOutput | { status: "partial"; data: TOutput; error: {
 
 export interface PrOperations {
   operations(): OperationDescriptor[];
-}
-
-export class PullRequestAttachmentPathError extends Error {
-  override name = "PullRequestAttachmentPathError";
-}
-
-export class ReviewThreadNotFoundError extends Error {
-  override name = "ReviewThreadNotFoundError";
 }
 
 /** Shares pull-request behavior between CLI and operation transports, binding file access to launch cwd. */
@@ -272,8 +266,10 @@ export class DefaultPrOperations implements PrOperations {
         const { threads } = await host.listReviewThreads(input.number, { trustedAuthors: input.trustedAuthors });
         const thread = threads.find(({ id }) => id === input.threadId);
         if (thread === undefined) throw new ReviewThreadNotFoundError(`pull request #${input.number} has no review thread ${input.threadId}`);
+
         const data = { threadId: thread.id, url: thread.comments[0]?.url ?? null, reason: null };
         if (thread.isResolved) return { ...data, outcome: "already-resolved" as const };
+
         const reason = input.requested ? null : this.threadResolution.refusal(thread);
         if (reason !== null) {
           return {
@@ -282,6 +278,7 @@ export class DefaultPrOperations implements PrOperations {
             error: { name: "ThreadResolutionRefused", message: `thread left open: ${reason}` },
           };
         }
+
         await host.resolveReviewThread(thread.id);
         return { ...data, outcome: "resolved" as const };
       }),

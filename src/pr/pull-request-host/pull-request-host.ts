@@ -42,6 +42,8 @@ export interface ReviewThreadComment {
   authorType: 'User' | 'Bot'
   body: string
   createdAt: string
+  /** True when the account running the command wrote this comment. */
+  viewerDidAuthor: boolean
 }
 
 export interface ReviewThread {
