@@ -41,3 +41,12 @@ describe("remediate-review pushed head", () => {
     expect(text).toContain("compare every later PR head (`headRefOid`) to it");
   });
 });
+
+describe("remediate-review thread resolution", () => {
+  it("resolves answered threads through the guarded command and works outdated ones", () => {
+    expect(text).toContain("pr thread-resolve <number> <thread-id> --trusted-author");
+    expect(text).toContain("outdated or not");
+    expect(text).toContain("never pass `--requested`");
+    expect(text).not.toMatch(/never resolves? a thread/i);
+  });
+});

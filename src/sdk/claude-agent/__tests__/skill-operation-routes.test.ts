@@ -72,6 +72,7 @@ const descriptors = [
 	['check', ['check'], ['read']],
 	['pr-threads', ['pr', 'threads'], ['read']],
 	['pr-thread-reply', ['pr', 'thread-reply'], ['write']],
+	['pr-thread-resolve', ['pr', 'thread-resolve'], ['write']],
 	['pr-comment', ['pr', 'comment'], ['write']],
 ] as const
 

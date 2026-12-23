@@ -529,7 +529,7 @@ const commentNode = (id: string, login: string | null, body: string, typename = 
   id,
   url: `https://github.com/o/r/pull/9#discussion_${id}`,
   body,
-  createdAt: '2026-01-01T00:00:00Z',
+  createdAt: '2026-01-01T00:00:00Z', viewerDidAuthor: false,
   author: login === null ? null : { type: typename, login },
 })
 
@@ -737,6 +737,27 @@ describe('GhPullRequestHost.replyToReviewThread', () => {
     const execFileFn = vi.fn(async () => ({ stdout: '{"data":{}}', stderr: '' }))
     const host = new GhPullRequestHost({ repo: 'o/r', execFileFn })
     await expect(host.replyToReviewThread('PRRT_abc', 'x')).rejects.toThrow()
+  })
+})
+
+describe('GhPullRequestHost.resolveReviewThread', () => {
+  const respond = (isResolved: boolean) =>
+    vi.fn<(file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>>(async () => ({
+      stdout: JSON.stringify({ data: { resolveReviewThread: { thread: { isResolved } } } }),
+      stderr: '',
+    }))
+
+  it('resolves the thread by its node id', async () => {
+    const execFileFn = respond(true)
+    await new GhPullRequestHost({ repo: 'o/r', execFileFn }).resolveReviewThread('PRRT_abc')
+    expect(execFileFn).toHaveBeenCalledTimes(1)
+    const args = execFileFn.mock.calls[0]?.[1]
+    expect(args?.[3]).toContain('resolveReviewThread(input: {threadId: $id})')
+    expect(args?.slice(4)).toEqual(['-f', 'id=PRRT_abc'])
+  })
+
+  it('fails when GitHub leaves the thread open', async () => {
+    await expect(new GhPullRequestHost({ repo: 'o/r', execFileFn: respond(false) }).resolveReviewThread('PRRT_abc')).rejects.toThrow()
   })
 })
 

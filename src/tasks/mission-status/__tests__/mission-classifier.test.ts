@@ -422,7 +422,7 @@ describe('MissionClassifier with real merge decisions', () => {
     ['pending checks on a blocked branch', { mergeStateStatus: 'BLOCKED', checks: [{ name: 'ci', status: 'in_progress', conclusion: null }] }, 'wait'],
     ['open threads on a blocked branch', { mergeStateStatus: 'BLOCKED', unresolvedThreads: 1 }, 'remediate'],
     ['a blocked branch with nothing else to explain it', { mergeStateStatus: 'BLOCKED' }, 'human'],
-    ['outdated threads only', { unresolvedThreads: 1, outdatedThreads: 1 }, 'human'],
+    ['outdated threads only', { unresolvedThreads: 1, outdatedThreads: 1 }, 'remediate'],
   ])('%s maps to %s', (_name, patch, action) => {
     const signals: MissionPullRequest = {
       ...pr('1', 5),

@@ -98,6 +98,7 @@ export interface MissionClassifierInput {
 
 const remediableCodes: ReadonlySet<MergeBlockerCode> = new Set([
   'unresolved-threads',
+  'outdated-threads',
   'verdict-not-approved',
   'conflicting',
   'behind',

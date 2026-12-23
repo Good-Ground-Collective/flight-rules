@@ -2,7 +2,7 @@ import type { PullRequestStatus } from '../pull-request-host/pull-request-signal
 import { ReviewerCheckMatcher } from '../pull-request-host/reviewer-check-matcher.js'
 import type { MergeBlocker, MergeBlockerCode, MergeDecision, MergePolicy } from './merge-policy.schema.js'
 
-const humanCodes: ReadonlySet<MergeBlockerCode> = new Set(['policy-never', 'hold-label', 'outdated-threads', 'merge-state-blocked'])
+const humanCodes: ReadonlySet<MergeBlockerCode> = new Set(['policy-never', 'hold-label', 'merge-state-blocked'])
 const passingConclusions = new Set(['success', 'neutral', 'skipped'])
 
 /** Turns a merge policy and a pull request's signals into `ready` or `blocked`; performs no I/O. */
@@ -57,7 +57,7 @@ export class MergePolicyEvaluator {
     const current = signals.unresolvedThreads - outdated
     if (current > 0) block('unresolved-threads', `${current} unresolved review thread(s)`)
     if (outdated > 0) {
-      block('outdated-threads', `${outdated} unresolved outdated review thread(s): a person resolves each one or says it still applies`)
+      block('outdated-threads', `${outdated} unresolved outdated review thread(s)`)
     }
 
     if (signals.mergeable === 'CONFLICTING') block('conflicting', 'pull request has merge conflicts')

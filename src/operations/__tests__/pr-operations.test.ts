@@ -36,6 +36,7 @@ const hostFixture = (): PullRequestHost => ({
   requestReviewers: vi.fn().mockResolvedValue({ number: 12, requested: ["alice"], failed: [{ login: "bob", error: "not found" }] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  resolveReviewThread: vi.fn(),
   rerunReview: vi.fn(),
   updateBranch: vi.fn(),
   commits: vi.fn().mockResolvedValue([]),
@@ -59,6 +60,7 @@ describe("shared PR operations", () => {
       ["pr-list", ["pr", "list"]],
       ["pr-threads", ["pr", "threads"]],
       ["pr-thread-reply", ["pr", "thread-reply"]],
+      ["pr-thread-resolve", ["pr", "thread-resolve"]],
       ["pr-request-review", ["pr", "request-review"]],
       ["pr-rerun-review", ["pr", "rerun-review"]],
       ["pr-merge-status", ["pr", "merge-status"]],
@@ -144,7 +146,7 @@ describe("shared PR operations", () => {
       threads: [{
         id: "T1", path: "a.ts", line: null, originalLine: 4, isResolved: false, isOutdated: true,
         commentsTruncated: false, finding: null, markerError: "bad marker",
-        comments: [{ id: "C1", url: "u", authorLogin: "bot", authorType: "Bot" as const, body: "x", createdAt: "2026-01-01T00:00:00Z" }],
+        comments: [{ id: "C1", url: "u", authorLogin: "bot", authorType: "Bot" as const, body: "x", createdAt: "2026-01-01T00:00:00Z", viewerDidAuthor: false }],
       }],
     };
     vi.mocked(host.listReviewThreads).mockResolvedValue(result);
@@ -165,7 +167,54 @@ describe("shared PR operations", () => {
     });
     expect(host.replyToReviewThread).toHaveBeenCalledWith("PRRT_1", body);
     expect(registry.list().find(({ id }) => id === "pr-thread-reply")?.effects).toEqual(["write", "network", "process"]);
-    expect(registry.list().map(({ id }) => id).filter((id) => /resolve/.test(id))).toEqual([]);
+    expect(host.resolveReviewThread).not.toHaveBeenCalled();
+  });
+
+  describe("pr-thread-resolve", () => {
+    const threadsWith = (blocking: boolean, isResolved = false) => ({
+      pullRequest: { number: 12, url: "u", title: "t", body: "", headRefName: "h", headRefOid: "a", baseRefName: "main", authorLogin: "coder" },
+      threads: [{
+        id: "PRRT_1", path: "a.ts", line: 1, originalLine: 1, isResolved, isOutdated: true, commentsTruncated: false, markerError: null,
+        finding: { finding: { type: "fix", blocking } } as never,
+        comments: (["reviewer", "coder"] as const).map((authorLogin) => ({
+          id: authorLogin, url: `https://github.com/o/r/pull/12#${authorLogin}`, authorLogin, authorType: "Bot" as const, body: "x", createdAt: "2026-12-22T00:00:00Z", viewerDidAuthor: authorLogin === "coder",
+        })),
+      }],
+    });
+    const invoke = async (threads: ReturnType<typeof threadsWith>, input: object = {}) => {
+      const host = hostFixture();
+      vi.mocked(host.listReviewThreads).mockResolvedValue(threads);
+      const registry = registryFor(await makeRoot(), host);
+      return { host, result: await registry.invoke("pr-thread-resolve", { number: 12, threadId: "PRRT_1", trustedAuthors: ["reviewer"], ...input }) };
+    };
+
+    it("resolves an answered non-blocking thread", async () => {
+      const { host, result } = await invoke(threadsWith(false));
+      expect(result).toMatchObject({ status: "success", data: { outcome: "resolved", reason: null } });
+      expect(host.listReviewThreads).toHaveBeenCalledWith(12, { trustedAuthors: ["reviewer"] });
+      expect(host.resolveReviewThread).toHaveBeenCalledWith("PRRT_1");
+    });
+
+    it("leaves a blocking thread open and says why", async () => {
+      const { host, result } = await invoke(threadsWith(true));
+      expect(result).toMatchObject({ status: "partial", data: { outcome: "refused" }, error: { name: "ThreadResolutionRefused" } });
+      expect(host.resolveReviewThread).not.toHaveBeenCalled();
+    });
+
+    it("resolves any thread a person asked for", async () => {
+      const { host, result } = await invoke(threadsWith(true), { requested: true });
+      expect(result).toMatchObject({ status: "success", data: { outcome: "resolved" } });
+      expect(host.resolveReviewThread).toHaveBeenCalledWith("PRRT_1");
+    });
+
+    it("writes nothing for a resolved thread or one on another pull request", async () => {
+      const resolved = await invoke(threadsWith(false, true));
+      expect(resolved.result).toMatchObject({ status: "success", data: { outcome: "already-resolved" } });
+      expect(resolved.host.resolveReviewThread).not.toHaveBeenCalled();
+      const missing = await invoke(threadsWith(false), { threadId: "PRRT_other", requested: true });
+      expect(missing.result).toMatchObject({ status: "error", error: { name: "ReviewThreadNotFoundError" } });
+      expect(missing.host.resolveReviewThread).not.toHaveBeenCalled();
+    });
   });
 
   it("denies thread replies without the write grant before the host", async () => {

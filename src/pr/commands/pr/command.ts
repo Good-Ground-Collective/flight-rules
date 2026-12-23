@@ -134,6 +134,16 @@ export class CommanderPrCommand implements PrCommandAdapter {
         await this.invokeAndPrint("pr-thread-reply", { threadId, body }, command);
       });
 
+    pr.command("thread-resolve")
+      .exitOverride()
+      .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))
+      .argument("<thread-id>", "review thread GraphQL node id, as returned by `pr threads`")
+      .option("--trusted-author <login>", "reviewer whose finding markers count, as in `pr threads` (repeatable)", collect, [])
+      .option("--requested", "a person asked for this thread to be resolved; skips the resolution rules")
+      .action(async (number: number, threadId: string, opts: { trustedAuthor: string[]; requested?: boolean }, command: Command) => {
+        await this.invokeAndPrint("pr-thread-resolve", { number, threadId, trustedAuthors: opts.trustedAuthor, requested: opts.requested === true }, command);
+      });
+
     pr.command("request-review")
       .exitOverride()
       .argument("<number>", "pull request number", (value: string) => decimalIntegers.positive(value))

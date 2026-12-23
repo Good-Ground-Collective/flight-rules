@@ -89,7 +89,7 @@ const reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!
           id isResolved isOutdated path line originalLine
           comments(first: 100) {
             totalCount
-            nodes { id url body createdAt author { type: __typename login } }
+            nodes { id url body createdAt viewerDidAuthor author { type: __typename login } }
           }
         }
       }
@@ -100,6 +100,12 @@ const reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!
 const replyToReviewThreadMutation = `mutation($id: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) {
     comment { id url }
+  }
+}`
+
+const resolveReviewThreadMutation = `mutation($id: ID!) {
+  resolveReviewThread(input: {threadId: $id}) {
+    thread { isResolved }
   }
 }`
 
@@ -145,6 +151,10 @@ const GhReplyToReviewThreadSchema = z.object({
   }),
 })
 
+const GhResolveReviewThreadSchema = z.object({
+  data: z.object({ resolveReviewThread: z.object({ thread: z.object({ isResolved: z.literal(true) }) }) }),
+})
+
 const GhReviewThreadsPageSchema = z.object({
   data: z.object({
     repository: z.object({
@@ -175,6 +185,7 @@ const GhReviewThreadsPageSchema = z.object({
                     url: z.string(),
                     body: z.string(),
                     createdAt: z.string(),
+                    viewerDidAuthor: z.boolean(),
                     author: z.object({ type: z.string(), login: z.string() }).nullable(),
                   }),
                 ),
@@ -487,6 +498,11 @@ export class GhPullRequestHost implements PullRequestHost {
     return GhReplyToReviewThreadSchema.parse(JSON.parse(stdout)).data.addPullRequestReviewThreadReply.comment
   }
 
+  async resolveReviewThread(threadId: string): Promise<void> {
+    const { stdout } = await this.execFile('gh', ['api', 'graphql', '-f', `query=${resolveReviewThreadMutation}`, '-f', `id=${threadId}`])
+    GhResolveReviewThreadSchema.parse(JSON.parse(stdout))
+  }
+
   private async pullRequestQuery(query: string, number: number): Promise<string> {
     const [owner = '', name = ''] = this.repo.split('/')
     const { stdout } = await this.execFile('gh', ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`])
@@ -501,6 +517,7 @@ export class GhPullRequestHost implements PullRequestHost {
       authorType: comment.author?.type === 'Bot' ? 'Bot' : 'User',
       body: comment.body,
       createdAt: comment.createdAt,
+      viewerDidAuthor: comment.viewerDidAuthor,
     }))
     const root = comments[0]
     let finding: ReviewThread['finding'] = null

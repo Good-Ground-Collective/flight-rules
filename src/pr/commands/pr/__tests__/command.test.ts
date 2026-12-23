@@ -32,6 +32,7 @@ const makeMockHost = (
   requestReviewers: vi.fn().mockResolvedValue({ number: 7, requested: [], failed: [] }),
   listReviewThreads: vi.fn(),
   replyToReviewThread: vi.fn(),
+  resolveReviewThread: vi.fn(),
   rerunReview: vi.fn(),
   updateBranch: vi.fn(),
   commits: vi.fn().mockResolvedValue([]),

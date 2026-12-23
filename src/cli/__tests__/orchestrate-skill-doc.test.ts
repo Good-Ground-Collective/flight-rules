@@ -58,7 +58,7 @@ describe("orchestrate check-fix route", () => {
     expect(threadPass).toBeLessThan(settleLast);
     expect(route).not.toContain("review-bot check is not a CI failure");
     expect(route).toContain("whatever steps 3 to 5 decided");
-    expect(route).toContain("`outdated-threads` reason alone");
+    expect(route).toContain("`unresolved-threads`, `outdated-threads` or `verdict-not-approved`");
   });
 });
 
@@ -114,7 +114,7 @@ describe("orchestrate review re-run routes", () => {
     expect(rerun).toContain("did not park");
     expect(rerun).toContain("owed only while the run's `startedAt` is before the newest `createdAt` among the comments in the open threads");
     expect(rerun).toContain("that the reviewer did not write (`authorLogin` differs from the policy's `reviewer`, with a trailing `[bot]` ignored on either)");
-    expect(rerun).toContain("Threads that are `isOutdated` owe no re-run");
+    expect(rerun).toContain("Threads the pass resolved are no longer open and owe none");
     expect(rerun).toContain("A usage-limit re-run from before the replies leaves it owed");
     expect(rerun).toContain("a review that started after the replies is not repeated");
     expect(rerun).toContain("Treat the item as a `wait` item");
@@ -395,7 +395,9 @@ describe("orchestrate keeps its limits on answers", () => {
     ["never reopens a parked ticket or a settled item", "six", "**An answer never reopens** a parked ticket or a settled item in this run."],
     ["posts the decision as a ticket comment", "six", "Post the decision as a comment on that ticket with `flight-rules ticket comment <ticket>"],
     ["reports the decision", "six", "so the next run has it, and report it."],
-    ["keeps the outdated-threads question", "six", 'becomes this question: "resolve the outdated threads on #N, or say which still apply."'],
+    ["asks a person only for decisions", "six", "Never ask a person to do something on GitHub that you can do."],
+    ["leaves posting a decision to the person", "six", "Never post a decision for them, from any account, even when they tell you the answer elsewhere."],
+    ["keeps --requested for a person's own request", "six", "pass `--requested` only then"],
     ["keeps the boundary question", "six", 'becomes this boundary question: "merge #N to unblock M tickets."'],
     ["never answers the boundary question itself and never merges outside pr merge", "six", "Never answer it yourself, never merge outside `flight-rules pr merge`, and never pass `--admin`."],
   ]);
