@@ -1,6 +1,7 @@
-import { readFile } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { z } from "zod";
-import { UnusableTokenFileError } from "../github-app-errors.js";
+import { TokenFileModeError, UnusableTokenFileError } from "../github-app-errors.js";
 import { GitHubBotProfile } from "../github-bot-profile.js";
 import { type GitIdentity, GitIdentitySchema } from "../../git/git-identity/git-identity.schema.js";
 import { EnvTokenGitHubAppIdentity } from "./env-token-github-app-identity.js";
@@ -35,6 +36,11 @@ export class FileTokenGitHubAppIdentity implements GitHubAppIdentity {
 
   evict(): void {}
 
+  async verifyTokenFileMode(): Promise<void> {
+    const mode = (await this.tokenFileStats()).mode & 0o777;
+    if ((mode & 0o077) !== 0) throw new TokenFileModeError(mode);
+  }
+
   /** As {@link EnvTokenGitHubAppIdentity.verifyRepositoryAccess}, with the token the file holds now. */
   async verifyRepositoryAccess(repo: string, signal?: AbortSignal): Promise<void> {
     const token = await this.installationToken();
@@ -61,6 +67,15 @@ export class FileTokenGitHubAppIdentity implements GitHubAppIdentity {
     await bot.userId();
     this.knownBot = bot;
     return bot;
+  }
+
+  /** Drops the underlying error for the same reason as {@link FileTokenGitHubAppIdentity.readTokenFile}. */
+  private async tokenFileStats(): Promise<Stats> {
+    try {
+      return await stat(this.props.tokenFile);
+    } catch {
+      throw new UnusableTokenFileError("is missing or cannot be read");
+    }
   }
 
   /** The underlying error is dropped because it quotes the variable's value, which may be a misplaced token. */

@@ -286,6 +286,12 @@ describe("github-app", () => {
       expect(calls).toEqual([]);
     });
 
+    it("treats an empty token file variable as unset", async () => {
+      const found = source().resolve({}, { githubAppTokenFile: "", githubAppToken: "ghs_env", githubAppSlug: "dash" });
+
+      expect(await found?.installationToken("acme/proj")).toBe("ghs_env");
+    });
+
     it("requires a slug with a token file", () => {
       expect(() => source().resolve({}, { githubAppTokenFile: join(root, "token") })).toThrow(
         /githubAppSlug.*FLIGHT_RULES_GITHUB_APP_SLUG/,

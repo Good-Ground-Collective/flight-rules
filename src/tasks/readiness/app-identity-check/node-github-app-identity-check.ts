@@ -8,6 +8,7 @@ import {
   AppNotInstalledError,
   KeyFileMissingError,
   KeyFileModeError,
+  TokenFileModeError,
   TokenMintError,
 } from "../../../github-app/github-app-errors.js";
 import type { CachedInstallationToken } from "../../../github-app/installation-token.schema.js";
@@ -151,13 +152,12 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     repo: string,
     timeoutMs: number,
   ): Promise<ReadinessCheck[]> {
-    const keyMode = this.keyNeverRead("FLIGHT_RULES_GITHUB_APP_TOKEN_FILE");
     try {
       await app.installationToken();
     } catch (error) {
       const reason = "skipped - no installation token could be read";
       return [
-        keyMode,
+        this.keyNeverRead("FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"),
         {
           ...this.failed("identity:token", this.diagnostics.redact(String(error)), "CONFIGURATION"),
           remedy: `Point FLIGHT_RULES_GITHUB_APP_TOKEN_FILE at a readable file holding the installation token (${guideRemedy}).`,
@@ -168,7 +168,7 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     }
 
     return [
-      keyMode,
+      await this.tokenFileMode(app),
       {
         name: "identity:token",
         ok: true,
@@ -178,6 +178,31 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
       await this.suppliedTokenReadsRepository(app, "FLIGHT_RULES_GITHUB_APP_TOKEN_FILE", repo, timeoutMs),
       this.permissionsUnlisted(),
     ];
+  }
+
+  /** Advisory, because whoever supplies the token owns the file. */
+  private async tokenFileMode(app: FileTokenGitHubAppIdentity): Promise<ReadinessCheck> {
+    try {
+      await app.verifyTokenFileMode();
+      return {
+        name: "identity:key-mode",
+        ok: true,
+        required: false,
+        detail: "the installation token file is accessible only to its owner; the private key is never read",
+      };
+    } catch (error) {
+      if (error instanceof TokenFileModeError) {
+        return {
+          name: "identity:key-mode",
+          ok: false,
+          required: false,
+          code: "PERMISSION_DENIED",
+          detail: error.message,
+          remedy: `Run chmod 600 on the file named by FLIGHT_RULES_GITHUB_APP_TOKEN_FILE (${guideRemedy}).`,
+        };
+      }
+      return this.diagnostics.failure("identity:key-mode", error, false, "CONFIGURATION");
+    }
   }
 
   private keyNeverRead(variable: string): ReadinessCheck {

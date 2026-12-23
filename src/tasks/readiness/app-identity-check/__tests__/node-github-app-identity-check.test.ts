@@ -255,8 +255,13 @@ describe("NodeGitHubAppIdentityCheck", () => {
         identity: { kind: "app", app: new FakeFileTokenIdentity({ tokenFile: join(root, "token"), slug: "dash" }) },
       }).inspect("acme/repo", { timeoutMs });
 
-    it("says the token came from the file and keeps permissions advisory", async () => {
+    const writeTokenFile = (mode: number) => {
       writeFileSync(join(root, "token"), "ghs_filed");
+      chmodSync(join(root, "token"), mode);
+    };
+
+    it("says the token came from the file and keeps permissions advisory", async () => {
+      writeTokenFile(0o600);
 
       const checks = await inspectFile();
 
@@ -268,6 +273,30 @@ describe("NodeGitHubAppIdentityCheck", () => {
       expect(byName(checks, "identity:installation")).toMatchObject({ ok: true, required: true });
       expect(byName(checks, "identity:permissions")).toMatchObject({ ok: true, required: false });
       expect(JSON.stringify(checks)).not.toContain("ghs_filed");
+    });
+
+    it.each([0o644, 0o640, 0o604])("reports a token file of mode %o without requiring a fix", async (mode) => {
+      writeTokenFile(mode);
+
+      const checks = await inspectFile();
+
+      const fileMode = byName(checks, "identity:key-mode");
+      expect(fileMode).toMatchObject({
+        ok: false,
+        required: false,
+        code: "PERMISSION_DENIED",
+        detail: expect.stringContaining("FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"),
+        remedy: expect.stringContaining("chmod 600"),
+      });
+      expect(JSON.stringify(checks)).not.toContain("ghs_filed");
+      expect(JSON.stringify(checks)).not.toContain(root);
+      expect(byName(checks, "identity:token")?.ok).toBe(true);
+    });
+
+    it.each([0o600, 0o400])("accepts a token file of mode %o", async (mode) => {
+      writeTokenFile(mode);
+
+      expect(byName(await inspectFile(), "identity:key-mode")).toMatchObject({ ok: true, required: false });
     });
 
     it("fails token and reads nothing from GitHub when the file is missing", async () => {

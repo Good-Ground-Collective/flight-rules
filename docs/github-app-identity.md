@@ -78,6 +78,8 @@ Installation tokens expire after an hour. For a session that runs longer, use th
 
 A supplied token cannot list its own permissions, so `flight-rules check` cannot verify them. It confirms the token can read the repository, and reports the permissions check as advisory.
 
+With a token file, `identity:key-mode` checks the token file's mode in place of the key's. It reports a file that group or other users can access, with `chmod 600` as the remedy. This check is advisory, so it does not fail `flight-rules check`.
+
 ## Verify
 
 ```bash
@@ -89,7 +91,7 @@ flight-rules whoami
 
 | Check | Fails when |
 | --- | --- |
-| `identity:key-mode` | the key is not a regular file of mode 0600 or 0400; the remedy is `chmod 600 <path>` |
+| `identity:key-mode` | the key is not a regular file of mode 0600 or 0400; the remedy is `chmod 600 <path>`. With a token file, group or other users can access that file (advisory) |
 | `identity:token` | GitHub will not mint an installation token; the cause is shown with credentials removed |
 | `identity:installation` | the app is not installed on the repository |
 | `identity:permissions` | a required permission from the table above is missing or too low; the detail lists each, for example `missing: discussions:write, members:read` |
