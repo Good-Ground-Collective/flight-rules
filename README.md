@@ -75,6 +75,7 @@ Credentials live in your environment, never in flight-rules config files. The on
 | `GITHUB_TOKEN` | GitHub tracker. Needs `repo` scope, `project` for initiatives (GitHub Projects), and `read:org` for listing reviewers. `gh` also uses it when set, ahead of its own login, so PRs are opened as the token's account. |
 | `GH_TOKEN` | Optional. Takes precedence over `GITHUB_TOKEN` for `gh` (PRs and reviews) only. Set it when PRs should come from a different account than tracker writes. |
 | `FLIGHT_RULES_GITHUB_APP_TOKEN` | Optional. A ready-made installation token for the GitHub App identity. When set, the app's key is never read. See [docs/github-app-identity.md](docs/github-app-identity.md). |
+| `FLIGHT_RULES_GITHUB_APP_TOKEN_FILE` | Optional. Path of a file holding an installation token, re-read on each use so it can be refreshed mid-session. Takes precedence over `FLIGHT_RULES_GITHUB_APP_TOKEN` and the app's key. See [docs/github-app-identity.md](docs/github-app-identity.md). |
 | `FLIGHT_RULES_GITHUB_APP_SLUG` | Optional. The app's slug, for the token above when `githubAppSlug` is not configured. |
 | `JIRA_TOKEN` | Jira tracker. An Atlassian API token, which also covers Jira Product Discovery and Confluence. `JIRA_API_TOKEN` or `JIRA_API_KEY` work too. Can be set up [here](https://id.atlassian.com/manage-profile/security/api-tokens) |
 | `JIRA_EMAIL` | Optional. The Atlassian account that owns the token. Setup stores it in config as `jiraEmail`; the variable overrides that. |

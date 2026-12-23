@@ -273,6 +273,31 @@ describe("github-app", () => {
       expect(calls.map((c) => c.auth)).toEqual(["ghs_env"]);
     });
 
+    it("prefers the token file over the env token and the key", async () => {
+      const githubAppTokenFile = join(root, "token");
+      writeFileSync(githubAppTokenFile, "ghs_file\n");
+
+      const found = source().resolve(
+        { githubAppId: 1, githubAppSlug: "dash", githubAppPrivateKeyPath: keyPath },
+        { githubAppTokenFile, githubAppToken: "ghs_env" },
+      );
+
+      expect(await found?.installationToken("acme/proj")).toBe("ghs_file");
+      expect(calls).toEqual([]);
+    });
+
+    it("treats an empty token file variable as unset", async () => {
+      const found = source().resolve({}, { githubAppTokenFile: "", githubAppToken: "ghs_env", githubAppSlug: "dash" });
+
+      expect(await found?.installationToken("acme/proj")).toBe("ghs_env");
+    });
+
+    it("requires a slug with a token file", () => {
+      expect(() => source().resolve({}, { githubAppTokenFile: join(root, "token") })).toThrow(
+        /githubAppSlug.*FLIGHT_RULES_GITHUB_APP_SLUG/,
+      );
+    });
+
     it("takes the slug from the environment, and errors naming both sources when absent", () => {
       expect(source().resolve({}, { githubAppToken: "t", githubAppSlug: "dash" })?.login).toBe("dash[bot]");
       expect(() => source().resolve({}, { githubAppToken: "t" })).toThrow(

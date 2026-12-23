@@ -50,6 +50,24 @@ export class MissingAppSlugError extends GitHubAppError {
   }
 }
 
+export class UnusableTokenFileError extends GitHubAppError {
+  override name = "UnusableTokenFileError";
+
+  constructor(reason: string) {
+    super(`The installation token file named by FLIGHT_RULES_GITHUB_APP_TOKEN_FILE ${reason}`);
+  }
+}
+
+export class TokenFileModeError extends GitHubAppError {
+  override name = "TokenFileModeError";
+
+  constructor(mode: number) {
+    super(
+      `The installation token file named by FLIGHT_RULES_GITHUB_APP_TOKEN_FILE has mode ${mode.toString(8).padStart(3, "0")}, which lets other users access it`,
+    );
+  }
+}
+
 export class IncompleteAppConfigError extends GitHubAppError {
   override name = "IncompleteAppConfigError";
 
