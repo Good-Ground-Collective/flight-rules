@@ -103,6 +103,12 @@ const replyToReviewThreadMutation = `mutation($id: ID!, $body: String!) {
   }
 }`
 
+const resolveReviewThreadMutation = `mutation($id: ID!) {
+  resolveReviewThread(input: {threadId: $id}) {
+    thread { isResolved }
+  }
+}`
+
 /** Reads the merge outcome through GraphQL, since `gh pr view --json` has no merge-queue field. */
 const mergeOutcomeQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -143,6 +149,10 @@ const GhReplyToReviewThreadSchema = z.object({
       comment: z.object({ id: z.string(), url: z.string() }),
     }),
   }),
+})
+
+const GhResolveReviewThreadSchema = z.object({
+  data: z.object({ resolveReviewThread: z.object({ thread: z.object({ isResolved: z.literal(true) }) }) }),
 })
 
 const GhReviewThreadsPageSchema = z.object({
@@ -485,6 +495,11 @@ export class GhPullRequestHost implements PullRequestHost {
       ]),
     )
     return GhReplyToReviewThreadSchema.parse(JSON.parse(stdout)).data.addPullRequestReviewThreadReply.comment
+  }
+
+  async resolveReviewThread(threadId: string): Promise<void> {
+    const { stdout } = await this.execFile('gh', ['api', 'graphql', '-f', `query=${resolveReviewThreadMutation}`, '-f', `id=${threadId}`])
+    GhResolveReviewThreadSchema.parse(JSON.parse(stdout))
   }
 
   private async pullRequestQuery(query: string, number: number): Promise<string> {

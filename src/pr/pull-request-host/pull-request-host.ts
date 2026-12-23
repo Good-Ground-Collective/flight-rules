@@ -183,4 +183,6 @@ export interface PullRequestHost {
   listReviewThreads(number: number, options: ListReviewThreadsOptions): Promise<PullRequestThreads>
   /** Posts one reply in an existing review thread by its GraphQL node id. Never resolves the thread. */
   replyToReviewThread(threadId: string, body: string): Promise<ReviewThreadReply>
+  /** Resolves one review thread by its GraphQL node id. The caller decides whether it may be resolved. */
+  resolveReviewThread(threadId: string): Promise<void>
 }

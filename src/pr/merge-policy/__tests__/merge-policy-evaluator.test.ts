@@ -55,7 +55,7 @@ const cases: Array<[string, typeof policy, Partial<PullRequestStatus>, string, '
   ['skipped check named for the reviewer login', gatekeeperPolicy, { checks: [{ name: 'Gatekeeper / verdict', status: 'completed', conclusion: 'skipped' }] }, 'checks-failed', 'agent'],
   ['checks-truncated', policy, { checksTruncated: true }, 'checks-truncated', 'agent'],
   ['unresolved-threads', policy, { unresolvedThreads: 2 }, 'unresolved-threads', 'agent'],
-  ['outdated-threads', policy, { unresolvedThreads: 2, outdatedThreads: 2 }, 'outdated-threads', 'human'],
+  ['outdated-threads', policy, { unresolvedThreads: 2, outdatedThreads: 2 }, 'outdated-threads', 'agent'],
   ['conflicting', policy, { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }, 'conflicting', 'agent'],
   ['dirty alone', policy, { mergeStateStatus: 'DIRTY' }, 'conflicting', 'agent'],
   ['merge-state-unknown mergeable', policy, { mergeable: 'UNKNOWN' }, 'merge-state-unknown', 'agent'],
@@ -98,11 +98,11 @@ describe('MergePolicyEvaluator', () => {
     expect([...seen].sort()).toEqual([...MergeBlockerCodeSchema.options].sort())
   })
 
-  it('splits outdated threads from the ones remediation can work', () => {
+  it('reports outdated threads under their own code', () => {
     const decision = evaluator.evaluate(policy, { ...clean, unresolvedThreads: 3, outdatedThreads: 1 })
     expect(decision.status === 'blocked' ? decision.reasons : []).toEqual([
       { code: 'unresolved-threads', detail: '2 unresolved review thread(s)', clearedBy: 'agent' },
-      expect.objectContaining({ code: 'outdated-threads', clearedBy: 'human' }),
+      expect.objectContaining({ code: 'outdated-threads', clearedBy: 'agent' }),
     ])
   })
 

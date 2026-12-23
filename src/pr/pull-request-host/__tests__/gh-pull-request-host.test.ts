@@ -740,6 +740,27 @@ describe('GhPullRequestHost.replyToReviewThread', () => {
   })
 })
 
+describe('GhPullRequestHost.resolveReviewThread', () => {
+  const respond = (isResolved: boolean) =>
+    vi.fn<(file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>>(async () => ({
+      stdout: JSON.stringify({ data: { resolveReviewThread: { thread: { isResolved } } } }),
+      stderr: '',
+    }))
+
+  it('resolves the thread by its node id', async () => {
+    const execFileFn = respond(true)
+    await new GhPullRequestHost({ repo: 'o/r', execFileFn }).resolveReviewThread('PRRT_abc')
+    expect(execFileFn).toHaveBeenCalledTimes(1)
+    const args = execFileFn.mock.calls[0]?.[1]
+    expect(args?.[3]).toContain('resolveReviewThread(input: {threadId: $id})')
+    expect(args?.slice(4)).toEqual(['-f', 'id=PRRT_abc'])
+  })
+
+  it('fails when GitHub leaves the thread open', async () => {
+    await expect(new GhPullRequestHost({ repo: 'o/r', execFileFn: respond(false) }).resolveReviewThread('PRRT_abc')).rejects.toThrow()
+  })
+})
+
 const sha = 'a'.repeat(40)
 const staleSha = 'b'.repeat(40)
 

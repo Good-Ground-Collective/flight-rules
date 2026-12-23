@@ -9,6 +9,7 @@ import { MergePolicyEvaluator } from "../pr/merge-policy/merge-policy-evaluator.
 import { MergeDecisionSchema, MergePolicySchema, type MergeDecision, type MergePolicy } from "../pr/merge-policy/merge-policy.schema.js";
 import { RepositoryMergePolicySource, type LoadedMergePolicy, type MergePolicySource } from "../pr/merge-policy/repository-merge-policy-source.js";
 import type { PullRequestHost } from "../pr/pull-request-host/pull-request-host.js";
+import { ThreadResolutionPolicy } from "../pr/thread-resolution/thread-resolution-policy.js";
 import { TrackerTicketLifecycleAdvancer, type TicketLifecycleAdvancer } from "../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 import { TicketAdvanceResultSchema, type TicketAdvanceResult, type TicketLifecycleEvent } from "../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
@@ -75,6 +76,18 @@ const threadReplyInput = z.strictObject({
   body: z.string().min(1),
 });
 const threadReplyResultSchema = z.strictObject({ id: z.string(), url: z.string() });
+const threadResolveInput = z.strictObject({
+  number: z.number().int().positive(),
+  threadId: z.string().min(1),
+  trustedAuthors: z.array(z.string().min(1)).default([]),
+  requested: z.boolean().default(false).describe("A person asked for this thread to be resolved, so the resolution rules do not apply."),
+});
+const threadResolveResultSchema = z.strictObject({
+  threadId: z.string(),
+  url: z.string().nullable(),
+  outcome: z.enum(["resolved", "already-resolved", "refused"]),
+  reason: z.string().nullable().describe("Why the thread was left open; null unless refused."),
+});
 const threadCommentSchema = z.strictObject({
   id: z.string(),
   url: z.string(),
@@ -171,6 +184,10 @@ export class PullRequestAttachmentPathError extends Error {
   override name = "PullRequestAttachmentPathError";
 }
 
+export class ReviewThreadNotFoundError extends Error {
+  override name = "ReviewThreadNotFoundError";
+}
+
 /** Shares pull-request behavior between CLI and operation transports, binding file access to launch cwd. */
 export class DefaultPrOperations implements PrOperations {
   private readonly cwd: string;
@@ -180,6 +197,7 @@ export class DefaultPrOperations implements PrOperations {
   private readonly getHost: () => PullRequestHost;
   private readonly getMergePolicySource: (defaultBranch: string) => MergePolicySource;
   private readonly evaluator = new MergePolicyEvaluator();
+  private readonly threadResolution = new ThreadResolutionPolicy();
   private readonly getAdvancer: (() => TicketLifecycleAdvancer) | undefined;
   private readonly getMergeCoAuthor: (() => GitIdentity | undefined) | undefined;
 
@@ -249,6 +267,24 @@ export class DefaultPrOperations implements PrOperations {
       this.descriptor("pr-list", "List open pull requests matched to ticket identifiers.", ["read", "network", "process"], ["pr", "list"], listInput, z.array(openPullRequestSchema), (input) => this.getHost().listOpenPullRequestsForTickets(input.ticket)),
       this.descriptor("pr-threads", "List a pull request's review threads with trusted finding markers.", ["read", "network", "process"], ["pr", "threads"], threadsInput, pullRequestThreadsSchema, (input) => this.getHost().listReviewThreads(input.number, { trustedAuthors: input.trustedAuthors })),
       this.descriptor("pr-thread-reply", "Reply in an existing pull request review thread.", ["write", "network", "process"], ["pr", "thread-reply"], threadReplyInput, threadReplyResultSchema, (input) => this.getHost().replyToReviewThread(input.threadId, input.body)),
+      this.descriptor("pr-thread-resolve", "Resolve an answered, non-blocking review thread, or one a person asked to resolve.", effects, ["pr", "thread-resolve"], threadResolveInput, threadResolveResultSchema, async (input) => {
+        const host = this.getHost();
+        const { threads } = await host.listReviewThreads(input.number, { trustedAuthors: input.trustedAuthors });
+        const thread = threads.find(({ id }) => id === input.threadId);
+        if (thread === undefined) throw new ReviewThreadNotFoundError(`pull request #${input.number} has no review thread ${input.threadId}`);
+        const data = { threadId: thread.id, url: thread.comments[0]?.url ?? null, reason: null };
+        if (thread.isResolved) return { ...data, outcome: "already-resolved" as const };
+        const reason = input.requested ? null : this.threadResolution.refusal(thread);
+        if (reason !== null) {
+          return {
+            status: "partial" as const,
+            data: { ...data, outcome: "refused" as const, reason },
+            error: { name: "ThreadResolutionRefused", message: `thread left open: ${reason}` },
+          };
+        }
+        await host.resolveReviewThread(thread.id);
+        return { ...data, outcome: "resolved" as const };
+      }),
       this.descriptor("pr-request-review", "Request reviewers for a pull request and preserve each outcome.", effects, ["pr", "request-review"], reviewInput, reviewerResultSchema, async (input) => {
         const result = await this.getHost().requestReviewers(input.number, input.reviewer);
         if (result.failed.length > 0) {

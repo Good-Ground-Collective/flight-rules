@@ -32,7 +32,7 @@ export const PullRequestSignalsSchema = z.object({
     .number()
     .int()
     .nonnegative()
-    .describe('The unresolved review threads that are outdated, counted in `unresolvedThreads` too; remediation skips them, so a person resolves them.'),
+    .describe('The unresolved review threads that are outdated, counted in `unresolvedThreads` too.'),
   reviewerVerdict: z
     .object({ sha: z.string(), outcome: ReviewOutcomeSchema })
     .nullable()
