@@ -1,149 +1,26 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 import { missionIdLimit, missionTrustedLoginLength } from "@good-ground-collective/agentic-communication-standards";
 import { NodeGitExecutor } from "../../../../git/git-executor/git-executor.js";
 import { GitDirWorktreeRegistry } from "../../../../git/worktree-registry/git-dir-worktree-registry.js";
-import { MissionRunError, createMissionCommand, missingSessionIdMessage } from "../command.js";
-import { LaunchOperationAccessPolicy, MapOperationRegistry } from "../../../../operations/operation-registry.js";
-import { MissionMarkerStore } from "../../../../hooks/mission-marker/mission-marker-store.js";
-import { FlightRulesHome } from "../../../../shared/flight-rules-home/flight-rules-home.js";
+import { MissionRunError, missingSessionIdMessage } from "../command.js";
 import { SessionLeaseHolders } from "../../../../git/repository-lease/session-lease-holders.js";
 import { RepositoryLeaseStore } from "../../../../git/repository-lease/repository-lease-store.js";
-import { MissionRunStore } from "../../../mission-run/mission-run-store.js";
-import type { MissionRun } from "../../../mission-run/mission-run.schema.js";
-import { MissionQuestionStore } from "../../../mission-question/mission-question-store.js";
+import type { MissionRunStore } from "../../../mission-run/mission-run-store.js";
 import { GitRepositoryRootFinder } from "../../../../hooks/mission-marker/repository-root-finder.js";
-import { MissionClassifier, type MissionClassifierInput, type MissionPullRequest, type MissionTicket } from "../../../mission-status/mission-classifier.js";
-import { missionBaseLimit, missionRepositoryEntryLength, missionSnapshotSchema, type MissionSnapshot } from "@good-ground-collective/agentic-communication-standards";
-
-const unused = (): never => {
-  throw new Error("not used by these commands");
-};
-
-const tracker = "github:acme/widgets";
+import { missionBaseLimit, missionRepositoryEntryLength } from "@good-ground-collective/agentic-communication-standards";
+import { removeTemporaryDirectories, setup, temporary, tracker } from "./mission-command-fixture.js";
 
 const emptySweep = { removed: [], parked: [], kept: [], skipped: [] };
-
-const directories: string[] = [];
-const temporary = (prefix: string): string => {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  directories.push(directory);
-  return directory;
-};
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+  removeTemporaryDirectories();
 });
-
-const pr = (ticket: string, headSha: string): MissionPullRequest => ({
-  ticket,
-  repository: null,
-  number: 41,
-  url: "https://example.test/pull/41",
-  title: `feat(${ticket}): x`,
-  state: "open",
-  isDraft: false,
-  headSha,
-  headRefName: `feat/${ticket}-x`,
-  baseRefName: "main",
-  labels: [],
-  mergeable: "MERGEABLE",
-  mergeStateStatus: "CLEAN",
-  checks: [],
-  checksTruncated: false,
-  unresolvedThreads: 0,
-  outdatedThreads: 0,
-  reviewerVerdict: null,
-  reviewerUsageLimit: null,
-});
-
-/** A mission over one epic whose status runs the real classifier against the run stored for the checkout. */
-const setup = () => {
-  const state = temporary("flight-rules-mission-state-");
-  const repository = temporary("flight-rules-mission-repo-");
-  execFileSync("git", ["init", "--quiet"], { cwd: repository });
-  const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state }, trackerIdentity: () => tracker });
-  const markers = new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
-  const questions = new MissionQuestionStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
-  const leases = new RepositoryLeaseStore({ flightRulesHome: new FlightRulesHome({ env: { FLIGHT_RULES_HOME: state } }) });
-  const world = { cwd: repository, head: "a".repeat(40), tracker, env: { CLAUDE_CODE_SESSION_ID: "session-1" } as Record<string, string> };
-  const tickets: MissionTicket[] = [
-    { id: "353", title: "Ready to merge", status: "in-review", epicId: "352", repository: null, blockedBy: [], resolvedRepository: null, repositoryProblem: null, clonePaths: [], cloneReason: null },
-    { id: "354", title: "Ready to start", status: "todo", epicId: "352", repository: null, blockedBy: [], resolvedRepository: null, repositoryProblem: null, clonePaths: [], cloneReason: null },
-  ];
-  const status = (scope: "epic" | "initiative", id: string): MissionSnapshot => {
-    const input: MissionClassifierInput = {
-      scope: { kind: scope, id, title: "Epic" },
-      epicOrder: ["352"],
-      plan: { waves: [tickets.map((ticket) => ({ id: ticket.id, status: ticket.status, blockedBy: [], repository: null }))], crossEpicEdges: [], warnings: [] },
-      tickets,
-      externalBlockerStatus: {},
-      prs: [pr("353", world.head)],
-      decisions: { "#41": { status: "ready", headSha: world.head, method: "squash", deleteBranch: true } },
-      run: runs.read({ trackerIdentity: world.tracker, scope, id }, new GitRepositoryRootFinder().findMain(world.cwd)) ?? null,
-    };
-    return new MissionClassifier().classify(input);
-  };
-  const registry = new MapOperationRegistry({
-    operations: [
-      {
-        id: "mission-status",
-        description: "mission status over the stored run",
-        effects: ["read"],
-        cli: { path: ["mission", "status"], aliases: [] },
-        inputSchema: z.object({ scope: z.enum(["epic", "initiative"]), id: z.string() }),
-        outputSchema: missionSnapshotSchema,
-        handler: ({ scope, id }: { scope: "epic" | "initiative"; id: string }) => status(scope, id),
-      },
-    ],
-    policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read"] }),
-  });
-
-  const run = async (args: string[]): Promise<Record<string, unknown>> => {
-    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    try {
-      const command = createMissionCommand(unused, unused, () => ({}), registry, {
-        runs,
-        questions,
-        markers,
-        leases,
-        trackerIdentity: () => world.tracker,
-        directoryTrackerIdentity: () => tracker,
-        env: world.env,
-        cwd: () => world.cwd,
-        now: () => new Date("2026-12-07T10:00:00.123Z"),
-      });
-      await command.parseAsync(args, { from: "user" });
-      return JSON.parse(write.mock.calls.map(([chunk]) => String(chunk)).join("")) as Record<string, unknown>;
-    } finally {
-      write.mockRestore();
-    }
-  };
-  const markSession = (sessionId: string, scope: "epic" | "initiative", id: string, harness: "claude-code" | "codex" = "claude-code"): void => {
-    markers.write({
-      v: 1,
-      harness,
-      sessionId,
-      scope,
-      id,
-      repositoryRoot: new GitRepositoryRootFinder().findMain(world.cwd) ?? "",
-      launchDir: world.cwd,
-      trackerIdentity: world.tracker,
-      startedAt: "2026-12-07T10:00:00Z",
-      consecutiveBlocks: 0,
-      lastFingerprint: null,
-    });
-  };
-  return { run, runs, questions, leases, markers, state, repository, world, markSession };
-};
 
 describe("createMissionCommand", () => {
   it("records the go-ahead with trusted logins, the base branch and a subset, and status returns it", async () => {
@@ -306,76 +183,6 @@ describe("createMissionCommand", () => {
 
     await run(["start", "epic", "352"]);
     expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ goAhead: { trustedLogins: [] }, settled: [] });
-  });
-
-  it("holds a run, keeps the first hold on a second one, and reports it in status across a settle", async () => {
-    const { run, runs } = setup();
-    await run(["start", "epic", "352"]);
-    const held = { at: "2026-12-07T10:00:00Z", by: "octocat" };
-
-    expect(await run(["hold", "epic", "352", "--by", "octocat"])).toEqual({ mission: "held", scope: "epic", id: "352", held });
-    const stored = runs.read({ trackerIdentity: tracker, scope: "epic", id: "352" }) as MissionRun;
-    runs.write({ ...stored, held: { at: "2026-12-01T00:00:00Z", by: "octocat" } });
-    expect(await run(["hold", "epic", "352", "--by", "someone-else"])).toMatchObject({ held: { at: "2026-12-01T00:00:00Z", by: "octocat" } });
-
-    await run(["settle", "epic", "352", "354", "--reason", "parked"]);
-    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ held: { at: "2026-12-01T00:00:00Z", by: "octocat" } });
-  });
-
-  it("holds without a login, and unholds once", async () => {
-    const { run } = setup();
-    await run(["start", "epic", "352"]);
-
-    expect(await run(["hold", "epic", "352"])).toMatchObject({ held: { by: null } });
-    expect(await run(["unhold", "epic", "352"])).toEqual({ mission: "unheld", scope: "epic", id: "352" });
-    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ held: null });
-    expect(await run(["unhold", "epic", "352"])).toEqual({ mission: "not held", scope: "epic", id: "352" });
-  });
-
-  it("writes a hold again when a concurrent write of the run dropped it", async () => {
-    const { run, runs } = setup();
-    await run(["start", "epic", "352"]);
-    const key = { trackerIdentity: tracker, scope: "epic", id: "352" } as const;
-    const before = runs.read(key) as MissionRun;
-    const write = runs.write.bind(runs);
-    vi.spyOn(runs, "write").mockImplementationOnce((next) => {
-      write(next);
-      write(before);
-    });
-
-    await run(["hold", "epic", "352"]);
-    expect(runs.read(key)?.held).toMatchObject({ by: null });
-  });
-
-  it("fails a hold that every write of the run drops", async () => {
-    const { run, runs } = setup();
-    await run(["start", "epic", "352"]);
-    const write = runs.write.bind(runs);
-    vi.spyOn(runs, "write").mockImplementation((next) => write({ ...next, held: null }));
-
-    const attempt = run(["hold", "epic", "352"]);
-    await expect(attempt).rejects.toThrow(MissionRunError);
-    await expect(attempt).rejects.toThrow("the hold of epic 352 did not persist");
-  });
-
-  it("starts a fresh go-ahead unheld", async () => {
-    const { run } = setup();
-    await run(["start", "epic", "352"]);
-    await run(["hold", "epic", "352"]);
-
-    await run(["start", "epic", "352"]);
-    expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ held: null });
-  });
-
-  it.each(["hold", "unhold"])("refuses to %s a mission with no stored run", async (command) => {
-    const { run } = setup();
-    await expect(run([command, "epic", "352"])).rejects.toThrow(/no go-ahead is stored for epic 352/);
-  });
-
-  it("refuses a --by that is not a login", async () => {
-    const { run } = setup();
-    await run(["start", "epic", "352"]);
-    await expect(run(["hold", "epic", "352", "--by", "two words"])).rejects.toThrow(/invalid --by login/);
   });
 
   it("refuses to resume without a stored go-ahead, or to widen one", async () => {

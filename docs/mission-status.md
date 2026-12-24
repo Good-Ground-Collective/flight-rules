@@ -176,8 +176,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `goAhead.subset` | The tickets the go-ahead covers, or `null` for the whole scope. At most 200. Tickets outside it stay in their buckets but are left out of `next`. |
 | `settled[].ticket`, `action`, `headSha` | The ticket, and the action and pull request head it reported when it was settled. `headSha` is `null` without a pull request. |
 | `settled[].reason`, `settledAt` | Why and when it was settled. The reason is at most 500 characters. |
-| `held` | `null`, or `{ at, by }` while the mission is paused: when it was first held, in UTC, and the login that held it, `null` when not known. A hold leaves `next` and the buckets unchanged; the Stop hook and `orchestrate` act on it. |
 | `settled[].holds` | True while the ticket still reports the same action and head. Only a holding item is left out of `next`. When the item changes, for example a new push or a merge, it returns to `next` and keeps its reason, so a fixed cause never hides an item for good. |
+| `held` | `null`, or `{ at, by }` while the mission is paused: when it was first held, in UTC, and the login that held it, `null` when not known. A hold leaves `next` and the buckets unchanged; the Stop hook and `orchestrate` act on it. |
 
 A run keeps at most 200 settled items, one per ticket. Settling a ticket again replaces its entry.
 
