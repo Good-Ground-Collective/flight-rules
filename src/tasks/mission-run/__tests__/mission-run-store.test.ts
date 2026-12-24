@@ -58,6 +58,17 @@ const writeLegacy = (runs: MissionRunStore, repositoryRoot: string, folder: stri
   return file
 }
 
+describe('MissionRunStore holds', () => {
+  it.each([undefined, null, { at: '2026-12-07T12:00:00Z', by: 'octocat' }, { at: '2026-12-07T12:00:00Z', by: null }])('round-trips a run held as %j', (held) => {
+    const runs = store()
+    const stored = run(held === undefined ? {} : { held })
+
+    runs.write(stored)
+
+    expect(runs.read(key)).toEqual(stored)
+  })
+})
+
 describe('MissionRunStore', () => {
   it('keeps one private file per tracker and scope under the flight-rules home', () => {
     const runs = store()

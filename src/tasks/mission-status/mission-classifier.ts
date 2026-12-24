@@ -168,9 +168,9 @@ export class MissionClassifier {
     this.applyWorkInProgressCap(items, input.maxTicketsInFlight ?? missionMaxTicketsInFlightDefault, subset === null ? null : new Set(subset), input.run ?? null)
 
     const run = this.runView(input.run ?? null, items)
-    const held = new Set((run?.settled ?? []).filter((entry) => entry.holds).map((entry) => entry.ticket))
+    const holdingTickets = new Set((run?.settled ?? []).filter((entry) => entry.holds).map((entry) => entry.ticket))
     for (const item of items) {
-      if (held.has(item.ticket.id)) item.excludedBy = 'settled'
+      if (holdingTickets.has(item.ticket.id)) item.excludedBy = 'settled'
       else if (subset !== null && !this.subsetCovers(subset, item, input.tickets)) item.excludedBy = 'subset'
     }
 
@@ -295,6 +295,7 @@ export class MissionClassifier {
     const byTicket = new Map(items.map((item) => [item.ticket.id, item]))
     return {
       goAhead: run.goAhead,
+      held: run.held ?? null,
       settled: run.settled.map((entry) => {
         const item = byTicket.get(entry.ticket)
         const holds = item !== undefined && item.action === entry.action && (item.pr?.headSha ?? null) === entry.headSha

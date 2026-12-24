@@ -92,7 +92,7 @@ describe("flight-rules worktree against real repos", () => {
 
     it("adds the repository and main checkout to the run and the marker once per repository", async () => {
       const { runs, markers, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
-      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [] });
+      runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [], held: { at: "2026-12-07T12:00:00Z", by: null } });
       markers.write({ v: 1, harness: "claude-code", sessionId: "sess-1", scope: "epic", id: "7", repositoryRoot: join(root, "elsewhere"), startedAt: "2026-12-10T00:00:00Z", consecutiveBlocks: 0, lastFingerprint: null });
 
       await invoke("T-1");
@@ -100,6 +100,7 @@ describe("flight-rules worktree against real repos", () => {
 
       const expected = [{ repository: "acme/widgets", mainCheckout: main }];
       expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual(expected);
+      expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.held).toEqual({ at: "2026-12-07T12:00:00Z", by: null });
       expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
     });
 

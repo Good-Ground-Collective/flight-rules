@@ -10,6 +10,8 @@ A skill can't pass the hook a session id: skills never see one, and handing one 
 flight-rules mission start <epic|initiative> <id> [--trust <login>]... [--base <branch|owner/repo=branch>]... [--subset <ids>] [--session <id>]
 flight-rules mission start <epic|initiative> <id> --resume [--session <id>]
 flight-rules mission settle <epic|initiative> <id> <ticket> --reason <text> [--action <action>] [--head <sha|none>]
+flight-rules mission hold <epic|initiative> <id> [--by <login>]
+flight-rules mission unhold <epic|initiative> <id>
 flight-rules mission stop [<epic|initiative> <id>] [--session <id>]
 flight-rules mission question add <epic|initiative> <id> <question-id> --route <tools|commands> --asks <text> [--ticket <ticket>] [--session <id>]
 flight-rules mission question list <epic|initiative> <id>
@@ -23,6 +25,8 @@ Each prints one line of JSON. A mission is identified by the tracker it reads, i
 | `mission start <scope> <id>` | Records the go-ahead as the stored run for this scope on this tracker, replacing any earlier one and its settled items: the trusted review logins (`--trust`, repeat it for more), the base branches (`--base`) and an optional comma-separated ticket subset (`--subset`). Prints `{"mission":"started","scope":…,"id":…,"goAhead":{…}}`. |
 | `mission start <scope> <id> --resume` | Reads back the run already stored for this scope on this tracker, from whichever directory it runs in, and changes nothing. It fails when none is stored, and it takes no `--trust`, `--base` or `--subset`, so a new session can never widen a go-ahead. Prints `{"mission":"resumed",…,"goAhead":{…},"settled":[…]}`. |
 | `mission settle <scope> <id> <ticket> --reason <text>` | Reads mission status and records the ticket's current action and pull request head with the reason. `--action` and `--head` (`none` for no pull request) name what was attempted; when the ticket now reports something else the settle fails and records nothing, so an item that moved on, such as a queued merge that landed, is never settled under its new action. It also fails when no run is stored or the ticket is not in the mission. Prints `{"mission":"settled",…,"settled":{…}}`. |
+| `mission hold <scope> <id> [--by <login>]` | Pauses the mission by storing `held: { at, by }` on the run: `at` is the time in UTC and `by` the `--by` login (1 to 200 characters, no spaces), or `null` without one. Holding a held run changes nothing and reports the first hold. It fails when no run is stored. Prints `{"mission":"held",…,"held":{"at":…,"by":…}}`. |
+| `mission unhold <scope> <id>` | Clears `held`. It fails when no run is stored. Prints `{"mission":"unheld",…}`, or `{"mission":"not held",…}` when the run was not held. |
 | `mission stop <scope> <id> [--session <id>]` | Removes the run stored for this scope on this tracker and releases the scope lease held by this session. `--session` names the session that started the mission, so a stop from a terminal releases a lease taken with `mission start --session`; without it the holder comes from the environment. Prints `{"mission":"stopped","cleared":[{"scope":…,"id":…}]}`, with an empty `cleared` when none was stored. The hook clears the session's marker. |
 | `mission stop [--session <id>]` | Removes only the run this session started, found through the session's marker; the session id comes from `--session`, then `CLAUDE_CODE_SESSION_ID`, then `CODEX_SESSION_ID`. It never removes another session's run. With no session id it removes nothing and prints `{"mission":"stopped","cleared":[],"reason":"no session id; …"}`; pass the scope and id to stop a specific mission. Same output otherwise. |
 | `mission question add <scope> <id> <question-id> --route <tools\|commands> --asks <text>` | Records a question that was just asked a person, under the id the route gave it. `--ticket` names the ticket it is about and is left out for a question about the whole mission. `--asks` is what was asked, 1 to 500 characters. Adding an id that is already recorded replaces its entry. It needs no stored run, and fails when the mission already has 200 open questions. Prints `{"question":"recorded",…,"entry":{…}}`. |
@@ -63,9 +67,12 @@ A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-ru
     "subset": null
   },
   "settled": [],
+  "held": { "at": "2026-12-07T12:00:00Z", "by": "octocat" },
   "repositories": [{ "repository": "acme/gadgets", "mainCheckout": "/Users/me/Developer/gadgets" }]
 }
 ```
+
+`held` is set while the mission is paused, and is `null` or absent otherwise. Settling and recording a repository keep it, and a fresh `mission start` clears it. A hold is written from outside the session that runs the mission, so `hold` and `unhold` read the run back after writing and write once more if the change did not persist. `orchestrate` starts nothing while a run is held and ends its turn without `mission stop`; after `unhold` it runs `mission start --resume` and carries on.
 
 `repositories` lists every repository the mission has created a worktree in.
 
@@ -177,17 +184,20 @@ A session that never ran `flight-rules mission start` has no file, so the Stop h
 
 With no marker for the payload's `session_id`, or with an `agent_id` in the payload (a sub-agent's turn), the hook prints nothing and exits 0 before it loads config, builds a tracker or touches the network. With a marker it computes mission status in-process for the marker's scope and id, with config, tracker and git resolved for the marker's `launchDir` (its `repositoryRoot` for a marker without one) rather than the hook's working directory.
 
-| Mission status | Result |
+| Mission status and stored run | Result |
 | --- | --- |
+| The stored run is held and `complete` is false | Allows, whatever `next` holds, and resets the loop guard. The marker, run and lease are kept. |
 | `next` has `start`, `merge`, `remediate` or `close` | Blocks: prints `{"decision":"block","reason":"…"}` and exit 0. |
 | `next` is empty: only `wait`, `human`, `blocked`, settled or out-of-subset items remain, including startable tickets held back with `wip-limit` because the work-in-progress set is full | Allows: prints nothing. |
 | `complete` is true | Allows, and removes the stored run and the marker. One detached worktree sweep starts per repository: the one the mission was launched from, when it was launched from one, and each repository the mission recorded, from the marker and the run. |
+
+The hook reads `held` from the stored run itself, because the status it computes carries no run. A held run that is also `complete` is cleaned up as the `complete` row says.
 
 The hook works from the same items as `next`: it leaves out every item with an `excludedBy`, that is settled items that still hold and tickets outside the go-ahead's subset. The reason names up to five items as `#<ticket> <action>`, one per line, and says to run them before stopping. Items are listed mergeable first, then in-flight (`remediate`, `close`), then startable, and within each bucket in the order mission status reports them. When more than five qualify the reason says how many more there are. Running workers show as `wait` items, so the hook does not read `background_tasks`.
 
 ## Loop guard
 
-The marker stores a fingerprint of the next items (every ticket and action that can move, not just the five listed) and a count of consecutive blocks. An unchanged fingerprint increments the count; a changed one starts it again at one. After 3 consecutive blocks with an unchanged fingerprint the hook allows the stop and resets the count, so an item that cannot actually move never traps the session. A status with nothing to run also resets the guard.
+The marker stores a fingerprint of the next items (every ticket and action that can move, not just the five listed) and a count of consecutive blocks. An unchanged fingerprint increments the count; a changed one starts it again at one. After 3 consecutive blocks with an unchanged fingerprint the hook allows the stop and resets the count, so an item that cannot actually move never traps the session. A status with nothing to run also resets the guard, and so does a held run.
 
 ## Failing open
 

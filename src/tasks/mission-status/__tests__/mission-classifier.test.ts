@@ -225,6 +225,27 @@ describe('MissionClassifier closes', () => {
   })
 })
 
+describe('MissionClassifier held runs', () => {
+  const stored: MissionRun = {
+    v: 2,
+    trackerIdentity: 'github:acme/widgets',
+    scope: 'epic',
+    id: 'E1',
+    goAhead: { givenAt: '2026-12-10T00:00:00Z', trustedLogins: [], baseBranch: null, bases: {}, subset: null },
+    settled: [],
+  }
+
+  it('reports the hold on the run without changing next', () => {
+    const held = { at: '2026-12-11T00:00:00Z', by: 'octocat' }
+    const status = run([ticket('1')], [['1']], { run: { ...stored, held } })
+    expect(status).toMatchObject({ next: ['start'], run: { held } })
+  })
+
+  it('reports a run stored without a hold as not held', () => {
+    expect(run([ticket('1')], [['1']], { run: stored })).toMatchObject({ run: { held: null } })
+  })
+})
+
 describe('MissionClassifier across repositories', () => {
   it('starts a foreign tracker ticket whose clone was found, like any other ticket', () => {
     const foreign = inRepository(ticket('other-org/other-repo#7'), 'other-org/other-repo')

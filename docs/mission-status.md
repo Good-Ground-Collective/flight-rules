@@ -69,7 +69,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `crossEpicEdges` | `{ ticket, ticketEpic, blockedBy, blockerEpic, justification }` for each blocked-by link that crosses an epic boundary; `blockerEpic` and `justification` may be `null`. |
 | `repositories` | One entry per repository the open tickets resolved to, sorted by name: `{ repository, clonePath, signals, policyMode, warning }`. `signals` is `available`, `unconfigured`, `failed`, or `unread` when no pull request read was attempted; `policyMode` is `never`, `when-ready` or `null` when unread; `clonePath` is `null` without a single clone. At most 100. |
 | `warnings` | Human-readable notes, such as unavailable pull request signals or truncated lists. |
-| `run` | The stored go-ahead and settled items for this scope on this tracker, found by tracker identity, scope and id from any directory, or `null` when none is stored. |
+| `run` | The stored go-ahead, settled items and hold (`run.held`) for this scope on this tracker, found by tracker identity, scope and id from any directory, or `null` when none is stored. |
 
 ### Item
 
@@ -142,7 +142,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 
 ## The stored run
 
-`flight-rules mission start` records the go-ahead a person gave for a mission, and `flight-rules mission settle` records the items a run has given up on. Both are stored per person and per tracker, scope and id, so a run survives the session's context being compacted, and a new session can resume it from any directory. A run stored under the old checkout key is found and adopted on the first lookup. See `mission-stop-hook` for the commands and where the file lives.
+`flight-rules mission start` records the go-ahead a person gave for a mission, `flight-rules mission settle` records the items a run has given up on, and `flight-rules mission hold` and `flight-rules mission unhold` pause the run and lift the pause. All are stored per person and per tracker, scope and id, so a run survives the session's context being compacted, and a new session can resume it from any directory. A run stored under the old checkout key is found and adopted on the first lookup. See `mission-stop-hook` for the commands and where the file lives.
 
 ```json
 {
@@ -162,7 +162,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
       "settledAt": "2026-12-07T11:00:00Z",
       "holds": true
     }
-  ]
+  ],
+  "held": null
 }
 ```
 
@@ -175,6 +176,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `goAhead.subset` | The tickets the go-ahead covers, or `null` for the whole scope. At most 200. Tickets outside it stay in their buckets but are left out of `next`. |
 | `settled[].ticket`, `action`, `headSha` | The ticket, and the action and pull request head it reported when it was settled. `headSha` is `null` without a pull request. |
 | `settled[].reason`, `settledAt` | Why and when it was settled. The reason is at most 500 characters. |
+| `held` | `null`, or `{ at, by }` while the mission is paused: when it was first held, in UTC, and the login that held it, `null` when not known. A hold leaves `next` and the buckets unchanged; the Stop hook and `orchestrate` act on it. |
 | `settled[].holds` | True while the ticket still reports the same action and head. Only a holding item is left out of `next`. When the item changes, for example a new push or a merge, it returns to `next` and keeps its reason, so a fixed cause never hides an item for good. |
 
 A run keeps at most 200 settled items, one per ticket. Settling a ticket again replaces its entry.

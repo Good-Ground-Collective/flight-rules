@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { MissionIdSchema, MissionRepositorySchema, MissionScopeSchema } from '../../hooks/mission-marker/mission-marker.schema.js'
-import { missionGoAheadSchema, missionSettledItemSchema, missionSettledLimit } from '@good-ground-collective/agentic-communication-standards'
+import { missionGoAheadSchema, missionHeldSchema, missionSettledItemSchema, missionSettledLimit } from '@good-ground-collective/agentic-communication-standards'
 
 const runFields = {
   scope: MissionScopeSchema,
@@ -15,6 +15,7 @@ export const MissionRunSchema = z.object({
   trackerIdentity: z.string().min(1).describe('The tracker the mission reads, `github:owner/repo` or `jira:<host>`, lowercased.'),
   repositories: z.array(MissionRepositorySchema).optional().describe('Every repository the mission has created a worktree in; `mission stop` sweeps each.'),
   ...runFields,
+  held: missionHeldSchema.nullable().optional().describe('Set while a person has paused the mission; absent or null otherwise.'),
 })
 export type MissionRun = z.infer<typeof MissionRunSchema>
 
