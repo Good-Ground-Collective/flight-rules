@@ -1,6 +1,10 @@
 import { z } from 'zod';
 /** One started mission's state: the go-ahead it was given and the items it settled, keyed by the tracker work it carries. */
 export declare const MissionRunSchema: z.ZodObject<{
+    held: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+        at: z.ZodISODateTime;
+        by: z.ZodNullable<z.ZodString>;
+    }, z.core.$strip>>>;
     scope: z.ZodEnum<{
         epic: "epic";
         initiative: "initiative";

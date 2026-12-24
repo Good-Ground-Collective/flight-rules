@@ -18,7 +18,8 @@ remain and no question is open. Merge only through `flight-rules pr merge`.** Yo
 ask "shall I continue?" between actions; a question that needs a person goes through
 step 6. You never merge with any other command. You never pass `--admin`. The
 merge policy file on the default branch of the ticket's repository is the only merge
-authority.
+authority. The one exception is a held mission: while `run.held` is set, start nothing new
+and end the turn with the mission still started (step 4, "A held mission").
 
 **The run survives compaction.** The go-ahead, the trusted review logins, the base branch of each
 repository, the subset and the settled items live with the mission, not in this conversation.
@@ -263,6 +264,12 @@ flight-rules mission status <scope> <id>
 
 Here `<scope>` is `epic` or `initiative`.
 
+**A held run waits.** If `run.held` is set, a person has paused the mission. This holds
+for every status read, the one in step 2 included, and it comes before a resume or a
+request for a fresh go-ahead: say who held it (`run.held.by`, when known) and since when
+(`run.held.at`), and follow "A held mission" in step 4. Run no preflight, resume, prune,
+sweep or `mission start` until it is unheld.
+
 **Resume when a run is stored.** If `run` is not `null`, a person already gave the
 go-ahead for this scope. Resume it instead of asking again, unless the
 user asked for a fresh start. Say so in your first message: you are resuming, when the
@@ -377,7 +384,36 @@ from here ends with `flight-rules mission stop <scope> <id>`, including errors.
 
 Start every pass by collecting answers (step 6). After every action, re-read
 `flight-rules mission status <scope> <id>`. If its `run` is `null`, the mission was stopped
-elsewhere: go to step 7.
+elsewhere: go to step 7. If `run.held` is set and the status is not `complete`, the mission
+is held.
+
+**A held mission.** A person pauses a mission with `flight-rules mission hold` and lifts
+the pause with `flight-rules mission unhold`; this skill runs neither on its own. Check
+`run.held` on every status read. While it is set:
+
+- Close, merge, remediate and start nothing, and dispatch no ticket subagent. That covers
+  every action below, `pr update-branch` and `pr rerun-review` included. A
+  `remediate-review` or check-fix pass already under way finishes; start no other.
+- Ticket subagents already running finish their work. Record each report as usual, remove
+  or sweep its worktree as usual, and record any question it raises (step 6).
+- Then end the turn. Do not wait for subagents, `wait` items or open questions inside it,
+  and do not run `mission stop`. A held mission is not an exit: write no handoff and keep
+  the run. The Stop hook allows the turn to end while the run is held.
+
+A subagent's completion notification wakes a held orchestrator: record the report, clean
+up the worktree, read the status again and, if it is still held, end the turn again.
+
+**On unhold**, which is a status read with `run.held` `null` after a held one, or a message
+saying the mission was unheld, first run, as its own bare command:
+
+```bash
+flight-rules mission start <scope> <id> --resume
+```
+
+It takes the scope lease again, which lapses ten minutes after the last tool call. Then
+re-read `mission status`, collect answers (step 6) and carry on with this loop.
+A session that has not run the preflight yet, because the mission was already held when it
+started, resumes through step 2 and step 3 instead.
 
 **Settle what this run gave up on.** `mission status` does not know what this run already
 tried, so without a record an item can return to `next` forever. Settle an item when:
@@ -410,7 +446,8 @@ never work it. An item with `excludedBy: "settled"` is a holding settled item. O
 for a queued or auto-merge PR counts as a `wait` item until it merges; every other one
 counts as a `human` item.
 
-Work the items in this order on each pass, because merging first unblocks the most work:
+Work the items in this order on each pass, because merging first unblocks the most work.
+None of these actions runs while the mission is held:
 
 1. **`close`**: when the item's reason is `epic-complete`, every ticket of the epic is done and
    the item's ticket id is the epic. Close it:
@@ -692,6 +729,9 @@ return. Sweep a subagent's worktree only after that subagent has returned or bee
 
 ### 5. Wait
 
+A held mission is never waited on: end the turn as "A held mission" in step 4 says, whatever
+this step and step 6 say about waiting inside the turn.
+
 When the unsettled `next` is empty but `wait` items exist, or ticket subagents are still
 running with nothing else to work, or the only `next` items are `remediate` items waiting
 on a re-run or a reset ("Re-run the review"), wait a bounded time (for example two
@@ -831,6 +871,9 @@ While a question is open the run does not exit on the second or third line: step
 to wait. At `complete`, drop the questions still open (step 6). On any other exit, leave
 them recorded so the next run on this id collects them, and list them in the report.
 
+A held mission is not an exit either: no handoff and no `mission stop` (step 4, "A held
+mission").
+
 Running short of context is not an exit. The host compacts the context and the Stop hook
 keeps the session going; re-read `mission status` and continue from `run`.
 
@@ -890,10 +933,11 @@ Show the report: publish it as made for the person to look at, with no question 
 - **A resume never widens the go-ahead.** More tickets or more trusted logins need a new go-ahead and a new `mission start`.
 - **Every exit path runs `flight-rules mission stop <scope> <id>`.**
 - **Every exit path writes a handoff with `remember` first.** The error exits too.
+- **A held mission starts nothing.** While `run.held` is set, close, merge, remediate, start and dispatch nothing, and run no `mission stop`.
 - **`mission start` and `mission stop` run as bare commands.** No pipe, redirection or chained command; hosts read the exact command. Options go after the id.
 - **Ticket subagents and siblings run with questions disabled.** Only this skill asks, and it asks by step 6, as soon as a question comes up.
 - **Never ask a question that is already open,** also after compaction or in a resumed session. A go-ahead for a changed plan is a different question. Record each question with `mission question add` and look in `mission question list` first.
-- **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`, or on the terminal-text route as step 6 says. An open question is waited for inside the turn.
+- **Never end the turn while a mission runs**, except after `flight-rules mission stop <scope> <id>`, on the terminal-text route as step 6 says, or while the mission is held (step 4). An open question is waited for inside the turn, unless the mission is held. Never run `mission stop` while a ticket subagent is running.
 - **Never run more than `maxTicketsInFlight` ticket subagents at once**, and never two for the same ticket.
 - **Never check out a branch, merge or fast-forward the base in any main checkout.** It only gets fetched. Every branch lives in a worktree created by `flight-rules worktree add`.
 - **Each ticket runs in its own repository's clone,** wherever this session was launched. Repository commands run from that clone root or the ticket's worktree, and every `flight-rules pr` command takes `--repository <owner/repo>`. A missing or ambiguous clone is a `human` question; never clone one.

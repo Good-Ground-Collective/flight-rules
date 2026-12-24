@@ -10,6 +10,10 @@ export declare const QuestionFileSchema: z.ZodObject<{
         reason: z.ZodOptional<z.ZodString>;
         expiresAt: z.ZodISODateTime;
     }, z.core.$strip>>;
+    actions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        label: z.ZodString;
+        url: z.ZodString;
+    }, z.core.$strip>>>;
     agentId: z.ZodOptional<z.ZodString>;
     questions: z.ZodArray<z.ZodObject<{
         question: z.ZodString;
@@ -24,17 +28,21 @@ export declare const QuestionFileSchema: z.ZodObject<{
                 key: z.ZodString;
             }, z.core.$strip>>;
         }, z.core.$strip>>;
+        keepDecision: z.ZodOptional<z.ZodBoolean>;
         recommended: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>;
     links: z.ZodOptional<z.ZodObject<{
         repository: z.ZodOptional<z.ZodString>;
         branch: z.ZodOptional<z.ZodString>;
         ticket: z.ZodOptional<z.ZodString>;
+        epic: z.ZodOptional<z.ZodString>;
+        initiative: z.ZodOptional<z.ZodString>;
         pullRequest: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>;
     artifacts: z.ZodOptional<z.ZodArray<z.ZodObject<{
         artifactId: z.ZodUUID;
     }, z.core.$strip>>>;
+    to: z.ZodOptional<z.ZodString>;
     toolUseId: z.ZodOptional<z.ZodString>;
     blocking: z.ZodDefault<z.ZodBoolean>;
     terminalOnly: z.ZodDefault<z.ZodBoolean>;
@@ -53,6 +61,10 @@ declare const SendPropsSchema: z.ZodObject<{
             reason: z.ZodOptional<z.ZodString>;
             expiresAt: z.ZodISODateTime;
         }, z.core.$strip>>;
+        actions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            label: z.ZodString;
+            url: z.ZodString;
+        }, z.core.$strip>>>;
         agentId: z.ZodOptional<z.ZodString>;
         questions: z.ZodArray<z.ZodObject<{
             question: z.ZodString;
@@ -67,17 +79,21 @@ declare const SendPropsSchema: z.ZodObject<{
                     key: z.ZodString;
                 }, z.core.$strip>>;
             }, z.core.$strip>>;
+            keepDecision: z.ZodOptional<z.ZodBoolean>;
             recommended: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>>;
         links: z.ZodOptional<z.ZodObject<{
             repository: z.ZodOptional<z.ZodString>;
             branch: z.ZodOptional<z.ZodString>;
             ticket: z.ZodOptional<z.ZodString>;
+            epic: z.ZodOptional<z.ZodString>;
+            initiative: z.ZodOptional<z.ZodString>;
             pullRequest: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>>;
         artifacts: z.ZodOptional<z.ZodArray<z.ZodObject<{
             artifactId: z.ZodUUID;
         }, z.core.$strip>>>;
+        to: z.ZodOptional<z.ZodString>;
         toolUseId: z.ZodOptional<z.ZodString>;
         blocking: z.ZodDefault<z.ZodBoolean>;
         terminalOnly: z.ZodDefault<z.ZodBoolean>;

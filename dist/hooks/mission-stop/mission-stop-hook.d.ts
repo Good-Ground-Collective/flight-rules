@@ -27,7 +27,8 @@ export interface MissionStopBlock {
 }
 /**
  * Stop handler for sessions running a mission. A session without a marker is
- * allowed to stop before any status is computed. With one, the stop is
+ * allowed to stop before any status is computed, and one whose unfinished run is
+ * held is allowed to stop with its marker, run and lease kept. Otherwise the stop is
  * blocked while mission status names work an agent can move: items are listed
  * in the order mergeable, in-flight (remediate or close), then startable, and
  * within a bucket as the status reports them, leaving out settled items and
@@ -55,6 +56,8 @@ export declare class MissionStopHook {
     constructor(props: MissionStopHookProps);
     handle(harness: SubagentHarness, payload: unknown): Promise<MissionStopBlock | undefined>;
     private decide;
+    /** Read from the stored run, because the status the hook computes carries no run. */
+    private isHeld;
     private resetGuard;
     private statusWithinDeadline;
     private nextItems;
