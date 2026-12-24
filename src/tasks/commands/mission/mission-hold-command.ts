@@ -70,7 +70,8 @@ export class MissionHoldCommand {
 
   /**
    * The hold is written from outside the session that runs the mission, whose own writes can
-   * overwrite it, so the run is read back and written once more if the change did not persist.
+   * overwrite it, so the run is read back and written once more if the change did not persist,
+   * and the command fails if the change is still missing.
    */
   private saveHeld(key: MissionRunKey, held: MissionHeld | null): void {
     const { runs, storedRun } = this.props;
@@ -78,5 +79,7 @@ export class MissionHoldCommand {
       runs.write({ ...storedRun(key), held });
       if ((storedRun(key).held?.at ?? null) === (held?.at ?? null)) return;
     }
+
+    throw new MissionRunError(`the ${held ? "hold" : "unhold"} of ${key.scope} ${key.id} did not persist: another write of the run replaced it, so run the command again`);
   }
 }

@@ -72,7 +72,7 @@ A run or marker that exists only in the old location (`$XDG_STATE_HOME/flight-ru
 }
 ```
 
-`held` is set while the mission is paused, and is `null` or absent otherwise. Settling and recording a repository keep it, and a fresh `mission start` clears it. A hold is written from outside the session that runs the mission, so `hold` and `unhold` read the run back after writing and write once more if the change did not persist. `orchestrate` starts nothing while a run is held and ends its turn without `mission stop`; after `unhold` it runs `mission start --resume` and carries on.
+`held` is set while the mission is paused, and is `null` or absent otherwise. Settling and recording a repository keep it, and a fresh `mission start` clears it. A hold is written from outside the session that runs the mission, so `hold` and `unhold` read the run back after writing, write once more if the change did not persist, and fail if it is still missing. `orchestrate` starts nothing while a run is held and ends its turn without `mission stop`; after `unhold` it runs `mission start --resume` and carries on.
 
 `repositories` lists every repository the mission has created a worktree in.
 

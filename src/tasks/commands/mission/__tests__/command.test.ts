@@ -347,6 +347,17 @@ describe("createMissionCommand", () => {
     expect(runs.read(key)?.held).toMatchObject({ by: null });
   });
 
+  it("fails a hold that every write of the run drops", async () => {
+    const { run, runs } = setup();
+    await run(["start", "epic", "352"]);
+    const write = runs.write.bind(runs);
+    vi.spyOn(runs, "write").mockImplementation((next) => write({ ...next, held: null }));
+
+    const attempt = run(["hold", "epic", "352"]);
+    await expect(attempt).rejects.toThrow(MissionRunError);
+    await expect(attempt).rejects.toThrow("the hold of epic 352 did not persist");
+  });
+
   it("starts a fresh go-ahead unheld", async () => {
     const { run } = setup();
     await run(["start", "epic", "352"]);
