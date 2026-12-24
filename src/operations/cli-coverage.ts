@@ -269,6 +269,16 @@ const excludedRoutes = [
     reason: "Writes the settled list of the run that mission start stored for the calling shell's checkout; like mission start, it is the session's own bookkeeping, not a tracker operation.",
   },
   {
+    path: ["mission", "hold"],
+    aliases: [],
+    reason: "Writes the hold onto the run that mission start stored for the calling shell's checkout; like mission settle, it is the mission's local bookkeeping, not a tracker operation.",
+  },
+  {
+    path: ["mission", "unhold"],
+    aliases: [],
+    reason: "Clears the hold on the stored run of the calling shell's checkout; like mission hold, it is the mission's local bookkeeping, not a tracker operation.",
+  },
+  {
     path: ["mission", "stop"],
     aliases: [],
     reason: "Announces the end of a mission to the session's mission-marker hook, which only sees shell commands; an MCP call would never clear a marker.",

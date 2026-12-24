@@ -31,6 +31,7 @@ import { MissionRunError } from "../../mission-run/mission-run-error.js";
 import { MissionQuestionStore } from "../../mission-question/mission-question-store.js";
 import { MissionQuestionError } from "../../mission-question/mission-question-error.js";
 import { MissionQuestionCommand } from "./mission-question-command.js";
+import { MissionHoldCommand } from "./mission-hold-command.js";
 import { LaunchTrackerIdentity } from "../../../hooks/mission-marker/launch-tracker-identity.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
 import type { MissionRun, MissionRunKey } from "../../mission-run/mission-run.schema.js";
@@ -95,6 +96,7 @@ interface StartOptions {
  * `mission status` prints a mission's classified state as JSON, with the run
  * stored for it. `mission start` records the go-ahead for the
  * scope, or with `--resume` reads back the one already stored. `mission settle` records an item the run has given up on.
+ * `mission hold` and `mission unhold` pause the run and lift the pause.
  * `mission question` records, lists and closes the questions put to a person
  * while the mission runs, in a file of their own that `start` and `stop` leave
  * alone. `mission stop` removes the stored run itself, so a stop clears it even where
@@ -317,6 +319,8 @@ export function createMissionCommand(
       local.runs.write({ ...run, settled });
       process.stdout.write(JSON.stringify({ mission: "settled", scope, id: key.id, settled: entry }) + "\n");
     });
+
+  new MissionHoldCommand({ runs: local.runs, runKey, missionId, storedRun, timestamp }).attach(mission);
 
   new MissionQuestionCommand({ questions: local.questions, session: local.session, env: local.env, runKey, missionId, timestamp }).attach(mission);
 

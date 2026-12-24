@@ -7,6 +7,12 @@ import { PreBashHook } from "../../../pre-bash/pre-bash.js";
 import { MissionMarkerStore } from "../../../mission-marker/mission-marker-store.js";
 import { MissionStopHook } from "../../../mission-stop/mission-stop-hook.js";
 import { createHookCommand } from "../command.js";
+import { MissionRunStore } from "../../../../tasks/mission-run/mission-run-store.js";
+
+const isolatedRuns = (state: string) => ({
+  runs: new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } }),
+  trackerIdentity: (): string => "github:acme/widgets",
+});
 
 describe("hook guard-commit", () => {
   afterEach(() => {
@@ -97,7 +103,7 @@ describe("hook mission-stop", () => {
   };
 
   const hookFor = (state: string, status: () => Promise<never>): MissionStopHook =>
-    new MissionStopHook({ markers: new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } }), status });
+    new MissionStopHook({ markers: new MissionMarkerStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } }), ...isolatedRuns(state), status });
 
   it("prints nothing for a session without a marker and on invalid JSON", async () => {
     const state = mkdtempSync(join(tmpdir(), "flight-rules-hook-command-"));
@@ -132,7 +138,7 @@ describe("hook mission-stop", () => {
       blocked: [],
       mergeable: [{ ticket: { id: "7" }, action: "merge" }],
     });
-    const out = await run(JSON.stringify({ session_id: "s1", hook_event_name: "Stop" }), new MissionStopHook({ markers, status }), ["--harness", "codex"]);
+    const out = await run(JSON.stringify({ session_id: "s1", hook_event_name: "Stop" }), new MissionStopHook({ markers, ...isolatedRuns(state), status }), ["--harness", "codex"]);
     expect(JSON.parse(out)).toMatchObject({ decision: "block", reason: expect.stringContaining("#7 merge") });
     rmSync(state, { recursive: true, force: true });
   });
@@ -160,7 +166,7 @@ describe("hook mission-stop", () => {
       mergeable: [{ ticket: { id: "7" }, action: "merge" }],
     });
     const ended = vi.fn();
-    const out = await run(payload, new MissionStopHook({ markers, status: blocking }), [], ended);
+    const out = await run(payload, new MissionStopHook({ markers, ...isolatedRuns(state), status: blocking }), [], ended);
     expect(JSON.parse(out)).toMatchObject({ decision: "block" });
     expect(ended).toHaveBeenCalledExactlyOnceWith(0);
     rmSync(state, { recursive: true, force: true });
@@ -189,7 +195,7 @@ describe("hook mission-stop", () => {
       () => Promise.resolve(JSON.stringify({ session_id: "s1", hook_event_name: "Stop" })),
       undefined,
       undefined,
-      () => new MissionStopHook({ markers, status }),
+      () => new MissionStopHook({ markers, ...isolatedRuns(state), status }),
       endProcess,
     )
       .exitOverride()

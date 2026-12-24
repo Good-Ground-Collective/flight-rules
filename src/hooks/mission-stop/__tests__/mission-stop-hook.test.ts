@@ -164,7 +164,8 @@ describe("MissionStopHook", () => {
     const leases = leasesIn(state);
     const key = { kind: "scope", trackerIdentity: tracker, scope: "epic", id: "100" } as const;
     leases.acquire(repository, key, new SessionLeaseHolders().forSession("claude-code", "s1"), 60_000);
-    const pending = new MissionStopHook({ markers, leases, trackerIdentity, status: () => Promise.resolve(status({ startable: [item("1", "start")] })), deadlineMs: 50 });
+    const runs = new MissionRunStore({ env: { XDG_STATE_HOME: state, FLIGHT_RULES_HOME: state } });
+    const pending = new MissionStopHook({ markers, runs, leases, trackerIdentity, status: () => Promise.resolve(status({ startable: [item("1", "start")] })), deadlineMs: 50 });
     const finished = new MissionStopHook({ markers, leases, trackerIdentity, status: () => Promise.resolve(status({}, true)), startSweep: vi.fn(), deadlineMs: 50 });
 
     await pending.handle("claude-code", stopPayload);
@@ -258,6 +259,33 @@ describe("MissionStopHook", () => {
 
     const outside = setup(() => Promise.resolve(excluded("settled", "subset")));
     expect(await outside.hook.handle("claude-code", stopPayload)).toBeUndefined();
+  });
+
+  const held = { at: "2026-12-07T12:00:00Z", by: null };
+
+  it("allows a held run to stop while work remains, keeping the marker, run and lease and resetting the guard", async () => {
+    const { hook, markers, runs, leases, startSweep } = setup(() => Promise.resolve(status({ startable: [item("7", "start")] })));
+    const key = { trackerIdentity: tracker, scope: "epic", id: "100" } as const;
+    runs.write({ v: 2, ...key, goAhead, settled: [], held });
+    leases.acquire("/repo", { kind: "scope", ...key }, new SessionLeaseHolders().forSession("claude-code", "s1"), 600_000);
+    markers.update("claude-code", "s1", { consecutiveBlocks: 2, lastFingerprint: "earlier" });
+
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+
+    expect(markers.read("claude-code", "s1")).toMatchObject({ consecutiveBlocks: 0, lastFingerprint: null });
+    expect(runs.read(key)?.held).toEqual(held);
+    expect(leases.listScopes("/repo")).toHaveLength(1);
+    expect(startSweep).not.toHaveBeenCalled();
+  });
+
+  it("cleans up a held run that is complete", async () => {
+    const { hook, markers, runs } = setup(() => Promise.resolve(status({}, true)));
+    runs.write({ v: 2, trackerIdentity: tracker, scope: "epic", id: "100", goAhead, settled: [], held });
+
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+
+    expect(markers.read("claude-code", "s1")).toBeUndefined();
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "100" })).toBeUndefined();
   });
 
   it("allows after three consecutive blocks with an unchanged fingerprint and resets the count", async () => {

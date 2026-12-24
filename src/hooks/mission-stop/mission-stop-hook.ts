@@ -51,7 +51,8 @@ class MissionStatusDeadlineError extends Error {
 
 /**
  * Stop handler for sessions running a mission. A session without a marker is
- * allowed to stop before any status is computed. With one, the stop is
+ * allowed to stop before any status is computed, and one whose unfinished run is
+ * held is allowed to stop with its marker, run and lease kept. Otherwise the stop is
  * blocked while mission status names work an agent can move: items are listed
  * in the order mergeable, in-flight (remediate or close), then startable, and
  * within a bucket as the status reports them, leaving out settled items and
@@ -131,6 +132,11 @@ export class MissionStopHook {
       return undefined;
     }
 
+    if (this.isHeld(marker, launchDir)) {
+      this.resetGuard(harness, marker);
+      return undefined;
+    }
+
     const items = this.nextItems(status);
     if (items.length === 0) {
       this.resetGuard(harness, marker);
@@ -146,6 +152,13 @@ export class MissionStopHook {
 
     this.markers.update(harness, sessionId, { consecutiveBlocks: blocks + 1, lastFingerprint: fingerprint });
     return { decision: "block", reason: this.reason(marker, items) };
+  }
+
+  /** Read from the stored run, because the status the hook computes carries no run. */
+  private isHeld(marker: MissionMarker, launchDir: string): boolean {
+    const trackerIdentity = marker.trackerIdentity ?? this.trackerIdentity(launchDir);
+    if (trackerIdentity === undefined) return false;
+    return Boolean(this.runs.readIfUnambiguous({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.held);
   }
 
   private resetGuard(harness: SubagentHarness, marker: MissionMarker): void {
