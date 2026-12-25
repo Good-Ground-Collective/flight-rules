@@ -47,6 +47,7 @@ export interface MissionScope {
   tickets: MissionScopeTicket[]
   epics?: MissionEpic[]
   plan: MissionClassifierInput['plan']
+  plannedWaves?: MissionClassifierInput['plannedWaves']
   /** The stored run for this scope in this checkout, if one was started. */
   run?: MissionRun | null
 }
@@ -91,6 +92,7 @@ export class TrackerMissionStatusReader implements MissionStatusReader {
         warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...resolved.warnings, ...readouts.flatMap((readout) => readout.warnings)],
       },
       tickets: resolved.tickets,
+      plannedWaves: scope.plannedWaves,
       epics: scope.epics ?? [],
       externalBlockerStatus: externalBlockerStatus.statuses,
       prs: readouts.flatMap((readout) => readout.prs),

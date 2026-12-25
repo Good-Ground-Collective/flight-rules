@@ -183,10 +183,12 @@ export class CrossEpicEdgeFinder {
     const epicOf = new Map<string, string>()
     for (const epic of epics) for (const ticket of epic.childIssues) epicOf.set(ticket.id, epic.id)
 
+    const openTickets = (epic: (typeof epics)[number]) =>
+      epic.childIssues.filter((ticket) => this.statuses.isOpen(ticket.status))
     const external = [
       ...new Set(
         epics.flatMap((epic) =>
-          epic.childIssues.flatMap((ticket) => ticket.blockedBy.filter((id) => !epicOf.has(id))),
+          openTickets(epic).flatMap((ticket) => ticket.blockedBy.filter((id) => !epicOf.has(id))),
         ),
       ),
     ]
@@ -199,8 +201,7 @@ export class CrossEpicEdgeFinder {
       if (epic !== null && epic !== undefined) epicOf.set(id, epic)
 
     return epics.flatMap((epic) =>
-      epic.childIssues
-        .filter((ticket) => this.statuses.isOpen(ticket.status))
+      openTickets(epic)
         .flatMap((ticket) =>
           ticket.blockedBy
             .filter((blockerId) => epicOf.get(blockerId) !== epic.id)

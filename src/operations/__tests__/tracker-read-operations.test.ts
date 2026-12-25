@@ -225,6 +225,28 @@ describe("tracker read operations", () => {
     expect(tracker.getEpic).not.toHaveBeenCalled();
   });
 
+  it("plans waves over finished and open tickets for mission status", async () => {
+    const tickets = [
+      ticket("A", { status: "closed" }),
+      ticket("B", { status: "closed", blockedBy: ["A"] }),
+      ticket("C", { blockedBy: ["B"] }),
+    ];
+    const result = await makeRegistry(makeTracker([epic("E-1", tickets)])).invoke(
+      "mission-status",
+      { scope: "epic", id: "E-1" },
+    );
+
+    if (result.status !== "success") throw new Error("mission-status failed");
+    const data = result.data as MissionSnapshot;
+    expect(data.done).toMatchObject([
+      { ticket: { id: "A" }, wave: 0, plannedWave: 0 },
+      { ticket: { id: "B" }, wave: 0, plannedWave: 1 },
+    ]);
+    expect([...data.startable, ...data.blocked, ...data.inFlight, ...data.awaitingHuman]).toMatchObject([
+      { ticket: { id: "C" }, wave: 0, plannedWave: 2 },
+    ]);
+  });
+
   describe("mission status close items", () => {
     const status = async (tickets: Ticket[]): Promise<MissionSnapshot> => {
       const result = await makeRegistry(makeTracker([epic("E-1", tickets)])).invoke(
