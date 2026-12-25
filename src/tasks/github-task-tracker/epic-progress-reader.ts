@@ -13,8 +13,11 @@ export type GraphqlClient = ReturnType<typeof graphql.defaults>;
 const ReaderPropsSchema = z.object({
   gql: z.custom<GraphqlClient>((value) => typeof value === "function"),
   refs: z.custom<IssueRefCodec>((value) => typeof value === "object" && value !== null),
-  /** A finished ticket reports only the blockers already in the epic page, so no further page is read for it. */
-  isDone: z.custom<(issue: DoneCandidate) => boolean>((value) => typeof value === "function"),
+  isDone: z
+    .custom<(issue: DoneCandidate) => boolean>((value) => typeof value === "function")
+    .describe(
+      "A finished ticket reports only the blockers already in the epic page, so no further page is read for it.",
+    ),
 });
 
 /** What decides whether a ticket is finished: its issue state and label names. */
@@ -98,8 +101,9 @@ export interface EpicProgressReader {
 /**
  * Reads an epic's title, every ticket under it and what blocks each ticket
  * with one GraphQL request per 100 tickets. A finished ticket keeps only the
- * first page of its blockers, which arrives with that request. An unfinished ticket with more blockers than one page holds costs one
- * further request per extra page.
+ * first page of its blockers, which arrives with that request. An unfinished
+ * ticket with more blockers than one page holds costs one further request per
+ * extra page.
  */
 export class GraphqlEpicProgressReader implements EpicProgressReader {
   private readonly gql: GraphqlClient;
