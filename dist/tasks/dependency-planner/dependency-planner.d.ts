@@ -19,4 +19,11 @@ export declare class DependencyPlannerService {
     /** Takes the configured status names, so a custom verification status unblocks dependents. */
     constructor(props?: TicketStatusClassifierProps);
     plan(tickets: PlannerTicket[]): DependencyPlan;
+    /**
+     * The wave each ticket was planned in, over the whole graph with finished tickets counted like open ones.
+     * A ticket in or behind a dependency cycle is one past the last wave. No wave exceeds `missionWaveLimit`.
+     */
+    plannedWaves(tickets: PlannerTicket[]): Map<string, number>;
+    /** Waves of the given tickets, ignoring blockers outside them; a ticket in or behind a cycle gets none. */
+    private schedule;
 }

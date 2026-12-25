@@ -43,9 +43,10 @@ export interface EpicProgressReader {
 }
 /**
  * Reads an epic's title, every ticket under it and what blocks each ticket
- * with one GraphQL request per 100 tickets. A finished ticket has no blockers.
- * An unfinished ticket with more blockers than one page holds costs one
- * further request per extra page.
+ * with one GraphQL request per 100 tickets. A finished ticket keeps only the
+ * first page of its blockers, which arrives with that request. An unfinished
+ * ticket with more blockers than one page holds costs one further request per
+ * extra page.
  */
 export declare class GraphqlEpicProgressReader implements EpicProgressReader {
     private readonly gql;

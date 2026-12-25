@@ -31460,6 +31460,9 @@ var missionNoteKinds = [
   "handoff"
 ];
 
+// node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/mission/mission-planned-wave.js
+var missionPlannedWaveSchema = external_exports.number().int().min(0).max(missionWaveLimit).describe("The wave the ticket was planned in, counted over all tickets, finished ones included; a ticket in or behind a dependency cycle is one past the last planned wave.");
+
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/messages/mission/mission-repository.js
 var missionRepositorySchema = external_exports.object({
   repository: external_exports.string().min(1).max(missionRepositoryEntryLength),
@@ -31497,6 +31500,7 @@ var missionReasonSchema = external_exports.object({
 var missionItemSchema = external_exports.object({
   ticket: missionTicketSchema,
   wave: external_exports.number().int().min(0).max(missionWaveLimit).describe("Never negative: a done ticket is wave 0; a ticket in or behind a dependency cycle is one past the last planned wave."),
+  plannedWave: missionPlannedWaveSchema.optional(),
   repository: external_exports.string().max(missionRepositoryLength).nullable().describe("The repository the ticket was resolved to: its own `repository`, else config `repo` when no ticket in the mission names a different one. Null when unresolved."),
   clonePath: external_exports.string().max(missionClonePathLength).nullable().describe("The local clone that repository is read from; null when there is none or more than one."),
   action: missionActionSchema,
@@ -32392,6 +32396,7 @@ var wireRepositoryEntry = missionRepositorySchema.omit({ clonePath: true }).exte
 });
 var wireItem = missionItemSchema.omit({ clonePath: true }).extend({
   ticket: wireTicket,
+  plannedWave: missionPlannedWaveSchema.optional().describe(`${missionPlannedWaveSchema.description} Absent from a flight-rules that predates it.`),
   repository: wireRepository,
   action: missionAction,
   pr: missionPullSchema.extend({ state: external_exports.string().min(1).max(32) }).nullable().describe("Null when no pull request matches the ticket."),
@@ -32429,7 +32434,7 @@ var wireStatus = missionSnapshotSchema.extend({
 }).describe("The flight-rules `mission status` v1 JSON. Unknown fields are stripped.");
 var missionStatus = new MessageDefinition({
   kind: "mission.status",
-  version: "1.4",
+  version: "1.5",
   payload: external_exports.object({
     sessionId: identifier.describe("The harness session that ran `flight-rules mission status`. The v1 JSON carries no session id."),
     harness: harnessName.describe("The harness the session runs in."),
@@ -41771,8 +41776,9 @@ var BlockerPageResponseSchema = external_exports.object({
 var ReaderPropsSchema = external_exports.object({
   gql: external_exports.custom((value) => typeof value === "function"),
   refs: external_exports.custom((value) => typeof value === "object" && value !== null),
-  /** Finished tickets are reported without blockers, so their blocker pages are never read. */
-  isDone: external_exports.custom((value) => typeof value === "function")
+  isDone: external_exports.custom((value) => typeof value === "function").describe(
+    "Decides whether a ticket is finished from its issue state and label names; a finished ticket keeps only the blockers already in the epic page, and no further blocker page is read for it."
+  )
 });
 var subIssuePageSize = 100;
 var blockerPageSize = 50;
@@ -41842,7 +41848,7 @@ var GraphqlEpicProgressReader = class {
           labels: node3.issue.labels.map((label) => label.name)
         });
         const ref = { owner: node3.issue.owner, repo: node3.issue.repo, number: node3.issue.number };
-        const blockedBy = done ? [] : await this.allBlockers(ref, node3.blockers);
+        const blockedBy = done ? this.blockerIds(node3.blockers) : await this.allBlockers(ref, node3.blockers);
         tickets.push({
           id: this.refs.format(ref),
           issue: { ...node3.issue, body: node3.issue.body ?? "" },
@@ -57534,7 +57540,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.68.0";
+var appVersion = false ? devAppVersion : "3.69.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -60001,10 +60007,11 @@ var CrossEpicEdgeFinder = class {
   async find(epics) {
     const epicOf = /* @__PURE__ */ new Map();
     for (const epic of epics) for (const ticket of epic.childIssues) epicOf.set(ticket.id, epic.id);
+    const openTickets = (epic) => epic.childIssues.filter((ticket) => this.statuses.isOpen(ticket.status));
     const external = [
       ...new Set(
         epics.flatMap(
-          (epic) => epic.childIssues.flatMap((ticket) => ticket.blockedBy.filter((id) => !epicOf.has(id)))
+          (epic) => openTickets(epic).flatMap((ticket) => ticket.blockedBy.filter((id) => !epicOf.has(id)))
         )
       )
     ];
@@ -60016,7 +60023,7 @@ var CrossEpicEdgeFinder = class {
     for (const [id, epic] of resolved)
       if (epic !== null && epic !== void 0) epicOf.set(id, epic);
     return epics.flatMap(
-      (epic) => epic.childIssues.filter((ticket) => this.statuses.isOpen(ticket.status)).flatMap(
+      (epic) => openTickets(epic).flatMap(
         (ticket) => ticket.blockedBy.filter((blockerId) => epicOf.get(blockerId) !== epic.id).map((blockerId) => ({
           ticket: ticket.id,
           ticketEpic: epic.id,
@@ -60045,9 +60052,29 @@ var DependencyPlannerService = class {
     this.statuses = new TicketStatusClassifier(props);
   }
   plan(tickets) {
+    const openTickets = tickets.filter((t) => this.statuses.isOpen(t.status));
+    const waveOf = this.schedule(openTickets);
+    const scheduled = openTickets.filter((t) => waveOf.has(t.id));
+    const cycles = openTickets.filter((t) => !waveOf.has(t.id)).map((t) => t.id);
+    const maxWave = scheduled.reduce((max, t) => Math.max(max, waveOf.get(t.id) ?? 0), -1);
+    const waves = Array.from(
+      { length: maxWave + 1 },
+      (_, i) => scheduled.filter((t) => waveOf.get(t.id) === i).map((t) => ({ ...t, repository: t.repository ?? null }))
+    );
+    return { waves, cycles };
+  }
+  /**
+   * The wave each ticket was planned in, over the whole graph with finished tickets counted like open ones.
+   * A ticket in or behind a dependency cycle is one past the last wave. No wave exceeds `missionWaveLimit`.
+   */
+  plannedWaves(tickets) {
+    const waveOf = this.schedule(tickets);
+    const cycleWave = [...waveOf.values()].reduce((max, wave) => Math.max(max, wave), -1) + 1;
+    return new Map(tickets.map((t) => [t.id, Math.min(waveOf.get(t.id) ?? cycleWave, missionWaveLimit)]));
+  }
+  /** Waves of the given tickets, ignoring blockers outside them; a ticket in or behind a cycle gets none. */
+  schedule(tickets) {
     const byId = new Map(tickets.map((t) => [t.id, t]));
-    const isOpen = (t) => this.statuses.isOpen(t.status);
-    const openTickets = tickets.filter(isOpen);
     const waveOf = /* @__PURE__ */ new Map();
     const failed = /* @__PURE__ */ new Set();
     const visiting = /* @__PURE__ */ new Set();
@@ -60055,7 +60082,7 @@ var DependencyPlannerService = class {
       if (failed.has(id)) return null;
       if (waveOf.has(id)) return waveOf.get(id) ?? null;
       const ticket = byId.get(id);
-      if (ticket === void 0 || !isOpen(ticket)) return -1;
+      if (ticket === void 0) return -1;
       if (visiting.has(id)) return null;
       visiting.add(id);
       const blockerWaves = ticket.blockedBy.map(computeWave);
@@ -60068,15 +60095,8 @@ var DependencyPlannerService = class {
       waveOf.set(id, wave);
       return wave;
     };
-    openTickets.forEach((t) => computeWave(t.id));
-    const scheduled = openTickets.filter((t) => waveOf.has(t.id));
-    const cycles = openTickets.filter((t) => !waveOf.has(t.id)).map((t) => t.id);
-    const maxWave = scheduled.reduce((max, t) => Math.max(max, waveOf.get(t.id) ?? 0), -1);
-    const waves = Array.from(
-      { length: maxWave + 1 },
-      (_, i) => scheduled.filter((t) => waveOf.get(t.id) === i).map((t) => ({ ...t, repository: t.repository ?? null }))
-    );
-    return { waves, cycles };
+    tickets.forEach((t) => computeWave(t.id));
+    return waveOf;
   }
 };
 
@@ -60508,11 +60528,13 @@ var MissionClassifier = class {
     const items = input2.tickets.map((ticket) => {
       const status = statusOf.get(ticket.id) ?? "todo";
       const wave = status === "done" ? 0 : Math.min(waveOf.get(ticket.id) ?? cycleWave, missionWaveLimit);
+      const plannedWave = input2.plannedWaves?.get(ticket.id);
       const pr = this.pickPullRequest(ticket, input2.prs, warnings);
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input: input2, inScope, isOpen, epicInFlight });
       return {
         ticket: { id: ticket.id, title: this.fit(ticket.title, missionTitleLimit, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
+        ...plannedWave === void 0 ? {} : { plannedWave: Math.min(plannedWave, missionWaveLimit) },
         repository: ticket.resolvedRepository,
         clonePath: ticket.repositoryProblem === null && ticket.clonePaths.length === 1 ? ticket.clonePaths[0] ?? null : null,
         action,
@@ -61041,6 +61063,7 @@ var TrackerMissionStatusReader = class {
         warnings: [...scope.plan.warnings, ...externalBlockerStatus.warnings, ...resolved.warnings, ...readouts.flatMap((readout) => readout.warnings)]
       },
       tickets: resolved.tickets,
+      plannedWaves: scope.plannedWaves,
       epics: scope.epics ?? [],
       externalBlockerStatus: externalBlockerStatus.statuses,
       prs: readouts.flatMap((readout) => readout.prs),
@@ -62117,15 +62140,15 @@ var DefaultTrackerReadOperations = class {
   async loadScope(input2) {
     const tracker = this.props.getTracker();
     const scoped = input2.scope === "epic" ? await this.loadEpicScope(tracker, input2.id) : await this.loadInitiativeScope(tracker, input2.id);
-    const plan = new DependencyPlannerService(this.statusNames()).plan(
-      scoped.tickets.map((ticket) => ({
-        id: ticket.id,
-        status: ticket.status,
-        blockedBy: ticket.blockedBy,
-        repository: ticket.repository ?? ticket.trackerRepository ?? null,
-        ...input2.scope === "initiative" ? { epicId: ticket.epicId } : {}
-      }))
-    );
+    const planner = new DependencyPlannerService(this.statusNames());
+    const graph = scoped.tickets.map((ticket) => ({
+      id: ticket.id,
+      status: ticket.status,
+      blockedBy: ticket.blockedBy,
+      repository: ticket.repository ?? ticket.trackerRepository ?? null,
+      ...input2.scope === "initiative" ? { epicId: ticket.epicId } : {}
+    }));
+    const plan = planner.plan(graph);
     const edges = new CrossEpicEdgeFinder(tracker);
     const crossEpicEdges = await edges.find(scoped.epics);
     return {
@@ -62135,6 +62158,7 @@ var DefaultTrackerReadOperations = class {
       epics: scoped.epics.map((epic) => ({ id: epic.id, title: epic.title, status: epic.status })),
       tickets: scoped.tickets,
       plan,
+      plannedWaves: planner.plannedWaves(graph),
       crossEpicEdges,
       warnings: edges.warnings(crossEpicEdges)
     };

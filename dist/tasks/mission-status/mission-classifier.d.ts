@@ -52,6 +52,8 @@ export interface MissionClassifierInput {
         warnings: string[];
     };
     tickets: MissionTicket[];
+    /** The wave each ticket was planned in, finished ones included; a ticket missing here reports no planned wave. */
+    plannedWaves?: ReadonlyMap<string, number> | undefined;
     /** The epics of the scope; an open one whose tickets are all done is reported for closing. */
     epics?: MissionEpic[];
     /** Status of every blocker outside the scope; a blocker missing here counts as open. */
