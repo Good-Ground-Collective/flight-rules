@@ -409,7 +409,7 @@ describe("GitHubTracker.getEpicProgress", () => {
     ["a closed issue", "CLOSED", ["ticket"]],
     ["an open issue labelled status:closed", "OPEN", ["ticket", "status:closed"]],
   ])(
-    "reads no blockers of %s, even when it has an external blocker and a further blocker page",
+    "keeps the first blocker page of %s and reads no further page",
     async (_name, state, labels) => {
       const tracker = makeTracker();
       const { gql, request } = clients(tracker);
@@ -426,7 +426,7 @@ describe("GitHubTracker.getEpicProgress", () => {
 
       expect(gql).toHaveBeenCalledTimes(1);
       expect(request).not.toHaveBeenCalled();
-      expect(epic.childIssues[0]?.blockedBy).toEqual([]);
+      expect(epic.childIssues[0]?.blockedBy).toEqual(["800"]);
     },
   );
 

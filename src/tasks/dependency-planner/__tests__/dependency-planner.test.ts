@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { DependencyPlannerService } from '../dependency-planner.js'
 import type { PlannerTicket } from '../dependency-planner.js'
+import { missionWaveLimit } from '@good-ground-collective/agentic-communication-standards'
 
 const planner = new DependencyPlannerService()
 
@@ -74,5 +75,34 @@ describe('DependencyPlannerService.plan', () => {
     const plan = planner.plan([t('1'), t('2', ['3']), t('3', ['2'])])
     expect(plan.waves.map(ids)).toEqual([['1']])
     expect(plan.cycles).toEqual(['2', '3'])
+  })
+})
+
+describe('DependencyPlannerService.plannedWaves', () => {
+  const waves = (tickets: PlannerTicket[]) => Object.fromEntries(planner.plannedWaves(tickets))
+
+  it('keeps finished tickets in their original waves', () => {
+    const tickets = [t('1', [], 'closed'), t('2', ['1'], 'closed'), t('3', ['2']), t('4')]
+    expect(waves(tickets)).toEqual({ '1': 0, '2': 1, '3': 2, '4': 0 })
+  })
+
+  it('puts a ticket one past its highest blocker', () => {
+    expect(waves([t('1'), t('2', ['1']), t('3', ['1', '2'], 'closed')])).toEqual({ '1': 0, '2': 1, '3': 2 })
+  })
+
+  it('ignores blockers outside the scope', () => {
+    expect(waves([t('2', ['999'], 'closed')])).toEqual({ '2': 0 })
+  })
+
+  it('puts tickets in or behind a cycle one past the last wave, finished ones included', () => {
+    const tickets = [t('1'), t('2', ['1']), t('3', ['4'], 'closed'), t('4', ['3']), t('5', ['4'])]
+    expect(waves(tickets)).toEqual({ '1': 0, '2': 1, '3': 2, '4': 2, '5': 2 })
+  })
+
+  it('caps every wave at the mission wave limit', () => {
+    const chain = Array.from({ length: missionWaveLimit + 3 }, (_, i) => t(String(i), i === 0 ? [] : [String(i - 1)]))
+    const planned = planner.plannedWaves([...chain, t('a', ['b']), t('b', ['a'])])
+    expect(planned.get(String(missionWaveLimit + 2))).toBe(missionWaveLimit)
+    expect(planned.get('a')).toBe(missionWaveLimit)
   })
 })

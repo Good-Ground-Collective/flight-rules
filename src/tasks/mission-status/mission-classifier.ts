@@ -74,6 +74,8 @@ export interface MissionClassifierInput {
   epicOrder: string[]
   plan: Pick<DependencyPlan, 'waves'> & { crossEpicEdges: CrossEpicEdge[]; warnings: string[] }
   tickets: MissionTicket[]
+  /** The wave each ticket was planned in, finished ones included; a ticket missing here reports no planned wave. */
+  plannedWaves?: ReadonlyMap<string, number> | undefined
   /** The epics of the scope; an open one whose tickets are all done is reported for closing. */
   epics?: MissionEpic[]
   /** Status of every blocker outside the scope; a blocker missing here counts as open. */
@@ -146,11 +148,13 @@ export class MissionClassifier {
     const items: MissionItem[] = input.tickets.map((ticket) => {
       const status = statusOf.get(ticket.id) ?? 'todo'
       const wave = status === 'done' ? 0 : Math.min(waveOf.get(ticket.id) ?? cycleWave, missionWaveLimit)
+      const plannedWave = input.plannedWaves?.get(ticket.id)
       const pr = this.pickPullRequest(ticket, input.prs, warnings)
       const { action, reasons } = this.decide({ ticket, status, wave, pr, input, inScope, isOpen, epicInFlight })
       return {
         ticket: { id: ticket.id, title: this.fit(ticket.title, missionTitleLimit, ticket.id), status, epicId: ticket.epicId, repository: ticket.repository },
         wave,
+        ...(plannedWave === undefined ? {} : { plannedWave: Math.min(plannedWave, missionWaveLimit) }),
         repository: ticket.resolvedRepository,
         clonePath: ticket.repositoryProblem === null && ticket.clonePaths.length === 1 ? (ticket.clonePaths[0] ?? null) : null,
         action,

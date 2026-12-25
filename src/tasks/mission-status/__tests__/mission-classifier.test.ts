@@ -658,3 +658,37 @@ describe('MissionClassifier with a stored run', () => {
     expect(initiative({ run: stored([], ['3']) }).epicInFlight).toBe('E1')
   })
 })
+
+describe('MissionClassifier planned wave', () => {
+  const tickets = [ticket('1', 'closed'), ticket('2', 'closed', ['1']), ticket('3', 'open', ['2'])]
+  const plannedWaves = new Map([['1', 0], ['2', 1], ['3', 2]])
+  const items = (status: MissionSnapshot) => [...status.startable, ...status.blocked, ...status.done]
+
+  it('reports the planned wave beside the wave, finished tickets included', () => {
+    const status = run(tickets, [['3']], { plannedWaves })
+
+    expect(items(status)).toMatchObject([
+      { ticket: { id: '3' }, wave: 0, plannedWave: 2 },
+      { ticket: { id: '1' }, wave: 0, plannedWave: 0 },
+      { ticket: { id: '2' }, wave: 0, plannedWave: 1 },
+    ])
+  })
+
+  it('leaves every other field as it is without planned waves', () => {
+    const withWaves = run(tickets, [['3']], { plannedWaves })
+    const without = run(tickets, [['3']])
+
+    expect(withWaves).toMatchObject(without)
+    expect(items(without).some((item) => 'plannedWave' in item)).toBe(false)
+  })
+
+  it('gives the close item of a completed epic no planned wave', () => {
+    const status = run([ticket('1', 'closed')], [], {
+      plannedWaves: new Map([['1', 0]]),
+      epics: [{ id: 'E1', title: 'Epic', status: 'open' }],
+    })
+
+    expect(status.inFlight).toHaveLength(1)
+    expect(status.inFlight[0]).not.toHaveProperty('plannedWave')
+  })
+})

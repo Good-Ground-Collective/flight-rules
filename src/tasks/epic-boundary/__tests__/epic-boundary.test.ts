@@ -43,6 +43,15 @@ describe('CrossEpicEdgeFinder', () => {
     expect(edges.map((edge) => edge.ticket)).toEqual(['A-3'])
   })
 
+  it('looks no blocker up for a finished ticket', async () => {
+    const getTicketEpicId = vi.fn().mockResolvedValue('B-1')
+    const finder = new CrossEpicEdgeFinder({ getTicketEpicId })
+
+    await finder.find([{ id: 'A-1', childIssues: [ticket('A-2', ['B-5'], 'closed')] }])
+
+    expect(getTicketEpicId).not.toHaveBeenCalled()
+  })
+
   it('looks each outside blocker up once', async () => {
     const getTicketEpicId = vi.fn().mockResolvedValue('B-1')
     const finder = new CrossEpicEdgeFinder({ getTicketEpicId })

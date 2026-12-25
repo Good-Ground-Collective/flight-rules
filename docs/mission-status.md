@@ -11,7 +11,7 @@ flight-rules mission status initiative <id>
 
 The scope is explicit because GitHub epic ids (issue numbers) and initiative ids (Project numbers) are both integers and cannot be told apart.
 
-The command fetches the scope, plans its dependency waves, resolves each open ticket's repository (see [Repositories](#repositories)), reads that repository's open tickets' pull requests in one batched query and its merge policy from `origin/<default branch>` of its local clone (see `merge-policy`) without refreshing it, one read per repository and all repositories at once, and prints one JSON object on stdout. Warnings go to stderr as well as into the JSON `warnings` array. The command only reads; it never starts, merges, comments or transitions anything.
+The command fetches the scope, plans its dependency waves (see `wave` and `plannedWave` under [Item](#item)), resolves each open ticket's repository (see [Repositories](#repositories)), reads that repository's open tickets' pull requests in one batched query and its merge policy from `origin/<default branch>` of its local clone (see `merge-policy`) without refreshing it, one read per repository and all repositories at once, and prints one JSON object on stdout. Warnings go to stderr as well as into the JSON `warnings` array. The command only reads; it never starts, merges, comments or transitions anything.
 
 It is also the `mission-status` operation, available through the SDK and MCP with `{ "scope": "epic" | "initiative", "id": "<id>" }` and the same JSON as its result.
 
@@ -77,6 +77,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 {
   "ticket": { "id": "353", "title": "Add the classifier", "status": "in-review", "epicId": "352", "repository": "acme/widget" },
   "wave": 0,
+  "plannedWave": 1,
   "repository": "acme/widget",
   "clonePath": "/Users/dev/acme/widget",
   "action": "merge",
@@ -99,7 +100,8 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 | `ticket.repository` | The `owner/repo` the ticket itself names, or `null` when unset or malformed. |
 | `repository` | The repository the ticket was resolved to, or `null` when unresolved. |
 | `clonePath` | The local clone that repository is read from, or `null` when there is none or more than one. |
-| `wave` | Dependency wave, from `0`. Never negative: a done ticket is wave `0`; a ticket in or behind a cycle is one past the last planned wave. |
+| `wave` | Dependency wave among open tickets, from `0`. Never negative: a done ticket stays wave `0`; a ticket in or behind a cycle is one past the last planned wave. |
+| `plannedWave` | The wave the ticket was planned in, counted over every ticket in the scope, done ones included, from `0`. Blockers outside the scope are ignored; a ticket in or behind a dependency cycle is one past the last planned wave. An initiative is one graph, so its numbers run across epics. Capped like `wave`. Optional: an epic's `close` item has none, and it is never `null`. |
 | `action` | One of the actions below. |
 | `pr` | `null` when no pull request matches the ticket. With several matches an open one beats a merged one, then the highest number wins; closed pull requests never match. `state` is `open`, `merged` or `closed`. |
 | `reasons` | One to eight coded reasons for the action. |
@@ -206,7 +208,7 @@ A reader may rely on these bounds; the command enforces them and adds a warning 
 | Warnings | 50, each at most 500 characters |
 | Titles | 500 characters |
 | Ticket ids | 1 to 200 characters. An id for an issue in another repository reads `owner/repo#n` |
-| Wave | 1000 |
+| `wave` and `plannedWave` | 1000 |
 
 ## Who owns the format
 
@@ -217,3 +219,5 @@ To add or change a reason code, action, field or limit, make the change in the s
 ## Versioning
 
 `v` is the version of this shape. Adding a field or a reason code is a minor change and does not change `v`, so a reader must ignore fields it does not know and tolerate reason codes it does not know. Widening a documented bound, such as the ticket id length, also keeps `v`. Renaming or removing a field, narrowing a documented enum or bound, or changing what a field means bumps `v`. A reader should ignore a status whose `v` it does not know.
+
+The optional item `plannedWave` is such a minor addition: `v` stays `1`, and the standards package carries it from `mission.status` 1.5.

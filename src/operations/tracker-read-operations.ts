@@ -355,15 +355,15 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       input.scope === "epic"
         ? await this.loadEpicScope(tracker, input.id)
         : await this.loadInitiativeScope(tracker, input.id);
-    const plan = new DependencyPlannerService(this.statusNames()).plan(
-      scoped.tickets.map((ticket) => ({
-        id: ticket.id,
-        status: ticket.status,
-        blockedBy: ticket.blockedBy,
-        repository: ticket.repository ?? ticket.trackerRepository ?? null,
-        ...(input.scope === "initiative" ? { epicId: ticket.epicId } : {}),
-      })),
-    );
+    const planner = new DependencyPlannerService(this.statusNames());
+    const graph = scoped.tickets.map((ticket) => ({
+      id: ticket.id,
+      status: ticket.status,
+      blockedBy: ticket.blockedBy,
+      repository: ticket.repository ?? ticket.trackerRepository ?? null,
+      ...(input.scope === "initiative" ? { epicId: ticket.epicId } : {}),
+    }));
+    const plan = planner.plan(graph);
     const edges = new CrossEpicEdgeFinder(tracker);
     const crossEpicEdges = await edges.find(scoped.epics);
     return {
@@ -373,6 +373,7 @@ export class DefaultTrackerReadOperations implements TrackerReadOperations {
       epics: scoped.epics.map((epic) => ({ id: epic.id, title: epic.title, status: epic.status })),
       tickets: scoped.tickets,
       plan,
+      plannedWaves: planner.plannedWaves(graph),
       crossEpicEdges,
       warnings: edges.warnings(crossEpicEdges),
     };
