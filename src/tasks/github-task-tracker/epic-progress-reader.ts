@@ -16,7 +16,7 @@ const ReaderPropsSchema = z.object({
   isDone: z
     .custom<(issue: DoneCandidate) => boolean>((value) => typeof value === "function")
     .describe(
-      "A finished ticket reports only the blockers already in the epic page, so no further page is read for it.",
+      "Decides whether a ticket is finished from its issue state and label names; a finished ticket keeps only the blockers already in the epic page, and no further blocker page is read for it.",
     ),
 });
 
