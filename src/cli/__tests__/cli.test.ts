@@ -348,6 +348,14 @@ describe("root options and ticket --repository", () => {
     expect(stub.updateTicketMetadata).toHaveBeenCalledWith("7", { repository: "owner/repo" });
   });
 
+  it("passes ticket edit --sandbox to the tracker", async () => {
+    const { core, stub, run } = await setup();
+
+    await run(["ticket", "edit", "7", "--sandbox", "host"], core);
+
+    expect(stub.updateTicketMetadata).toHaveBeenCalledWith("7", { sandbox: "host" });
+  });
+
   it("still reads a root --repository before the subcommand as the PR host override", async () => {
     const { core, run } = await setup();
     const prHost = vi.spyOn(core, "prHost");

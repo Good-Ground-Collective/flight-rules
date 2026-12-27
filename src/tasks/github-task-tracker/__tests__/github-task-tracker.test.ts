@@ -2835,3 +2835,50 @@ describe("GitHubTracker with a token callback", () => {
     expect(gqlRequest).toHaveBeenCalledWith({ headers: { authorization: "token ghs_install" } });
   });
 });
+
+describe("GitHubTracker sandbox", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const issueWith = (body: string) =>
+    ({ data: { number: 7, state: "open", labels: [], title: "T", body, assignee: null, updated_at: "2026-01-01T00:00:00Z" } }) as never;
+
+  it.each(["createTicket", "createEpic"] as const)("round-trips it through %s", async (create) => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockImplementation((request) => Promise.resolve(issueWith((request as { body: string }).body)));
+
+    const created = await tracker[create]({ title: "T", body: "b", labels: [], metadata: { sandbox: "host" } });
+
+    expect(created.metadata).toEqual({ sandbox: "host" });
+  });
+
+  it.each(["updateTicketMetadata", "updateEpicMetadata"] as const)("adds it with %s, leaving the body's text as it was", async (update) => {
+    const tracker = makeTracker();
+    const { get, update: write } = clients(tracker);
+    get.mockResolvedValue(issueWith("Human text"));
+
+    await tracker[update]("7", { sandbox: "host" });
+
+    const sent = (write.mock.calls[0]?.[0] as { body: string }).body;
+    expect(sent.startsWith("Human text\n\n")).toBe(true);
+    expect(new BodyMetadataService().parse(sent)).toEqual({ sandbox: "host" });
+  });
+});
+
+describe("GitHubTracker sandbox reads", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each(["getTicket", "getEpic"] as const)("returns it from %s", async (read) => {
+    const tracker = makeTracker();
+    const { get, listComments, request } = clients(tracker);
+    const body = new BodyMetadataService().splice("b", { sandbox: "host" });
+    get.mockResolvedValue({ data: { number: 7, state: "open", labels: [], title: "T", body, assignee: null, updated_at: "2026-01-01T00:00:00Z" } } as never);
+    listComments.mockResolvedValue({ data: [] } as never);
+    request.mockResolvedValue({ data: [] } as never);
+
+    const entity = await tracker[read]("7");
+
+    expect(entity.metadata).toEqual({ sandbox: "host" });
+  });
+});

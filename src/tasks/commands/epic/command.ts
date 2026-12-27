@@ -1,4 +1,5 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
+import { SandboxSchema } from "../../task-tracker/sandbox.schema.js";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
 import { resolveBody } from "../resolve-body.js";
 import type { PullRequestHost } from "../../../pr/pull-request-host/pull-request-host.js";
@@ -20,6 +21,7 @@ type CreateEpicOptions = {
   body?: string;
   bodyFile?: string;
   labels?: string;
+  sandbox?: string;
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
 };
@@ -29,6 +31,7 @@ type EditEpicOptions = {
   bodyFile?: string;
   title?: string;
   labels?: string;
+  sandbox?: string;
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
 };
@@ -62,6 +65,12 @@ export function createEpicCommand(
     .option("--body <body>", "epic body (or use --body-file)")
     .option("--body-file <path>", "read the epic body from a file")
     .option("--labels <labels>", "comma-separated labels")
+    .addOption(
+      new Option(
+        "--sandbox <mode>",
+        "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)",
+      ).choices(SandboxSchema.options),
+    )
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -78,6 +87,7 @@ export function createEpicCommand(
           title: opts.title,
           body,
           labels: opts.labels !== undefined ? opts.labels.split(",") : [],
+          ...(opts.sandbox !== undefined ? { sandbox: opts.sandbox } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
           skipBodyValidation: opts.skipBodyValidation ?? false,
         },
@@ -94,6 +104,12 @@ export function createEpicCommand(
     .option("--body-file <path>", "read the new epic body from a file")
     .option("--title <title>", "new epic title (unchanged if omitted)")
     .option("--labels <labels>", "comma-separated labels replacing existing free-form labels")
+    .addOption(
+      new Option(
+        "--sandbox <mode>",
+        "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)",
+      ).choices(SandboxSchema.options),
+    )
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -103,12 +119,16 @@ export function createEpicCommand(
       "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
     )
     .action(async (id: string, opts: EditEpicOptions) => {
-      const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+      const hasBody = opts.body !== undefined || opts.bodyFile !== undefined;
+      if (!hasBody && opts.sandbox === undefined) {
+        throw new Error("one of --body, --body-file or --sandbox is required");
+      }
       const result = await operations.invoke(
         "epic-edit",
         {
           id,
-          body,
+          ...(hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {}),
+          ...(opts.sandbox !== undefined ? { sandbox: opts.sandbox } : {}),
           ...(opts.title !== undefined ? { title: opts.title } : {}),
           ...(opts.labels !== undefined ? { labels: opts.labels.split(",") } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,

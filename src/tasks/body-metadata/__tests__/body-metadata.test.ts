@@ -101,3 +101,42 @@ describe('BodyMetadataService.splice', () => {
     expect(svc.parse(result).tddId).toBe(2)
   })
 })
+
+describe('BodyMetadataService sandbox', () => {
+  const svc = new BodyMetadataService()
+  const stored = `Old body\n\n${makeBlock('sandbox: vm\nnotes: n')}`
+  const editBody = (body: string): string => svc.splice(body, svc.parse(stored))
+
+  it.each(['host', 'container'])('round-trips %s', (sandbox) => {
+    const body = svc.splice('Body', svc.parse(makeBlock(`sandbox: ${sandbox}`)))
+
+    expect(body).toContain(`sandbox: ${sandbox}`)
+    expect(svc.parse(body).sandbox).toBe(sandbox)
+  })
+
+  it.each([
+    ['a body edit', () => editBody('New body')],
+    ['a body edit whose body still holds the unknown value', () => editBody(`New body\n\n${makeBlock('sandbox: vm')}`)],
+    ['a repository edit', () => svc.splice(stored, { repository: 'acme/widget' })],
+  ])('leaves no sandbox behind after %s of an unknown stored value', (_name, edit) => {
+    const result = edit()
+
+    expect(result).not.toContain('sandbox')
+    expect(svc.parse(result)).not.toHaveProperty('sandbox')
+    expect(svc.parse(result).notes).toBe('n')
+  })
+
+  it('writes the requested value over an unknown stored one', () => {
+    expect(svc.parse(svc.splice(stored, { sandbox: 'host' })).sandbox).toBe('host')
+  })
+
+  it('appends no block to a new body when the unknown value is all that was stored', () => {
+    expect(svc.splice('New body', svc.parse(makeBlock('sandbox: vm')))).toBe('New body')
+  })
+
+  it('keeps a stored value when the new body omits it', () => {
+    const body = svc.splice('New body', svc.parse(makeBlock('sandbox: host')))
+
+    expect(svc.parse(body).sandbox).toBe('host')
+  })
+})

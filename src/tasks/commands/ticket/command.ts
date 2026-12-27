@@ -2,6 +2,7 @@ import { Command, Option } from "commander";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
 import { resolveBody } from "../resolve-body.js";
 import { collect } from "../../../shared/collect.js";
+import { SandboxSchema } from "../../task-tracker/sandbox.schema.js";
 import { z } from "zod";
 import { RegistryCommandOperationClient } from "../../../operations/command-operation-client.js";
 import { DefaultTrackerEntityOperations } from "../../../operations/tracker-entity-operations.js";
@@ -20,12 +21,14 @@ type CreateTicketOptions = {
   assignee?: string;
   kind?: "bug" | "story";
   repository?: string;
+  sandbox?: string;
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
 };
 
 type EditTicketOptions = {
   repository?: string;
+  sandbox?: string;
   body?: string;
   bodyFile?: string;
   title?: string;
@@ -66,6 +69,12 @@ export function createTicketCommand(
       ).choices(["bug", "story"]),
     )
     .option("--repository <owner/repo>", "repository the ticket's work belongs in")
+    .addOption(
+      new Option(
+        "--sandbox <mode>",
+        "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)",
+      ).choices(SandboxSchema.options),
+    )
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -86,6 +95,7 @@ export function createTicketCommand(
           ...(opts.assignee !== undefined ? { assignee: opts.assignee } : {}),
           ...(opts.kind !== undefined ? { kind: opts.kind } : {}),
           ...(opts.repository !== undefined ? { repository: opts.repository } : {}),
+          ...(opts.sandbox !== undefined ? { sandbox: opts.sandbox } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
           skipBodyValidation: opts.skipBodyValidation ?? false,
         },
@@ -103,6 +113,12 @@ export function createTicketCommand(
     .option("--title <title>", "new ticket title (unchanged if omitted)")
     .option("--labels <labels>", "comma-separated labels replacing existing free-form labels")
     .option("--repository <owner/repo>", "set the repository the ticket's work belongs in")
+    .addOption(
+      new Option(
+        "--sandbox <mode>",
+        "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)",
+      ).choices(SandboxSchema.options),
+    )
     .option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, [])
     .option(
       "--allow-local-paths",
@@ -114,8 +130,8 @@ export function createTicketCommand(
     )
     .action(async (id: string, opts: EditTicketOptions) => {
       const hasBody = opts.body !== undefined || opts.bodyFile !== undefined;
-      if (!hasBody && opts.repository === undefined) {
-        throw new Error("one of --body, --body-file or --repository is required");
+      if (!hasBody && opts.repository === undefined && opts.sandbox === undefined) {
+        throw new Error("one of --body, --body-file, --repository or --sandbox is required");
       }
       const result = await operations.invoke(
         "ticket-edit",
@@ -123,6 +139,7 @@ export function createTicketCommand(
           id,
           ...(hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {}),
           ...(opts.repository !== undefined ? { repository: opts.repository } : {}),
+          ...(opts.sandbox !== undefined ? { sandbox: opts.sandbox } : {}),
           ...(opts.title !== undefined ? { title: opts.title } : {}),
           ...(opts.labels !== undefined ? { labels: opts.labels.split(",") } : {}),
           attach: opts.attach,

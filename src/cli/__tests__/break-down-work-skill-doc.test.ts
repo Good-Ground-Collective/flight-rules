@@ -47,3 +47,15 @@ describe("break-down-work repository handling", () => {
     expect(text).toContain("Research ran against each brief's repository clone");
   });
 });
+
+describe("break-down-work host mark", () => {
+  it("reads the mark from sketch lines and the parent, and shows it in the preview", () => {
+    expect(text).toContain("A sketch line may also end with `(sandbox: host)`");
+    expect(text).toContain("its sketch line ends with `(sandbox: host)` or its parent is marked host");
+    expect(text).toContain("Show `sandbox: host` on every marked child");
+  });
+
+  it("passes --sandbox host when creating marked tickets", () => {
+    expect(text).toContain("--epic-id <epicId> --repository <owner/repo> --sandbox host");
+  });
+});

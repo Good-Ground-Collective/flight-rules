@@ -92,3 +92,33 @@ describe('JiraAdfMetadataService.splice', () => {
     expect(codec.parse(patched)).toEqual({ epicId: 3, notes: 'updated', tddId: 7 })
   })
 })
+
+describe('JiraAdfMetadataService sandbox', () => {
+  const stored = docWithYaml('sandbox: vm\nnotes: n')
+  const storedYaml = (doc: AdfDocNode): string => JSON.stringify(doc)
+
+  it.each(['host', 'container'] as const)('round-trips %s', (sandbox) => {
+    expect(codec.parse(codec.splice(emptyDoc(), { sandbox })).sandbox).toBe(sandbox)
+  })
+
+  it.each([
+    ['a body edit', () => codec.splice(emptyDoc(), codec.parse(stored))],
+    ['a body edit whose body still holds the unknown value', () => codec.splice(docWithYaml('sandbox: vm'), codec.parse(stored))],
+    ['a repository edit', () => codec.splice(stored, { repository: 'acme/widget' })],
+  ])('leaves no sandbox behind after %s of an unknown stored value', (_name, edit) => {
+    const result = edit()
+
+    expect(storedYaml(result)).not.toContain('sandbox')
+    expect(codec.parse(result).notes).toBe('n')
+  })
+
+  it('writes the requested value over an unknown stored one', () => {
+    expect(codec.parse(codec.splice(stored, { sandbox: 'host' })).sandbox).toBe('host')
+  })
+
+  it('keeps a stored value when the new body omits it', () => {
+    const previous = codec.parse(docWithYaml('sandbox: host'))
+
+    expect(codec.parse(codec.splice(emptyDoc(), previous)).sandbox).toBe('host')
+  })
+})

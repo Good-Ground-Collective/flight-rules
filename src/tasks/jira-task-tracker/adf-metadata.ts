@@ -21,7 +21,9 @@ export class JiraAdfMetadataService implements AdfMetadataService {
     if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) return {}
     // `size` is derived from the entity's kind, so a legacy stored copy is dropped rather than read.
     Reflect.deleteProperty(raw, 'size')
-    return EntityMetadataSchema.parse(raw)
+    const metadata = EntityMetadataSchema.parse(raw)
+    if (metadata.sandbox === undefined) delete metadata.sandbox
+    return metadata
   }
 
   splice(doc: AdfDocNode, patch: Partial<EntityMetadata>): AdfDocNode {

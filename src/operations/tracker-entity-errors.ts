@@ -8,6 +8,16 @@ export class TicketRepositoryConflictError extends Error {
   override name = "TicketRepositoryConflictError";
 }
 
+/** Raised when the sandbox requested for a ticket or epic disagrees with the one already recorded for it. */
+export class SandboxConflictError extends Error {
+  override name = "SandboxConflictError";
+}
+
+/** Raised when an epic edit names nothing to change, or changes fields that only a body write can carry. */
+export class EpicEditEmptyError extends Error {
+  override name = "EpicEditEmptyError";
+}
+
 /** Raised when a ticket edit names nothing to change, or changes fields that only a body write can carry. */
 export class TicketEditEmptyError extends Error {
   override name = "TicketEditEmptyError";

@@ -206,3 +206,23 @@ describe('TicketSchema metadata', () => {
     expect(result.metadata).toEqual({})
   })
 })
+
+describe("sandbox metadata", () => {
+  it.each(["host", "container"])("reads a stored %s", (sandbox) => {
+    expect(EntityMetadataSchema.parse({ sandbox }).sandbox).toBe(sandbox);
+  });
+
+  it.each(["vm", "HOST", null, 3, ["host"]])("reads the unknown value %j as absent", (sandbox) => {
+    expect(EntityMetadataSchema.parse({ sandbox, notes: "n" })).toEqual({ notes: "n" });
+  });
+
+  it("adds no key when the value is absent", () => {
+    expect(EntityMetadataSchema.parse({})).toStrictEqual({});
+  });
+
+  it.each([CreateTicketInputSchema, CreateEpicInputSchema])("refuses an unknown value on create", (schema) => {
+    const input = { title: "T", body: "B", metadata: { sandbox: "vm" } };
+
+    expect(schema.safeParse(input).success).toBe(false);
+  });
+});
