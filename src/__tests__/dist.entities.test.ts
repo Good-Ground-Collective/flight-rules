@@ -41,7 +41,7 @@ describe("packaged tracker entity composition", () => {
             };
             tracker.gql = async (query) => {
               if (query.includes('query GetRepoAndCategory')) return { repository: { id: 'repo', discussionCategory: { id: 'category' } } };
-              if (query.includes('query InitiativeProjectId')) return { repositoryOwner: { projectV2: { id: 'project' } } };
+              if (query.includes('query InitiativeProject(')) return { repositoryOwner: { projectV2: { id: 'project' } } };
               if (query.includes('mutation UpdateInitiative')) return write('edit');
               if (query.includes('mutation CreateDiscussion')) {
                 await write('create');

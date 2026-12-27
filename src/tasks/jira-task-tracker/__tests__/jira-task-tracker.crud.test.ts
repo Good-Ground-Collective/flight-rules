@@ -520,7 +520,7 @@ describe("JiraTaskTracker.updateInitiativeDescription", () => {
     ],
   };
 
-  it("writes the body straight through (no metadata block) and sets the summary", async () => {
+  it("writes an unmarked idea's body with no metadata block and sets the summary", async () => {
     let stored = jiraAdfMetadataService.splice(adfBuilder.doc("old idea"), {});
     request.mockImplementation((method: string, path: string, body?: unknown) => {
       if (method === "GET" && path === "/issueLinkType") return Promise.resolve(linkTypes);

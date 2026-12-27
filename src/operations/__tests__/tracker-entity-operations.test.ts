@@ -32,6 +32,7 @@ const initiative = {
   title: "Initiative",
   body: "Initiative body",
   epics: [],
+  metadata: {},
 };
 const ticket = {
   id: "TICKET-1",
@@ -102,6 +103,7 @@ const makeTracker = (): TaskTracker =>
     updateEpicMetadata: vi.fn(),
     updateTicketMetadata: vi.fn(),
     updateTddMetadata: vi.fn(),
+    updateInitiativeMetadata: vi.fn(),
     updateEpicDescription: vi.fn().mockResolvedValue(epic),
     updateTicketDescription: vi.fn().mockResolvedValue(ticket),
     updateInitiativeDescription: vi.fn().mockResolvedValue(initiative),
@@ -1370,25 +1372,28 @@ describe("tracker entity sandbox mark", () => {
   const marked = (sandbox: string, text = body) =>
     `${text}\n\n<details>\n<summary>LLM Context</summary>\n<!-- flight-rules:metadata -->\n\n\`\`\`yaml\nsandbox: ${sandbox}\n\`\`\`\n\n</details>`;
 
-  it.each(["ticket", "epic"] as const)("stores --sandbox as metadata on %s create", async (kind) => {
+  it.each(["ticket", "epic", "initiative"] as const)("stores --sandbox as metadata on %s create", async (kind) => {
     const { tracker, registry } = writer();
 
     await registry.invoke(`${kind}-create`, { title: "T", body, sandbox: "host" });
 
-    const create = kind === "ticket" ? tracker.createTicket : tracker.createEpic;
+    const create = { ticket: tracker.createTicket, epic: tracker.createEpic, initiative: tracker.createInitiative }[kind];
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ metadata: { sandbox: "host" } }));
   });
 
-  it.each(["ticket-create", "epic-create"])("%s refuses an unknown value in the body or metadata", async (id) => {
+  it.each(["ticket-create", "epic-create", "initiative-create"])("%s refuses an unknown value in the body or metadata", async (id) => {
     const { tracker, registry } = writer();
 
     await expect(registry.invoke(id, { title: "T", body: marked("vm") })).resolves.toMatchObject({ status: "error" });
     await expect(registry.invoke(id, { title: "T", body, metadata: { sandbox: "vm" } })).rejects.toThrow(/sandbox/);
     expect(tracker.createTicket).not.toHaveBeenCalled();
     expect(tracker.createEpic).not.toHaveBeenCalled();
+    expect(tracker.createInitiative).not.toHaveBeenCalled();
   });
 
   it.each([
+    ["initiative-create", { title: "T", body: marked("container"), sandbox: "host" }],
+    ["initiative-edit", { id: "7", body: marked("container"), sandbox: "host" }],
     ["ticket-create", { title: "T", body: marked("container"), sandbox: "host" }],
     ["ticket-create", { title: "T", body, metadata: { sandbox: "container" }, sandbox: "host" }],
     ["epic-create", { title: "T", body: marked("container"), sandbox: "host" }],
@@ -1401,7 +1406,7 @@ describe("tracker entity sandbox mark", () => {
       status: "error",
       error: { name: "SandboxConflictError" },
     });
-    for (const write of [tracker.createTicket, tracker.createEpic, tracker.updateTicketDescription, tracker.updateEpicDescription]) {
+    for (const write of [tracker.createTicket, tracker.createEpic, tracker.createInitiative, tracker.updateTicketDescription, tracker.updateEpicDescription, tracker.updateInitiativeDescription]) {
       expect(write).not.toHaveBeenCalled();
     }
   });
@@ -1466,6 +1471,84 @@ describe("tracker entity sandbox mark", () => {
     await expect(registry.invoke(id, { id: "7", body, sandbox: "host" })).resolves.toMatchObject({
       status: "partial",
       data: { completedSteps: ["body-updated"] },
+    });
+  });
+
+  it("edits only the metadata of an initiative for a sandbox-only edit", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke("initiative-edit", { id: "7", sandbox: "host" })).resolves.toMatchObject({ status: "success" });
+    expect(tracker.updateInitiativeMetadata).toHaveBeenCalledWith("7", { sandbox: "host" });
+    expect(tracker.updateInitiativeDescription).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ id: "7" }, "one of body or sandbox is required"],
+    [{ id: "7", title: "New" }, "one of body or sandbox is required"],
+    [{ id: "7", sandbox: "host", title: "New" }, "title requires a body"],
+  ])("refuses the initiative edit %j", async (input, message) => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke("initiative-edit", input)).resolves.toMatchObject({
+      status: "error",
+      error: { name: "InitiativeEditEmptyError", message },
+    });
+    expect(tracker.updateInitiativeMetadata).not.toHaveBeenCalled();
+    expect(tracker.updateInitiativeDescription).not.toHaveBeenCalled();
+  });
+
+  it("writes the initiative body, then the sandbox, then reads it back", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke("initiative-edit", { id: "7", body, sandbox: "host" })).resolves.toMatchObject({ status: "success" });
+    expect(tracker.updateInitiativeDescription).toHaveBeenCalledWith("7", { body });
+    expect(tracker.updateInitiativeMetadata).toHaveBeenCalledWith("7", { sandbox: "host" });
+    expect(tracker.getInitiative).toHaveBeenCalledWith("7");
+  });
+
+  it("reports that the initiative body landed when the sandbox write fails", async () => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.updateInitiativeMetadata).mockRejectedValue(new Error("write failed"));
+
+    await expect(registry.invoke("initiative-edit", { id: "7", body, sandbox: "host" })).resolves.toMatchObject({
+      status: "partial",
+      data: { id: "7", body, completedSteps: ["body-updated"] },
+      error: { message: "write failed" },
+    });
+  });
+
+  it("reports only the body when the description read back fails", async () => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.updateInitiativeDescription).mockRejectedValue(new TaskTrackerPartialWriteError({ id: "7", cause: new Error("read") }));
+
+    await expect(registry.invoke("initiative-edit", { id: "7", body, sandbox: "host" })).resolves.toMatchObject({
+      status: "partial",
+      data: { completedSteps: ["body-updated"] },
+    });
+    expect(tracker.updateInitiativeMetadata).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ id: "7", body, sandbox: "host" }, ["body-updated", "sandbox-updated"]],
+    [{ id: "7", sandbox: "host" }, ["sandbox-updated"]],
+  ])("names the landed steps when the initiative read back fails for %#", async (input, completedSteps) => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.getInitiative).mockRejectedValue(new Error("read failed"));
+
+    await expect(registry.invoke("initiative-edit", input)).resolves.toMatchObject({
+      status: "partial",
+      data: { id: "7", completedSteps },
+    });
+  });
+
+  it("reports the created initiative when its README write fails", async () => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.createInitiative).mockRejectedValue(new TaskTrackerPartialWriteError({ id: "7", cause: new Error("denied") }));
+
+    await expect(registry.invoke("initiative-create", { title: "T", body, sandbox: "host" })).resolves.toMatchObject({
+      status: "partial",
+      data: { id: "7", title: "T", body },
+      error: { message: "denied" },
     });
   });
 });

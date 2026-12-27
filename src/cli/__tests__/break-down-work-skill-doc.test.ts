@@ -55,6 +55,11 @@ describe("break-down-work host mark", () => {
     expect(text).toContain("Show `sandbox: host` on every marked child");
   });
 
+  it("carries an initiative's mark onto its epics, including one created from a marked RFC", () => {
+    expect(text).toContain("mark every epic you create under an initiative whose `initiative get` shows `metadata.sandbox: host`");
+    expect(text).toContain('flight-rules initiative create --title "<title>" --body-file initiative-body.md --sandbox host');
+  });
+
   it("passes --sandbox host when creating marked tickets", () => {
     expect(text).toContain("--epic-id <epicId> --repository <owner/repo> --sandbox host");
   });

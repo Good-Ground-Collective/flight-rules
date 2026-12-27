@@ -47,6 +47,7 @@ const trackerFixture = (): TaskTracker => ({
   updateEpicMetadata: vi.fn(),
   updateTicketMetadata: vi.fn(),
   updateTddMetadata: vi.fn(),
+  updateInitiativeMetadata: vi.fn(),
   updateEpicDescription: vi.fn(),
   updateTicketDescription: vi.fn(),
   updateInitiativeDescription: vi.fn(),
