@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { BodyFormat } from "../body-sections/body-sections.js";
 import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
+import { SandboxSchema } from "./sandbox.schema.js";
+import { StoredSandboxSchema } from "./stored-sandbox.schema.js";
 
 export const entitySizes = ["ticket", "epic", "initiative"] as const;
 export type EntitySize = (typeof entitySizes)[number];
@@ -27,10 +29,15 @@ export const EntityMetadataSchema = z
         "Repository (`owner/repo`) the ticket's work belongs in; accepted as any value so a malformed stored value never fails a read; validated on write and narrowed on read by StoredRepositorySchema.",
       )
       .optional(),
+    /** Absent means the work runs in a container (docs/layered-body-format.md). */
+    sandbox: StoredSandboxSchema,
   })
   .passthrough();
 
 export type EntityMetadata = z.infer<typeof EntityMetadataSchema>;
+
+/** Metadata a create may store: unlike a read, it refuses a `sandbox` it does not know. */
+const createEntityMetadata = EntityMetadataSchema.extend({ sandbox: SandboxSchema.optional() }).partial().optional();
 
 export const CommentSchema = z.object({
   id: z.string(),
@@ -116,7 +123,7 @@ export const CreateEpicInputSchema = z.object({
   title: z.string(),
   body: z.string(),
   labels: z.array(z.string()).default([]),
-  metadata: EntityMetadataSchema.partial().optional(),
+  metadata: createEntityMetadata,
 });
 
 export const CreateTicketInputSchema = z.object({
@@ -126,7 +133,7 @@ export const CreateTicketInputSchema = z.object({
   epicId: z.string().optional(),
   labels: z.array(z.string()).default([]),
   assignee: z.string().optional(),
-  metadata: EntityMetadataSchema.partial().optional(),
+  metadata: createEntityMetadata,
   repository: RepositorySlugSchema.optional(),
   kind: z
     .enum(["bug", "story"])

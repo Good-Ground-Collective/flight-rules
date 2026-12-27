@@ -151,6 +151,35 @@ describe("ticket command", () => {
     expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
   });
 
+  it('passes --sandbox through "create" as metadata', async () => {
+    const tracker = makeTracker();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["create", "--title", "T", "--body", layeredBody("B"), "--sandbox", "host"]);
+    output.mockRestore();
+    expect(tracker.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: { sandbox: "host" } }),
+    );
+  });
+
+  it('sets the sandbox with "edit --sandbox" and no body', async () => {
+    const tracker = makeTracker();
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["edit", "7", "--sandbox", "container"]);
+    output.mockRestore();
+    expect(tracker.updateTicketMetadata).toHaveBeenCalledWith("7", { sandbox: "container" });
+    expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["create", "--title", "T", "--body", layeredBody("B")],
+    ["edit", "7"],
+  ])('rejects an unknown --sandbox on "%s"', async (...args) => {
+    const tracker = makeTracker();
+    await expect(run(tracker, [...args, "--sandbox", "vm"])).rejects.toThrow(/Allowed choices are host, container/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+    expect(tracker.updateTicketMetadata).not.toHaveBeenCalled();
+  });
+
   it('rejects a malformed --repository on "edit" before writing', async () => {
     const tracker = makeTracker();
     await expect(run(tracker, ["edit", "7", "--repository", "widget"])).rejects.toThrow(
@@ -231,9 +260,9 @@ describe("ticket command", () => {
     output.mockRestore();
   });
 
-  it('rejects "edit" when none of --body, --body-file or --repository is given', async () => {
+  it('rejects "edit" when none of --body, --body-file, --repository or --sandbox is given', async () => {
     const tracker = makeTracker();
-    await expect(run(tracker, ["edit", "7"])).rejects.toThrow("one of --body, --body-file or --repository");
+    await expect(run(tracker, ["edit", "7"])).rejects.toThrow("one of --body, --body-file, --repository or --sandbox");
     expect(tracker.updateTicketDescription).not.toHaveBeenCalled();
   });
 

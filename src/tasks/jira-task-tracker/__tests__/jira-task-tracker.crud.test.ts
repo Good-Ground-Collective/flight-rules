@@ -795,3 +795,34 @@ describe("JiraTaskTracker.transitionTicket", () => {
     expect(request.mock.calls.some(([method]) => method === "POST")).toBe(false);
   });
 });
+
+describe("JiraTaskTracker sandbox", () => {
+  beforeEach(() => {
+    request.mockReset();
+  });
+
+  it.each([
+    ["createTicket", "getTicket"],
+    ["createEpic", "getEpic"],
+  ] as const)("round-trips it through %s and %s", async (create, get) => {
+    let stored = descriptionWith("body", {});
+    request.mockImplementation((method: string, path: string, body?: unknown) => {
+      if (path.startsWith("/issue/createmeta")) return Promise.resolve(createMeta);
+      if (method === "GET" && path === "/issueLinkType") return Promise.resolve(blocksLinkTypes);
+      if (method === "GET" && path === "/search/jql") return Promise.resolve({ issues: [] });
+      if (method === "POST" && path === "/issue") {
+        stored = (body as { fields: { description: AdfDocNode } }).fields.description;
+        return Promise.resolve({ id: "id-PROJ-1", key: "PROJ-1" });
+      }
+      if (method === "GET" && path === "/issue/PROJ-1")
+        return Promise.resolve(issue("PROJ-1", { description: stored }));
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const tracker = makeTracker();
+
+    await tracker[create]({ title: "T", body: "body", labels: [], metadata: { sandbox: "host" } });
+    const read = await tracker[get]("PROJ-1");
+
+    expect(read.metadata).toEqual({ sandbox: "host" });
+  });
+});

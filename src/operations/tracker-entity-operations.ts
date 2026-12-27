@@ -11,7 +11,14 @@ import {
 import { bodyFormatDetector } from "../tasks/body-sections/body-format-detector.js";
 import { bodyValidationGuard } from "../tasks/body-validation/body-validation.js";
 import type { BodyFormat } from "../tasks/body-sections/body-sections.js";
-import { TicketEditEmptyError, TicketKindConflictError, TicketRepositoryConflictError } from "./tracker-entity-errors.js";
+import {
+  EpicEditEmptyError,
+  SandboxConflictError,
+  TicketEditEmptyError,
+  TicketKindConflictError,
+  TicketRepositoryConflictError,
+} from "./tracker-entity-errors.js";
+import { SandboxSchema } from "../tasks/task-tracker/sandbox.schema.js";
 import { RepositorySlugSchema } from "../git/repository/repository-slug.schema.js";
 import { BodyMetadataService } from "../tasks/body-metadata/body-metadata.js";
 import { portableContextGuard } from "../tasks/portable-context/portable-context.js";
@@ -56,6 +63,7 @@ const createEpicInput = z
   .object({
     ...CreateEpicInputSchema.shape,
     labels: labelsSchema,
+    sandbox: SandboxSchema.optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
   })
@@ -63,6 +71,8 @@ const createEpicInput = z
 const updateEpicInput = z
   .object({
     ...UpdateEpicInputSchema.shape,
+    body: z.string().optional(),
+    sandbox: SandboxSchema.optional(),
     labels: labelListSchema.optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
@@ -81,6 +91,7 @@ const createTicketInput = z
     ...CreateTicketInputSchema.shape,
     labels: labelsSchema,
     kindInferred: z.never().optional(),
+    sandbox: SandboxSchema.optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
   })
@@ -90,6 +101,7 @@ const updateTicketInput = z
     ...UpdateTicketInputSchema.shape,
     body: z.string().optional(),
     repository: RepositorySlugSchema.optional(),
+    sandbox: SandboxSchema.optional(),
     labels: labelListSchema.optional(),
     allowLocalPaths: z.boolean().default(false),
     skipBodyValidation: z.boolean().default(false),
@@ -114,7 +126,7 @@ const partialTicketEdit = z.object({
   attachments: z.array(AttachmentSchema),
   body: z.string().optional(),
   completedSteps: z
-    .array(z.enum(["body-updated", "repository-updated"]))
+    .array(z.enum(["body-updated", "repository-updated", "sandbox-updated"]))
     .optional()
     .describe("Writes that landed before the failure."),
 });
@@ -125,6 +137,13 @@ const partialEntityWrite = z.object({
   id: entityId,
   title: z.string().optional(),
   body: z.string().optional(),
+});
+const partialEpicEdit = z.object({
+  ...partialEntityWrite.shape,
+  completedSteps: z
+    .array(z.enum(["body-updated", "sandbox-updated"]))
+    .optional()
+    .describe("Writes that landed before the failure."),
 });
 const partialTddCreate = z.object({ id: entityId, epicId: entityId, body: z.string() });
 
@@ -189,11 +208,11 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       ),
       this.descriptor(
         "epic-edit",
-        "Update an epic description, title, or labels.",
+        "Update an epic description, title, labels, or sandbox.",
         ["write", "network"],
         ["epic", "edit"],
         z.object({ id: entityId, ...updateEpicInput.shape }).strict(),
-        z.union([EpicSchema, partialEntityWrite]),
+        z.union([EpicSchema, partialEpicEdit]),
         ({ id, ...input }) => this.editEpic(id, input),
       ),
       this.descriptor(
@@ -319,8 +338,12 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
 
   private async createEpic(input: z.infer<typeof createEpicInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
+    this.assertSandboxWritable(input);
     this.assertBodyFormat(input.body, input.skipBodyValidation);
-    const fields = CreateEpicInputSchema.parse(input);
+    const fields = CreateEpicInputSchema.parse({
+      ...input,
+      ...(input.sandbox === undefined ? {} : { metadata: { ...input.metadata, sandbox: input.sandbox } }),
+    });
     try {
       return await this.props.getTracker().createEpic(fields);
     } catch (error) {
@@ -334,22 +357,64 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   }
 
   private async editEpic(id: string, input: z.infer<typeof updateEpicInput>) {
+    if (input.body === undefined) return this.editEpicSandbox(id, input);
+
     this.assertPortable(input.body, input.allowLocalPaths);
+    this.assertSandboxAgrees({ sandbox: input.sandbox }, this.llmContextMetadata(input.body).sandbox);
     this.assertBodyFormat(input.body, input.skipBodyValidation);
     const fields = UpdateEpicInputSchema.parse(input);
+    const bodyWritten = {
+      id,
+      ...(fields.title === undefined ? {} : { title: fields.title }),
+      body: fields.body,
+    };
+    const tracker = this.props.getTracker();
+
+    let epic;
     try {
-      return await this.props.getTracker().updateEpicDescription(id, fields);
+      epic = await tracker.updateEpicDescription(id, fields);
     } catch (error) {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error)) throw error;
-      return {
-        status: "partial" as const,
-        data: {
-          id,
-          ...(fields.title === undefined ? {} : { title: fields.title }),
-          body: fields.body,
+      return this.partialResult(
+        {
+          ...bodyWritten,
+          ...(input.sandbox === undefined ? {} : { completedSteps: ["body-updated" as const] }),
         },
-        error: { name: error.name, message: error.message },
-      };
+        error,
+      );
+    }
+    if (input.sandbox === undefined) return epic;
+
+    try {
+      await tracker.updateEpicMetadata(id, { sandbox: input.sandbox });
+    } catch (error) {
+      return this.partialResult({ ...bodyWritten, completedSteps: ["body-updated" as const] }, error);
+    }
+
+    try {
+      return await tracker.getEpic(id);
+    } catch (error) {
+      return this.partialResult(
+        { ...bodyWritten, completedSteps: ["body-updated" as const, "sandbox-updated" as const] },
+        error,
+      );
+    }
+  }
+
+  private async editEpicSandbox(id: string, input: z.infer<typeof updateEpicInput>) {
+    if (input.sandbox === undefined) {
+      throw new EpicEditEmptyError("one of body or sandbox is required");
+    }
+    if (input.title !== undefined || input.labels !== undefined) {
+      throw new EpicEditEmptyError("title and labels require a body");
+    }
+
+    const tracker = this.props.getTracker();
+    await tracker.updateEpicMetadata(id, { sandbox: input.sandbox });
+    try {
+      return await tracker.getEpic(id);
+    } catch (error) {
+      return this.partialResult({ id, completedSteps: ["sandbox-updated" as const] }, error);
     }
   }
 
@@ -398,25 +463,60 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
+  /** The sandbox the body's block states, known or not; a malformed block states none. */
+  private llmContextStoredSandbox(body: string): unknown {
+    try {
+      return new BodyMetadataService().readBlock(body).sandbox;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private disagreement(sources: { name: string; value: unknown }[]): string | undefined {
+    const [first, ...rest] = sources.filter((source) => source.value !== undefined);
+    const disagreeing = rest.find((source) => source.value !== first?.value);
+    if (first === undefined || disagreeing === undefined) return undefined;
+    return `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`;
+  }
+
   private assertRepositoryAgrees(
     input: { repository?: string | undefined; metadata?: EntityMetadata | undefined },
     blockRepository: unknown,
   ) {
-    const sources = [
+    const conflict = this.disagreement([
       { name: "repository", value: input.repository },
       { name: "metadata.repository", value: input.metadata?.repository },
       { name: "the body's LLM Context repository", value: blockRepository },
-    ].filter((source) => source.value !== undefined);
-    const [first, ...rest] = sources;
-    const disagreeing = rest.find((source) => source.value !== first?.value);
-    if (first === undefined || disagreeing === undefined) return;
-    throw new TicketRepositoryConflictError(
-      `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`,
-    );
+    ]);
+    if (conflict !== undefined) throw new TicketRepositoryConflictError(conflict);
+  }
+
+  private assertSandboxAgrees(
+    input: { sandbox?: string | undefined; metadata?: EntityMetadata | undefined },
+    blockSandbox: unknown,
+  ) {
+    const conflict = this.disagreement([
+      { name: "sandbox", value: input.sandbox },
+      { name: "metadata.sandbox", value: input.metadata?.sandbox },
+      { name: "the body's LLM Context sandbox", value: blockSandbox },
+    ]);
+    if (conflict !== undefined) throw new SandboxConflictError(conflict);
+  }
+
+  /** A create refuses an unknown sandbox in the body, which a read would silently take as unmarked. */
+  private assertSandboxWritable(input: {
+    body: string;
+    sandbox?: string | undefined;
+    metadata?: EntityMetadata | undefined;
+  }) {
+    const blockSandbox = this.llmContextStoredSandbox(input.body);
+    if (blockSandbox !== undefined) SandboxSchema.parse(blockSandbox);
+    this.assertSandboxAgrees(input, blockSandbox);
   }
 
   private async createTicket(input: z.infer<typeof createTicketInput>) {
     this.assertPortable(input.body, input.allowLocalPaths);
+    this.assertSandboxWritable(input);
 
     const blockContext = this.llmContextMetadata(input.body);
     const blockKind = blockContext.kind;
@@ -451,7 +551,11 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         ? "bug"
         : undefined;
     const kind = input.kind ?? input.metadata?.kind ?? blockKind ?? headingKind;
-    const metadata = kind === undefined ? input.metadata : { ...input.metadata, kind };
+    const requested = {
+      ...(kind === undefined ? {} : { kind }),
+      ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+    };
+    const metadata = Object.keys(requested).length === 0 ? input.metadata : { ...input.metadata, ...requested };
 
     const kindFields = {
       ...(kind === undefined ? {} : { kind }),
@@ -488,49 +592,58 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   }
 
   private async editTicket(id: string, input: z.infer<typeof updateTicketInput>) {
-    if (input.body === undefined && input.repository === undefined) {
-      throw new TicketEditEmptyError("one of body or repository is required");
+    const patch = {
+      ...(input.repository === undefined ? {} : { repository: input.repository }),
+      ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+    };
+    const metadataSteps = [
+      ...(input.repository === undefined ? [] : ["repository-updated" as const]),
+      ...(input.sandbox === undefined ? [] : ["sandbox-updated" as const]),
+    ];
+    if (input.body === undefined && metadataSteps.length === 0) {
+      throw new TicketEditEmptyError("one of body, repository or sandbox is required");
     }
     if (input.body === undefined) {
       if (input.title !== undefined || input.labels !== undefined || input.attach.length > 0) {
         throw new TicketEditEmptyError("title, labels and attach require a body");
       }
       const tracker = this.props.getTracker();
-      await tracker.updateTicketMetadata(id, { repository: input.repository });
+      await tracker.updateTicketMetadata(id, patch);
       try {
         return await tracker.getTicket(id);
       } catch (error) {
-        return this.partialTicketEditResult({ id, attachments: [], completedSteps: ["repository-updated"] }, error);
+        return this.partialResult({ id, attachments: [], completedSteps: metadataSteps }, error);
       }
     }
 
-    const blockRepository = this.llmContextMetadata(input.body).repository;
-    this.assertRepositoryAgrees({ repository: input.repository }, blockRepository);
-    if (blockRepository !== undefined) RepositorySlugSchema.parse(blockRepository);
+    const blockContext = this.llmContextMetadata(input.body);
+    this.assertRepositoryAgrees({ repository: input.repository }, blockContext.repository);
+    this.assertSandboxAgrees({ sandbox: input.sandbox }, blockContext.sandbox);
+    if (blockContext.repository !== undefined) RepositorySlugSchema.parse(blockContext.repository);
 
     const written = await this.editTicketBody(id, { ...input, body: input.body });
     if ("partial" in written) return written.partial;
-    if (input.repository === undefined) return written.ticket;
+    if (metadataSteps.length === 0) return written.ticket;
 
     const tracker = this.props.getTracker();
     const bodyWritten = { id, attachments: written.attachments, body: input.body };
     try {
-      await tracker.updateTicketMetadata(id, { repository: input.repository });
+      await tracker.updateTicketMetadata(id, patch);
     } catch (error) {
-      return this.partialTicketEditResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error);
+      return this.partialResult({ ...bodyWritten, completedSteps: ["body-updated" as const] }, error);
     }
 
     try {
       return await tracker.getTicket(id);
     } catch (error) {
-      return this.partialTicketEditResult(
-        { ...bodyWritten, completedSteps: ["body-updated", "repository-updated"] },
+      return this.partialResult(
+        { ...bodyWritten, completedSteps: ["body-updated" as const, ...metadataSteps] },
         error,
       );
     }
   }
 
-  private partialTicketEditResult(data: z.infer<typeof partialTicketEdit>, error: unknown) {
+  private partialResult<TData>(data: TData, error: unknown) {
     return {
       status: "partial" as const,
       data,
@@ -582,7 +695,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
           if (error instanceof EvidenceUploadFailure) throw error.cause;
           throw error;
         }
-        return { partial: this.partialTicketEditResult({ id, attachments: error.attachments, body: input.body }, error.cause) };
+        return { partial: this.partialResult({ id, attachments: error.attachments, body: input.body }, error.cause) };
       }
     } else {
       this.assertPortable(body, input.allowLocalPaths);
@@ -594,7 +707,19 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     } catch (error) {
       if (attachments.length === 0 && !TaskTrackerPartialWriteError.isPartialWrite(error))
         throw error;
-      return { partial: this.partialTicketEditResult({ id, attachments, body }, error) };
+      const bodyLanded = TaskTrackerPartialWriteError.isPartialWrite(error);
+      const metadataRequested = input.repository !== undefined || input.sandbox !== undefined;
+      return {
+        partial: this.partialResult(
+          {
+            id,
+            attachments,
+            body,
+            ...(bodyLanded && metadataRequested ? { completedSteps: ["body-updated" as const] } : {}),
+          },
+          error,
+        ),
+      };
     }
   }
 

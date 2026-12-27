@@ -1,13 +1,21 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { z } from 'zod'
 import { EntityMetadataSchema, type EntityMetadata } from '../task-tracker/task-tracker.js'
 
 const sentinelComment = '<!-- flight-rules:metadata -->'
 
 const detailsBlockRe =
-  /<details>\n<summary>LLM Context<\/summary>\n<!-- flight-rules:metadata -->\n\n```yaml\n([\s\S]*?)\n```\n\n<\/details>/
+  /<details>\r?\n<summary>LLM Context<\/summary>\r?\n<!-- flight-rules:metadata -->\r?\n\r?\n```yaml\r?\n([\s\S]*?)\r?\n```\r?\n\r?\n<\/details>/
 
 export class BodyMetadataService {
   parse(body: string): EntityMetadata {
+    const metadata = EntityMetadataSchema.parse(this.readBlock(body))
+    if (metadata.sandbox === undefined) delete metadata.sandbox
+    return metadata
+  }
+
+  /** The LLM Context block's values as stored, for write checks that must see what a read would drop. */
+  readBlock(body: string): Record<string, unknown> {
     const match = detailsBlockRe.exec(body)
     if (match === null || match[1] === undefined) return {}
     const content = match[1].trim()
@@ -19,7 +27,7 @@ export class BodyMetadataService {
     }
     // `size` is derived from the entity's kind, so a legacy stored copy is dropped rather than read.
     Reflect.deleteProperty(raw, 'size')
-    return EntityMetadataSchema.parse(raw)
+    return z.record(z.string(), z.unknown()).parse(raw)
   }
 
   splice(body: string, patch: Partial<EntityMetadata>): string {

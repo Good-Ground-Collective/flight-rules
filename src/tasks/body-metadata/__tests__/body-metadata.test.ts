@@ -101,3 +101,78 @@ describe('BodyMetadataService.splice', () => {
     expect(svc.parse(result).tddId).toBe(2)
   })
 })
+
+describe('BodyMetadataService sandbox', () => {
+  const svc = new BodyMetadataService()
+  const stored = `Old body\n\n${makeBlock('sandbox: vm\nnotes: n')}`
+  const editBody = (body: string): string => svc.splice(body, svc.parse(stored))
+
+  it.each(['host', 'container'])('round-trips %s', (sandbox) => {
+    const body = svc.splice('Body', svc.parse(makeBlock(`sandbox: ${sandbox}`)))
+
+    expect(body).toContain(`sandbox: ${sandbox}`)
+    expect(svc.parse(body).sandbox).toBe(sandbox)
+  })
+
+  it.each([
+    ['a body edit', () => editBody('New body')],
+    ['a body edit whose body still holds the unknown value', () => editBody(`New body\n\n${makeBlock('sandbox: vm')}`)],
+    ['a repository edit', () => svc.splice(stored, { repository: 'acme/widget' })],
+  ])('leaves no sandbox behind after %s of an unknown stored value', (_name, edit) => {
+    const result = edit()
+
+    expect(result).not.toContain('sandbox')
+    expect(svc.parse(result)).not.toHaveProperty('sandbox')
+    expect(svc.parse(result).notes).toBe('n')
+  })
+
+  it('writes the requested value over an unknown stored one', () => {
+    expect(svc.parse(svc.splice(stored, { sandbox: 'host' })).sandbox).toBe('host')
+  })
+
+  it('appends no block to a new body when the unknown value is all that was stored', () => {
+    expect(svc.splice('New body', svc.parse(makeBlock('sandbox: vm')))).toBe('New body')
+  })
+
+  it('keeps a stored value when the new body omits it', () => {
+    const body = svc.splice('New body', svc.parse(makeBlock('sandbox: host')))
+
+    expect(svc.parse(body).sandbox).toBe('host')
+  })
+})
+
+describe('BodyMetadataService CRLF bodies', () => {
+  const svc = new BodyMetadataService()
+  const toCrlf = (text: string): string => text.replaceAll('\n', '\r\n')
+  const before = 'Human content\r\n\r\n'
+  const after = '\r\n\r\nTrailing content\r\n'
+  const blocks = (body: string): number => body.split('<summary>LLM Context</summary>').length - 1
+
+  it.each([
+    ['a CRLF block', toCrlf(makeBlock('sandbox: host\nnotes: n'))],
+    ['an LF block', makeBlock('sandbox: host\nnotes: n')],
+  ])('reads and updates %s in place', (_name, block) => {
+    const body = `${before}${block}${after}`
+
+    expect(svc.parse(body).sandbox).toBe('host')
+
+    const result = svc.splice(body, { sandbox: 'container' })
+
+    expect(blocks(result)).toBe(1)
+    expect(result.startsWith(`${before}<details>`)).toBe(true)
+    expect(result.endsWith(`</details>${after}`)).toBe(true)
+    expect(svc.parse(result)).toEqual({ sandbox: 'container', notes: 'n' })
+  })
+
+  it('appends one block to a body that has none', () => {
+    const body = `${before}More content`
+
+    expect(svc.parse(body)).toEqual({})
+
+    const result = svc.splice(body, { sandbox: 'host' })
+
+    expect(blocks(result)).toBe(1)
+    expect(result.startsWith(body)).toBe(true)
+    expect(svc.parse(result).sandbox).toBe('host')
+  })
+})

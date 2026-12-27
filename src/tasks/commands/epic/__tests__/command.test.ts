@@ -160,6 +160,17 @@ describe('epic command', () => {
     output.mockRestore()
   })
 
+  it('passes --sandbox through "create" and a body-less "edit"', async () => {
+    const tracker = makeTracker()
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(tracker, ['create', '--title', 'T', '--body', layeredBody('B'), '--sandbox', 'host'])
+    await run(tracker, ['edit', '42', '--sandbox', 'container'])
+    expect(tracker.createEpic).toHaveBeenCalledWith(expect.objectContaining({ metadata: { sandbox: 'host' } }))
+    expect(tracker.updateEpicMetadata).toHaveBeenCalledWith('42', { sandbox: 'container' })
+    expect(tracker.updateEpicDescription).not.toHaveBeenCalled()
+    output.mockRestore()
+  })
+
   it('passes --title and comma-split --labels through "edit"', async () => {
     const tracker = makeTracker()
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
@@ -174,7 +185,7 @@ describe('epic command', () => {
 
   it('rejects "edit" when neither --body nor --body-file is given', async () => {
     const tracker = makeTracker()
-    await expect(run(tracker, ['edit', '42'])).rejects.toThrow('one of --body or --body-file')
+    await expect(run(tracker, ['edit', '42'])).rejects.toThrow('one of --body, --body-file or --sandbox')
     expect(tracker.updateEpicDescription).not.toHaveBeenCalled()
   })
 

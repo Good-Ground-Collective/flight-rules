@@ -1183,7 +1183,7 @@ describe("tracker entity body validation", () => {
 
     await expect(registry.invoke("ticket-edit", { id: "TICKET-1" })).resolves.toMatchObject({
       status: "error",
-      error: { name: "TicketEditEmptyError", message: "one of body or repository is required" },
+      error: { name: "TicketEditEmptyError", message: "one of body, repository or sandbox is required" },
     });
     expect(tracker.updateTicketMetadata).not.toHaveBeenCalled();
   });
@@ -1354,5 +1354,118 @@ describe("tracker entity body validation", () => {
       registry.invoke("tdd-create", { title: "D", body: offFormat, epicId: "EPIC-1" }),
     ).resolves.toMatchObject({ status: "success" });
     expect(tracker.createTechnicalDesign).toHaveBeenCalledOnce();
+  });
+});
+
+describe("tracker entity sandbox mark", () => {
+  const writer = () => {
+    const tracker = makeTracker();
+    const registry = new DefaultTrackerEntityOperations({
+      getTracker: () => tracker,
+      cwd: makeRoot(),
+    }).registry(new LaunchOperationAccessPolicy({ allowedEffects: ["write", "network"] }));
+    return { tracker, registry };
+  };
+  const body = layeredBody("Details");
+  const marked = (sandbox: string, text = body) =>
+    `${text}\n\n<details>\n<summary>LLM Context</summary>\n<!-- flight-rules:metadata -->\n\n\`\`\`yaml\nsandbox: ${sandbox}\n\`\`\`\n\n</details>`;
+
+  it.each(["ticket", "epic"] as const)("stores --sandbox as metadata on %s create", async (kind) => {
+    const { tracker, registry } = writer();
+
+    await registry.invoke(`${kind}-create`, { title: "T", body, sandbox: "host" });
+
+    const create = kind === "ticket" ? tracker.createTicket : tracker.createEpic;
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ metadata: { sandbox: "host" } }));
+  });
+
+  it.each(["ticket-create", "epic-create"])("%s refuses an unknown value in the body or metadata", async (id) => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke(id, { title: "T", body: marked("vm") })).resolves.toMatchObject({ status: "error" });
+    await expect(registry.invoke(id, { title: "T", body, metadata: { sandbox: "vm" } })).rejects.toThrow(/sandbox/);
+    expect(tracker.createTicket).not.toHaveBeenCalled();
+    expect(tracker.createEpic).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["ticket-create", { title: "T", body: marked("container"), sandbox: "host" }],
+    ["ticket-create", { title: "T", body, metadata: { sandbox: "container" }, sandbox: "host" }],
+    ["epic-create", { title: "T", body: marked("container"), sandbox: "host" }],
+    ["ticket-edit", { id: "7", body: marked("container"), sandbox: "host" }],
+    ["epic-edit", { id: "7", body: marked("container"), sandbox: "host" }],
+  ])("%s refuses a disagreeing sandbox before writing", async (id, input) => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke(id, input)).resolves.toMatchObject({
+      status: "error",
+      error: { name: "SandboxConflictError" },
+    });
+    for (const write of [tracker.createTicket, tracker.createEpic, tracker.updateTicketDescription, tracker.updateEpicDescription]) {
+      expect(write).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(["ticket-edit", "epic-edit"])("%s accepts a body that still holds an unknown value", async (id) => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke(id, { id: "7", body: marked("vm") })).resolves.toMatchObject({ status: "success" });
+    expect(tracker.updateTicketMetadata).not.toHaveBeenCalled();
+    expect(tracker.updateEpicMetadata).not.toHaveBeenCalled();
+  });
+
+  it("edits only the metadata of an epic for a sandbox-only edit", async () => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke("epic-edit", { id: "7", sandbox: "host" })).resolves.toMatchObject({ status: "success" });
+    expect(tracker.updateEpicMetadata).toHaveBeenCalledWith("7", { sandbox: "host" });
+    expect(tracker.updateEpicDescription).not.toHaveBeenCalled();
+  });
+
+  it.each([{ id: "7" }, { id: "7", sandbox: "host", title: "New" }])("refuses the epic edit %j", async (input) => {
+    const { tracker, registry } = writer();
+
+    await expect(registry.invoke("epic-edit", input)).resolves.toMatchObject({
+      status: "error",
+      error: { name: "EpicEditEmptyError" },
+    });
+    expect(tracker.updateEpicMetadata).not.toHaveBeenCalled();
+  });
+
+  it("writes repository and sandbox together and names both when the read back fails", async () => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.getTicket).mockRejectedValue(new Error("read failed"));
+
+    const result = await registry.invoke("ticket-edit", { id: "7", body, repository: "acme/widget", sandbox: "host" });
+
+    expect(tracker.updateTicketMetadata).toHaveBeenCalledWith("7", { repository: "acme/widget", sandbox: "host" });
+    expect(result).toMatchObject({
+      status: "partial",
+      data: { completedSteps: ["body-updated", "repository-updated", "sandbox-updated"] },
+    });
+  });
+
+  it("reports that the epic body landed when the sandbox write fails", async () => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker.updateEpicMetadata).mockRejectedValue(new Error("write failed"));
+
+    await expect(registry.invoke("epic-edit", { id: "7", body, sandbox: "host" })).resolves.toMatchObject({
+      status: "partial",
+      data: { id: "7", body, completedSteps: ["body-updated"] },
+      error: { message: "write failed" },
+    });
+  });
+
+  it.each([
+    ["ticket-edit", "updateTicketDescription"],
+    ["epic-edit", "updateEpicDescription"],
+  ] as const)("%s says only the body landed when its read back fails", async (id, write) => {
+    const { tracker, registry } = writer();
+    vi.mocked(tracker[write]).mockRejectedValue(new TaskTrackerPartialWriteError({ id: "7", cause: new Error("read") }));
+
+    await expect(registry.invoke(id, { id: "7", body, sandbox: "host" })).resolves.toMatchObject({
+      status: "partial",
+      data: { completedSteps: ["body-updated"] },
+    });
   });
 });
