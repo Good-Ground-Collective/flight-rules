@@ -5,7 +5,7 @@ import { EntityMetadataSchema, type EntityMetadata } from '../task-tracker/task-
 const sentinelComment = '<!-- flight-rules:metadata -->'
 
 const detailsBlockRe =
-  /<details>\n<summary>LLM Context<\/summary>\n<!-- flight-rules:metadata -->\n\n```yaml\n([\s\S]*?)\n```\n\n<\/details>/
+  /<details>\r?\n<summary>LLM Context<\/summary>\r?\n<!-- flight-rules:metadata -->\r?\n\r?\n```yaml\r?\n([\s\S]*?)\r?\n```\r?\n\r?\n<\/details>/
 
 export class BodyMetadataService {
   parse(body: string): EntityMetadata {

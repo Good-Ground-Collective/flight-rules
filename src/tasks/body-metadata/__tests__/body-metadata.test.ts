@@ -140,3 +140,39 @@ describe('BodyMetadataService sandbox', () => {
     expect(svc.parse(body).sandbox).toBe('host')
   })
 })
+
+describe('BodyMetadataService CRLF bodies', () => {
+  const svc = new BodyMetadataService()
+  const toCrlf = (text: string): string => text.replaceAll('\n', '\r\n')
+  const before = 'Human content\r\n\r\n'
+  const after = '\r\n\r\nTrailing content\r\n'
+  const blocks = (body: string): number => body.split('<summary>LLM Context</summary>').length - 1
+
+  it.each([
+    ['a CRLF block', toCrlf(makeBlock('sandbox: host\nnotes: n'))],
+    ['an LF block', makeBlock('sandbox: host\nnotes: n')],
+  ])('reads and updates %s in place', (_name, block) => {
+    const body = `${before}${block}${after}`
+
+    expect(svc.parse(body).sandbox).toBe('host')
+
+    const result = svc.splice(body, { sandbox: 'container' })
+
+    expect(blocks(result)).toBe(1)
+    expect(result.startsWith(`${before}<details>`)).toBe(true)
+    expect(result.endsWith(`</details>${after}`)).toBe(true)
+    expect(svc.parse(result)).toEqual({ sandbox: 'container', notes: 'n' })
+  })
+
+  it('appends one block to a body that has none', () => {
+    const body = `${before}More content`
+
+    expect(svc.parse(body)).toEqual({})
+
+    const result = svc.splice(body, { sandbox: 'host' })
+
+    expect(blocks(result)).toBe(1)
+    expect(result.startsWith(body)).toBe(true)
+    expect(svc.parse(result).sandbox).toBe('host')
+  })
+})
