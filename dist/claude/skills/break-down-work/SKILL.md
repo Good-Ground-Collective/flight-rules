@@ -155,7 +155,7 @@ You hold the RFC context and every findings report. Now decide the children:
 - **epic → tickets:** break the work into executable tickets, each roughly one PR. Use the *deep* findings to write each ticket's **Guided Walkthrough** so a standard-tier agent can build it — name the exact files, patterns to follow, integration points, and the test approach, drawn straight from the findings (`files`, `patterns`, `integrationPoints`, `risks`). **Every ticket names exactly one repository** (`owner/repo`), decided here from the research brief that grounded it, even when the whole epic sits in one repository. A change that needs two repositories is two tickets. Decide the dependency ordering between tickets. Every blocker must be a ticket in this epic. If a ticket needs work owned by another epic, restructure (see "The second hard rule") rather than wire the edge; keep it only when it is absolutely necessary, with a one-line justification.
 - **ticket:** the single deep node.
 
-**Carry the host mark.** A child is marked host when its sketch line ends with `(sandbox: host)` or its parent is marked host. Carry an Epic Sketch line's `(sandbox: host)` onto the epic you create. Never mark a child on your own judgment; if one looks like it needs the raw Mac host and nothing marks it, ask. The mark never starts a host run by itself; the owner confirms every host run in Dash.
+**Carry the host mark.** A child is marked host when its sketch line ends with `(sandbox: host)` or its parent is marked host. Carry an Epic Sketch line's `(sandbox: host)` onto the epic you create, and mark every epic you create under an initiative whose `initiative get` shows `metadata.sandbox: host`. An RFC file is marked when its frontmatter or LLM Context block says `sandbox: host`, or the human says so: an initiative or epic you create from a marked RFC is marked too. Never mark a child on your own judgment; if one looks like it needs the raw Mac host and nothing marks it, ask. The mark never starts a host run by itself; the owner confirms every host run in Dash.
 
 **Collect the decisions.** List every choice you or the human made that shapes the work: a slicing call, a rejected approach, a naming rule, an answer to a human question. Each one belongs in the parent body or the technical artifact before any ticket references it (step 8). Decide now whether the context fits in the bodies or needs a technical artifact. Reach for the artifact when the shared context runs past a screen, or when several tickets need the same long explanation.
 
@@ -236,15 +236,16 @@ flight-rules ticket create --title "<title>" --body-file ticket.md --repository 
 flight-rules ticket edit <ticketId> --body-file ticket.md --repository <owner/repo>
 ```
 
-For each child marked host, add `--sandbox host` to its create command, or to the `ticket edit` that enriches it:
+For each child marked host, add `--sandbox host` to its create command, or to the `ticket edit` that enriches it. Do the same for an initiative you create from a marked RFC:
 
 ```bash
+flight-rules initiative create --title "<title>" --body-file initiative-body.md --sandbox host
 flight-rules epic create --title "<title>" --body-file epic-N.md --sandbox host
 flight-rules ticket create --title "<title>" --body-file ticket-N.md --epic-id <epicId> --repository <owner/repo> --sandbox host
 flight-rules ticket edit <ticketId> --body-file ticket.md --repository <owner/repo> --sandbox host
 ```
 
-Pass no `--sandbox` for any other child.
+Pass no `--sandbox` for any other node.
 
 Only pass `--epic-id` when this hop really does sit under an existing epic. Do **not** invent a wrapper epic to satisfy the flag — a ticket-sized RFC maps to one parentless ticket, and a single-child epic is hierarchy noise.
 
@@ -271,7 +272,7 @@ flight-rules ticket get <ticketId>
 For each one, check:
 
 - Every ticket has a `repository` (it shows in `ticket get`).
-- Every child marked host shows `metadata.sandbox: host` in its `get` output, and no other child does.
+- Every node marked host, including an initiative created from a marked RFC, shows `metadata.sandbox: host` in its `get` output, and no other node you created does.
 - Every reference resolves from a fresh clone or a URL: tracker keys, artifact URLs, and repo-relative paths that exist on the default branch of the ticket's repository or that the ticket creates.
 - No sentence leans on something unwritten: "as discussed", "per the plan", "see my notes", or a decision ID such as `D14` that no body or artifact defines.
 - Every command in a Guided Walkthrough was checked against the default branch (package

@@ -61,6 +61,7 @@ export declare class JiraTaskTracker implements TaskTracker {
     updateEpicMetadata(epicId: string, patch: Partial<EntityMetadata>): Promise<void>;
     updateTicketMetadata(ticketId: string, patch: Partial<EntityMetadata>): Promise<void>;
     updateTddMetadata(tddId: string, patch: Partial<EntityMetadata>): Promise<void>;
+    updateInitiativeMetadata(initiativeId: string, patch: Partial<EntityMetadata>): Promise<void>;
     updateEpicDescription(epicId: string, input: UpdateEpicInput): Promise<Epic>;
     updateTicketDescription(ticketId: string, input: UpdateTicketInput): Promise<Ticket>;
     updateInitiativeDescription(initiativeId: string, input: UpdateInitiativeInput): Promise<Initiative>;
@@ -98,6 +99,8 @@ export declare class JiraTaskTracker implements TaskTracker {
     private blockingLinks;
     private replaceIssueBody;
     private spliceDescriptionMetadata;
+    /** An idea with no metadata gets no LLM Context node, rather than an empty one. */
+    private ideaDescription;
     private deliveryLinkedKeys;
     private ensureJpdProject;
     private issueLinks;

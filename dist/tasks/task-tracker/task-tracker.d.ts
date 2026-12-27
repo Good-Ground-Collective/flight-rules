@@ -343,10 +343,40 @@ export declare const InitiativeSchema: z.ZodObject<{
         id: z.ZodString;
         title: z.ZodString;
     }, z.core.$strip>>>;
+    metadata: z.ZodDefault<z.ZodObject<{
+        tddId: z.ZodOptional<z.ZodNumber>;
+        epicId: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
+        notes: z.ZodOptional<z.ZodString>;
+        kind: z.ZodOptional<z.ZodEnum<{
+            bug: "bug";
+            story: "story";
+        }>>;
+        crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+        repository: z.ZodOptional<z.ZodUnknown>;
+        sandbox: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            host: "host";
+            container: "container";
+        }>>>;
+    }, z.core.$loose>>;
 }, z.core.$strip>;
 export declare const CreateInitiativeInputSchema: z.ZodObject<{
     title: z.ZodString;
     body: z.ZodString;
+    metadata: z.ZodOptional<z.ZodObject<{
+        tddId: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
+        epicId: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>>;
+        notes: z.ZodOptional<z.ZodOptional<z.ZodString>>;
+        kind: z.ZodOptional<z.ZodOptional<z.ZodEnum<{
+            bug: "bug";
+            story: "story";
+        }>>>;
+        crossEpicReasons: z.ZodOptional<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>>;
+        repository: z.ZodOptional<z.ZodOptional<z.ZodUnknown>>;
+        sandbox: z.ZodOptional<z.ZodOptional<z.ZodEnum<{
+            host: "host";
+            container: "container";
+        }>>>;
+    }, z.core.$loose>>;
 }, z.core.$strip>;
 export type Comment = z.infer<typeof CommentSchema>;
 export type Attachment = z.infer<typeof AttachmentSchema>;
@@ -419,6 +449,7 @@ export interface TaskTracker {
     updateEpicMetadata(epicId: string, patch: Partial<EntityMetadata>): Promise<void>;
     updateTicketMetadata(ticketId: string, patch: Partial<EntityMetadata>): Promise<void>;
     updateTddMetadata(tddId: string, patch: Partial<EntityMetadata>): Promise<void>;
+    updateInitiativeMetadata(initiativeId: string, patch: Partial<EntityMetadata>): Promise<void>;
     updateEpicDescription(epicId: string, input: UpdateEpicInput): Promise<Epic>;
     updateTicketDescription(ticketId: string, input: UpdateTicketInput): Promise<Ticket>;
     updateInitiativeDescription(initiativeId: string, input: UpdateInitiativeInput): Promise<Initiative>;

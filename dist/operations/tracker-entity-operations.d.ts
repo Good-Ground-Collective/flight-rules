@@ -30,10 +30,12 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     registry(policy?: OperationAccessPolicy): OperationRegistry;
     private descriptor;
     private createEpic;
-    private editEpic;
-    private editEpicSandbox;
     private createInitiative;
-    private editInitiative;
+    /** Refuses an epic or initiative body that must not be written, and records the requested sandbox in its metadata. */
+    private validatedParent;
+    private createParent;
+    private editParent;
+    private editParentSandbox;
     /** A malformed block yields no metadata because body validation reports it separately. */
     private llmContextMetadata;
     /** The sandbox the body's block states, known or not; a malformed block states none. */

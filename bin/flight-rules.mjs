@@ -41517,11 +41517,13 @@ var InitiativeSchema = external_exports.object({
   size: external_exports.literal("initiative"),
   title: external_exports.string(),
   body: external_exports.string(),
-  epics: external_exports.array(external_exports.object({ id: external_exports.string(), title: external_exports.string() })).default([])
+  epics: external_exports.array(external_exports.object({ id: external_exports.string(), title: external_exports.string() })).default([]),
+  metadata: EntityMetadataSchema.default({})
 });
 var CreateInitiativeInputSchema = external_exports.object({
   title: external_exports.string(),
-  body: external_exports.string()
+  body: external_exports.string(),
+  metadata: createEntityMetadata
 });
 var partialWriteErrorSchema = external_exports.object({
   name: external_exports.literal("TaskTrackerPartialWriteError"),
@@ -41590,6 +41592,16 @@ var BodyMetadataService = class {
     return `${body}
 
 ${block}`;
+  }
+};
+
+// src/tasks/github-task-tracker/project-readme-too-long-error.ts
+var ProjectReadmeTooLongError = class extends Error {
+  name = "ProjectReadmeTooLongError";
+  constructor(props) {
+    super(
+      `the initiative README would be ${props.length} characters with its LLM Context block, over the limit of ${props.limit}; shorten the body`
+    );
   }
 };
 
@@ -41905,6 +41917,7 @@ var GraphqlEpicProgressReader = class {
 };
 
 // src/tasks/github-task-tracker/github-task-tracker.ts
+var projectReadmeLimit = 65536;
 var GitHubTaskTracker = class {
   octokit;
   gql;
@@ -41963,10 +41976,11 @@ var GitHubTaskTracker = class {
   }
   /**
    * Initiatives are GitHub Projects (v2) owned by the repo owner and linked to
-   * the repo. The layered body lives in the project README; epics are project
+   * the repo. The layered body and its LLM Context block live in the project README; epics are project
    * items. Project numbers are owner-scoped, so they can collide with issue numbers.
    */
   async createInitiative(input2) {
+    const readme = this.composeReadme(input2.body, input2.metadata ?? {});
     const { repository } = await this.gql(
       `query InitiativeOwner($owner: String!, $repo: String!) {
         repository(owner: $owner, name: $repo) { id owner { id } }
@@ -41984,11 +41998,18 @@ var GitHubTaskTracker = class {
     const project = createProjectV2.projectV2;
     const id = String(project.number);
     try {
-      await this.updateProjectReadme(project.id, input2.body);
+      await this.updateProjectReadme(project.id, readme);
     } catch (cause) {
       throw new TaskTrackerPartialWriteError({ id, cause });
     }
-    return { id, size: "initiative", title: project.title, body: input2.body, epics: [] };
+    return {
+      id,
+      size: "initiative",
+      title: project.title,
+      body: readme,
+      epics: [],
+      metadata: this.bodyMetadata.parse(readme)
+    };
   }
   async getInitiative(id) {
     const number4 = this.projectNumber(id);
@@ -42043,7 +42064,14 @@ var GitHubTaskTracker = class {
       }
       after = project.items.pageInfo.hasNextPage ? project.items.pageInfo.endCursor : null;
     } while (after);
-    return { id, size: "initiative", title: title ?? "", body: body ?? "", epics };
+    return {
+      id,
+      size: "initiative",
+      title: title ?? "",
+      body: body ?? "",
+      epics,
+      metadata: this.bodyMetadata.parse(body ?? "")
+    };
   }
   async linkEpicToInitiative(epicId, initiativeId) {
     const epicRef = this.refs.parse(epicId);
@@ -42308,6 +42336,10 @@ var GitHubTaskTracker = class {
       body: this.bodyMetadata.splice(data.body ?? "", patch)
     });
   }
+  async updateInitiativeMetadata(initiativeId, patch) {
+    const project = await this.loadProject(initiativeId);
+    await this.updateProjectReadme(project.id, this.composeReadme(project.readme, patch));
+  }
   async updateEpicDescription(epicId, input2) {
     await this.replaceIssueBody(epicId, "epic", input2);
     try {
@@ -42325,8 +42357,9 @@ var GitHubTaskTracker = class {
     }
   }
   async updateInitiativeDescription(initiativeId, input2) {
-    const projectId = await this.projectNodeId(initiativeId);
-    await this.updateProjectReadme(projectId, input2.body, input2.title);
+    const project = await this.loadProject(initiativeId);
+    const readme = this.composeReadme(input2.body, this.bodyMetadata.parse(project.readme));
+    await this.updateProjectReadme(project.id, readme, input2.title);
     try {
       return await this.getInitiative(initiativeId);
     } catch (cause) {
@@ -42617,19 +42650,27 @@ var GitHubTaskTracker = class {
       `initiative ${initiativeId} not found: no GitHub Project #${initiativeId} owned by ${this.owner}`
     );
   }
-  async projectNodeId(initiativeId) {
+  async loadProject(initiativeId) {
     const { repositoryOwner } = await this.projectQuery(
       initiativeId,
-      `query InitiativeProjectId($owner: String!, $number: Int!) {
+      `query InitiativeProject($owner: String!, $number: Int!) {
         repositoryOwner(login: $owner) {
-          ... on ProjectV2Owner { projectV2(number: $number) { id } }
+          ... on ProjectV2Owner { projectV2(number: $number) { id readme } }
         }
       }`,
       { owner: this.owner, number: this.projectNumber(initiativeId) }
     );
-    const projectId = repositoryOwner?.projectV2?.id;
-    if (!projectId) throw this.initiativeNotFound(initiativeId);
-    return projectId;
+    const project = repositoryOwner?.projectV2;
+    if (!project) throw this.initiativeNotFound(initiativeId);
+    return { id: project.id, readme: project.readme ?? "" };
+  }
+  /** The README to store: the body with its metadata spliced in, refused when too long to be written. */
+  composeReadme(body, metadata) {
+    const readme = this.bodyMetadata.splice(body, metadata);
+    if (readme.length > projectReadmeLimit) {
+      throw new ProjectReadmeTooLongError({ length: readme.length, limit: projectReadmeLimit });
+    }
+    return readme;
   }
   async updateProjectReadme(projectId, readme, title) {
     await this.gql(
@@ -54459,6 +54500,9 @@ var JiraTaskTracker = class {
       version: { number: (existing.version?.number ?? 1) + 1 }
     });
   }
+  async updateInitiativeMetadata(initiativeId, patch) {
+    await this.spliceDescriptionMetadata(initiativeId, patch);
+  }
   async updateEpicDescription(epicId, input2) {
     await this.replaceIssueBody(epicId, input2);
     try {
@@ -54477,7 +54521,11 @@ var JiraTaskTracker = class {
   }
   async updateInitiativeDescription(initiativeId, input2) {
     const media = await this.resolveShownMedia(initiativeId, input2.body);
-    const fields2 = { description: this.bodyFormat.toAdf(input2.body, media) };
+    const idea = await this.client.request("GET", `/issue/${initiativeId}`, void 0, {
+      fields: "description"
+    });
+    const description = this.ideaDescription(this.bodyFormat.toAdf(input2.body, media), this.parseMetadata(idea));
+    const fields2 = { description };
     if (input2.title !== void 0) fields2["summary"] = input2.title;
     await this.client.request("PUT", `/issue/${initiativeId}`, { fields: fields2 });
     try {
@@ -54493,7 +54541,7 @@ var JiraTaskTracker = class {
         project: { key: projectKey },
         issuetype: { name: ideaIssueType },
         summary: input2.title,
-        description: this.bodyFormat.toAdf(input2.body)
+        description: this.ideaDescription(this.bodyFormat.toAdf(input2.body), input2.metadata ?? {})
       }
     });
     try {
@@ -54521,7 +54569,8 @@ var JiraTaskTracker = class {
       size: "initiative",
       title: idea.fields.summary,
       body: this.extractBody(idea.fields.description),
-      epics
+      epics,
+      metadata: this.parseMetadata(idea)
     };
   }
   async linkEpicToInitiative(epicId, initiativeId) {
@@ -54803,6 +54852,12 @@ var JiraTaskTracker = class {
     const current = issue2.fields.description ?? this.bodyFormat.toAdf("");
     const next = this.metadata.splice(current, patch);
     await this.client.request("PUT", `/issue/${key}`, { fields: { description: next } });
+  }
+  /** An idea with no metadata gets no LLM Context node, rather than an empty one. */
+  ideaDescription(doc, metadata) {
+    const merged = { ...this.metadata.parse(doc), ...metadata };
+    if (Object.values(merged).every((value) => value === void 0)) return doc;
+    return this.metadata.splice(doc, metadata);
   }
   deliveryLinkedKeys(links, deliveryLinkType) {
     const keys = [];
@@ -57557,7 +57612,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.70.0";
+var appVersion = false ? devAppVersion : "3.71.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -59677,6 +59732,9 @@ var SandboxConflictError = class extends Error {
 };
 var EpicEditEmptyError = class extends Error {
   name = "EpicEditEmptyError";
+};
+var InitiativeEditEmptyError = class extends Error {
+  name = "InitiativeEditEmptyError";
 };
 var TicketEditEmptyError = class extends Error {
   name = "TicketEditEmptyError";
@@ -62729,10 +62787,13 @@ var updateEpicInput = external_exports.object({
   skipBodyValidation: external_exports.boolean().default(false)
 }).strict();
 var createInitiativeInput = CreateInitiativeInputSchema.extend({
+  sandbox: SandboxSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false)
 }).strict();
 var updateInitiativeInput = UpdateInitiativeInputSchema.extend({
+  body: external_exports.string().optional(),
+  sandbox: SandboxSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false)
 }).strict();
@@ -62779,11 +62840,27 @@ var partialEntityWrite = external_exports.object({
   title: external_exports.string().optional(),
   body: external_exports.string().optional()
 });
-var partialEpicEdit = external_exports.object({
+var partialParentEdit = external_exports.object({
   ...partialEntityWrite.shape,
   completedSteps: external_exports.array(external_exports.enum(["body-updated", "sandbox-updated"])).optional().describe("Writes that landed before the failure.")
 });
 var partialTddCreate = external_exports.object({ id: entityId, epicId: entityId, body: external_exports.string() });
+var epicNode = {
+  fields: UpdateEpicInputSchema,
+  updateDescription: (tracker, id, fields2) => tracker.updateEpicDescription(id, fields2),
+  updateMetadata: (tracker, id, patch) => tracker.updateEpicMetadata(id, patch),
+  read: (tracker, id) => tracker.getEpic(id),
+  EditEmptyError: EpicEditEmptyError,
+  bodyOnlyMessage: "title and labels require a body"
+};
+var initiativeNode = {
+  fields: UpdateInitiativeInputSchema,
+  updateDescription: (tracker, id, fields2) => tracker.updateInitiativeDescription(id, fields2),
+  updateMetadata: (tracker, id, patch) => tracker.updateInitiativeMetadata(id, patch),
+  read: (tracker, id) => tracker.getInitiative(id),
+  EditEmptyError: InitiativeEditEmptyError,
+  bodyOnlyMessage: "title requires a body"
+};
 var propsSchema5 = external_exports.object({
   getTracker: external_exports.custom((value) => typeof value === "function"),
   getPrHost: external_exports.custom((value) => typeof value === "function").optional(),
@@ -62838,8 +62915,8 @@ var DefaultTrackerEntityOperations = class {
         ["write", "network"],
         ["epic", "edit"],
         external_exports.object({ id: entityId, ...updateEpicInput.shape }).strict(),
-        external_exports.union([EpicSchema, partialEpicEdit]),
-        ({ id, ...input2 }) => this.editEpic(id, input2)
+        external_exports.union([EpicSchema, partialParentEdit]),
+        ({ id, ...input2 }) => this.editParent(id, input2, epicNode)
       ),
       this.descriptor(
         "epic-close",
@@ -62876,12 +62953,12 @@ var DefaultTrackerEntityOperations = class {
       ),
       this.descriptor(
         "initiative-edit",
-        "Update an initiative description or title.",
+        "Update an initiative description, title, or sandbox.",
         ["write", "network"],
         ["initiative", "edit"],
         external_exports.object({ id: entityId, ...updateInitiativeInput.shape }).strict(),
-        external_exports.union([InitiativeSchema, partialEntityWrite]),
-        ({ id, ...input2 }) => this.editInitiative(id, input2)
+        external_exports.union([InitiativeSchema, partialParentEdit]),
+        ({ id, ...input2 }) => this.editParent(id, input2, initiativeNode)
       ),
       this.descriptor(
         "ticket-create",
@@ -62948,15 +63025,24 @@ var DefaultTrackerEntityOperations = class {
     };
   }
   async createEpic(input2) {
+    const fields2 = CreateEpicInputSchema.parse(this.validatedParent(input2));
+    return this.createParent(fields2, () => this.props.getTracker().createEpic(fields2));
+  }
+  async createInitiative(input2) {
+    const fields2 = CreateInitiativeInputSchema.parse(this.validatedParent(input2));
+    return this.createParent(fields2, () => this.props.getTracker().createInitiative(fields2));
+  }
+  /** Refuses an epic or initiative body that must not be written, and records the requested sandbox in its metadata. */
+  validatedParent(input2) {
     this.assertPortable(input2.body, input2.allowLocalPaths);
     this.assertSandboxWritable(input2);
     this.assertBodyFormat(input2.body, input2.skipBodyValidation);
-    const fields2 = CreateEpicInputSchema.parse({
-      ...input2,
-      ...input2.sandbox === void 0 ? {} : { metadata: { ...input2.metadata, sandbox: input2.sandbox } }
-    });
+    if (input2.sandbox === void 0) return input2;
+    return { ...input2, metadata: { ...input2.metadata, sandbox: input2.sandbox } };
+  }
+  async createParent(fields2, create) {
     try {
-      return await this.props.getTracker().createEpic(fields2);
+      return await create();
     } catch (error62) {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error62)) throw error62;
       return {
@@ -62966,21 +63052,21 @@ var DefaultTrackerEntityOperations = class {
       };
     }
   }
-  async editEpic(id, input2) {
-    if (input2.body === void 0) return this.editEpicSandbox(id, input2);
+  async editParent(id, input2, node3) {
+    if (input2.body === void 0) return this.editParentSandbox(id, input2, node3);
     this.assertPortable(input2.body, input2.allowLocalPaths);
     this.assertSandboxAgrees({ sandbox: input2.sandbox }, this.llmContextMetadata(input2.body).sandbox);
     this.assertBodyFormat(input2.body, input2.skipBodyValidation);
-    const fields2 = UpdateEpicInputSchema.parse(input2);
+    const fields2 = node3.fields.parse(input2);
     const bodyWritten = {
       id,
       ...fields2.title === void 0 ? {} : { title: fields2.title },
       body: fields2.body
     };
     const tracker = this.props.getTracker();
-    let epic;
+    let parent;
     try {
-      epic = await tracker.updateEpicDescription(id, fields2);
+      parent = await node3.updateDescription(tracker, id, fields2);
     } catch (error62) {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error62)) throw error62;
       return this.partialResult(
@@ -62991,14 +63077,14 @@ var DefaultTrackerEntityOperations = class {
         error62
       );
     }
-    if (input2.sandbox === void 0) return epic;
+    if (input2.sandbox === void 0) return parent;
     try {
-      await tracker.updateEpicMetadata(id, { sandbox: input2.sandbox });
+      await node3.updateMetadata(tracker, id, { sandbox: input2.sandbox });
     } catch (error62) {
       return this.partialResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error62);
     }
     try {
-      return await tracker.getEpic(id);
+      return await node3.read(tracker, id);
     } catch (error62) {
       return this.partialResult(
         { ...bodyWritten, completedSteps: ["body-updated", "sandbox-updated"] },
@@ -63006,53 +63092,19 @@ var DefaultTrackerEntityOperations = class {
       );
     }
   }
-  async editEpicSandbox(id, input2) {
+  async editParentSandbox(id, input2, node3) {
     if (input2.sandbox === void 0) {
-      throw new EpicEditEmptyError("one of body or sandbox is required");
+      throw new node3.EditEmptyError("one of body or sandbox is required");
     }
-    if (input2.title !== void 0 || input2.labels !== void 0) {
-      throw new EpicEditEmptyError("title and labels require a body");
+    if (input2.title !== void 0 || "labels" in input2 && input2.labels !== void 0) {
+      throw new node3.EditEmptyError(node3.bodyOnlyMessage);
     }
     const tracker = this.props.getTracker();
-    await tracker.updateEpicMetadata(id, { sandbox: input2.sandbox });
+    await node3.updateMetadata(tracker, id, { sandbox: input2.sandbox });
     try {
-      return await tracker.getEpic(id);
+      return await node3.read(tracker, id);
     } catch (error62) {
       return this.partialResult({ id, completedSteps: ["sandbox-updated"] }, error62);
-    }
-  }
-  async createInitiative(input2) {
-    this.assertPortable(input2.body, input2.allowLocalPaths);
-    this.assertBodyFormat(input2.body, input2.skipBodyValidation);
-    const fields2 = CreateInitiativeInputSchema.parse(input2);
-    try {
-      return await this.props.getTracker().createInitiative(fields2);
-    } catch (error62) {
-      if (!TaskTrackerPartialWriteError.isPartialWrite(error62)) throw error62;
-      return {
-        status: "partial",
-        data: { id: error62.id, title: fields2.title, body: fields2.body },
-        error: { name: error62.name, message: error62.message }
-      };
-    }
-  }
-  async editInitiative(id, input2) {
-    this.assertPortable(input2.body, input2.allowLocalPaths);
-    this.assertBodyFormat(input2.body, input2.skipBodyValidation);
-    const fields2 = UpdateInitiativeInputSchema.parse(input2);
-    try {
-      return await this.props.getTracker().updateInitiativeDescription(id, fields2);
-    } catch (error62) {
-      if (!TaskTrackerPartialWriteError.isPartialWrite(error62)) throw error62;
-      return {
-        status: "partial",
-        data: {
-          id,
-          ...fields2.title === void 0 ? {} : { title: fields2.title },
-          body: fields2.body
-        },
-        error: { name: error62.name, message: error62.message }
-      };
     }
   }
   /** A malformed block yields no metadata because body validation reports it separately. */
@@ -66466,7 +66518,12 @@ function createInitiativeCommand(getTracker, getPrHost, getConfig = () => ({}), 
       })
     )
   });
-  initiative.command("create").exitOverride().requiredOption("--title <title>", "initiative title").option("--body <body>", "initiative body (or use --body-file)").option("--body-file <path>", "read the initiative body from a file").option(
+  initiative.command("create").exitOverride().requiredOption("--title <title>", "initiative title").option("--body <body>", "initiative body (or use --body-file)").option("--body-file <path>", "read the initiative body from a file").addOption(
+    new Option(
+      "--sandbox <mode>",
+      "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
+    ).choices(SandboxSchema.options)
+  ).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -66479,6 +66536,7 @@ function createInitiativeCommand(getTracker, getPrHost, getConfig = () => ({}), 
       {
         title: opts.title,
         body,
+        ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
       },
@@ -66486,19 +66544,28 @@ function createInitiativeCommand(getTracker, getPrHost, getConfig = () => ({}), 
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
-  initiative.command("edit").exitOverride().argument("<id>", "initiative id").option("--body <body>", "new initiative body (or use --body-file)").option("--body-file <path>", "read the new initiative body from a file").option("--title <title>", "new initiative title (unchanged if omitted)").option(
+  initiative.command("edit").exitOverride().argument("<id>", "initiative id").option("--body <body>", "new initiative body (or use --body-file)").option("--body-file <path>", "read the new initiative body from a file").option("--title <title>", "new initiative title (unchanged if omitted)").addOption(
+    new Option(
+      "--sandbox <mode>",
+      "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
+    ).choices(SandboxSchema.options)
+  ).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
     "--skip-body-validation",
     "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)"
   ).action(async (id, opts) => {
-    const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+    const hasBody = opts.body !== void 0 || opts.bodyFile !== void 0;
+    if (!hasBody && opts.sandbox === void 0) {
+      throw new Error("one of --body, --body-file or --sandbox is required");
+    }
     const result = await operations.invoke(
       "initiative-edit",
       {
         id,
-        body,
+        ...hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {},
+        ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         ...opts.title !== void 0 ? { title: opts.title } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false

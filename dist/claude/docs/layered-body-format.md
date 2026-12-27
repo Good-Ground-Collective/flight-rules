@@ -69,16 +69,17 @@ repository: owner/repo
 `ticket create` and `ticket edit` take `--repository` and reject a value that is
 not `owner/repo`; reads are lenient, so a malformed stored value reads as `null`.
 
-`sandbox` says where a ticket's or epic's work must run: `host` for work that
+`sandbox` says where a ticket's, epic's or initiative's work must run: `host` for work that
 needs the raw Mac host (iOS or macOS builds, simulators, Xcode), or `container`.
 Absent means `container`; only an explicit `host` takes work out of the
 container. Dash runs a mission on a Mac host when its objective or any ticket
 under it is marked `host`, after the owner confirms. The mark alone never starts
 a host run.
 
-`ticket create`, `ticket edit`, `epic create` and `epic edit` take
+`create` and `edit` for `ticket`, `epic` and `initiative` take
 `--sandbox <host|container>`, and `get` shows the stored value as
-`metadata.sandbox`. Writes are strict: a create refuses any other value, and a
+`metadata.sandbox`. An initiative carries the same LLM Context block, in its
+GitHub Project README or its Jira idea's description. Writes are strict: a create refuses any other value, and a
 `--sandbox` that disagrees with the body's LLM Context block is refused. Reads
 are lenient, so an unknown stored value reads as absent. A body edit keeps the
 stored value; pass `--sandbox` to change it, with or without a new body.

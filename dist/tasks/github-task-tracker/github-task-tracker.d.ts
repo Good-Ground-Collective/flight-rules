@@ -16,7 +16,7 @@ export declare class GitHubTaskTracker implements TaskTracker {
     createEpic(input: CreateEpicInput): Promise<Epic>;
     /**
      * Initiatives are GitHub Projects (v2) owned by the repo owner and linked to
-     * the repo. The layered body lives in the project README; epics are project
+     * the repo. The layered body and its LLM Context block live in the project README; epics are project
      * items. Project numbers are owner-scoped, so they can collide with issue numbers.
      */
     createInitiative(input: CreateInitiativeInput): Promise<Initiative>;
@@ -60,6 +60,7 @@ export declare class GitHubTaskTracker implements TaskTracker {
     removeLabel(ticketId: string, label: string): Promise<void>;
     updateEpicMetadata(epicId: string, patch: Partial<EntityMetadata>): Promise<void>;
     updateTicketMetadata(ticketId: string, patch: Partial<EntityMetadata>): Promise<void>;
+    updateInitiativeMetadata(initiativeId: string, patch: Partial<EntityMetadata>): Promise<void>;
     updateEpicDescription(epicId: string, input: UpdateEpicInput): Promise<Epic>;
     updateTicketDescription(ticketId: string, input: UpdateTicketInput): Promise<Ticket>;
     updateInitiativeDescription(initiativeId: string, input: UpdateInitiativeInput): Promise<Initiative>;
@@ -93,7 +94,9 @@ export declare class GitHubTaskTracker implements TaskTracker {
     /** Runs a project lookup, mapping GitHub's NOT_FOUND on `projectV2` to a readable error. */
     private projectQuery;
     private initiativeNotFound;
-    private projectNodeId;
+    private loadProject;
+    /** The README to store: the body with its metadata spliced in, refused when too long to be written. */
+    private composeReadme;
     private updateProjectReadme;
     private replaceIssueBody;
     /**
