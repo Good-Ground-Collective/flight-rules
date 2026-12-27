@@ -6,6 +6,14 @@ export declare class TicketKindConflictError extends Error {
 export declare class TicketRepositoryConflictError extends Error {
     name: string;
 }
+/** Raised when the sandbox requested for a ticket or epic disagrees with the one already recorded for it. */
+export declare class SandboxConflictError extends Error {
+    name: string;
+}
+/** Raised when an epic edit names nothing to change, or changes fields that only a body write can carry. */
+export declare class EpicEditEmptyError extends Error {
+    name: string;
+}
 /** Raised when a ticket edit names nothing to change, or changes fields that only a body write can carry. */
 export declare class TicketEditEmptyError extends Error {
     name: string;

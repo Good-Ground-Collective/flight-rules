@@ -41377,6 +41377,12 @@ var Octokit2 = Octokit.plugin(requestLog, legacyRestEndpointMethods, paginateRes
 // src/tasks/body-metadata/body-metadata.ts
 var import_yaml3 = __toESM(require_dist(), 1);
 
+// src/tasks/task-tracker/sandbox.schema.ts
+var SandboxSchema = external_exports.enum(["host", "container"]);
+
+// src/tasks/task-tracker/stored-sandbox.schema.ts
+var StoredSandboxSchema = SandboxSchema.optional().catch(void 0);
+
 // src/tasks/task-tracker/task-tracker.ts
 var TrackerUserSchema = external_exports.object({
   accountId: external_exports.string(),
@@ -41392,8 +41398,11 @@ var EntityMetadataSchema = external_exports.object({
   crossEpicReasons: external_exports.record(external_exports.string(), external_exports.string()).optional(),
   repository: external_exports.unknown().describe(
     "Repository (`owner/repo`) the ticket's work belongs in; accepted as any value so a malformed stored value never fails a read; validated on write and narrowed on read by StoredRepositorySchema."
-  ).optional()
+  ).optional(),
+  /** Absent means the work runs in a container (docs/layered-body-format.md). */
+  sandbox: StoredSandboxSchema
 }).passthrough();
+var createEntityMetadata = EntityMetadataSchema.extend({ sandbox: SandboxSchema.optional() }).partial().optional();
 var CommentSchema = external_exports.object({
   id: external_exports.string(),
   body: external_exports.string(),
@@ -41461,7 +41470,7 @@ var CreateEpicInputSchema = external_exports.object({
   title: external_exports.string(),
   body: external_exports.string(),
   labels: external_exports.array(external_exports.string()).default([]),
-  metadata: EntityMetadataSchema.partial().optional()
+  metadata: createEntityMetadata
 });
 var CreateTicketInputSchema = external_exports.object({
   title: external_exports.string(),
@@ -41470,7 +41479,7 @@ var CreateTicketInputSchema = external_exports.object({
   epicId: external_exports.string().optional(),
   labels: external_exports.array(external_exports.string()).default([]),
   assignee: external_exports.string().optional(),
-  metadata: EntityMetadataSchema.partial().optional(),
+  metadata: createEntityMetadata,
   repository: RepositorySlugSchema.optional(),
   kind: external_exports.enum(["bug", "story"]).optional().describe(
     "Ticket kind: `bug` creates a Bug-typed ticket validated as a bug report; `story` a layered-body ticket."
@@ -41536,9 +41545,15 @@ var TaskTrackerPartialWriteError = class extends Error {
 
 // src/tasks/body-metadata/body-metadata.ts
 var sentinelComment = "<!-- flight-rules:metadata -->";
-var detailsBlockRe = /<details>\n<summary>LLM Context<\/summary>\n<!-- flight-rules:metadata -->\n\n```yaml\n([\s\S]*?)\n```\n\n<\/details>/;
+var detailsBlockRe = /<details>\r?\n<summary>LLM Context<\/summary>\r?\n<!-- flight-rules:metadata -->\r?\n\r?\n```yaml\r?\n([\s\S]*?)\r?\n```\r?\n\r?\n<\/details>/;
 var BodyMetadataService = class {
   parse(body) {
+    const metadata = EntityMetadataSchema.parse(this.readBlock(body));
+    if (metadata.sandbox === void 0) delete metadata.sandbox;
+    return metadata;
+  }
+  /** The LLM Context block's values as stored, for write checks that must see what a read would drop. */
+  readBlock(body) {
     const match = detailsBlockRe.exec(body);
     if (match === null || match[1] === void 0) return {};
     const content3 = match[1].trim();
@@ -41549,7 +41564,7 @@ var BodyMetadataService = class {
       throw new Error("malformed flight-rules metadata block");
     }
     Reflect.deleteProperty(raw, "size");
-    return EntityMetadataSchema.parse(raw);
+    return external_exports.record(external_exports.string(), external_exports.unknown()).parse(raw);
   }
   splice(body, patch) {
     const existing = this.parse(body);
@@ -52985,7 +53000,9 @@ var JiraAdfMetadataService = class {
     const raw = (0, import_yaml4.parse)(yaml);
     if (raw === null || raw === void 0 || typeof raw !== "object" || Array.isArray(raw)) return {};
     Reflect.deleteProperty(raw, "size");
-    return EntityMetadataSchema.parse(raw);
+    const metadata = EntityMetadataSchema.parse(raw);
+    if (metadata.sandbox === void 0) delete metadata.sandbox;
+    return metadata;
   }
   splice(doc, patch) {
     const merged = { ...this.parse(doc) };
@@ -57540,7 +57557,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.69.0";
+var appVersion = false ? devAppVersion : "3.70.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -59654,6 +59671,12 @@ var TicketKindConflictError = class extends Error {
 };
 var TicketRepositoryConflictError = class extends Error {
   name = "TicketRepositoryConflictError";
+};
+var SandboxConflictError = class extends Error {
+  name = "SandboxConflictError";
+};
+var EpicEditEmptyError = class extends Error {
+  name = "EpicEditEmptyError";
 };
 var TicketEditEmptyError = class extends Error {
   name = "TicketEditEmptyError";
@@ -62693,11 +62716,14 @@ var labelsSchema = labelListSchema.default([]);
 var createEpicInput = external_exports.object({
   ...CreateEpicInputSchema.shape,
   labels: labelsSchema,
+  sandbox: SandboxSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false)
 }).strict();
 var updateEpicInput = external_exports.object({
   ...UpdateEpicInputSchema.shape,
+  body: external_exports.string().optional(),
+  sandbox: SandboxSchema.optional(),
   labels: labelListSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false)
@@ -62714,6 +62740,7 @@ var createTicketInput = external_exports.object({
   ...CreateTicketInputSchema.shape,
   labels: labelsSchema,
   kindInferred: external_exports.never().optional(),
+  sandbox: SandboxSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false)
 }).strict();
@@ -62721,6 +62748,7 @@ var updateTicketInput = external_exports.object({
   ...UpdateTicketInputSchema.shape,
   body: external_exports.string().optional(),
   repository: RepositorySlugSchema.optional(),
+  sandbox: SandboxSchema.optional(),
   labels: labelListSchema.optional(),
   allowLocalPaths: external_exports.boolean().default(false),
   skipBodyValidation: external_exports.boolean().default(false),
@@ -62741,7 +62769,7 @@ var partialTicketEdit = external_exports.object({
   id: entityId,
   attachments: external_exports.array(AttachmentSchema),
   body: external_exports.string().optional(),
-  completedSteps: external_exports.array(external_exports.enum(["body-updated", "repository-updated"])).optional().describe("Writes that landed before the failure.")
+  completedSteps: external_exports.array(external_exports.enum(["body-updated", "repository-updated", "sandbox-updated"])).optional().describe("Writes that landed before the failure.")
 });
 var ticketEditResult = external_exports.union([TicketSchema, partialTicketEdit]);
 var partialTicketCreate = external_exports.object({ id: entityId, title: external_exports.string() });
@@ -62750,6 +62778,10 @@ var partialEntityWrite = external_exports.object({
   id: entityId,
   title: external_exports.string().optional(),
   body: external_exports.string().optional()
+});
+var partialEpicEdit = external_exports.object({
+  ...partialEntityWrite.shape,
+  completedSteps: external_exports.array(external_exports.enum(["body-updated", "sandbox-updated"])).optional().describe("Writes that landed before the failure.")
 });
 var partialTddCreate = external_exports.object({ id: entityId, epicId: entityId, body: external_exports.string() });
 var propsSchema5 = external_exports.object({
@@ -62802,11 +62834,11 @@ var DefaultTrackerEntityOperations = class {
       ),
       this.descriptor(
         "epic-edit",
-        "Update an epic description, title, or labels.",
+        "Update an epic description, title, labels, or sandbox.",
         ["write", "network"],
         ["epic", "edit"],
         external_exports.object({ id: entityId, ...updateEpicInput.shape }).strict(),
-        external_exports.union([EpicSchema, partialEntityWrite]),
+        external_exports.union([EpicSchema, partialEpicEdit]),
         ({ id, ...input2 }) => this.editEpic(id, input2)
       ),
       this.descriptor(
@@ -62917,8 +62949,12 @@ var DefaultTrackerEntityOperations = class {
   }
   async createEpic(input2) {
     this.assertPortable(input2.body, input2.allowLocalPaths);
+    this.assertSandboxWritable(input2);
     this.assertBodyFormat(input2.body, input2.skipBodyValidation);
-    const fields2 = CreateEpicInputSchema.parse(input2);
+    const fields2 = CreateEpicInputSchema.parse({
+      ...input2,
+      ...input2.sandbox === void 0 ? {} : { metadata: { ...input2.metadata, sandbox: input2.sandbox } }
+    });
     try {
       return await this.props.getTracker().createEpic(fields2);
     } catch (error62) {
@@ -62931,22 +62967,58 @@ var DefaultTrackerEntityOperations = class {
     }
   }
   async editEpic(id, input2) {
+    if (input2.body === void 0) return this.editEpicSandbox(id, input2);
     this.assertPortable(input2.body, input2.allowLocalPaths);
+    this.assertSandboxAgrees({ sandbox: input2.sandbox }, this.llmContextMetadata(input2.body).sandbox);
     this.assertBodyFormat(input2.body, input2.skipBodyValidation);
     const fields2 = UpdateEpicInputSchema.parse(input2);
+    const bodyWritten = {
+      id,
+      ...fields2.title === void 0 ? {} : { title: fields2.title },
+      body: fields2.body
+    };
+    const tracker = this.props.getTracker();
+    let epic;
     try {
-      return await this.props.getTracker().updateEpicDescription(id, fields2);
+      epic = await tracker.updateEpicDescription(id, fields2);
     } catch (error62) {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error62)) throw error62;
-      return {
-        status: "partial",
-        data: {
-          id,
-          ...fields2.title === void 0 ? {} : { title: fields2.title },
-          body: fields2.body
+      return this.partialResult(
+        {
+          ...bodyWritten,
+          ...input2.sandbox === void 0 ? {} : { completedSteps: ["body-updated"] }
         },
-        error: { name: error62.name, message: error62.message }
-      };
+        error62
+      );
+    }
+    if (input2.sandbox === void 0) return epic;
+    try {
+      await tracker.updateEpicMetadata(id, { sandbox: input2.sandbox });
+    } catch (error62) {
+      return this.partialResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error62);
+    }
+    try {
+      return await tracker.getEpic(id);
+    } catch (error62) {
+      return this.partialResult(
+        { ...bodyWritten, completedSteps: ["body-updated", "sandbox-updated"] },
+        error62
+      );
+    }
+  }
+  async editEpicSandbox(id, input2) {
+    if (input2.sandbox === void 0) {
+      throw new EpicEditEmptyError("one of body or sandbox is required");
+    }
+    if (input2.title !== void 0 || input2.labels !== void 0) {
+      throw new EpicEditEmptyError("title and labels require a body");
+    }
+    const tracker = this.props.getTracker();
+    await tracker.updateEpicMetadata(id, { sandbox: input2.sandbox });
+    try {
+      return await tracker.getEpic(id);
+    } catch (error62) {
+      return this.partialResult({ id, completedSteps: ["sandbox-updated"] }, error62);
     }
   }
   async createInitiative(input2) {
@@ -62991,21 +63063,45 @@ var DefaultTrackerEntityOperations = class {
       return {};
     }
   }
+  /** The sandbox the body's block states, known or not; a malformed block states none. */
+  llmContextStoredSandbox(body) {
+    try {
+      return new BodyMetadataService().readBlock(body).sandbox;
+    } catch {
+      return void 0;
+    }
+  }
+  disagreement(sources) {
+    const [first, ...rest] = sources.filter((source) => source.value !== void 0);
+    const disagreeing = rest.find((source) => source.value !== first?.value);
+    if (first === void 0 || disagreeing === void 0) return void 0;
+    return `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`;
+  }
   assertRepositoryAgrees(input2, blockRepository) {
-    const sources = [
+    const conflict = this.disagreement([
       { name: "repository", value: input2.repository },
       { name: "metadata.repository", value: input2.metadata?.repository },
       { name: "the body's LLM Context repository", value: blockRepository }
-    ].filter((source) => source.value !== void 0);
-    const [first, ...rest] = sources;
-    const disagreeing = rest.find((source) => source.value !== first?.value);
-    if (first === void 0 || disagreeing === void 0) return;
-    throw new TicketRepositoryConflictError(
-      `${first.name} "${String(first.value)}" conflicts with ${disagreeing.name} "${String(disagreeing.value)}"`
-    );
+    ]);
+    if (conflict !== void 0) throw new TicketRepositoryConflictError(conflict);
+  }
+  assertSandboxAgrees(input2, blockSandbox) {
+    const conflict = this.disagreement([
+      { name: "sandbox", value: input2.sandbox },
+      { name: "metadata.sandbox", value: input2.metadata?.sandbox },
+      { name: "the body's LLM Context sandbox", value: blockSandbox }
+    ]);
+    if (conflict !== void 0) throw new SandboxConflictError(conflict);
+  }
+  /** A create refuses an unknown sandbox in the body, which a read would silently take as unmarked. */
+  assertSandboxWritable(input2) {
+    const blockSandbox = this.llmContextStoredSandbox(input2.body);
+    if (blockSandbox !== void 0) SandboxSchema.parse(blockSandbox);
+    this.assertSandboxAgrees(input2, blockSandbox);
   }
   async createTicket(input2) {
     this.assertPortable(input2.body, input2.allowLocalPaths);
+    this.assertSandboxWritable(input2);
     const blockContext = this.llmContextMetadata(input2.body);
     const blockKind = blockContext.kind;
     this.assertRepositoryAgrees(input2, blockContext.repository);
@@ -63028,7 +63124,11 @@ var DefaultTrackerEntityOperations = class {
     }
     const headingKind = bodyFormatDetector.detect({ body: input2.body, metadata: {} }) === "bug-report" ? "bug" : void 0;
     const kind = input2.kind ?? input2.metadata?.kind ?? blockKind ?? headingKind;
-    const metadata = kind === void 0 ? input2.metadata : { ...input2.metadata, kind };
+    const requested = {
+      ...kind === void 0 ? {} : { kind },
+      ...input2.sandbox === void 0 ? {} : { sandbox: input2.sandbox }
+    };
+    const metadata = Object.keys(requested).length === 0 ? input2.metadata : { ...input2.metadata, ...requested };
     const kindFields = {
       ...kind === void 0 ? {} : { kind },
       ...kind !== void 0 && input2.kind === void 0 ? { kindInferred: true } : {}
@@ -63060,44 +63160,53 @@ var DefaultTrackerEntityOperations = class {
     }
   }
   async editTicket(id, input2) {
-    if (input2.body === void 0 && input2.repository === void 0) {
-      throw new TicketEditEmptyError("one of body or repository is required");
+    const patch = {
+      ...input2.repository === void 0 ? {} : { repository: input2.repository },
+      ...input2.sandbox === void 0 ? {} : { sandbox: input2.sandbox }
+    };
+    const metadataSteps = [
+      ...input2.repository === void 0 ? [] : ["repository-updated"],
+      ...input2.sandbox === void 0 ? [] : ["sandbox-updated"]
+    ];
+    if (input2.body === void 0 && metadataSteps.length === 0) {
+      throw new TicketEditEmptyError("one of body, repository or sandbox is required");
     }
     if (input2.body === void 0) {
       if (input2.title !== void 0 || input2.labels !== void 0 || input2.attach.length > 0) {
         throw new TicketEditEmptyError("title, labels and attach require a body");
       }
       const tracker2 = this.props.getTracker();
-      await tracker2.updateTicketMetadata(id, { repository: input2.repository });
+      await tracker2.updateTicketMetadata(id, patch);
       try {
         return await tracker2.getTicket(id);
       } catch (error62) {
-        return this.partialTicketEditResult({ id, attachments: [], completedSteps: ["repository-updated"] }, error62);
+        return this.partialResult({ id, attachments: [], completedSteps: metadataSteps }, error62);
       }
     }
-    const blockRepository = this.llmContextMetadata(input2.body).repository;
-    this.assertRepositoryAgrees({ repository: input2.repository }, blockRepository);
-    if (blockRepository !== void 0) RepositorySlugSchema.parse(blockRepository);
+    const blockContext = this.llmContextMetadata(input2.body);
+    this.assertRepositoryAgrees({ repository: input2.repository }, blockContext.repository);
+    this.assertSandboxAgrees({ sandbox: input2.sandbox }, blockContext.sandbox);
+    if (blockContext.repository !== void 0) RepositorySlugSchema.parse(blockContext.repository);
     const written = await this.editTicketBody(id, { ...input2, body: input2.body });
     if ("partial" in written) return written.partial;
-    if (input2.repository === void 0) return written.ticket;
+    if (metadataSteps.length === 0) return written.ticket;
     const tracker = this.props.getTracker();
     const bodyWritten = { id, attachments: written.attachments, body: input2.body };
     try {
-      await tracker.updateTicketMetadata(id, { repository: input2.repository });
+      await tracker.updateTicketMetadata(id, patch);
     } catch (error62) {
-      return this.partialTicketEditResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error62);
+      return this.partialResult({ ...bodyWritten, completedSteps: ["body-updated"] }, error62);
     }
     try {
       return await tracker.getTicket(id);
     } catch (error62) {
-      return this.partialTicketEditResult(
-        { ...bodyWritten, completedSteps: ["body-updated", "repository-updated"] },
+      return this.partialResult(
+        { ...bodyWritten, completedSteps: ["body-updated", ...metadataSteps] },
         error62
       );
     }
   }
-  partialTicketEditResult(data, error62) {
+  partialResult(data, error62) {
     return {
       status: "partial",
       data,
@@ -63147,7 +63256,7 @@ var DefaultTrackerEntityOperations = class {
           if (error62 instanceof EvidenceUploadFailure) throw error62.cause;
           throw error62;
         }
-        return { partial: this.partialTicketEditResult({ id, attachments: error62.attachments, body: input2.body }, error62.cause) };
+        return { partial: this.partialResult({ id, attachments: error62.attachments, body: input2.body }, error62.cause) };
       }
     } else {
       this.assertPortable(body, input2.allowLocalPaths);
@@ -63159,7 +63268,19 @@ var DefaultTrackerEntityOperations = class {
     } catch (error62) {
       if (attachments.length === 0 && !TaskTrackerPartialWriteError.isPartialWrite(error62))
         throw error62;
-      return { partial: this.partialTicketEditResult({ id, attachments, body }, error62) };
+      const bodyLanded = TaskTrackerPartialWriteError.isPartialWrite(error62);
+      const metadataRequested = input2.repository !== void 0 || input2.sandbox !== void 0;
+      return {
+        partial: this.partialResult(
+          {
+            id,
+            attachments,
+            body,
+            ...bodyLanded && metadataRequested ? { completedSteps: ["body-updated"] } : {}
+          },
+          error62
+        )
+      };
     }
   }
   async createTdd(input2) {
@@ -66221,7 +66342,12 @@ function createEpicCommand(getTracker, getPrHost, getConfig = () => ({}), regist
       })
     )
   });
-  epic.command("create").exitOverride().requiredOption("--title <title>", "epic title").option("--body <body>", "epic body (or use --body-file)").option("--body-file <path>", "read the epic body from a file").option("--labels <labels>", "comma-separated labels").option(
+  epic.command("create").exitOverride().requiredOption("--title <title>", "epic title").option("--body <body>", "epic body (or use --body-file)").option("--body-file <path>", "read the epic body from a file").option("--labels <labels>", "comma-separated labels").addOption(
+    new Option(
+      "--sandbox <mode>",
+      "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
+    ).choices(SandboxSchema.options)
+  ).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -66235,6 +66361,7 @@ function createEpicCommand(getTracker, getPrHost, getConfig = () => ({}), regist
         title: opts.title,
         body,
         labels: opts.labels !== void 0 ? opts.labels.split(",") : [],
+        ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
       },
@@ -66242,19 +66369,28 @@ function createEpicCommand(getTracker, getPrHost, getConfig = () => ({}), regist
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
-  epic.command("edit").exitOverride().argument("<id>", "epic id").option("--body <body>", "new epic body (or use --body-file)").option("--body-file <path>", "read the new epic body from a file").option("--title <title>", "new epic title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option(
+  epic.command("edit").exitOverride().argument("<id>", "epic id").option("--body <body>", "new epic body (or use --body-file)").option("--body-file <path>", "read the new epic body from a file").option("--title <title>", "new epic title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").addOption(
+    new Option(
+      "--sandbox <mode>",
+      "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
+    ).choices(SandboxSchema.options)
+  ).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
     "--skip-body-validation",
     "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)"
   ).action(async (id, opts) => {
-    const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+    const hasBody = opts.body !== void 0 || opts.bodyFile !== void 0;
+    if (!hasBody && opts.sandbox === void 0) {
+      throw new Error("one of --body, --body-file or --sandbox is required");
+    }
     const result = await operations.invoke(
       "epic-edit",
       {
         id,
-        body,
+        ...hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {},
+        ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         ...opts.title !== void 0 ? { title: opts.title } : {},
         ...opts.labels !== void 0 ? { labels: opts.labels.split(",") } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
@@ -66439,7 +66575,12 @@ function createTicketCommand(getTracker, registry2) {
       "--kind <kind>",
       "ticket kind: bug creates a Bug-typed ticket validated as a bug report (see docs/bug-report-format.md); story is the layered-body default"
     ).choices(["bug", "story"])
-  ).option("--repository <owner/repo>", "repository the ticket's work belongs in").option(
+  ).option("--repository <owner/repo>", "repository the ticket's work belongs in").addOption(
+    new Option(
+      "--sandbox <mode>",
+      "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
+    ).choices(SandboxSchema.options)
+  ).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -66457,6 +66598,7 @@ function createTicketCommand(getTracker, registry2) {
         ...opts.assignee !== void 0 ? { assignee: opts.assignee } : {},
         ...opts.kind !== void 0 ? { kind: opts.kind } : {},
         ...opts.repository !== void 0 ? { repository: opts.repository } : {},
+        ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
       },
@@ -66464,7 +66606,12 @@ function createTicketCommand(getTracker, registry2) {
     );
     process.stdout.write(JSON.stringify(result) + "\n");
   });
-  ticket.command("edit").exitOverride().argument("<id>", "ticket id").option("--body <body>", "new ticket body (or use --body-file)").option("--body-file <path>", "read the new ticket body from a file").option("--title <title>", "new ticket title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option("--repository <owner/repo>", "set the repository the ticket's work belongs in").option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).option(
+  ticket.command("edit").exitOverride().argument("<id>", "ticket id").option("--body <body>", "new ticket body (or use --body-file)").option("--body-file <path>", "read the new ticket body from a file").option("--title <title>", "new ticket title (unchanged if omitted)").option("--labels <labels>", "comma-separated labels replacing existing free-form labels").option("--repository <owner/repo>", "set the repository the ticket's work belongs in").addOption(
+    new Option(
+      "--sandbox <mode>",
+      "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
+    ).choices(SandboxSchema.options)
+  ).option("--attach <spec>", "file to attach, as <path>#<caption> (repeatable)", collect, []).option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -66472,8 +66619,8 @@ function createTicketCommand(getTracker, registry2) {
     "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)"
   ).action(async (id, opts) => {
     const hasBody = opts.body !== void 0 || opts.bodyFile !== void 0;
-    if (!hasBody && opts.repository === void 0) {
-      throw new Error("one of --body, --body-file or --repository is required");
+    if (!hasBody && opts.repository === void 0 && opts.sandbox === void 0) {
+      throw new Error("one of --body, --body-file, --repository or --sandbox is required");
     }
     const result = await operations.invoke(
       "ticket-edit",
@@ -66481,6 +66628,7 @@ function createTicketCommand(getTracker, registry2) {
         id,
         ...hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {},
         ...opts.repository !== void 0 ? { repository: opts.repository } : {},
+        ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         ...opts.title !== void 0 ? { title: opts.title } : {},
         ...opts.labels !== void 0 ? { labels: opts.labels.split(",") } : {},
         attach: opts.attach,

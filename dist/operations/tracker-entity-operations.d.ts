@@ -31,14 +31,21 @@ export declare class DefaultTrackerEntityOperations implements TrackerEntityOper
     private descriptor;
     private createEpic;
     private editEpic;
+    private editEpicSandbox;
     private createInitiative;
     private editInitiative;
     /** A malformed block yields no metadata because body validation reports it separately. */
     private llmContextMetadata;
+    /** The sandbox the body's block states, known or not; a malformed block states none. */
+    private llmContextStoredSandbox;
+    private disagreement;
     private assertRepositoryAgrees;
+    private assertSandboxAgrees;
+    /** A create refuses an unknown sandbox in the body, which a read would silently take as unmarked. */
+    private assertSandboxWritable;
     private createTicket;
     private editTicket;
-    private partialTicketEditResult;
+    private partialResult;
     private editTicketBody;
     private createTdd;
     private partialTddCreate;

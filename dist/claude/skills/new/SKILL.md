@@ -57,7 +57,7 @@ These topics are a checklist, not a script. Take them in whatever order the conv
 | **Out of scope** | What this work will not do, stated plainly so nobody builds it by accident. |
 | **Gaps and traps** | Unknowns, risky assumptions, sharp edges in the code, data or integrations, and anything that could make the work look done when it isn't. |
 | **Done** | Checkable conditions. For a ticket these become Acceptance Criteria; for bigger work they become the outcomes the children add up to. |
-| **Shape and size** | How many separately shippable pieces there are, which repositories they touch, and what order they go in. |
+| **Shape and size** | How many separately shippable pieces there are, which repositories they touch, and what order they go in. Also ask: does the work need the raw Mac host (iOS or macOS builds, simulators, Xcode)? Recommend "No". |
 | **Decisions** | Each choice made along the way, with its reason. These go in the body, never just in the conversation. |
 
 ## The interactive page
@@ -125,7 +125,7 @@ Run `flight-rules doc layered-body-format` and read the whole output, then write
 - `## Solution`: what will be built.
 - `## Acceptance Criteria`: `- [ ]` checkboxes. For a ticket, the conditions under which it is done. For an epic or initiative, the outcomes its children add up to.
 - `## High-level technical writeup`: open with a `**Context:**` line when the node has a parent (for example, a new epic added to an existing initiative). Then add these level-3 subsections. Level 3 matters: the section reader splits on level-2 headings.
-  - `### Ticket Sketch` (epic) or `### Epic Sketch` (initiative): one line per child, with ordering only where it matters. When the work spans repositories, a line may end with `(repo: owner/repo)`. This is the outline `break-down-work` grounds in code. A ticket has no sketch.
+  - `### Ticket Sketch` (epic) or `### Epic Sketch` (initiative): one line per child, with ordering only where it matters. When the work spans repositories, a line may end with `(repo: owner/repo)`. When only some children need the raw Mac host, end their lines with `(sandbox: host)`. This is the outline `break-down-work` grounds in code. A ticket has no sketch.
   - `### Decisions`: one bullet per decision, with its reason.
   - `### Deferred`: what can wait, and when it would be picked up.
   - `### Out of scope`
@@ -176,6 +176,17 @@ flight-rules ticket create --title "<title>" --body-file ticket.md --epic-id <ep
 flight-rules epic create --title "<title>" --body-file epic.md
 flight-rules epic link-initiative <epicId> --initiative <initiativeId>
 ```
+
+Only when the human answered yes to the raw Mac host question, mark the ticket or epic with `--sandbox host`, on its create or on an edit:
+
+```bash
+flight-rules ticket create --title "<title>" --body-file ticket.md --sandbox host
+flight-rules epic create --title "<title>" --body-file epic.md --sandbox host
+flight-rules ticket edit <ticketId> --sandbox host
+flight-rules epic edit <epicId> --sandbox host
+```
+
+Otherwise pass no `--sandbox`: unmarked work runs in a container. The mark never starts a host run by itself; the owner confirms every host run in Dash. An initiative takes no `--sandbox`, so on a yes end its `### Epic Sketch` lines that need the host with `(sandbox: host)`.
 
 If a write fails with `body does not follow the … format`, the error names each section that is missing or empty. Fix those sections in the body file and run the same command again; nothing was written.
 

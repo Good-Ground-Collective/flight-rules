@@ -58,6 +58,7 @@ render. This section is only present on tickets.>
 ```yaml
 size: ticket
 repository: owner/repo
+# sandbox: host   (only for work that needs the raw Mac host)
 # ...other EntityMetadata fields spliced by BodyMetadataService
 ```
 
@@ -67,6 +68,20 @@ repository: owner/repo
 `repository` names the repository (`owner/repo`) a ticket's work belongs in.
 `ticket create` and `ticket edit` take `--repository` and reject a value that is
 not `owner/repo`; reads are lenient, so a malformed stored value reads as `null`.
+
+`sandbox` says where a ticket's or epic's work must run: `host` for work that
+needs the raw Mac host (iOS or macOS builds, simulators, Xcode), or `container`.
+Absent means `container`; only an explicit `host` takes work out of the
+container. Dash runs a mission on a Mac host when its objective or any ticket
+under it is marked `host`, after the owner confirms. The mark alone never starts
+a host run.
+
+`ticket create`, `ticket edit`, `epic create` and `epic edit` take
+`--sandbox <host|container>`, and `get` shows the stored value as
+`metadata.sandbox`. Writes are strict: a create refuses any other value, and a
+`--sandbox` that disagrees with the body's LLM Context block is refused. Reads
+are lenient, so an unknown stored value reads as absent. A body edit keeps the
+stored value; pass `--sandbox` to change it, with or without a new body.
 
 ## Portable context
 

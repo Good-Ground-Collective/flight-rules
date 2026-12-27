@@ -17,6 +17,10 @@ export declare const EntityMetadataSchema: z.ZodObject<{
     }>>;
     crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
     repository: z.ZodOptional<z.ZodUnknown>;
+    sandbox: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+        host: "host";
+        container: "container";
+    }>>>;
 }, z.core.$loose>;
 export type EntityMetadata = z.infer<typeof EntityMetadataSchema>;
 export declare const CommentSchema: z.ZodObject<{
@@ -62,6 +66,10 @@ export declare const TechnicalDesignSchema: z.ZodObject<{
         }>>;
         crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
         repository: z.ZodOptional<z.ZodUnknown>;
+        sandbox: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            host: "host";
+            container: "container";
+        }>>>;
     }, z.core.$loose>>;
     updatedAt: z.ZodString;
 }, z.core.$strip>;
@@ -104,6 +112,10 @@ export declare const TicketSchema: z.ZodObject<{
         }>>;
         crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
         repository: z.ZodOptional<z.ZodUnknown>;
+        sandbox: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            host: "host";
+            container: "container";
+        }>>>;
     }, z.core.$loose>>;
     bodyFormat: z.ZodOptional<z.ZodEnum<{
         "layered-body": "layered-body";
@@ -158,6 +170,10 @@ export declare const EpicSchema: z.ZodObject<{
             }>>;
             crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
             repository: z.ZodOptional<z.ZodUnknown>;
+            sandbox: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+                host: "host";
+                container: "container";
+            }>>>;
         }, z.core.$loose>>;
         bodyFormat: z.ZodOptional<z.ZodEnum<{
             "layered-body": "layered-body";
@@ -202,6 +218,10 @@ export declare const EpicSchema: z.ZodObject<{
             }>>;
             crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
             repository: z.ZodOptional<z.ZodUnknown>;
+            sandbox: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+                host: "host";
+                container: "container";
+            }>>>;
         }, z.core.$loose>>;
         updatedAt: z.ZodString;
     }, z.core.$strip>>;
@@ -215,6 +235,10 @@ export declare const EpicSchema: z.ZodObject<{
         }>>;
         crossEpicReasons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
         repository: z.ZodOptional<z.ZodUnknown>;
+        sandbox: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            host: "host";
+            container: "container";
+        }>>>;
     }, z.core.$loose>>;
     updatedAt: z.ZodString;
 }, z.core.$strip>;
@@ -232,6 +256,10 @@ export declare const CreateEpicInputSchema: z.ZodObject<{
         }>>>;
         crossEpicReasons: z.ZodOptional<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>>;
         repository: z.ZodOptional<z.ZodOptional<z.ZodUnknown>>;
+        sandbox: z.ZodOptional<z.ZodOptional<z.ZodEnum<{
+            host: "host";
+            container: "container";
+        }>>>;
     }, z.core.$loose>>;
 }, z.core.$strip>;
 export declare const CreateTicketInputSchema: z.ZodObject<{
@@ -250,6 +278,10 @@ export declare const CreateTicketInputSchema: z.ZodObject<{
         }>>>;
         crossEpicReasons: z.ZodOptional<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>>;
         repository: z.ZodOptional<z.ZodOptional<z.ZodUnknown>>;
+        sandbox: z.ZodOptional<z.ZodOptional<z.ZodEnum<{
+            host: "host";
+            container: "container";
+        }>>>;
     }, z.core.$loose>>;
     repository: z.ZodOptional<z.ZodString>;
     kind: z.ZodOptional<z.ZodEnum<{
@@ -272,6 +304,10 @@ export declare const CreateTechnicalDesignInputSchema: z.ZodObject<{
         }>>>;
         crossEpicReasons: z.ZodOptional<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>>;
         repository: z.ZodOptional<z.ZodOptional<z.ZodUnknown>>;
+        sandbox: z.ZodOptional<z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            host: "host";
+            container: "container";
+        }>>>>;
     }, z.core.$loose>>;
 }, z.core.$strip>;
 /**
