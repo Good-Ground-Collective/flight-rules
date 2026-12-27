@@ -417,6 +417,10 @@ export class JiraTaskTracker implements TaskTracker {
     });
   }
 
+  async updateInitiativeMetadata(initiativeId: string, patch: Partial<EntityMetadata>): Promise<void> {
+    await this.spliceDescriptionMetadata(initiativeId, patch);
+  }
+
   async updateEpicDescription(epicId: string, input: UpdateEpicInput): Promise<Epic> {
     await this.replaceIssueBody(epicId, input);
     try {
@@ -439,10 +443,12 @@ export class JiraTaskTracker implements TaskTracker {
     initiativeId: string,
     input: UpdateInitiativeInput,
   ): Promise<Initiative> {
-    // Initiatives (JPD Ideas) carry no entity-metadata block, so the body is
-    // written straight through without a metadata re-merge.
     const media = await this.resolveShownMedia(initiativeId, input.body);
-    const fields: Record<string, unknown> = { description: this.bodyFormat.toAdf(input.body, media) };
+    const idea = await this.client.request<JiraIssue>("GET", `/issue/${initiativeId}`, undefined, {
+      fields: "description",
+    });
+    const description = this.ideaDescription(this.bodyFormat.toAdf(input.body, media), this.parseMetadata(idea));
+    const fields: Record<string, unknown> = { description };
     if (input.title !== undefined) fields["summary"] = input.title;
     await this.client.request("PUT", `/issue/${initiativeId}`, { fields });
     try {
@@ -460,7 +466,7 @@ export class JiraTaskTracker implements TaskTracker {
         project: { key: projectKey },
         issuetype: { name: ideaIssueType },
         summary: input.title,
-        description: this.bodyFormat.toAdf(input.body),
+        description: this.ideaDescription(this.bodyFormat.toAdf(input.body), input.metadata ?? {}),
       },
     });
 
@@ -492,6 +498,7 @@ export class JiraTaskTracker implements TaskTracker {
       title: idea.fields.summary,
       body: this.extractBody(idea.fields.description),
       epics,
+      metadata: this.parseMetadata(idea),
     };
   }
 
@@ -838,6 +845,13 @@ export class JiraTaskTracker implements TaskTracker {
     const current = issue.fields.description ?? this.bodyFormat.toAdf("");
     const next = this.metadata.splice(current, patch);
     await this.client.request("PUT", `/issue/${key}`, { fields: { description: next } });
+  }
+
+  /** An idea with no metadata gets no LLM Context node, rather than an empty one. */
+  private ideaDescription(doc: AdfDocNode, metadata: Partial<EntityMetadata>): AdfDocNode {
+    const merged = { ...this.metadata.parse(doc), ...metadata };
+    if (Object.values(merged).every((value) => value === undefined)) return doc;
+    return this.metadata.splice(doc, metadata);
   }
 
   private deliveryLinkedKeys(links: JiraIssueLink[], deliveryLinkType: string): string[] {

@@ -66,6 +66,7 @@ const initiative: Initiative = {
     { id: "PROJ-10", title: "Epic PROJ-10" },
     { id: "PROJ-20", title: "Epic PROJ-20" },
   ],
+  metadata: {},
 };
 
 const design: TechnicalDesign = {
@@ -109,6 +110,7 @@ const makeTracker = (overrides: Partial<TaskTracker> = {}): TaskTracker => {
     updateEpicMetadata: vi.fn(),
     updateTicketMetadata: vi.fn(),
     updateTddMetadata: vi.fn(),
+    updateInitiativeMetadata: vi.fn(),
     updateEpicDescription: vi.fn(),
     updateTicketDescription: vi.fn(),
     updateInitiativeDescription: vi.fn(),

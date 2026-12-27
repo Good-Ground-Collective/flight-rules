@@ -177,16 +177,20 @@ flight-rules epic create --title "<title>" --body-file epic.md
 flight-rules epic link-initiative <epicId> --initiative <initiativeId>
 ```
 
-Only when the human answered yes to the raw Mac host question, mark the ticket or epic with `--sandbox host`, on its create or on an edit:
+Only when the human answered yes to the raw Mac host question, mark the ticket, epic or initiative with `--sandbox host`, on its create or on an edit:
 
 ```bash
 flight-rules ticket create --title "<title>" --body-file ticket.md --sandbox host
 flight-rules epic create --title "<title>" --body-file epic.md --sandbox host
 flight-rules ticket edit <ticketId> --sandbox host
 flight-rules epic edit <epicId> --sandbox host
+flight-rules initiative create --title "<title>" --body-file initiative.md --sandbox host
+flight-rules initiative edit <initiativeId> --sandbox host
 ```
 
-Otherwise pass no `--sandbox`: unmarked work runs in a container. The mark never starts a host run by itself; the owner confirms every host run in Dash. An initiative takes no `--sandbox`, so on a yes end its `### Epic Sketch` lines that need the host with `(sandbox: host)`.
+Otherwise pass no `--sandbox`: unmarked work runs in a container. The mark never starts a host run by itself; the owner confirms every host run in Dash. `break-down-work` carries an initiative's mark onto every epic under it, so mark an initiative only when all of its work needs the host; when only some epics do, leave it unmarked and end their `### Epic Sketch` lines with `(sandbox: host)`.
+
+A `partial` result from `initiative create` means the initiative exists but its body may not be written. Write it with `initiative edit <initiativeId> --body-file initiative.md`, adding `--sandbox host` when it is marked; don't create it again.
 
 If a write fails with `body does not follow the … format`, the error names each section that is missing or empty. Fix those sections in the body file and run the same command again; nothing was written.
 

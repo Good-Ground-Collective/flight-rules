@@ -2199,6 +2199,109 @@ describe("GitHubTracker initiatives (GitHub Projects)", () => {
     },
   });
 
+  const block = (yaml: string) =>
+    `<details>\n<summary>LLM Context</summary>\n<!-- flight-rules:metadata -->\n\n\`\`\`yaml\n${yaml}\n\`\`\`\n\n</details>`;
+
+  /** A tracker over one Project whose README survives between calls. */
+  const storedProject = (readme = "") => {
+    const tracker = makeTracker();
+    const project = { readme };
+    const gql = gqlOf(tracker);
+    gql.mockImplementation((async (query: string, variables: { input?: { readme: string } }) => {
+      if (query.includes("InitiativeOwner")) return { repository: { id: "R_1", owner: { id: "O_1" } } };
+      if (query.includes("mutation CreateInitiative")) {
+        return { createProjectV2: { projectV2: { id: "PVT_7", number: 7, title: "Q3 Platform" } } };
+      }
+      if (query.includes("mutation UpdateInitiative")) {
+        project.readme = variables.input?.readme ?? project.readme;
+        return {};
+      }
+      return {
+        repositoryOwner: {
+          projectV2: {
+            id: "PVT_7",
+            title: "Q3 Platform",
+            readme: project.readme,
+            items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+          },
+        },
+      };
+    }) as never);
+    return { tracker, project, gql };
+  };
+
+  it("stores created metadata in the README's LLM Context block and reads it back", async () => {
+    const { tracker, project } = storedProject();
+
+    const created = await tracker.createInitiative({
+      title: "Q3 Platform",
+      body: "The big push",
+      metadata: { sandbox: "host" },
+    });
+
+    expect(project.readme).toBe(`The big push\n\n${block("sandbox: host")}`);
+    expect(created).toMatchObject({ body: project.readme, metadata: { sandbox: "host" } });
+    await expect(tracker.getInitiative("7")).resolves.toMatchObject({
+      body: project.readme,
+      metadata: { sandbox: "host" },
+    });
+  });
+
+  it("reads a README with no block as empty metadata and leaves it unblocked on a body edit", async () => {
+    const { tracker, project } = storedProject("The big push");
+
+    await expect(tracker.getInitiative("7")).resolves.toMatchObject({ metadata: {} });
+    await tracker.updateInitiativeDescription("7", { body: "A bigger push" });
+
+    expect(project.readme).toBe("A bigger push");
+  });
+
+  it("keeps the stored metadata when an edited body has no block", async () => {
+    const { tracker, project } = storedProject(`The big push\n\n${block("sandbox: host")}`);
+
+    const edited = await tracker.updateInitiativeDescription("7", { body: "A bigger push" });
+
+    expect(project.readme).toBe(`A bigger push\n\n${block("sandbox: host")}`);
+    expect(edited.metadata).toEqual({ sandbox: "host" });
+  });
+
+  it("changes only the block for a metadata update", async () => {
+    const { tracker, project, gql } = storedProject(`The big push\n\n${block("sandbox: host")}`);
+
+    await tracker.updateInitiativeMetadata("7", { sandbox: "container" });
+
+    expect(project.readme).toBe(`The big push\n\n${block("sandbox: container")}`);
+    expect(gql.mock.calls.at(-1)?.[1]).toEqual({ input: { projectId: "PVT_7", readme: project.readme } });
+  });
+
+  it("refuses a README over the limit before creating the project", async () => {
+    const { tracker, gql } = storedProject();
+
+    await expect(
+      tracker.createInitiative({ title: "Q3 Platform", body: "x".repeat(65_536), metadata: { sandbox: "host" } }),
+    ).rejects.toMatchObject({ name: "ProjectReadmeTooLongError" });
+    expect(gql).not.toHaveBeenCalled();
+  });
+
+  it("accepts a README exactly at the limit", async () => {
+    const { tracker, project } = storedProject();
+
+    await tracker.createInitiative({ title: "Q3 Platform", body: "x".repeat(65_536) });
+
+    expect(project.readme).toHaveLength(65_536);
+  });
+
+  it.each([
+    ["a body edit", (tracker: GitHubTaskTracker) => tracker.updateInitiativeDescription("7", { body: "x".repeat(65_530) })],
+    ["a metadata update", (tracker: GitHubTaskTracker) => tracker.updateInitiativeMetadata("7", { notes: "x".repeat(65_536) })],
+  ])("refuses %s whose spliced README is over the limit, writing nothing", async (_name, write) => {
+    const stored = `The big push\n\n${block("sandbox: host")}`;
+    const { tracker, project } = storedProject(stored);
+
+    await expect(write(tracker)).rejects.toMatchObject({ name: "ProjectReadmeTooLongError" });
+    expect(project.readme).toBe(stored);
+  });
+
   it("creates a project linked to the repo and writes the body to its README", async () => {
     const tracker = makeTracker();
     const gql = gqlOf(tracker);
@@ -2228,6 +2331,7 @@ describe("GitHubTracker initiatives (GitHub Projects)", () => {
       title: "Q3 Platform",
       body: "The big push",
       epics: [],
+      metadata: {},
     });
   });
 
@@ -2274,6 +2378,7 @@ describe("GitHubTracker initiatives (GitHub Projects)", () => {
     expect(initiative).toEqual({
       id: "7",
       size: "initiative",
+      metadata: {},
       title: "Q3 Platform",
       body: "The big push",
       epics: [

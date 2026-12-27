@@ -58,6 +58,7 @@ const makeTracker = (): TaskTracker => {
     updateEpicMetadata: vi.fn(),
     updateTicketMetadata: vi.fn(),
     updateTddMetadata: vi.fn(),
+    updateInitiativeMetadata: vi.fn(),
     updateEpicDescription: vi.fn().mockResolvedValue(mockEpic),
     updateTicketDescription: vi.fn(),
     updateInitiativeDescription: vi.fn(),

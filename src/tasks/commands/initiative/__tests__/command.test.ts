@@ -11,6 +11,7 @@ const mockInitiative: Initiative = {
   title: "Q3 Platform",
   body: "The big push",
   epics: [{ id: "19", title: "Decomposition" }],
+  metadata: {},
 };
 
 const epicWith = (id: string, childIssues: Ticket[]): Epic => ({
@@ -47,7 +48,13 @@ const child = (id: string, blockedBy: string[] = [], status = "open"): Ticket =>
 
 type InitiativeTracker = Pick<
   TaskTracker,
-  "createInitiative" | "getInitiative" | "getEpic" | "getEpicProgress" | "updateInitiativeDescription" | "getTicketEpicId"
+  | "createInitiative"
+  | "getInitiative"
+  | "getEpic"
+  | "getEpicProgress"
+  | "updateInitiativeDescription"
+  | "updateInitiativeMetadata"
+  | "getTicketEpicId"
 >;
 
 const makeTracker = (): InitiativeTracker => {
@@ -57,6 +64,7 @@ const makeTracker = (): InitiativeTracker => {
     getEpic: vi.fn().mockResolvedValue(epicWith("19", [])),
     getEpicProgress: vi.fn((id: string) => tracker.getEpic(id)),
     updateInitiativeDescription: vi.fn().mockResolvedValue(mockInitiative),
+    updateInitiativeMetadata: vi.fn(),
     getTicketEpicId: vi.fn().mockResolvedValue(null),
   };
   return tracker;
@@ -133,9 +141,47 @@ describe("initiative command", () => {
     output.mockRestore()
   })
 
+  it('passes "create --sandbox" to the tracker as metadata', async () => {
+    const tracker = makeTracker()
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(tracker, ['create', '--title', 'T', '--body', layeredBody('Body'), '--sandbox', 'host'])
+    expect(tracker.createInitiative).toHaveBeenCalledWith({ title: 'T', body: layeredBody('Body'), metadata: { sandbox: 'host' } })
+    vi.mocked(process.stdout.write).mockRestore()
+  })
+
+  it('updates metadata alone for "edit --sandbox"', async () => {
+    const tracker = makeTracker()
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(tracker, ['edit', '7', '--sandbox', 'container'])
+    expect(tracker.updateInitiativeMetadata).toHaveBeenCalledWith('7', { sandbox: 'container' })
+    expect(tracker.updateInitiativeDescription).not.toHaveBeenCalled()
+    vi.mocked(process.stdout.write).mockRestore()
+  })
+
+  it('prints the stored sandbox for "get"', async () => {
+    const tracker = makeTracker()
+    vi.mocked(tracker.getInitiative).mockResolvedValue({ ...mockInitiative, metadata: { sandbox: 'host' } })
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(tracker, ['get', '7'])
+    expect(JSON.parse(String(output.mock.calls.at(-1)?.[0])).metadata).toEqual({ sandbox: 'host' })
+    output.mockRestore()
+  })
+
+  it.each([
+    ['create', '--title', 'T', '--body', 'B', '--sandbox', 'vm'],
+    ['edit', '7', '--sandbox', 'vm'],
+  ])('rejects an unknown sandbox on "%s"', async (...args) => {
+    const tracker = makeTracker()
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    await expect(run(tracker, args)).rejects.toThrow(CommanderError)
+    expect(tracker.createInitiative).not.toHaveBeenCalled()
+    expect(tracker.updateInitiativeMetadata).not.toHaveBeenCalled()
+    vi.mocked(process.stderr.write).mockRestore()
+  })
+
   it('rejects "edit" when neither --body nor --body-file is given', async () => {
     const tracker = makeTracker()
-    await expect(run(tracker, ['edit', '7'])).rejects.toThrow('one of --body or --body-file')
+    await expect(run(tracker, ['edit', '7'])).rejects.toThrow('one of --body, --body-file or --sandbox')
     expect(tracker.updateInitiativeDescription).not.toHaveBeenCalled()
   })
 

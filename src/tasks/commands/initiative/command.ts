@@ -1,6 +1,7 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import type { TaskTracker } from "../../task-tracker/task-tracker.js";
 import { resolveBody } from "../resolve-body.js";
+import { SandboxSchema } from "../../task-tracker/sandbox.schema.js";
 import type { PullRequestHost } from "../../../pr/pull-request-host/pull-request-host.js";
 import type { Config } from "../../../shared/config.js";
 import { z } from "zod";
@@ -19,6 +20,7 @@ type CreateInitiativeOptions = {
   title: string;
   body?: string;
   bodyFile?: string;
+  sandbox?: string;
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
 };
@@ -26,6 +28,7 @@ type EditInitiativeOptions = {
   body?: string;
   bodyFile?: string;
   title?: string;
+  sandbox?: string;
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
 };
@@ -58,6 +61,12 @@ export function createInitiativeCommand(
     .requiredOption("--title <title>", "initiative title")
     .option("--body <body>", "initiative body (or use --body-file)")
     .option("--body-file <path>", "read the initiative body from a file")
+    .addOption(
+      new Option(
+        "--sandbox <mode>",
+        "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)",
+      ).choices(SandboxSchema.options),
+    )
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -73,6 +82,7 @@ export function createInitiativeCommand(
         {
           title: opts.title,
           body,
+          ...(opts.sandbox !== undefined ? { sandbox: opts.sandbox } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
           skipBodyValidation: opts.skipBodyValidation ?? false,
         },
@@ -88,6 +98,12 @@ export function createInitiativeCommand(
     .option("--body <body>", "new initiative body (or use --body-file)")
     .option("--body-file <path>", "read the new initiative body from a file")
     .option("--title <title>", "new initiative title (unchanged if omitted)")
+    .addOption(
+      new Option(
+        "--sandbox <mode>",
+        "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)",
+      ).choices(SandboxSchema.options),
+    )
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -97,12 +113,16 @@ export function createInitiativeCommand(
       "skip the body format check, for a body that is deliberately off-format (see docs/layered-body-format.md)",
     )
     .action(async (id: string, opts: EditInitiativeOptions) => {
-      const body = resolveBody({ body: opts.body, bodyFile: opts.bodyFile });
+      const hasBody = opts.body !== undefined || opts.bodyFile !== undefined;
+      if (!hasBody && opts.sandbox === undefined) {
+        throw new Error("one of --body, --body-file or --sandbox is required");
+      }
       const result = await operations.invoke(
         "initiative-edit",
         {
           id,
-          body,
+          ...(hasBody ? { body: resolveBody({ body: opts.body, bodyFile: opts.bodyFile }) } : {}),
+          ...(opts.sandbox !== undefined ? { sandbox: opts.sandbox } : {}),
           ...(opts.title !== undefined ? { title: opts.title } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
           skipBodyValidation: opts.skipBodyValidation ?? false,

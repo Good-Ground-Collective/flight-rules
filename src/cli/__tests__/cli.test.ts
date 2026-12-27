@@ -320,6 +320,8 @@ describe("root options and ticket --repository", () => {
       getTicket: vi.fn().mockResolvedValue(ticket),
       updateTicketDescription: vi.fn().mockResolvedValue(ticket),
       updateTicketMetadata: vi.fn().mockResolvedValue(undefined),
+      updateInitiativeMetadata: vi.fn().mockResolvedValue(undefined),
+      getInitiative: vi.fn().mockResolvedValue({ id: "7", size: "initiative", title: "T", body: "B", epics: [], metadata: {} }),
     };
     const tracker = vi.spyOn(core, "tracker").mockReturnValue(stub as never);
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -354,6 +356,14 @@ describe("root options and ticket --repository", () => {
     await run(["ticket", "edit", "7", "--sandbox", "host"], core);
 
     expect(stub.updateTicketMetadata).toHaveBeenCalledWith("7", { sandbox: "host" });
+  });
+
+  it("passes initiative edit --sandbox to the tracker", async () => {
+    const { core, stub, run } = await setup();
+
+    await run(["initiative", "edit", "7", "--sandbox", "host"], core);
+
+    expect(stub.updateInitiativeMetadata).toHaveBeenCalledWith("7", { sandbox: "host" });
   });
 
   it("still reads a root --repository before the subcommand as the PR host override", async () => {

@@ -56,6 +56,7 @@ const initiative: Initiative = {
     { id: "E-1", title: "Epic E-1" },
     { id: "E-2", title: "Epic E-2" },
   ],
+  metadata: {},
 };
 
 const makeTracker = (epics: Epic[] = [epic("E-1")]): TaskTracker => ({
@@ -78,6 +79,7 @@ const makeTracker = (epics: Epic[] = [epic("E-1")]): TaskTracker => ({
   updateEpicMetadata: vi.fn(),
   updateTicketMetadata: vi.fn(),
   updateTddMetadata: vi.fn(),
+  updateInitiativeMetadata: vi.fn(),
   updateEpicDescription: vi.fn(),
   updateTicketDescription: vi.fn(),
   updateInitiativeDescription: vi.fn(),

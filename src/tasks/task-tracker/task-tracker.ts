@@ -193,11 +193,13 @@ export const InitiativeSchema = z.object({
   title: z.string(),
   body: z.string(),
   epics: z.array(z.object({ id: z.string(), title: z.string() })).default([]),
+  metadata: EntityMetadataSchema.default({}),
 });
 
 export const CreateInitiativeInputSchema = z.object({
   title: z.string(),
   body: z.string(),
+  metadata: createEntityMetadata,
 });
 
 export type Comment = z.infer<typeof CommentSchema>;
@@ -284,6 +286,7 @@ export interface TaskTracker {
   updateEpicMetadata(epicId: string, patch: Partial<EntityMetadata>): Promise<void>;
   updateTicketMetadata(ticketId: string, patch: Partial<EntityMetadata>): Promise<void>;
   updateTddMetadata(tddId: string, patch: Partial<EntityMetadata>): Promise<void>;
+  updateInitiativeMetadata(initiativeId: string, patch: Partial<EntityMetadata>): Promise<void>;
   updateEpicDescription(epicId: string, input: UpdateEpicInput): Promise<Epic>;
   updateTicketDescription(ticketId: string, input: UpdateTicketInput): Promise<Ticket>;
   updateInitiativeDescription(

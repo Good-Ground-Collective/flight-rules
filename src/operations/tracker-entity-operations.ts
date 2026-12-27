@@ -13,6 +13,7 @@ import { bodyValidationGuard } from "../tasks/body-validation/body-validation.js
 import type { BodyFormat } from "../tasks/body-sections/body-sections.js";
 import {
   EpicEditEmptyError,
+  InitiativeEditEmptyError,
   SandboxConflictError,
   TicketEditEmptyError,
   TicketKindConflictError,
@@ -39,6 +40,7 @@ import {
   UpdateTicketInputSchema,
   type EntityMetadata,
   type TaskTracker,
+  type UpdateEpicInput,
   TaskTrackerPartialWriteError,
 } from "../tasks/task-tracker/task-tracker.js";
 import type { OperationDescriptor, OperationHandlerResult } from "./operation-registry.js";
@@ -79,10 +81,13 @@ const updateEpicInput = z
   })
   .strict();
 const createInitiativeInput = CreateInitiativeInputSchema.extend({
+  sandbox: SandboxSchema.optional(),
   allowLocalPaths: z.boolean().default(false),
   skipBodyValidation: z.boolean().default(false),
 }).strict();
 const updateInitiativeInput = UpdateInitiativeInputSchema.extend({
+  body: z.string().optional(),
+  sandbox: SandboxSchema.optional(),
   allowLocalPaths: z.boolean().default(false),
   skipBodyValidation: z.boolean().default(false),
 }).strict();
@@ -138,7 +143,7 @@ const partialEntityWrite = z.object({
   title: z.string().optional(),
   body: z.string().optional(),
 });
-const partialEpicEdit = z.object({
+const partialParentEdit = z.object({
   ...partialEntityWrite.shape,
   completedSteps: z
     .array(z.enum(["body-updated", "sandbox-updated"]))
@@ -146,6 +151,34 @@ const partialEpicEdit = z.object({
     .describe("Writes that landed before the failure."),
 });
 const partialTddCreate = z.object({ id: entityId, epicId: entityId, body: z.string() });
+
+/** How an edit reaches an epic or initiative: the tracker's writes and read for that node. */
+type ParentNode<TParent> = {
+  fields: z.ZodType<UpdateEpicInput>;
+  updateDescription: (tracker: TaskTracker, id: string, fields: UpdateEpicInput) => Promise<TParent>;
+  updateMetadata: (tracker: TaskTracker, id: string, patch: Partial<EntityMetadata>) => Promise<void>;
+  read: (tracker: TaskTracker, id: string) => Promise<TParent>;
+  EditEmptyError: new (message: string) => Error;
+  bodyOnlyMessage: string;
+};
+
+const epicNode: ParentNode<z.infer<typeof EpicSchema>> = {
+  fields: UpdateEpicInputSchema,
+  updateDescription: (tracker, id, fields) => tracker.updateEpicDescription(id, fields),
+  updateMetadata: (tracker, id, patch) => tracker.updateEpicMetadata(id, patch),
+  read: (tracker, id) => tracker.getEpic(id),
+  EditEmptyError: EpicEditEmptyError,
+  bodyOnlyMessage: "title and labels require a body",
+};
+
+const initiativeNode: ParentNode<z.infer<typeof InitiativeSchema>> = {
+  fields: UpdateInitiativeInputSchema,
+  updateDescription: (tracker, id, fields) => tracker.updateInitiativeDescription(id, fields),
+  updateMetadata: (tracker, id, patch) => tracker.updateInitiativeMetadata(id, patch),
+  read: (tracker, id) => tracker.getInitiative(id),
+  EditEmptyError: InitiativeEditEmptyError,
+  bodyOnlyMessage: "title requires a body",
+};
 
 const propsSchema = z.object({
   getTracker: z.custom<() => TaskTracker>((value) => typeof value === "function"),
@@ -212,8 +245,8 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         ["write", "network"],
         ["epic", "edit"],
         z.object({ id: entityId, ...updateEpicInput.shape }).strict(),
-        z.union([EpicSchema, partialEpicEdit]),
-        ({ id, ...input }) => this.editEpic(id, input),
+        z.union([EpicSchema, partialParentEdit]),
+        ({ id, ...input }) => this.editParent(id, input, epicNode),
       ),
       this.descriptor(
         "epic-close",
@@ -250,12 +283,12 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       ),
       this.descriptor(
         "initiative-edit",
-        "Update an initiative description or title.",
+        "Update an initiative description, title, or sandbox.",
         ["write", "network"],
         ["initiative", "edit"],
         z.object({ id: entityId, ...updateInitiativeInput.shape }).strict(),
-        z.union([InitiativeSchema, partialEntityWrite]),
-        ({ id, ...input }) => this.editInitiative(id, input),
+        z.union([InitiativeSchema, partialParentEdit]),
+        ({ id, ...input }) => this.editParent(id, input, initiativeNode),
       ),
       this.descriptor(
         "ticket-create",
@@ -337,15 +370,32 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
   }
 
   private async createEpic(input: z.infer<typeof createEpicInput>) {
+    const fields = CreateEpicInputSchema.parse(this.validatedParent(input));
+    return this.createParent(fields, () => this.props.getTracker().createEpic(fields));
+  }
+
+  private async createInitiative(input: z.infer<typeof createInitiativeInput>) {
+    const fields = CreateInitiativeInputSchema.parse(this.validatedParent(input));
+    return this.createParent(fields, () => this.props.getTracker().createInitiative(fields));
+  }
+
+  /** Refuses an epic or initiative body that must not be written, and records the requested sandbox in its metadata. */
+  private validatedParent(
+    input: z.infer<typeof createEpicInput> | z.infer<typeof createInitiativeInput>,
+  ) {
     this.assertPortable(input.body, input.allowLocalPaths);
     this.assertSandboxWritable(input);
     this.assertBodyFormat(input.body, input.skipBodyValidation);
-    const fields = CreateEpicInputSchema.parse({
-      ...input,
-      ...(input.sandbox === undefined ? {} : { metadata: { ...input.metadata, sandbox: input.sandbox } }),
-    });
+    if (input.sandbox === undefined) return input;
+    return { ...input, metadata: { ...input.metadata, sandbox: input.sandbox } };
+  }
+
+  private async createParent<TParent>(
+    fields: { title: string; body: string },
+    create: () => Promise<TParent>,
+  ) {
     try {
-      return await this.props.getTracker().createEpic(fields);
+      return await create();
     } catch (error) {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error)) throw error;
       return {
@@ -356,13 +406,17 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
-  private async editEpic(id: string, input: z.infer<typeof updateEpicInput>) {
-    if (input.body === undefined) return this.editEpicSandbox(id, input);
+  private async editParent<TParent>(
+    id: string,
+    input: z.infer<typeof updateEpicInput> | z.infer<typeof updateInitiativeInput>,
+    node: ParentNode<TParent>,
+  ) {
+    if (input.body === undefined) return this.editParentSandbox(id, input, node);
 
     this.assertPortable(input.body, input.allowLocalPaths);
     this.assertSandboxAgrees({ sandbox: input.sandbox }, this.llmContextMetadata(input.body).sandbox);
     this.assertBodyFormat(input.body, input.skipBodyValidation);
-    const fields = UpdateEpicInputSchema.parse(input);
+    const fields = node.fields.parse(input);
     const bodyWritten = {
       id,
       ...(fields.title === undefined ? {} : { title: fields.title }),
@@ -370,9 +424,9 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     };
     const tracker = this.props.getTracker();
 
-    let epic;
+    let parent;
     try {
-      epic = await tracker.updateEpicDescription(id, fields);
+      parent = await node.updateDescription(tracker, id, fields);
     } catch (error) {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error)) throw error;
       return this.partialResult(
@@ -383,16 +437,16 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         error,
       );
     }
-    if (input.sandbox === undefined) return epic;
+    if (input.sandbox === undefined) return parent;
 
     try {
-      await tracker.updateEpicMetadata(id, { sandbox: input.sandbox });
+      await node.updateMetadata(tracker, id, { sandbox: input.sandbox });
     } catch (error) {
       return this.partialResult({ ...bodyWritten, completedSteps: ["body-updated" as const] }, error);
     }
 
     try {
-      return await tracker.getEpic(id);
+      return await node.read(tracker, id);
     } catch (error) {
       return this.partialResult(
         { ...bodyWritten, completedSteps: ["body-updated" as const, "sandbox-updated" as const] },
@@ -401,56 +455,24 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
     }
   }
 
-  private async editEpicSandbox(id: string, input: z.infer<typeof updateEpicInput>) {
+  private async editParentSandbox<TParent>(
+    id: string,
+    input: z.infer<typeof updateEpicInput> | z.infer<typeof updateInitiativeInput>,
+    node: ParentNode<TParent>,
+  ) {
     if (input.sandbox === undefined) {
-      throw new EpicEditEmptyError("one of body or sandbox is required");
+      throw new node.EditEmptyError("one of body or sandbox is required");
     }
-    if (input.title !== undefined || input.labels !== undefined) {
-      throw new EpicEditEmptyError("title and labels require a body");
+    if (input.title !== undefined || ("labels" in input && input.labels !== undefined)) {
+      throw new node.EditEmptyError(node.bodyOnlyMessage);
     }
 
     const tracker = this.props.getTracker();
-    await tracker.updateEpicMetadata(id, { sandbox: input.sandbox });
+    await node.updateMetadata(tracker, id, { sandbox: input.sandbox });
     try {
-      return await tracker.getEpic(id);
+      return await node.read(tracker, id);
     } catch (error) {
       return this.partialResult({ id, completedSteps: ["sandbox-updated" as const] }, error);
-    }
-  }
-
-  private async createInitiative(input: z.infer<typeof createInitiativeInput>) {
-    this.assertPortable(input.body, input.allowLocalPaths);
-    this.assertBodyFormat(input.body, input.skipBodyValidation);
-    const fields = CreateInitiativeInputSchema.parse(input);
-    try {
-      return await this.props.getTracker().createInitiative(fields);
-    } catch (error) {
-      if (!TaskTrackerPartialWriteError.isPartialWrite(error)) throw error;
-      return {
-        status: "partial" as const,
-        data: { id: error.id, title: fields.title, body: fields.body },
-        error: { name: error.name, message: error.message },
-      };
-    }
-  }
-
-  private async editInitiative(id: string, input: z.infer<typeof updateInitiativeInput>) {
-    this.assertPortable(input.body, input.allowLocalPaths);
-    this.assertBodyFormat(input.body, input.skipBodyValidation);
-    const fields = UpdateInitiativeInputSchema.parse(input);
-    try {
-      return await this.props.getTracker().updateInitiativeDescription(id, fields);
-    } catch (error) {
-      if (!TaskTrackerPartialWriteError.isPartialWrite(error)) throw error;
-      return {
-        status: "partial" as const,
-        data: {
-          id,
-          ...(fields.title === undefined ? {} : { title: fields.title }),
-          body: fields.body,
-        },
-        error: { name: error.name, message: error.message },
-      };
     }
   }
 

@@ -2,6 +2,7 @@ import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema
 import { Octokit } from "@octokit/rest";
 import { graphql } from "@octokit/graphql";
 import { BodyMetadataService } from "../body-metadata/body-metadata.js";
+import { ProjectReadmeTooLongError } from "./project-readme-too-long-error.js";
 import type { z } from "zod";
 import { GitHubTrackerConfigSchema } from "./github-tracker-config.schema.js";
 import { ParentNotFoundSchema } from "./parent-not-found.schema.js";
@@ -101,6 +102,9 @@ type ProjectItemIdsResponse = {
   } | null;
 };
 
+/** GitHub documents no limit for a Project README, so it is held to the issue body limit. */
+const projectReadmeLimit = 65_536;
+
 export class GitHubTaskTracker implements TaskTracker {
   private octokit: Octokit;
   private gql: ReturnType<typeof graphql.defaults>;
@@ -163,10 +167,11 @@ export class GitHubTaskTracker implements TaskTracker {
 
   /**
    * Initiatives are GitHub Projects (v2) owned by the repo owner and linked to
-   * the repo. The layered body lives in the project README; epics are project
+   * the repo. The layered body and its LLM Context block live in the project README; epics are project
    * items. Project numbers are owner-scoped, so they can collide with issue numbers.
    */
   async createInitiative(input: CreateInitiativeInput): Promise<Initiative> {
+    const readme = this.composeReadme(input.body, input.metadata ?? {});
     const { repository } = await this.gql<{ repository: { id: string; owner: { id: string } } }>(
       `query InitiativeOwner($owner: String!, $repo: String!) {
         repository(owner: $owner, name: $repo) { id owner { id } }
@@ -186,11 +191,18 @@ export class GitHubTaskTracker implements TaskTracker {
     const project = createProjectV2.projectV2;
     const id = String(project.number);
     try {
-      await this.updateProjectReadme(project.id, input.body);
+      await this.updateProjectReadme(project.id, readme);
     } catch (cause) {
       throw new TaskTrackerPartialWriteError({ id, cause });
     }
-    return { id, size: "initiative", title: project.title, body: input.body, epics: [] };
+    return {
+      id,
+      size: "initiative",
+      title: project.title,
+      body: readme,
+      epics: [],
+      metadata: this.bodyMetadata.parse(readme),
+    };
   }
 
   async getInitiative(id: string): Promise<Initiative> {
@@ -246,7 +258,14 @@ export class GitHubTaskTracker implements TaskTracker {
       }
       after = project.items.pageInfo.hasNextPage ? project.items.pageInfo.endCursor : null;
     } while (after);
-    return { id, size: "initiative", title: title ?? "", body: body ?? "", epics };
+    return {
+      id,
+      size: "initiative",
+      title: title ?? "",
+      body: body ?? "",
+      epics,
+      metadata: this.bodyMetadata.parse(body ?? ""),
+    };
   }
 
   async linkEpicToInitiative(epicId: string, initiativeId: string): Promise<void> {
@@ -548,6 +567,11 @@ export class GitHubTaskTracker implements TaskTracker {
     });
   }
 
+  async updateInitiativeMetadata(initiativeId: string, patch: Partial<EntityMetadata>): Promise<void> {
+    const project = await this.loadProject(initiativeId);
+    await this.updateProjectReadme(project.id, this.composeReadme(project.readme, patch));
+  }
+
   async updateEpicDescription(epicId: string, input: UpdateEpicInput): Promise<Epic> {
     await this.replaceIssueBody(epicId, "epic", input);
     try {
@@ -570,8 +594,9 @@ export class GitHubTaskTracker implements TaskTracker {
     initiativeId: string,
     input: UpdateInitiativeInput,
   ): Promise<Initiative> {
-    const projectId = await this.projectNodeId(initiativeId);
-    await this.updateProjectReadme(projectId, input.body, input.title);
+    const project = await this.loadProject(initiativeId);
+    const readme = this.composeReadme(input.body, this.bodyMetadata.parse(project.readme));
+    await this.updateProjectReadme(project.id, readme, input.title);
     try {
       return await this.getInitiative(initiativeId);
     } catch (cause) {
@@ -944,21 +969,30 @@ export class GitHubTaskTracker implements TaskTracker {
     );
   }
 
-  private async projectNodeId(initiativeId: string): Promise<string> {
+  private async loadProject(initiativeId: string): Promise<{ id: string; readme: string }> {
     const { repositoryOwner } = await this.projectQuery<{
-      repositoryOwner: { projectV2?: { id: string } | null } | null;
+      repositoryOwner: { projectV2?: { id: string; readme?: string | null } | null } | null;
     }>(
       initiativeId,
-      `query InitiativeProjectId($owner: String!, $number: Int!) {
+      `query InitiativeProject($owner: String!, $number: Int!) {
         repositoryOwner(login: $owner) {
-          ... on ProjectV2Owner { projectV2(number: $number) { id } }
+          ... on ProjectV2Owner { projectV2(number: $number) { id readme } }
         }
       }`,
       { owner: this.owner, number: this.projectNumber(initiativeId) },
     );
-    const projectId = repositoryOwner?.projectV2?.id;
-    if (!projectId) throw this.initiativeNotFound(initiativeId);
-    return projectId;
+    const project = repositoryOwner?.projectV2;
+    if (!project) throw this.initiativeNotFound(initiativeId);
+    return { id: project.id, readme: project.readme ?? "" };
+  }
+
+  /** The README to store: the body with its metadata spliced in, refused when too long to be written. */
+  private composeReadme(body: string, metadata: Partial<EntityMetadata>): string {
+    const readme = this.bodyMetadata.splice(body, metadata);
+    if (readme.length > projectReadmeLimit) {
+      throw new ProjectReadmeTooLongError({ length: readme.length, limit: projectReadmeLimit });
+    }
+    return readme;
   }
 
   private async updateProjectReadme(

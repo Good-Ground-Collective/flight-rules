@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { adfBuilder } from '../adf.js'
+import { adfBuilder, type AdfDocNode } from '../adf.js'
+import { jiraAdfMetadataService } from '../adf-metadata.js'
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('../jira-client.js', () => ({
@@ -113,6 +114,77 @@ describe('JiraTaskTracker.getInitiative', () => {
       { id: 'PROJ-10', title: 'Epic Ten' },
       { id: 'PROJ-11', title: 'Epic Eleven' },
     ])
+  })
+})
+
+describe('JiraTaskTracker initiative metadata', () => {
+  beforeEach(() => {
+    request.mockReset()
+  })
+
+  /** One idea whose description survives between calls. */
+  const storedIdea = (initial: AdfDocNode = adfBuilder.doc('idea body')) => {
+    const idea = { description: initial }
+    request.mockImplementation((method: string, path: string, body?: { fields: { description?: AdfDocNode } }) => {
+      if (method === 'GET' && path === '/project/DISC') return Promise.resolve(discoveryProject)
+      if (method === 'GET' && path === '/issueLinkType') return Promise.resolve(deliveryLinkTypes)
+      if (method === 'POST' && path === '/issue') {
+        idea.description = body?.fields.description ?? idea.description
+        return Promise.resolve({ id: 'id-DISC-1', key: 'DISC-1' })
+      }
+      if (method === 'PUT' && path === '/issue/DISC-1') {
+        idea.description = body?.fields.description ?? idea.description
+        return Promise.resolve(undefined)
+      }
+      if (method === 'GET' && path === '/issue/DISC-1')
+        return Promise.resolve({ id: 'id-DISC-1', key: 'DISC-1', fields: { summary: 'Idea', description: idea.description, issuelinks: [] } })
+      throw new Error(`unexpected ${method} ${path}`)
+    })
+    return idea
+  }
+
+  const marked = (sandbox: 'host' | 'container') =>
+    jiraAdfMetadataService.splice(adfBuilder.doc('idea body'), { sandbox })
+
+  const hasExpand = (doc: AdfDocNode) => doc.content.some((node) => node.type === 'expand')
+
+  it('stores created metadata in the LLM Context node and reads it back without it in the body', async () => {
+    const idea = storedIdea()
+
+    const created = await makeTracker().createInitiative({ title: 'Idea', body: 'idea body', metadata: { sandbox: 'host' } })
+
+    expect(jiraAdfMetadataService.parse(idea.description)).toEqual({ sandbox: 'host' })
+    expect(created).toMatchObject({ body: 'idea body', metadata: { sandbox: 'host' } })
+    await expect(makeTracker().getInitiative('DISC-1')).resolves.toMatchObject({ body: 'idea body', metadata: { sandbox: 'host' } })
+  })
+
+  it('adds no LLM Context node to an idea with no metadata, on create or on a body edit', async () => {
+    const idea = storedIdea()
+
+    const created = await makeTracker().createInitiative({ title: 'Idea', body: 'idea body' })
+    expect(created.metadata).toEqual({})
+    expect(hasExpand(idea.description)).toBe(false)
+
+    const edited = await makeTracker().updateInitiativeDescription('DISC-1', { body: 'new body' })
+    expect(edited.metadata).toEqual({})
+    expect(hasExpand(idea.description)).toBe(false)
+  })
+
+  it('keeps the stored metadata when an edited body has no block', async () => {
+    const idea = storedIdea(marked('host'))
+
+    const edited = await makeTracker().updateInitiativeDescription('DISC-1', { body: 'new body' })
+
+    expect(edited).toMatchObject({ body: 'new body', metadata: { sandbox: 'host' } })
+    expect(jiraAdfMetadataService.parse(idea.description)).toEqual({ sandbox: 'host' })
+  })
+
+  it('changes only the LLM Context node for a metadata update', async () => {
+    const idea = storedIdea(marked('host'))
+
+    await makeTracker().updateInitiativeMetadata('DISC-1', { sandbox: 'container' })
+
+    expect(idea.description).toEqual(marked('container'))
   })
 })
 

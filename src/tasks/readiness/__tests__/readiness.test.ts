@@ -108,6 +108,7 @@ function inputs() {
     updateEpicMetadata: vi.fn<TaskTracker["updateEpicMetadata"]>(),
     updateTicketMetadata: vi.fn<TaskTracker["updateTicketMetadata"]>(),
     updateTddMetadata: vi.fn<TaskTracker["updateTddMetadata"]>(),
+    updateInitiativeMetadata: vi.fn<TaskTracker["updateInitiativeMetadata"]>(),
     updateEpicDescription: vi.fn<TaskTracker["updateEpicDescription"]>(),
     updateTicketDescription: vi.fn<TaskTracker["updateTicketDescription"]>(),
     updateInitiativeDescription: vi.fn<TaskTracker["updateInitiativeDescription"]>(),
