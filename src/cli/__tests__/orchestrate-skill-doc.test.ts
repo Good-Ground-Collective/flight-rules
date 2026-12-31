@@ -616,3 +616,15 @@ describe("orchestrate pushed head", () => {
     expect(orchestrate).toContain("never from a SHA recorded before the push");
   });
 });
+
+describe("orchestrate issue reports", () => {
+  it.each([
+    "It may call `report_issue`, because a report draws no answer either.",
+    "file each issue you met yourself and each one a ticket subagent returned unfiled",
+    "Never file an issue a subagent already filed",
+    "every report filed, listed by `reportId`",
+    "`not reported: <reason>`",
+  ])('keeps "%s"', (sentence) => {
+    expect(orchestrate).toContain(sentence);
+  });
+});

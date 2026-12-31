@@ -369,4 +369,16 @@ describe("worker report lessons", () => {
     });
     expect(VerificationReportSchema.parse(verification)).toEqual(verification);
   });
+
+  const issues = [
+    { kind: "problem", area: "repo", summary: "Slow install", details: "It took ten minutes" },
+  ];
+
+  it.each([
+    ["an implementation", ImplementationReportSchema, implementation],
+    ["a verification", VerificationReportSchema, verification],
+  ] as const)("parses %s report with issues and rejects a sixth", (_name, schema, report) => {
+    expect(schema.parse({ ...report, issues })).toEqual({ ...report, issues });
+    expect(schema.safeParse({ ...report, issues: Array(6).fill(issues[0]) }).success).toBe(false);
+  });
 });

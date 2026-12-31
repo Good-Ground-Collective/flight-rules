@@ -137,7 +137,8 @@ background, with this brief and nothing inherited from this session's transcript
   directory are the `path`, the repository is the one in this brief, the base is
   `origin/<base>` as its `--from` value, and human questions are disabled: never call
   `ask_human`, and never publish anything meant to draw an answer. Evidence is published
-  for the record only. It may call `remember`, because a note draws no answer. In the
+  for the record only. It may call `remember`, because a note draws no answer. It may call
+  `report_issue`, because a report draws no answer either. In the
   worktree the branch already exists, so its branch step is a no-op. Run every
   `flight-rules pr` command from the worktree with `--repository <owner/repo>` for that
   repository.";
@@ -880,6 +881,12 @@ keeps the session going; re-read `mission status` and continue from `run`.
 Before stopping, stop dispatching and wait for every running ticket subagent to return, then
 record each report. Then write the handoff and only then run the stop.
 
+Report the issues before the handoff, as `flight-rules doc issue-reports` says. With
+`report_issue`, listed or loadable, file each issue you met yourself and each one a ticket
+subagent returned unfiled, merging repeats. Never file an issue a subagent already filed:
+its report lists those by `reportId`. One it returned as refused is not sent again. When
+there is no tool or a report is refused, go on and keep `not reported: <reason>` for step 8.
+
 Write the handoff with `remember` and `kind: handoff`, as `flight-rules doc mission-memory`
 says. `whereThingsStand` names what merged, what is in review, and what parked and why.
 `next` names the first thing the next run should do. Write it before the run can stop,
@@ -919,6 +926,7 @@ Give the user, in this order:
 - **Every `charterConcerns` and `openQuestions`** a sibling raised, verbatim.
 - **Cross-epic edges**: every `crossEpicEdges` entry, with its justification or "no justification recorded".
 - **Handoff**: the saved `noteId`, or the `not remembered: <reason>` line.
+- **Issues**: every report filed, listed by `reportId`, by this session or a ticket subagent, and each issue not filed, with its summary and its `not reported: <reason>` line.
 - **Merges**: each PR merged, its method and its result (`merged`, `queued` or `auto-merge-enabled`).
 - **Worktree prune**: what `flight-rules worktree prune` forgot or swept in each repository in preflight, or that it found nothing.
 - **The next step, plainly**: the questions to answer or PRs to merge, then run this skill again on the same id.
@@ -975,6 +983,7 @@ Show the report: publish it as made for the person to look at, with no question 
   ask a question naming the PR and the error, and do not retry.
 - **A sibling returns `QUESTIONS_DISABLED`**: ask its question by step 6 and continue with other work.
 - **Any error that stops a started mission**: write the handoff with `remember` before `flight-rules mission stop <scope> <id>`, as step 7 says.
+- **Any stop, before or after the mission starts**: report the issues first, as step 7 says.
 - **Parked tickets fill the cap**: not an error. Report the `wip-limit` items and the parked tickets, then exit once no question is open.
 - **A ticket parks**: record it, sweep its worktree with `flight-rules worktree sweep --ticket <ticket>`, continue.
 - **A ticket subagent never reports**: it keeps counting toward the cap. Say so in the report, stop it and then sweep its worktree at exit, and do not start a second subagent for that ticket.

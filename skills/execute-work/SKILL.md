@@ -560,6 +560,17 @@ Do this once every worker report is in. Gather the `lessons` from every worker r
 
 Without a `remember` tool, when it refuses a note for any reason other than length, or when a shortened note is refused again, go on and report `not remembered: <reason>` for each note.
 
+#### Report the issues
+
+Do this once every worker report is in. Gather the `issues` from every worker report of the run, add the ones you met yourself, and merge repeats into one. File each with `report_issue` when this session has that tool, listed or loadable, passing only `kind`, `area`, `component`, `summary`, `details`, `workaround` and `suggestion`. Take secrets out first. `flight-rules doc issue-reports` holds what is worth reporting and what the tool answers.
+
+- `saved` → filed: keep its `reportId`.
+- `queued` → filed but not decided: keep its `reportId`, and never send it again.
+- `refused` → `not reported: <reason>`.
+- No `report_issue` tool → `not reported: no report_issue tool`.
+
+A report never stops or delays the run: go on whatever the answer is.
+
 ### 9. Report
 
 Give the user, in this order:
@@ -574,6 +585,7 @@ Give the user, in this order:
 - **Shown artifacts** — the artifact id of the evidence summary and of each image shown, or the `not shown:` line from step 7. These ids appear only here, never in the PR body, a ticket comment or a commit.
 - **Private review and triage** — review completeness, every finding's disposition and evidence, accepted fixes and their verification, ignored findings and reasons, and unresolved questions or decisions. State that no self-review was posted. Include links to replies to other reviewers when present.
 - **Lessons** — each note saved, with its `noteId`, and each `not remembered: <reason>` line.
+- **Issues** — each report filed, listed by `reportId` and marked when queued, and each issue not filed, with all its fields and its `not reported: <reason>` line, so it can still be filed.
 - **Every `charterConcerns` entry** the verifier raised, verbatim, including how triage handled it when applicable.
 - **Any `openQuestions`** from either agent, still unanswered.
 
@@ -614,6 +626,7 @@ When a red gate below stops the run, report it, with the step you were on and th
 - **`ticket comment` fails** → report it in step 9 and finish the run. The PR is open, the work is verified, and the ticket has moved; the comment is the only thing missing, and it can be posted by hand from the manifest. Do not roll the ticket status back and do not retry the loop.
 - **Any stop path above** (`UNVERIFIABLE`, a third FAIL, `openQuestions`, a red gate) → first save the lessons already gathered, at most 3, with the same `remember` rules as step 8, then stop.
 - **Private review or triage fails** → report the incomplete stage in step 9. Keep the existing PR and ticket status; do not substitute an empty review, skip a finding, publish a self-review, or reset either attempt budget.
+- **Every path that stops early**, on this list or anywhere else in this skill → before you stop, report the issues gathered so far and your own, as step 8's "Report the issues" says, and give their step 9 lines in what you return.
 
 ## What Good Looks Like
 

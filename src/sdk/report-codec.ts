@@ -5,6 +5,7 @@ import {
   VerificationReportSchema,
 } from "../orchestration/implementation-loop.schema.js";
 import { LessonsSchema } from "../orchestration/lessons.schema.js";
+import { IssuesSchema } from "../orchestration/issues.schema.js";
 import { OrchestrationTextSchema } from "../orchestration/orchestration.schema.js";
 import { ReviewTriageReportSchema } from "../orchestration/review-triage.schema.js";
 
@@ -28,6 +29,7 @@ const ResearchReportSchema = z.strictObject({
   internal: InternalResearchSchema.optional(),
   external: ExternalResearchSchema.optional(),
   lessons: LessonsSchema.optional(),
+  issues: IssuesSchema.optional(),
 });
 const EvidenceSchema = z.strictObject({
   dir: reportText,
@@ -53,6 +55,7 @@ const QaReproduceSchema = z.discriminatedUnion("reproduced", [
     evidence: EvidenceSchema,
     openQuestions: z.array(reportText).optional(),
     lessons: LessonsSchema.optional(),
+    issues: IssuesSchema.optional(),
   }),
   z.strictObject({
     summary: reportText,
@@ -62,6 +65,7 @@ const QaReproduceSchema = z.discriminatedUnion("reproduced", [
     evidence: EvidenceSchema,
     openQuestions: z.array(reportText).optional(),
     lessons: LessonsSchema.optional(),
+    issues: IssuesSchema.optional(),
   }),
 ]);
 const QaVerifySchema = z
@@ -79,6 +83,7 @@ const QaVerifySchema = z
     needs: z.array(reportText).optional(),
     openQuestions: z.array(reportText).optional(),
     lessons: LessonsSchema.optional(),
+    issues: IssuesSchema.optional(),
   })
   .refine(
     (report) => report.verified === report.items.every((item) => item.verdict === "PASS"),
@@ -98,6 +103,7 @@ const WriterFeedbackSchema = z.strictObject({
   strengths: z.array(reportText),
   openQuestions: z.array(reportText).optional(),
   lessons: LessonsSchema.optional(),
+  issues: IssuesSchema.optional(),
 });
 const WriterChangeSchema = z.strictObject({
   before: reportText,
@@ -113,6 +119,7 @@ const WriterRewriteSchema = z.strictObject({
   preserved: z.array(reportText),
   openQuestions: z.array(reportText).optional(),
   lessons: LessonsSchema.optional(),
+  issues: IssuesSchema.optional(),
 }).refine(
   (report) => (report.changes === undefined) !== (report.rewritten === undefined),
   "rewrite reports must contain either file changes or inline rewritten text",
@@ -124,6 +131,7 @@ const WriterAuthorSchema = z.strictObject({
   otsMaterials: reportText,
   openQuestions: z.array(reportText).optional(),
   lessons: LessonsSchema.optional(),
+  issues: IssuesSchema.optional(),
 });
 
 export const ReportModeSchema = z.union([

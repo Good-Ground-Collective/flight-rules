@@ -33,3 +33,16 @@ describe("code-verifier lessons", () => {
     expect(text).toContain("a lesson over these limits, or a sixth lesson, makes the whole report invalid");
   });
 });
+
+describe("code-verifier issues", () => {
+  it("lists issues beside every lessons block and says what belongs there", () => {
+    const raw = readFileSync(join(root, "agents", "code-verifier.md"), "utf8");
+    const prose = raw.replace(/\s+/g, " ");
+    expect(raw.match(/^issues:$/gm)).toHaveLength(2);
+    expect(prose).toContain(
+      "the container, the harness you run in, a plugin or skill, or the repository",
+    );
+    expect(prose).toContain("Issues are not for blocking problems, acceptance failures, code-review findings, ordinary bugs in the product you are working on, or secrets");
+    expect(prose).toContain("a blank or over-long field, an unknown field or a sixth issue makes the whole report invalid");
+  });
+});
