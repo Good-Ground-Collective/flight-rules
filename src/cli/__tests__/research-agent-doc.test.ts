@@ -28,7 +28,9 @@ describe("research-agent issues", () => {
   it("lists issues beside every lessons block and says what belongs there", () => {
     const raw = readFileSync(join(root, "agents", "research-agent.md"), "utf8");
     const prose = raw.replace(/\s+/g, " ");
-    expect(raw.match(/^issues:$/gm)).toHaveLength(1);
+    const issueBlocks = raw.match(/^issues:$/gm) ?? [];
+    expect(issueBlocks.length).toBeGreaterThan(0);
+    expect(issueBlocks).toHaveLength((raw.match(/^lessons:$/gm) ?? []).length);
     expect(prose).toContain(
       "the container, the harness you run in, a plugin or skill, or the repository",
     );

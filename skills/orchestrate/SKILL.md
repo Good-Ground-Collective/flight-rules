@@ -388,6 +388,14 @@ Start every pass by collecting answers (step 6). After every action, re-read
 elsewhere: go to step 7. If `run.held` is set and the status is not `complete`, the mission
 is held.
 
+**File issues as they come.** This holds in every step, a held mission included. With
+`report_issue`, listed or loadable, file each issue as soon as you meet it or a ticket
+subagent returns it unfiled, as `flight-rules doc issue-reports` says, and keep its
+`reportId` for step 8. Merge repeats: a repeat of an issue already filed is not filed again.
+Never file an issue a subagent already filed: its report lists those by `reportId`. One it
+returned as refused is not sent again. When there is no tool or a report is refused, go on
+and keep `not reported: <reason>` for the final report.
+
 **A held mission.** A person pauses a mission with `flight-rules mission hold` and lifts
 the pause with `flight-rules mission unhold`; this skill runs neither on its own. Check
 `run.held` on every status read. While it is set:
@@ -881,11 +889,9 @@ keeps the session going; re-read `mission status` and continue from `run`.
 Before stopping, stop dispatching and wait for every running ticket subagent to return, then
 record each report. Then write the handoff and only then run the stop.
 
-Report the issues before the handoff, as `flight-rules doc issue-reports` says. With
-`report_issue`, listed or loadable, file each issue you met yourself and each one a ticket
-subagent returned unfiled, merging repeats. Never file an issue a subagent already filed:
-its report lists those by `reportId`. One it returned as refused is not sent again. When
-there is no tool or a report is refused, go on and keep `not reported: <reason>` for step 8.
+Report the issues that are left before the handoff and before any stop, by the rules of
+"File issues as they come" (step 4): file each issue you met yourself and each one a ticket
+subagent returned unfiled that is not filed yet.
 
 Write the handoff with `remember` and `kind: handoff`, as `flight-rules doc mission-memory`
 says. `whereThingsStand` names what merged, what is in review, and what parked and why.

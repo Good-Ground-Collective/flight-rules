@@ -624,7 +624,21 @@ describe("orchestrate issue reports", () => {
     "Never file an issue a subagent already filed",
     "every report filed, listed by `reportId`",
     "`not reported: <reason>`",
+    "a repeat of an issue already filed is not filed again",
+    "One it returned as refused is not sent again",
+    "before the handoff and before any stop",
   ])('keeps "%s"', (sentence) => {
     expect(orchestrate).toContain(sentence);
+  });
+
+  it("files each issue as it comes, inside the loop step", () => {
+    const loop = orchestrate.slice(
+      orchestrate.indexOf("### 4. Loop on mission status"),
+      orchestrate.indexOf("### 5. Wait"),
+    );
+    expect(loop).toContain(
+      "file each issue as soon as you meet it or a ticket subagent returns it unfiled",
+    );
+    expect(loop).toContain("keep its `reportId`");
   });
 });

@@ -19,7 +19,9 @@ describe("qa-engineer issues", () => {
   it("lists issues beside every lessons block and says what belongs there", () => {
     const raw = readFileSync(join(root, "agents", "qa-engineer.md"), "utf8");
     const prose = raw.replace(/\s+/g, " ");
-    expect(raw.match(/^issues:$/gm)).toHaveLength(2);
+    const issueBlocks = raw.match(/^issues:$/gm) ?? [];
+    expect(issueBlocks.length).toBeGreaterThan(0);
+    expect(issueBlocks).toHaveLength((raw.match(/^lessons:$/gm) ?? []).length);
     expect(prose).toContain(
       "the container, the harness you run in, a plugin or skill, or the repository",
     );
