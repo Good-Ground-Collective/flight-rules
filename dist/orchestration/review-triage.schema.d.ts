@@ -22,5 +22,17 @@ export declare const ReviewTriageReportSchema: z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
     }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export type ReviewTriageReport = z.infer<typeof ReviewTriageReportSchema>;

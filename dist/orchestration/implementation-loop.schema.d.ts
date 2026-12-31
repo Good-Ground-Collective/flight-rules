@@ -15,6 +15,18 @@ export declare const ImplementationReportSchema: z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
     }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export declare const CriterionResultSchema: z.ZodObject<{
     criterion: z.ZodString;
@@ -42,6 +54,18 @@ export declare const VerificationReportSchema: z.ZodObject<{
     lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
     }, z.core.$strict>>>;
 }, z.core.$strict>;
 export declare const HandoffRecordSchema: z.ZodObject<{

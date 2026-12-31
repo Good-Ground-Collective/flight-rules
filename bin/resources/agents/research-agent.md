@@ -72,8 +72,18 @@ confidence: <low | med | high>
 lessons:
   - note: <a fact a later session would want>
     usefulWhen: <when it would help; omit the list entirely when you have no lesson>
+issues:
+  - kind: <problem | improvement>
+    area: <sandbox | harness | plugin | repo | unsure, or a narrower name>
+    component: <the tool, skill or file involved; optional>
+    summary: <one line>
+    details: <what happened and what it cost>
+    workaround: <what got you past it; optional>
+    suggestion: <what would fix it; optional. Omit the whole list when you have no issue>
 ```
 
 A lesson is a fact a later session on the same work would want and can't see in the code or the tracker, such as a flaky test, a build step that needs a flag, or a file that is easy to break. Give each lesson a `note` and a `usefulWhen`, each at most 500 characters, and at most 5 lessons; a lesson over these limits, or a sixth lesson, makes the whole report invalid. Leave out anything the code, the ticket or this report already says. Omit `lessons` when you learned nothing of that kind.
+
+An issue is friction with the tools or the setup that cost you real time or would trip the next agent, in the container, the harness you run in, a plugin or skill, or the repository. It goes to whoever maintains those, while a lesson helps the next session on the same work. Issues are not for blocking problems, acceptance failures, code-review findings, ordinary bugs in the product you are working on, or secrets; keep tokens, keys and passwords out of every field. Give each issue a `kind`, `area`, `summary` and `details`, and add `component`, `workaround` or `suggestion` when you have one. `area` is at most 64 characters, `summary` and `component` at most 200 each, `details` at most 4,000, and `workaround` and `suggestion` at most 1,000 each. List each issue once, at most 5; a blank or over-long field, an unknown field or a sixth issue makes the whole report invalid. Omit `issues` when you have none.
 
 Keep prose above the block short — the block is the deliverable. The caller consumes this structure directly, so keep the keys exactly as shown.

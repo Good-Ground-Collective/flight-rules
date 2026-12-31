@@ -14521,7 +14521,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.71.0";
+var appVersion = false ? devAppVersion : "3.72.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -20645,7 +20645,7 @@ var ValidatedReportHandoff = class {
 };
 
 // src/orchestration/implementation-loop.schema.ts
-import { z as z202 } from "zod";
+import { z as z203 } from "zod";
 
 // src/orchestration/lessons.schema.ts
 import { z as z201 } from "zod";
@@ -20656,48 +20656,64 @@ var LessonSchema = z201.strictObject({
 });
 var LessonsSchema = z201.array(LessonSchema).max(5);
 
+// src/orchestration/issues.schema.ts
+import { z as z202 } from "zod";
+var issueTextSchema = (limit) => OrchestrationTextSchema.pipe(z202.string().max(limit));
+var IssueSchema = z202.strictObject({
+  kind: z202.enum(["problem", "improvement"]),
+  area: issueTextSchema(64),
+  component: issueTextSchema(200).optional(),
+  summary: issueTextSchema(200),
+  details: issueTextSchema(4e3),
+  workaround: issueTextSchema(1e3).optional(),
+  suggestion: issueTextSchema(1e3).optional()
+});
+var IssuesSchema = z202.array(IssueSchema).max(5);
+
 // src/orchestration/implementation-loop.schema.ts
-var ImplementationReportSchema = z202.strictObject({
+var ImplementationReportSchema = z203.strictObject({
   summary: OrchestrationTextSchema,
-  filesChanged: z202.array(
-    z202.strictObject({ path: OrchestrationTextSchema, why: OrchestrationTextSchema })
+  filesChanged: z203.array(
+    z203.strictObject({ path: OrchestrationTextSchema, why: OrchestrationTextSchema })
   ),
-  testsRun: z202.array(
-    z202.strictObject({ command: OrchestrationTextSchema, result: OrchestrationTextSchema })
+  testsRun: z203.array(
+    z203.strictObject({ command: OrchestrationTextSchema, result: OrchestrationTextSchema })
   ),
   approach: OrchestrationTextSchema,
-  openQuestions: z202.array(OrchestrationTextSchema).optional(),
-  lessons: LessonsSchema.optional()
+  openQuestions: z203.array(OrchestrationTextSchema).optional(),
+  lessons: LessonsSchema.optional(),
+  issues: IssuesSchema.optional()
 });
-var CriterionResultSchema = z202.strictObject({
+var CriterionResultSchema = z203.strictObject({
   criterion: OrchestrationTextSchema,
-  verdict: z202.enum(["PASS", "FAIL", "UNVERIFIABLE"]),
+  verdict: z203.enum(["PASS", "FAIL", "UNVERIFIABLE"]),
   evidence: OrchestrationTextSchema
 });
-var VerificationReportSchema = z202.strictObject({
+var VerificationReportSchema = z203.strictObject({
   summary: OrchestrationTextSchema,
-  criteria: z202.array(CriterionResultSchema).min(1),
-  charterConcerns: z202.array(OrchestrationTextSchema).optional(),
-  openQuestions: z202.array(OrchestrationTextSchema).optional(),
-  verified: z202.boolean(),
-  lessons: LessonsSchema.optional()
+  criteria: z203.array(CriterionResultSchema).min(1),
+  charterConcerns: z203.array(OrchestrationTextSchema).optional(),
+  openQuestions: z203.array(OrchestrationTextSchema).optional(),
+  verified: z203.boolean(),
+  lessons: LessonsSchema.optional(),
+  issues: IssuesSchema.optional()
 }).refine(
   (report) => report.verified === report.criteria.every((criterion) => criterion.verdict === "PASS"),
   "verified must agree with every itemized verdict"
 );
-var HandoffRecordSchema = z202.strictObject({
+var HandoffRecordSchema = z203.strictObject({
   request: DispatchRequestSchema,
-  outcome: z202.unknown()
+  outcome: z203.unknown()
 });
-var ImplementationRunSchema = z202.strictObject({
+var ImplementationRunSchema = z203.strictObject({
   context: RunContextSchema,
-  criteria: z202.array(OrchestrationTextSchema).min(1).refine((criteria) => new Set(criteria).size === criteria.length, "criteria must be distinct"),
-  implementationInput: z202.record(z202.string(), z202.json()).refine(
+  criteria: z203.array(OrchestrationTextSchema).min(1).refine((criteria) => new Set(criteria).size === criteria.length, "criteria must be distinct"),
+  implementationInput: z203.record(z203.string(), z203.json()).refine(
     (input) => !Object.hasOwn(input, "verifierFailures"),
     "verifierFailures is reserved for validated retry evidence"
   ),
-  history: z202.array(
-    z202.strictObject({ implementation: HandoffRecordSchema, verification: HandoffRecordSchema })
+  history: z203.array(
+    z203.strictObject({ implementation: HandoffRecordSchema, verification: HandoffRecordSchema })
   ).max(3)
 });
 
@@ -20885,35 +20901,36 @@ var VerifiedImplementationLoop = class {
 };
 
 // src/orchestration/review-triage.schema.ts
-import { z as z203 } from "zod";
-var FindingDispositionSchema = z203.discriminatedUnion("disposition", [
-  z203.strictObject({
+import { z as z204 } from "zod";
+var FindingDispositionSchema = z204.discriminatedUnion("disposition", [
+  z204.strictObject({
     id: OrchestrationTextSchema,
-    disposition: z203.literal("fix"),
+    disposition: z204.literal("fix"),
     evidence: OrchestrationTextSchema,
     criterion: OrchestrationTextSchema
   }),
-  z203.strictObject({
+  z204.strictObject({
     id: OrchestrationTextSchema,
-    disposition: z203.literal("ignore"),
+    disposition: z204.literal("ignore"),
     evidence: OrchestrationTextSchema
   }),
-  z203.strictObject({
+  z204.strictObject({
     id: OrchestrationTextSchema,
-    disposition: z203.literal("needs_input"),
+    disposition: z204.literal("needs_input"),
     evidence: OrchestrationTextSchema,
     question: OrchestrationTextSchema
   })
 ]);
-var ReviewTriageReportSchema = z203.strictObject({
+var ReviewTriageReportSchema = z204.strictObject({
   summary: OrchestrationTextSchema,
-  headSha: z203.string().regex(/^[a-f0-9]{40}$/),
-  findings: z203.array(FindingDispositionSchema).refine(
+  headSha: z204.string().regex(/^[a-f0-9]{40}$/),
+  findings: z204.array(FindingDispositionSchema).refine(
     (findings) => new Set(findings.map((finding) => finding.id)).size === findings.length,
     "Each finding must have exactly one disposition"
   ),
-  openQuestions: z203.array(OrchestrationTextSchema).optional(),
-  lessons: LessonsSchema.optional()
+  openQuestions: z204.array(OrchestrationTextSchema).optional(),
+  lessons: LessonsSchema.optional(),
+  issues: IssuesSchema.optional()
 }).refine(
   (report) => report.findings.every(
     (finding) => finding.disposition !== "needs_input" || report.openQuestions?.includes(finding.question)
@@ -20922,16 +20939,16 @@ var ReviewTriageReportSchema = z203.strictObject({
 );
 
 // src/orchestration/dispatch-queue.ts
-import { z as z204 } from "zod";
-var DispatchQueuePropsSchema = z204.strictObject({
-  agents: z204.array(AgentDefinitionSchema).min(1),
-  requests: z204.array(DispatchRequestSchema).refine(
+import { z as z205 } from "zod";
+var DispatchQueuePropsSchema = z205.strictObject({
+  agents: z205.array(AgentDefinitionSchema).min(1),
+  requests: z205.array(DispatchRequestSchema).refine(
     (requests) => new Set(requests.map((request) => request.id)).size === requests.length,
     "dispatch IDs must be unique"
   ),
-  maxConcurrent: z204.int().positive()
+  maxConcurrent: z205.int().positive()
 });
-var ObservedDispatchIdsSchema = z204.array(z204.string().min(1)).refine((ids) => new Set(ids).size === ids.length, "observed dispatch IDs must be unique");
+var ObservedDispatchIdsSchema = z205.array(z205.string().min(1)).refine((ids) => new Set(ids).size === ids.length, "observed dispatch IDs must be unique");
 var InvalidDispatchQueueStateError = class extends Error {
   name = "InvalidDispatchQueueStateError";
 };

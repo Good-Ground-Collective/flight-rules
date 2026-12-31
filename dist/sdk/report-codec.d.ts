@@ -30,6 +30,18 @@ declare const ResearchReportSchema: z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
     }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 declare const QaReproduceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     summary: z.ZodString;
@@ -61,6 +73,18 @@ declare const QaReproduceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
     }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>, z.ZodObject<{
     summary: z.ZodString;
     reproduced: z.ZodLiteral<false>;
@@ -86,6 +110,18 @@ declare const QaReproduceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
     }, z.core.$strict>>>;
 }, z.core.$strict>], "reproduced">;
 declare const QaVerifySchema: z.ZodObject<{
@@ -122,6 +158,18 @@ declare const QaVerifySchema: z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
     }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 declare const WriterFeedbackSchema: z.ZodObject<{
     summary: z.ZodString;
@@ -142,6 +190,18 @@ declare const WriterFeedbackSchema: z.ZodObject<{
     lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
     }, z.core.$strict>>>;
 }, z.core.$strict>;
 declare const WriterRewriteSchema: z.ZodObject<{
@@ -164,6 +224,18 @@ declare const WriterRewriteSchema: z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
     }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 declare const WriterAuthorSchema: z.ZodObject<{
     summary: z.ZodString;
@@ -174,6 +246,18 @@ declare const WriterAuthorSchema: z.ZodObject<{
     lessons: z.ZodOptional<z.ZodArray<z.ZodObject<{
         note: z.ZodPipe<z.ZodString, z.ZodString>;
         usefulWhen: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>>;
+    issues: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        kind: z.ZodEnum<{
+            problem: "problem";
+            improvement: "improvement";
+        }>;
+        area: z.ZodPipe<z.ZodString, z.ZodString>;
+        component: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        summary: z.ZodPipe<z.ZodString, z.ZodString>;
+        details: z.ZodPipe<z.ZodString, z.ZodString>;
+        workaround: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
+        suggestion: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodString>>;
     }, z.core.$strict>>>;
 }, z.core.$strict>;
 export declare const ReportModeSchema: z.ZodUnion<readonly [z.ZodObject<{
