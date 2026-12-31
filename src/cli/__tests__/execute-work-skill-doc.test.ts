@@ -104,3 +104,24 @@ describe("execute-work pushed head", () => {
     expect(text).toContain("the pushed head SHA from the push output");
   });
 });
+
+describe("execute-work issues", () => {
+  it("reports issues after the lessons and before step 9", () => {
+    const issues = text.indexOf("#### Report the issues");
+    expect(issues).toBeGreaterThan(text.indexOf("#### Keep the lessons"));
+    expect(issues).toBeLessThan(text.indexOf("### 9. Report"));
+    expect(text).toContain("add the ones you met yourself, and merge repeats into one");
+  });
+
+  it("carries on without the tool or after a refusal", () => {
+    expect(text).toContain("`not reported: no report_issue tool`");
+    expect(text).toContain("`refused` → `not reported: <reason>`");
+    expect(text).toContain("A report never stops or delays the run");
+    expect(text).toContain("listed by `reportId`");
+  });
+
+  it("reports issues on every path that stops early", () => {
+    expect(text).toContain("**Every path that stops early**");
+    expect(text).toContain("before you stop, report the issues gathered so far and your own");
+  });
+});

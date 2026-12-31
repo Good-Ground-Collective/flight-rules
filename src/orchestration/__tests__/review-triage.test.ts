@@ -80,4 +80,14 @@ describe("review triage worker reports", () => {
       InvalidWorkerReportError,
     );
   });
+
+  it("accepts a triage report with issues and rejects a malformed issue", () => {
+    const issues = [
+      { kind: "improvement", area: "harness", summary: "Slow search", details: "Cost minutes" },
+    ];
+    expect(parse({ ...triage, issues })).toEqual({ ...triage, issues });
+    expect(() => parse({ ...triage, issues: [{ summary: "No details" }] })).toThrow(
+      InvalidWorkerReportError,
+    );
+  });
 });

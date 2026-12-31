@@ -342,6 +342,9 @@ describe("worker report lessons through the codec", () => {
   const codec = new WorkerReportCodec();
   const lessons = [{ note: "Needs a build first", usefulWhen: "Running the suite" }];
   const evidence = { dir: "/tmp/evidence", items: [] };
+  const issues = [
+    { kind: "problem", area: "sandbox", summary: "No image tool", details: "Cost an hour" },
+  ];
   const cases = [
     [
       "research-agent",
@@ -411,6 +414,22 @@ describe("worker report lessons through the codec", () => {
     expect(() =>
       codec.parse(
         encode({ ...report, lessons: [{ note: "No usefulWhen" }] }),
+        ReportModeSchema.parse({ agent, mode }),
+      ),
+    ).toThrow(InvalidWorkerReportError);
+  });
+
+  it.each(cases)("accepts issues on %s %s reports", (agent, mode, report) => {
+    const withIssues = { ...report, issues };
+    expect(codec.parse(encode(withIssues), ReportModeSchema.parse({ agent, mode }))).toEqual(
+      withIssues,
+    );
+  });
+
+  it.each(cases)("rejects a malformed issue on %s %s reports", (agent, mode, report) => {
+    expect(() =>
+      codec.parse(
+        encode({ ...report, issues: [{ summary: "No details" }] }),
         ReportModeSchema.parse({ agent, mode }),
       ),
     ).toThrow(InvalidWorkerReportError);
