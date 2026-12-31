@@ -250,6 +250,11 @@ separately. The first source that yields a command wins:
    `swift format lint --strict --recursive .` where a `.swift-format` exists. With both,
    join them so each runs and either failure fails the gate:
    `(swiftlint lint --strict; s=$?; swift format lint --strict --recursive . && exit $s)`.
+   For Python, a Ruff config (`[tool.ruff]` in `pyproject.toml`, `ruff.toml` or
+   `.ruff.toml`) gives `ruff check .` for lint. For typecheck, a mypy config gives `mypy`
+   where it sets `files` or `packages`, else `mypy .`; a Pyright config gives `pyright`.
+   Prefix each with `uv run` where there is a `uv.lock`, or `poetry run` where there is a
+   `poetry.lock`.
 
 When none yields a command there is no such gate. Say so in the step 9 report; never
 invent one.
