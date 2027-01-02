@@ -1,0 +1,7 @@
+export declare class MissingJiraCredentialError extends Error {
+    name: string;
+}
+export declare class UnlistedJiraCredentialError extends Error {
+    name: string;
+    constructor();
+}

@@ -36497,7 +36497,7 @@ var ConfigSchema = external_exports.object({
   jiraHost: JiraHostSchema.optional().describe(
     "Atlassian Cloud host, e.g. acme.atlassian.net"
   ),
-  jiraEmail: external_exports.string().optional().describe("Atlassian account email for Basic auth"),
+  jiraEmail: external_exports.string().optional().describe("Atlassian account email; needed to sign in with an API token"),
   jiraProject: external_exports.string().optional().describe("Jira project key holding epics and tickets"),
   jpdProject: external_exports.string().optional().describe("Jira Product Discovery project key holding initiatives"),
   confluenceSpaceKey: external_exports.string().optional().describe("Confluence space key holding technical design docs"),
@@ -36547,7 +36547,7 @@ var ConfigSchema = external_exports.object({
     });
   }
   if (cfg.tracker === "jira") {
-    ["jiraHost", "jiraEmail", "jiraProject"].forEach((field) => {
+    ["jiraHost", "jiraProject"].forEach((field) => {
       if (cfg[field] === void 0) {
         ctx.addIssue({
           code: "custom",
@@ -37287,14 +37287,18 @@ var EvidenceLocation = class {
 };
 
 // src/shared/env.ts
+var SetVariableSchema = external_exports.preprocess(
+  (value) => [value].flat().find((candidate) => candidate !== void 0 && (typeof candidate !== "string" || candidate.trim() !== "")),
+  external_exports.string().optional()
+);
 var EnvSchema = external_exports.object({
   githubToken: external_exports.string().optional(),
   githubAppToken: external_exports.string().optional(),
   githubAppTokenFile: external_exports.string().optional(),
   githubAppSlug: external_exports.string().optional(),
-  jiraToken: external_exports.string().optional(),
-  jiraEmail: external_exports.string().optional(),
-  jiraHost: JiraHostSchema.optional()
+  jiraToken: SetVariableSchema,
+  jiraEmail: SetVariableSchema,
+  jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional())
 });
 var EnvLoader = class {
   overrides;
@@ -37309,7 +37313,7 @@ var EnvLoader = class {
       githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
       githubAppTokenFile: source["FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"],
       githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
-      jiraToken: source["JIRA_TOKEN"] ?? source["JIRA_API_TOKEN"] ?? source["JIRA_API_KEY"],
+      jiraToken: [source["JIRA_TOKEN"], source["JIRA_API_TOKEN"], source["JIRA_API_KEY"]],
       jiraEmail: source["JIRA_EMAIL"],
       jiraHost: source["JIRA_HOST"]
     });
@@ -42942,6 +42946,22 @@ var JiraClient = class {
     throw new JiraApiError(res.status, messages, fieldErrors);
   }
 };
+
+// src/tasks/jira-task-tracker/jira-connection/jira-connection.schema.ts
+var ApiTokenJiraConnectionSchema = external_exports.strictObject({
+  host: external_exports.string(),
+  email: external_exports.string(),
+  token: external_exports.string()
+});
+
+// src/tasks/jira-task-tracker/jira-task-tracker-props.schema.ts
+var JiraTaskTrackerPropsSchema = external_exports.object({
+  ...ApiTokenJiraConnectionSchema.shape,
+  project: external_exports.string(),
+  jpdProject: external_exports.string().optional(),
+  confluenceSpaceKey: external_exports.string().optional(),
+  ticketShapes: external_exports.custom((value) => typeof value === "object" && value !== null).optional()
+});
 
 // src/tasks/jira-task-tracker/jira-issue-media-resolver.ts
 var JiraIssueMediaResolverPropsSchema = external_exports.object({
@@ -54276,26 +54296,23 @@ var JiraTaskTracker = class {
   footerRequestsInFlight = 0;
   footerRequestWaiters = [];
   constructor(config2) {
-    this.client = new JiraClient({ host: config2.host, email: config2.email, token: config2.token });
-    this.confluence = new ConfluenceClient({
-      host: config2.host,
-      email: config2.email,
-      token: config2.token
-    });
+    const props = JiraTaskTrackerPropsSchema.parse(config2);
+    this.client = new JiraClient(props);
+    this.confluence = new ConfluenceClient(props);
     this.media = new JiraIssueMediaResolver({ client: this.client });
     this.mappedLoader = new FieldMappedTicketLoader({
       client: this.client,
-      site: config2.host,
-      store: config2.ticketShapes ?? new FileTicketShapeStore()
+      site: props.host,
+      store: props.ticketShapes ?? new FileTicketShapeStore()
     });
     this.mappedTickets = new FieldMappedTicketReader({ loader: this.mappedLoader });
     this.mappedWriter = new FieldMappedTicketWriter({
       loader: this.mappedLoader,
       client: this.client
     });
-    this.project = config2.project;
-    this.jpdProject = config2.jpdProject;
-    this.confluenceSpaceKey = config2.confluenceSpaceKey;
+    this.project = props.project;
+    this.jpdProject = props.jpdProject;
+    this.confluenceSpaceKey = props.confluenceSpaceKey;
   }
   async createEpic(input2) {
     const issuetype = await this.resolveIssueType("Epic");
@@ -55204,7 +55221,7 @@ var RedactedProbeDiagnostics = class {
       env: props.env === void 0 ? void 0 : { ...props.env }
     });
     this.secrets = Object.entries(env).filter(
-      ([key, value]) => /token|secret|password|api[_-]?key|credential/i.test(key) && Boolean(value)
+      ([key, value]) => /token|secret|password|api[_-]?key|credential/i.test(key) && Boolean(value?.trim())
     ).flatMap(([, value]) => value === void 0 ? [] : [value, encodeURIComponent(value)]).sort((a, b) => b.length - a.length);
   }
   redact(text6) {
@@ -55357,6 +55374,55 @@ var NodeToolProbe = class {
   }
 };
 var nodeToolProbe = new NodeToolProbe();
+
+// src/tasks/jira-task-tracker/jira-connection/jira-connection-errors.ts
+var MissingJiraCredentialError = class extends Error {
+  name = "MissingJiraCredentialError";
+};
+var UnlistedJiraCredentialError = class extends Error {
+  name = "UnlistedJiraCredentialError";
+  constructor() {
+    super("Jira sign-in is incomplete, but no missing setting is listed");
+  }
+};
+
+// src/tasks/jira-task-tracker/jira-connection/jira-connection-source.ts
+var ConfiguredJiraConnectionSource = class {
+  resolve(config2, env) {
+    const token = this.nonBlank(env.jiraToken);
+    const email3 = this.nonBlank(env.jiraEmail) ?? this.nonBlank(config2.jiraEmail);
+    const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config2.jiraHost);
+    if (token !== void 0 && email3 !== void 0 && host !== void 0) {
+      return { kind: "connected", connection: { host, email: email3, token }, signIn: "API token" };
+    }
+    const absent = [];
+    if (token === void 0) {
+      absent.push({
+        name: "JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)",
+        message: "JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY) environment variable is required"
+      });
+    }
+    if (email3 === void 0) {
+      absent.push({
+        name: "JIRA_EMAIL (or jiraEmail in the config)",
+        message: "JIRA_EMAIL environment variable or jiraEmail config is required"
+      });
+    }
+    if (host === void 0) {
+      absent.push({
+        name: "JIRA_HOST (or jiraHost in the config)",
+        message: "JIRA_HOST environment variable or jiraHost config is required"
+      });
+    }
+    const [first, ...rest] = absent;
+    if (first === void 0) throw new UnlistedJiraCredentialError();
+    return { kind: "missing", missing: [first, ...rest] };
+  }
+  nonBlank(value) {
+    return value?.trim() ? value : void 0;
+  }
+};
+var jiraConnectionSource = new ConfiguredJiraConnectionSource();
 
 // src/tasks/readiness/workflow-preflight.ts
 import { execFile as execFile5 } from "node:child_process";
@@ -56194,10 +56260,8 @@ var NodeRepositoryReadiness = class {
   missingCredentials(config2, actingAsApp) {
     const env = new EnvLoader().load(this.env);
     if (config2.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
-    return [
-      ...env.jiraToken?.trim() ? [] : ["JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)"],
-      ...(env.jiraEmail ?? config2.jiraEmail)?.trim() ? [] : ["JIRA_EMAIL (or jiraEmail in the config)"]
-    ];
+    const jira = jiraConnectionSource.resolve(config2, env);
+    return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];
   }
 };
 
@@ -57617,7 +57681,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.72.1";
+var appVersion = false ? devAppVersion : "3.73.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -58536,7 +58600,7 @@ var mappingDocs = "see docs/ticket-shape-mappings.md";
 var JiraMappingFieldCheckPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()),
   timeoutMs: external_exports.int().positive().max(6e4).default(1e4),
-  connect: external_exports.custom((value) => typeof value === "function").default(() => (credentials) => new JiraClient(credentials))
+  connect: external_exports.custom((value) => typeof value === "function").default(() => (connection) => new JiraClient(connection))
 });
 var JiraMappingFieldCheck = class {
   env;
@@ -58560,18 +58624,15 @@ var JiraMappingFieldCheck = class {
     const otherSites = input2.mappings.filter((mapping) => mapping.site !== site);
     const checks = otherSites.map((mapping) => this.notChecked(mapping, site));
     if (sameSite.length === 0) return checks;
-    const email3 = env.jiraEmail ?? input2.config.jiraEmail;
-    const missing = [
-      ...env.jiraToken?.trim() ? [] : ["JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)"],
-      ...email3?.trim() ? [] : ["JIRA_EMAIL (or jiraEmail in the config)"]
-    ];
-    if (missing.length > 0 || email3 === void 0 || env.jiraToken === void 0) {
-      return [...checks, this.skipped(`no Jira credentials: set ${missing.join(" and ")}`)];
+    const jira = jiraConnectionSource.resolve(input2.config, env);
+    if (jira.kind === "missing") {
+      const names = jira.missing.map((item) => item.name).join(" and ");
+      return [...checks, this.skipped(`no Jira credentials: set ${names}`)];
     }
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), this.timeoutMs);
     try {
-      const requester = this.connect({ host, email: email3, token: env.jiraToken });
+      const requester = this.connect(jira.connection);
       const expired = new Promise(
         (_, reject) => deadline.signal.addEventListener("abort", () => reject(new Error("deadline passed")), { once: true })
       );
@@ -63598,23 +63659,12 @@ var DefaultFlightRules = class {
         throw new Error("GITHUB_TOKEN environment variable is required");
       return new GitHubTaskTracker({ token: env.githubToken, owner, repo });
     }
-    if (env.jiraToken === void 0) {
-      throw new Error(
-        "JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY) environment variable is required"
-      );
-    }
-    const email3 = env.jiraEmail ?? config2.jiraEmail;
-    if (email3 === void 0)
-      throw new Error("JIRA_EMAIL environment variable or jiraEmail config is required");
-    const host = env.jiraHost ?? config2.jiraHost;
-    if (host === void 0)
-      throw new Error("JIRA_HOST environment variable or jiraHost config is required");
+    const jira = jiraConnectionSource.resolve(config2, env);
+    if (jira.kind === "missing") throw new MissingJiraCredentialError(jira.missing[0].message);
     if (config2.jiraProject === void 0)
       throw new Error("jiraProject is required when tracker is jira");
     return new JiraTaskTracker({
-      token: env.jiraToken,
-      host,
-      email: email3,
+      ...jira.connection,
       project: config2.jiraProject,
       ...config2.jpdProject !== void 0 ? { jpdProject: config2.jpdProject } : {},
       ...config2.confluenceSpaceKey !== void 0 ? { confluenceSpaceKey: config2.confluenceSpaceKey } : {}

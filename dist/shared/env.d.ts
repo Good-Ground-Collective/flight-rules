@@ -4,9 +4,9 @@ declare const EnvSchema: z.ZodObject<{
     githubAppToken: z.ZodOptional<z.ZodString>;
     githubAppTokenFile: z.ZodOptional<z.ZodString>;
     githubAppSlug: z.ZodOptional<z.ZodString>;
-    jiraToken: z.ZodOptional<z.ZodString>;
-    jiraEmail: z.ZodOptional<z.ZodString>;
-    jiraHost: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>;
+    jiraToken: z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>;
+    jiraEmail: z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>;
+    jiraHost: z.ZodPipe<z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>, z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>>;
 }, z.core.$strip>;
 export type Env = z.infer<typeof EnvSchema>;
 export declare class EnvLoader {

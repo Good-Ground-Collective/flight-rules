@@ -1,12 +1,12 @@
 import { z } from "zod";
+import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
 import type { ReadinessCheck } from "../readiness/readiness.schema.js";
-import type { JiraCredentials } from "./jira-credentials.js";
 import type { JiraRequester } from "./jira-requester.js";
 import type { MappingFieldCheck, MappingFieldCheckInput } from "./mapping-field-check.js";
 declare const JiraMappingFieldCheckPropsSchema: z.ZodObject<{
     env: z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>;
     timeoutMs: z.ZodDefault<z.ZodInt>;
-    connect: z.ZodDefault<z.ZodCustom<(credentials: JiraCredentials) => JiraRequester, (credentials: JiraCredentials) => JiraRequester>>;
+    connect: z.ZodDefault<z.ZodCustom<(connection: JiraConnection) => JiraRequester, (connection: JiraConnection) => JiraRequester>>;
 }, z.core.$strip>;
 export type JiraMappingFieldCheckProps = z.input<typeof JiraMappingFieldCheckPropsSchema>;
 /**
