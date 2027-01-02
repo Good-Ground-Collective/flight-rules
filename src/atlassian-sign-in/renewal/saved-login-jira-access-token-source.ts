@@ -5,7 +5,12 @@ import { FileLoginLock } from "../login-lock/file-login-lock.js";
 import type { HeldLoginLock } from "../login-lock/login-lock.js";
 import { HttpSignInService } from "./http-sign-in-service.js";
 import { loginRenewals } from "./in-process-login-renewals.js";
-import { EndedJiraLoginError, NoSavedJiraLoginError, UnavailableJiraSignInServiceError } from "./renewal-errors.js";
+import {
+  ChangedJiraLoginError,
+  EndedJiraLoginError,
+  NoSavedJiraLoginError,
+  UnavailableJiraSignInServiceError,
+} from "./renewal-errors.js";
 import type { RenewingJiraAccessTokenSource } from "./renewing-jira-access-token-source.js";
 import {
   SavedLoginJiraAccessTokenSourcePropsSchema,
@@ -13,7 +18,6 @@ import {
 } from "./saved-login-jira-access-token-source.schema.js";
 import type { RenewalAnswer } from "./sign-in-service.js";
 
-/** A token with less time left than this is renewed. */
 const renewWithinMs = 10 * 60_000;
 
 const lockWaitMs = 25_000;
@@ -105,7 +109,11 @@ export class SavedLoginJiraAccessTokenSource implements RenewingJiraAccessTokenS
     const answer = await service.renew({ login: login.login, verifier: await this.store.verifier(login) });
 
     const current = await this.savedLogin();
-    if (current.id !== login.id || current.generation !== login.generation) return current.accessToken.value;
+    if (current.id !== login.id || current.generation !== login.generation) {
+      if (this.stillWorks(current, refused)) return current.accessToken.value;
+      this.tokenWithoutRenewal(current, refused);
+      throw new ChangedJiraLoginError();
+    }
 
     if (answer.outcome === "renewed") return this.saveRenewal(current, answer, lock);
 
@@ -114,6 +122,10 @@ export class SavedLoginJiraAccessTokenSource implements RenewingJiraAccessTokenS
     throw new UnavailableJiraSignInServiceError();
   }
 
+  /**
+   * The service keeps accepting the previous login for 10 minutes after renewing it, so a renewal
+   * whose answer is lost or not saved can be asked for again within that time.
+   */
   private async saveRenewal(
     login: JiraLogin,
     answer: Extract<RenewalAnswer, { outcome: "renewed" }>,

@@ -19,7 +19,6 @@ export const HttpSignInServicePropsSchema = z.object({ address: SignInServiceAdd
 
 const { accessToken, login } = JiraLoginSchema.shape;
 
-/** The body of a successful renewal. */
 export const RenewedLoginSchema = z.object({
   accessToken: accessToken.shape.value,
   expiresAt: accessToken.shape.expiresAt,

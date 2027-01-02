@@ -27,6 +27,15 @@ export class UnavailableJiraSignInServiceError extends Error {
   }
 }
 
+/** Raised when another login was saved during a renewal and it has no access token that works. */
+export class ChangedJiraLoginError extends Error {
+  override name = "ChangedJiraLoginError";
+
+  constructor() {
+    super("The Jira login changed while it was being renewed. Try again.");
+  }
+}
+
 /** Raised when the saved login names a service that it would not be safe to send it to. */
 export class UntrustedSignInServiceError extends Error {
   override name = "UntrustedSignInServiceError";

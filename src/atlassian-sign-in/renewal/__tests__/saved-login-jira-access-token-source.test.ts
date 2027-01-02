@@ -9,6 +9,7 @@ import type { JiraLogin } from "../../jira-login/jira-login.schema.js";
 import { installFakeSecurity } from "../../keychain/__tests__/fake-security.js";
 import { LoginLockUnavailableError } from "../../login-lock/login-lock-errors.js";
 import {
+  ChangedJiraLoginError,
   EndedJiraLoginError,
   NoSavedJiraLoginError,
   UnavailableJiraSignInServiceError,
@@ -43,6 +44,15 @@ describe("SavedLoginJiraAccessTokenSource", () => {
 
   const signIn = (minutesLeft: number): Promise<JiraLogin> => store.replace(signInWith(service.address, minutesLeft));
   const saved = (): Promise<JiraLogin | undefined> => store.read();
+  const anotherSignIn = (login: JiraLogin, minutesLeft: number): JiraLogin => ({
+    ...login,
+    id: "99999999-2222-4333-8444-555555555555",
+    accessToken: {
+      ...login.accessToken,
+      value: "theirs",
+      expiresAt: new Date(Date.now() + minutesLeft * minuteMs).toISOString(),
+    },
+  });
   const lockPath = (): string => `${store.path()}.lock`;
   const readOnlyFolder = (): void => chmodSync(join(home, "auth"), 0o500);
 
@@ -189,7 +199,7 @@ describe("SavedLoginJiraAccessTokenSource", () => {
     { answered: "a refusal", status: 401 },
   ])("uses a new sign-in made during the renewal, dropping $answered", async ({ status }) => {
     const login = await signIn(-1);
-    const theirs = { ...login, id: "99999999-2222-4333-8444-555555555555", accessToken: { ...login.accessToken, value: "theirs" } };
+    const theirs = anotherSignIn(login, 60);
     service.answer((response) => {
       writeFileSync(store.path(), JSON.stringify(theirs));
       send(response, status, renewedBody(2));
@@ -197,6 +207,35 @@ describe("SavedLoginJiraAccessTokenSource", () => {
 
     await expect(source.accessToken()).resolves.toBe("theirs");
     expect(await saved()).toEqual(theirs);
+  });
+
+  it.each([
+    { holds: "an expired token", minutesLeft: -1, refused: undefined, marks: {}, raised: ChangedJiraLoginError },
+    { holds: "the refused token", minutesLeft: 60, refused: "theirs", marks: {}, raised: ChangedJiraLoginError },
+    {
+      holds: "an expired token and has ended",
+      minutesLeft: -1,
+      refused: undefined,
+      marks: { refusedAt: "2026-12-01T00:00:00Z" },
+      raised: EndedJiraLoginError,
+    },
+    {
+      holds: "an expired token and a wait for the service",
+      minutesLeft: -1,
+      refused: undefined,
+      marks: { retryAt: "2999-01-01T00:00:00Z" },
+      raised: UnavailableJiraSignInServiceError,
+    },
+  ])("gives no token when the login saved during the renewal holds $holds", async ({ minutesLeft, refused, marks, raised }) => {
+    const theirs = { ...anotherSignIn(await signIn(-1), minutesLeft), ...marks };
+    service.answer((response) => {
+      writeFileSync(store.path(), JSON.stringify(theirs));
+      send(response, 200, renewedBody(2));
+    });
+
+    await expect(source.accessToken(refused)).rejects.toThrow(raised);
+    expect(await saved()).toEqual(theirs);
+    expect(service.requests).toHaveLength(1);
   });
 
   it("does not save a renewal once another process has taken the lock over", async () => {
