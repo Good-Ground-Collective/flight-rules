@@ -4,7 +4,10 @@ import { EnvLoader, type Env } from "../../shared/env.js";
 import type { JiraConnectionResolution } from "../jira-task-tracker/jira-connection/jira-connection-resolution.js";
 import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
-import type { TaskTracker } from "../task-tracker/task-tracker.js";
+import type { TaskTracker, TrackerPing } from "../task-tracker/task-tracker.js";
+import type { GitHubLogin } from "../../github-login/github-login.js";
+import type { GitHubSignIn, GitHubTrackerSignIn } from "./github-sign-in/github-sign-in.js";
+import { NodeGitHubSignIn } from "./github-sign-in/node-github-sign-in.js";
 import type { ToolProbe } from "../tool-probe/tool-probe.js";
 import type { QaDiscoverInput, QaInstructions } from "../qa-instructions/qa-instructions.js";
 import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
@@ -30,6 +33,10 @@ const RepositoryReadinessPropsSchema = z.object({
     .custom<() => GitHubAppIdentityCheck>((value) => typeof value === "function")
     .optional()
     .describe("Builds the check for the identity commands act as; omitted means the owner acts and no identity checks run."),
+  githubLogin: z
+    .custom<GitHubLogin>((value) => typeof value === "object" && value !== null)
+    .optional()
+    .describe("The gh login, which signs in a GitHub tracker when nothing ahead of it does; omitted leaves it unused."),
 });
 export interface ReadinessInputs {
   config(): Config;
@@ -49,6 +56,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
   private readonly env: Record<string, string | undefined>;
   private readonly timeoutMs: number;
   private readonly getIdentityCheck: (() => GitHubAppIdentityCheck) | undefined;
+  private readonly githubLogin: GitHubLogin | undefined;
 
   constructor(props: z.input<typeof RepositoryReadinessPropsSchema> = {}) {
     const input = RepositoryReadinessPropsSchema.parse({
@@ -59,6 +67,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     this.env = props.env ?? process.env;
     this.timeoutMs = input.timeoutMs;
     this.getIdentityCheck = input.getIdentityCheck;
+    this.githubLogin = input.githubLogin;
   }
 
   async inspect(input: ReadinessInputs): Promise<ReadinessReport> {
@@ -83,7 +92,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       };
     const options = parsed.data;
     const scope = options.workflow === undefined ? "environment" : "workflow";
-    const diagnostics = new RedactedProbeDiagnostics({ env: this.env });
+    const diagnostics = this.diagnostics();
     const checks: ReadinessCheck[] = [];
     let config: Config;
     try {
@@ -108,11 +117,21 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     let jira: JiraConnectionResolution | undefined;
     let missing: string[];
     let identityCheck: GitHubAppIdentityCheck | undefined;
+    let appLogin: string | undefined;
+    let githubSignIn: GitHubSignIn;
+    let trackerSignIn: GitHubTrackerSignIn | undefined;
     try {
       identityCheck = this.getIdentityCheck?.();
+      appLogin = identityCheck?.appLogin();
       env = new EnvLoader().load(this.env);
       jira = config.tracker === "jira" ? jiraConnectionSource.resolve(config, env) : undefined;
-      missing = this.missingCredentials(jira, env, identityCheck?.actingAsApp() === true);
+      githubSignIn = new NodeGitHubSignIn({
+        env: this.env,
+        ...(this.githubLogin === undefined ? {} : { githubLogin: this.githubLogin }),
+        ...(appLogin === undefined ? {} : { appLogin }),
+      });
+      trackerSignIn = jira === undefined ? await githubSignIn.tracker() : undefined;
+      missing = this.missingCredentials(jira, trackerSignIn);
     } catch (error) {
       checks.push(diagnostics.failure("credentials", error, true, "CONFIGURATION"));
       return {
@@ -127,7 +146,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     checks.push({
       name: "credentials",
       ok: missing.length === 0,
-      detail: this.credentialsDetail(missing, jira),
+      detail: this.credentialsDetail(missing, jira, trackerSignIn),
       ...(missing.length ? { code: "AUTHENTICATION" } : {}),
     });
     if (config.tracker === "jira" && env.jiraOauthTokenFile !== undefined)
@@ -136,15 +155,18 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     const connection = jira?.kind === "connected" ? jira.connection : undefined;
     const signInDiagnostics = connection === undefined ? undefined : new NodeJiraSignInDiagnostics({ connection });
     const tokensBefore = (await signInDiagnostics?.currentTokens()) ?? [];
-    const [cloudIdChecks, reachable] = await Promise.all([
+    const [cloudIdChecks, { check: reachable, ping }] = await Promise.all([
       this.inspectCloudId(connection),
       missing.length === 0
         ? this.inspectReachability(input, config, signInDiagnostics, tokensBefore)
         : {
-            name: "reachable",
-            ok: false,
-            detail: "skipped — credentials missing",
-            code: "AUTHENTICATION" as const,
+            check: {
+              name: "reachable",
+              ok: false,
+              detail: "skipped — credentials missing",
+              code: "AUTHENTICATION" as const,
+            },
+            ping: undefined,
           },
     ]);
     checks.push(...cloudIdChecks, reachable);
@@ -173,24 +195,30 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     const codeWorkflow = CodeWorkflows.includes(options.workflow);
     if (identityCheck !== undefined && config.repo !== undefined)
       checks.push(...(await identityCheck.inspect(config.repo, { timeoutMs: this.timeoutMs })));
+    const toolChecks = await input.probe.probe({
+      repo: config.repo,
+      ...(appLogin === undefined ? {} : { skipPushProbe: true }),
+      qaInstructionsFound:
+        options.workflow === "break-down-work" || options.workflow === "remediate-review"
+          ? false
+          : qa.found || qaWorkflow,
+      ...(options.workflow === undefined
+        ? {}
+        : {
+            githubRequired:
+              codeWorkflow ||
+              options.workflow === "remediate-review" ||
+              config.tracker === "github",
+            pushRequired: codeWorkflow,
+          }),
+    });
     checks.push(
-      ...(await input.probe.probe({
-        repo: config.repo,
-        ...(identityCheck?.actingAsApp() === true ? { skipPushProbe: true } : {}),
-        qaInstructionsFound:
-          options.workflow === "break-down-work" || options.workflow === "remediate-review"
-            ? false
-            : qa.found || qaWorkflow,
-        ...(options.workflow === undefined
-          ? {}
-          : {
-              githubRequired:
-                codeWorkflow ||
-                options.workflow === "remediate-review" ||
-                config.tracker === "github",
-              pushRequired: codeWorkflow,
-            }),
-      })),
+      ...toolChecks,
+      githubSignIn.report({
+        trackerSignIn,
+        ghAuthenticated: toolChecks.some((check) => check.name === "tools:gh-auth" && check.ok),
+        ping,
+      }),
     );
     if (codeWorkflow && config.repo === undefined)
       checks.push({
@@ -207,6 +235,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
           cwd: this.cwd,
           env: this.env,
           timeoutMs: this.timeoutMs,
+          getSecrets: () => this.seenSecrets(),
           ...(config.worktreeRoot === undefined ? {} : { worktreeRoot: config.worktreeRoot }),
         }).inspect(options.workflow, options.evidence)),
       );
@@ -236,14 +265,14 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     config: Config,
     signInDiagnostics: JiraSignInDiagnostics | undefined,
     tokensBefore: string[],
-  ): Promise<ReadinessCheck> {
+  ): Promise<{ check: ReadinessCheck; ping: TrackerPing | undefined }> {
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(new DOMException("Tracker reachability probe timed out", "TimeoutError")),
       this.timeoutMs,
     );
     try {
-      await Promise.race([
+      const ping = await Promise.race([
         input.tracker().ping({ signal: controller.signal }),
         new Promise<never>((_, reject) =>
           controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
@@ -252,28 +281,45 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         ),
       ]);
       return {
-        name: "reachable",
-        ok: true,
-        detail: `${config.repo ?? config.jiraProject} responded; write operations were not tested`,
+        check: {
+          name: "reachable",
+          ok: true,
+          detail: `${config.repo ?? config.jiraProject} responded; write operations were not tested`,
+        },
+        ping: ping ?? {},
       };
     } catch (error) {
-      const redacting =
-        (await signInDiagnostics?.redactorSince(this.env, tokensBefore)) ??
-        new RedactedProbeDiagnostics({ env: this.env });
+      const redacting = (await signInDiagnostics?.redactorSince(this.env, tokensBefore)) ?? this.diagnostics();
       const failure = redacting.failure("reachable", error, true);
       const remedy = failure.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : undefined;
-      return remedy === undefined ? failure : { ...failure, remedy };
+      return { check: remedy === undefined ? failure : { ...failure, remedy }, ping: undefined };
     } finally {
       clearTimeout(timer);
     }
   }
 
-  private missingCredentials(jira: JiraConnectionResolution | undefined, env: Env, actingAsApp: boolean): string[] {
-    if (jira === undefined) return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
-    return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];
+  private diagnostics(): RedactedProbeDiagnostics {
+    return new RedactedProbeDiagnostics({ env: this.env, getSecrets: () => this.seenSecrets() });
   }
 
-  private credentialsDetail(missing: string[], jira: JiraConnectionResolution | undefined): string {
+  private seenSecrets(): string[] {
+    return this.githubLogin?.seenSecrets() ?? [];
+  }
+
+  private missingCredentials(
+    jira: JiraConnectionResolution | undefined,
+    trackerSignIn: GitHubTrackerSignIn | undefined,
+  ): string[] {
+    if (trackerSignIn?.source === "none") return ["GITHUB_TOKEN"];
+    return jira?.kind === "missing" ? jira.missing.map((item) => item.name) : [];
+  }
+
+  private credentialsDetail(
+    missing: string[],
+    jira: JiraConnectionResolution | undefined,
+    trackerSignIn: GitHubTrackerSignIn | undefined,
+  ): string {
+    if (trackerSignIn?.source === "none" && trackerSignIn.reason !== undefined) return trackerSignIn.reason;
     const state = missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`;
     if (jira?.signIn === undefined) return state;
     return `${state} — Jira sign-in: ${jira.signIn.method}, from ${jira.signIn.variable}`;

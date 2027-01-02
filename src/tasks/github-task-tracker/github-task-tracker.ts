@@ -9,6 +9,7 @@ import { ParentNotFoundSchema } from "./parent-not-found.schema.js";
 import { UnprocessableSchema } from "./unprocessable.schema.js";
 import { MissingScopeSchema } from "./missing-scope/missing-scope.schema.js";
 import { GitHubMissingScopeError } from "./missing-scope/missing-scope-error.js";
+import { TokenScopesSchema } from "./token-scopes.schema.js";
 import { ProjectNotFoundSchema } from "./project-not-found.schema.js";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
@@ -42,6 +43,7 @@ import type {
   TaskTracker,
   TechnicalDesign,
   Ticket,
+  TrackerPing,
   TrackerUser,
   UpdateEpicInput,
   UpdateInitiativeInput,
@@ -885,12 +887,15 @@ export class GitHubTaskTracker implements TaskTracker {
     return data.map((member) => ({ accountId: member.login, displayName: member.login }));
   }
 
-  async ping(options?: { signal?: AbortSignal }): Promise<void> {
-    await this.octokit.rest.repos.get({
+  /** GitHub lists scopes for classic and gh login tokens, and none for app or fine-grained tokens. */
+  async ping(options?: { signal?: AbortSignal }): Promise<TrackerPing> {
+    const { headers } = await this.octokit.rest.repos.get({
       owner: this.owner,
       repo: this.repo,
       ...(options?.signal === undefined ? {} : { request: { signal: options.signal } }),
     });
+    const scopes = headers["x-oauth-scopes"];
+    return scopes === undefined ? {} : { tokenScopes: TokenScopesSchema.parse(scopes) };
   }
 
   /**

@@ -100,7 +100,8 @@ export interface FlightRules {
   mergeCoAuthor(actAs?: "me"): GitIdentity | undefined;
   git(): GitExecutor;
   probe(): ToolProbe;
-  readiness(): RepositoryReadiness;
+  /** Inspects the identity `actAs` selects, as {@link FlightRules.identity} does. */
+  readiness(actAs?: "me"): RepositoryReadiness;
   docs(): DocResolver;
   /** The ticket shape mappings in the flight-rules home folder named by this instance's environment. */
   ticketShapes(): TicketShapeStore;
@@ -350,14 +351,19 @@ export class DefaultFlightRules implements FlightRules {
   }
 
   probe(): ToolProbe {
-    return new NodeToolProbe({ cwd: this.cwd, env: this.env });
+    return new NodeToolProbe({
+      cwd: this.cwd,
+      env: this.env,
+      getSecrets: () => this.githubLogin?.seenSecrets() ?? [],
+    });
   }
 
-  readiness(): RepositoryReadiness {
+  readiness(actAs?: "me"): RepositoryReadiness {
     return new NodeRepositoryReadiness({
       cwd: this.cwd,
       env: this.env,
-      getIdentityCheck: () => new NodeGitHubAppIdentityCheck({ identity: this.identity() }),
+      getIdentityCheck: () => new NodeGitHubAppIdentityCheck({ identity: this.identity(actAs) }),
+      ...(this.githubLogin === undefined ? {} : { githubLogin: this.githubLogin }),
     });
   }
 

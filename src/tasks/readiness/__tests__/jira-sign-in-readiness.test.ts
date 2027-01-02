@@ -167,6 +167,7 @@ describe("Jira sign-in readiness", () => {
       "jira:cloud-id",
       "reachable",
       "qa-instructions",
+      "github:sign-in",
     ]);
     expect(report.checks.find((check) => check.name === "reachable")?.ok).toBe(true);
   });

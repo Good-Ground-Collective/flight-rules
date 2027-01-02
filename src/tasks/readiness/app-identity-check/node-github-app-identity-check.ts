@@ -32,8 +32,8 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     this.identity = AppIdentityCheckPropsSchema.parse(props).identity;
   }
 
-  actingAsApp(): boolean {
-    return this.identity.kind === "app";
+  appLogin(): string | undefined {
+    return this.identity.kind === "app" ? this.identity.app.login : undefined;
   }
 
   async inspect(repo: string, options: IdentityInspectOptions): Promise<ReadinessCheck[]> {

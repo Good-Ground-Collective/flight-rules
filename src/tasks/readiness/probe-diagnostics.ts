@@ -4,6 +4,10 @@ import type { ReadinessCheck } from "./readiness.schema.js";
 const ProbeDiagnosticsPropsSchema = z.object({
   env: z.record(z.string(), z.string().optional()),
   secrets: z.array(z.string()).default([]).describe("Credentials to hide that no environment variable holds."),
+  getSecrets: z
+    .custom<() => string[]>((value) => typeof value === "function")
+    .optional()
+    .describe("Lists more credentials to hide, read at each redaction so that later ones are covered."),
 });
 const ErrorFactsSchema = z.object({
   code: z.union([z.string(), z.number()]).nullable().optional(),
@@ -25,23 +29,26 @@ export interface ProbeDiagnostics {
 /** Keeps observed failure categories separate and removes credentials before diagnostics leave the process. */
 export class RedactedProbeDiagnostics implements ProbeDiagnostics {
   private readonly secrets: string[];
+  private readonly getSecrets: (() => string[]) | undefined;
 
   constructor(props: z.input<typeof ProbeDiagnosticsPropsSchema>) {
-    const { env, secrets } = ProbeDiagnosticsPropsSchema.parse({
+    const { env, secrets, getSecrets } = ProbeDiagnosticsPropsSchema.parse({
       ...props,
       env: props.env === undefined ? undefined : { ...props.env },
     });
     const named = Object.entries(env)
       .filter(([key]) => /token|secret|password|api[_-]?key|credential/i.test(key))
       .map(([, value]) => value);
-    this.secrets = [...named, ...secrets]
-      .flatMap((value) => (value?.trim() ? [value, encodeURIComponent(value)] : []))
-      .sort((a, b) => b.length - a.length);
+    this.secrets = [...named, ...secrets].filter((value) => value !== undefined);
+    this.getSecrets = getSecrets;
   }
 
   /** Known secrets go first, so that a pattern can't cut one in two and leave its tail readable. */
   redact(text: string): string {
-    const withoutSecrets = this.secrets.reduce((result, secret) => result.replaceAll(secret, "[REDACTED]"), text);
+    const secrets = [...this.secrets, ...(this.getSecrets?.() ?? [])]
+      .flatMap((value) => (value.trim() ? [value, encodeURIComponent(value)] : []))
+      .sort((a, b) => b.length - a.length);
+    const withoutSecrets = secrets.reduce((result, secret) => result.replaceAll(secret, "[REDACTED]"), text);
 
     return withoutSecrets
       .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[REDACTED]@")

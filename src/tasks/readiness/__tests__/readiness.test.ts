@@ -272,6 +272,7 @@ describe("workflow readiness", () => {
       "credentials",
       "reachable",
       "qa-instructions",
+      "github:sign-in",
     ]);
     expect(report.checks.find((check) => check.name === "qa-instructions")?.required).toBe(false);
   });
@@ -287,6 +288,7 @@ describe("workflow readiness", () => {
       "credentials",
       "reachable",
       "qa-instructions",
+      "github:sign-in",
     ]);
   });
   it.each(["available", "unknown", "denied"] as const)(
@@ -422,7 +424,7 @@ describe("workflow readiness", () => {
       actingAsApp: boolean,
       checks: ReadinessCheck[],
     ): GitHubAppIdentityCheck & { inspect: ReturnType<typeof vi.fn> } => ({
-      actingAsApp: () => actingAsApp,
+      appLogin: () => (actingAsApp ? "acme[bot]" : undefined),
       inspect: vi.fn().mockResolvedValue(checks),
     });
     const failing: ReadinessCheck = {
@@ -446,6 +448,7 @@ describe("workflow readiness", () => {
         "reachable",
         "qa-instructions",
         "identity:token",
+        "github:sign-in",
       ]);
       expect(report.ok).toBe(false);
     });

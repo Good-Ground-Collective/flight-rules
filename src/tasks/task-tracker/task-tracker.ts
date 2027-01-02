@@ -275,6 +275,11 @@ export class TaskTrackerPartialWriteError extends Error {
   }
 }
 
+export interface TrackerPing {
+  /** The scopes of the token that was used; left out when the tracker can't list them. */
+  tokenScopes?: string[];
+}
+
 export interface TaskTracker {
   createEpic(input: CreateEpicInput): Promise<Epic>;
   getEpic(id: string): Promise<Epic>;
@@ -335,5 +340,6 @@ export interface TaskTracker {
   assertTechnicalDesignAttachments(): void;
   addTechnicalDesignAttachment(id: string, filePath: string): Promise<Attachment>;
   getUsers(): Promise<TrackerUser[]>;
-  ping(options?: { signal?: AbortSignal }): Promise<void>;
+  /** Resolves when the tracker answers. A tracker with nothing to report about its sign-in resolves with nothing. */
+  ping(options?: { signal?: AbortSignal }): Promise<TrackerPing | void>;
 }

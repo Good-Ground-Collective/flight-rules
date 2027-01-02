@@ -46,6 +46,7 @@ export type {
   UpdateTicketInput,
   UpdateInitiativeInput,
   TaskTracker,
+  TrackerPing,
 } from "./tasks/task-tracker/task-tracker.js";
 export {
   GhPullRequestHost,

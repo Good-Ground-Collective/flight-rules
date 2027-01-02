@@ -40,9 +40,11 @@ export interface NodeToolProbeProps {
   cwd?: string
   env?: Record<string, string | undefined>
   timeoutMs?: number
+  /** Lists credentials to hide that no environment variable holds. */
+  getSecrets?: () => string[]
 }
 
-const NodeToolProbePropsSchema = z.object({ cwd: z.string().optional(), env: z.record(z.string(), z.string().optional()).optional(), timeoutMs: z.int().positive().max(60_000).default(10_000) })
+const NodeToolProbePropsSchema = z.object({ cwd: z.string().optional(), env: z.record(z.string(), z.string().optional()).optional(), timeoutMs: z.int().positive().max(60_000).default(10_000), getSecrets: z.custom<() => string[]>((value) => typeof value === 'function').optional() })
 
 /**
  * Probes the CLI's operating environment for the binaries `flight-rules`
@@ -52,6 +54,7 @@ const NodeToolProbePropsSchema = z.object({ cwd: z.string().optional(), env: z.r
 export class NodeToolProbe implements ToolProbe {
   private readonly execFile: ExecFileFn
   private readonly env: Record<string, string | undefined>
+  private readonly getSecrets: (() => string[]) | undefined
 
   constructor(props: NodeToolProbeProps = {}) {
     const input = NodeToolProbePropsSchema.parse({ ...props, env: props.env === undefined ? undefined : { ...props.env } })
@@ -59,11 +62,12 @@ export class NodeToolProbe implements ToolProbe {
     const cwd = input.cwd ?? process.cwd()
     const env = props.env ?? process.env
     this.env = env
+    this.getSecrets = input.getSecrets
     this.execFile = props.execFileFn ?? ((file, args) => promisified(file, [...args], { cwd, env, timeout: input.timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 }))
   }
 
   async probe(input: ToolProbeInput): Promise<ToolCheck[]> {
-    const diagnostics = new RedactedProbeDiagnostics({ env: this.env })
+    const diagnostics = new RedactedProbeDiagnostics({ env: this.env, ...(this.getSecrets === undefined ? {} : { getSecrets: this.getSecrets }) })
     const qaRequired = input.qaInstructionsFound
     const ghRequired = input.githubRequired ?? input.repo !== undefined
     const pushRequired = input.pushRequired ?? ghRequired

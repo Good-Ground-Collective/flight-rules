@@ -32,6 +32,11 @@ describe('NodeToolProbe', () => {
     expect(JSON.stringify(checks)).not.toContain('replacement-secret')
   })
 
+  it('redacts a listed secret that no environment variable holds', async () => {
+    const probe = new NodeToolProbe({ env: {}, getSecrets: () => ['listed-secret'], execFileFn: () => Promise.reject({ code: 1, stderr: 'refused listed-secret' }) })
+    const checks = await probe.probe({ repo: 'acme/proj', qaInstructionsFound: false })
+    expect(checks.find((check) => check.name === 'tools:gh-auth')?.detail).toBe('refused [REDACTED]')
+  })
   it('keeps unreported push entitlement unknown', async () => {
     const probe = new NodeToolProbe({ execFileFn: () => Promise.resolve({ stdout: 'null', stderr: '' }) })
     const checks = await probe.probe({ repo: 'acme/proj', qaInstructionsFound: false })

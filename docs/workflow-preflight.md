@@ -28,7 +28,8 @@ A mission can span repositories. `orchestrate` and `execute-wave` read the repos
 
 | Observation | Scope and limit |
 | --- | --- |
-| Config and credentials | Required values are present; secrets are never printed. For a Jira tracker, `credentials` names the sign-in in use (API token or OAuth token) and the variable holding it |
+| Config and credentials | Required values are present; secrets are never printed. For a Jira tracker, `credentials` names the sign-in in use (API token or OAuth token) and the variable holding it. For a GitHub tracker it accepts the GitHub App, `GITHUB_TOKEN` or the `gh` login |
+| GitHub sign-in | `github:sign-in` is advisory (`required: false`) and names the sign-in for the tracker (GitHub App, `GITHUB_TOKEN`, `gh login` or none) and for pull requests (GitHub App, `GH_TOKEN`, `GITHUB_TOKEN`, `gh login` or none). With a Jira tracker it names only the one for pull requests. When the tracker answers, it warns if the token's scopes lack `project` and says how to add it; for app and fine-grained tokens it says the scopes can't be listed |
 | Jira token file | Only with `JIRA_OAUTH_TOKEN_FILE`: `jira:token-file-mode` is advisory (`required: false`) and warns when other users can access the file |
 | Jira cloud id | Only with a Jira OAuth sign-in: `jira:cloud-id` compares the cloud id with the one `https://<jiraHost>/_edge/tenant_info` gives, asked without a login. It is advisory (`required: false`), warns when they differ, and is left out when the site doesn't answer |
 | Tracker reachability | Existing GitHub repository/Jira identity read succeeds; tracker writes are not tested |
@@ -40,6 +41,8 @@ A mission can span repositories. `orchestrate` and `execute-wave` read the repos
 | Local write access | Filesystem access checks on the working directory and Git/worktree common metadata; no file or ref is written and harness restrictions still apply |
 | pnpm store filesystem | `execute-wave` and `orchestrate` only: `local:pnpm-store-filesystem` is advisory (`required: false`) and warns with `CROSS_FILESYSTEM` when `pnpm store path` and the worktree root are on different filesystems, so ticket worktree installs would copy packages instead of hard-linking them; it reports `ok: true` with a skipped detail when the repository does not use pnpm or pnpm is unavailable; bind mounts can share a device id and still refuse hard links |
 | QA tools/instructions | Required for QA workflows; existing optional/general-check behavior remains available |
+
+On the command line, `credentials` for a GitHub tracker asks `gh` for its login when there is no app and no `GITHUB_TOKEN`, unless `GH_TOKEN` is set, `GITHUB_TOKEN` is blank or `FLIGHT_RULES_GH_LOGIN` is `off`. A token read from `gh` is removed from everything the check prints. The MCP server and library callers that don't ask for the `gh` login don't use it.
 
 As the GitHub App, `credentials` passes without `GITHUB_TOKEN` for a GitHub tracker, and `tools:gh-push` is not run because GitHub omits repository permissions for installation tokens; `identity:permissions` (Contents write) stands in for it. `tools:gh-auth` is still run and required as the app, because raw `gh` runs as the owner and needs an owner `gh` login (or `GH_TOKEN`/`GITHUB_TOKEN`). Under `--as me`, or with no app configured, both behave as described above. See [github-app-identity.md](./github-app-identity.md).
 

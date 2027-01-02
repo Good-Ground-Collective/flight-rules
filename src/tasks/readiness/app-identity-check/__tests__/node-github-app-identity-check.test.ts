@@ -112,7 +112,7 @@ describe("NodeGitHubAppIdentityCheck", () => {
 
   it("does nothing when the owner is acting", async () => {
     const check = new NodeGitHubAppIdentityCheck({ identity: { kind: "owner" } });
-    expect(check.actingAsApp()).toBe(false);
+    expect(check.appLogin()).toBeUndefined();
     expect(await check.inspect("acme/repo", { timeoutMs })).toEqual([]);
     expect(world.requests).toEqual([]);
   });
