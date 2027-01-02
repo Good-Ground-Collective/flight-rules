@@ -74,6 +74,27 @@ describe("Jira readiness with the saved login", () => {
     );
   });
 
+  it("names both ways when nobody is signed in", async () => {
+    const report = await inspect();
+
+    expect(named(report, "credentials")?.detail).toBe(
+      "not set: JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY), JIRA_EMAIL (or jiraEmail in the config); " +
+        "`flight-rules auth login jira` can be used in place of the token and the email",
+    );
+  });
+
+  it("does not offer the login when a token is set and the email is missing", async () => {
+    const report = await new NodeRepositoryReadiness({
+      cwd: directory(),
+      env: { JIRA_TOKEN: "an-api-value" },
+      jiraConnections: connections(),
+    }).inspect({ ...inputs(), config: () => jiraConfig });
+
+    expect(named(report, "credentials")?.detail).toBe(
+      "not set: JIRA_EMAIL (or jiraEmail in the config) — Jira sign-in: API token, from JIRA_TOKEN",
+    );
+  });
+
   it("accepts the login, and does not compare its cloud id with the site's", async () => {
     await saveFileLogin(home);
 

@@ -6,7 +6,7 @@ export const FileJiraLoginStorePropsSchema = z.object({
   platform: z
     .custom<NodeJS.Platform>((value) => typeof value === "string")
     .default(() => process.platform)
-    .describe("Decides whether there is a keychain"),
+    .describe("Decides which keychain there can be"),
   securityPath: z.string().min(1).optional().describe("The macOS security tool; defaults to /usr/bin/security"),
 });
 
