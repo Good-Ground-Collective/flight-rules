@@ -36,6 +36,10 @@ export class SigningAtlassianTransport implements AtlassianTransport {
     return this.sendSigned(url, request, credentials, { rateLimitAttempt: 0, renewalTried: false });
   }
 
+  /**
+   * `Accept-Language` is sent empty so that Atlassian answers in the site's own language. It cannot be left out:
+   * `fetch` then adds `*`, which Atlassian answers with Chinese for an account that has no language set.
+   */
   private async sendSigned(
     url: string,
     request: AtlassianRequest,
@@ -43,7 +47,8 @@ export class SigningAtlassianTransport implements AtlassianTransport {
     state: { rateLimitAttempt: number; renewalTried: boolean },
   ): Promise<Response> {
     const scheme = "accessToken" in this.connection ? "Bearer" : "Basic";
-    const res = await fetch(url, { ...request, headers: { ...request.headers, Authorization: `${scheme} ${credentials}` } });
+    const headers = { ...request.headers, "Accept-Language": "", Authorization: `${scheme} ${credentials}` };
+    const res = await fetch(url, { ...request, headers });
 
     if (res.status === 401 && !state.renewalTried) {
       const renewed = await this.authorizationCredentials(credentials).catch(async (error: unknown) => {
