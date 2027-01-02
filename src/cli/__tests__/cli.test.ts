@@ -142,6 +142,9 @@ describe("run", () => {
     );
     vi.stubEnv("JIRA_TOKEN", "jira-token");
     vi.stubEnv("JIRA_EMAIL", "me@acme.com");
+    vi.stubEnv("JIRA_OAUTH_TOKEN_FILE", undefined);
+    vi.stubEnv("JIRA_OAUTH_TOKEN", undefined);
+    vi.stubEnv("JIRA_CLOUD_ID", undefined);
     vi.stubEnv("JIRA_REPORTER_ACCOUNT_ID", undefined);
     vi.stubEnv("FLIGHT_RULES_CONFIG", configPath);
 
@@ -165,6 +168,9 @@ describe("run", () => {
     vi.stubEnv("JIRA_API_KEY", undefined);
     vi.stubEnv("JIRA_EMAIL", undefined);
     vi.stubEnv("JIRA_API_TOKEN", "jira-token");
+    vi.stubEnv("JIRA_OAUTH_TOKEN_FILE", undefined);
+    vi.stubEnv("JIRA_OAUTH_TOKEN", undefined);
+    vi.stubEnv("JIRA_CLOUD_ID", undefined);
     vi.stubEnv("JIRA_REPORTER_ACCOUNT_ID", undefined);
     vi.stubEnv("FLIGHT_RULES_CONFIG", configPath);
 

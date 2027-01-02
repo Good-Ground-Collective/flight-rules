@@ -276,6 +276,9 @@ describe("check command (jira)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    vi.stubEnv("JIRA_OAUTH_TOKEN_FILE", undefined);
+    vi.stubEnv("JIRA_OAUTH_TOKEN", undefined);
+    vi.stubEnv("JIRA_CLOUD_ID", undefined);
   });
 
   it("reports all-ok when JIRA_TOKEN is present and the probe succeeds", async () => {
@@ -327,7 +330,7 @@ describe("check command (jira)", () => {
     const credentials = checks.find((c) => c.name === "credentials");
     expect(credentials?.ok).toBe(false);
     expect(credentials?.detail).toContain("JIRA_EMAIL");
-    expect(credentials?.detail).not.toContain("JIRA_TOKEN");
+    expect(credentials?.detail).not.toContain("JIRA_TOKEN (or");
     output.mockRestore();
   });
 });

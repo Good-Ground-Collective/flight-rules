@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { getQaRecipePath, type Config } from "../../shared/config.js";
 import { EnvLoader, type Env } from "../../shared/env.js";
+import type { JiraConnectionResolution } from "../jira-task-tracker/jira-connection/jira-connection-resolution.js";
+import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import type { TaskTracker } from "../task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tool-probe/tool-probe.js";
@@ -9,6 +11,9 @@ import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
 import type { GitHubAppIdentityCheck } from "./app-identity-check/github-app-identity-check.js";
 import { NodeWorkflowPreflight } from "./workflow-preflight.js";
 import { NodeJiraTokenFileCheck } from "./jira-token-file-check/node-jira-token-file-check.js";
+import { NodeJiraCloudIdCheck } from "./jira-cloud-id-check/node-jira-cloud-id-check.js";
+import type { JiraSignInDiagnostics } from "./jira-sign-in-diagnostics/jira-sign-in-diagnostics.js";
+import { NodeJiraSignInDiagnostics } from "./jira-sign-in-diagnostics/node-jira-sign-in-diagnostics.js";
 import {
   CodeWorkflows,
   ReadinessOptionsSchema,
@@ -100,12 +105,14 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       detail: `tracker=${config.tracker} repo=${config.repo}`,
     });
     let env: Env;
+    let jira: JiraConnectionResolution | undefined;
     let missing: string[];
     let identityCheck: GitHubAppIdentityCheck | undefined;
     try {
       identityCheck = this.getIdentityCheck?.();
       env = new EnvLoader().load(this.env);
-      missing = this.missingCredentials(config, env, identityCheck?.actingAsApp() === true);
+      jira = config.tracker === "jira" ? jiraConnectionSource.resolve(config, env) : undefined;
+      missing = this.missingCredentials(jira, env, identityCheck?.actingAsApp() === true);
     } catch (error) {
       checks.push(diagnostics.failure("credentials", error, true, "CONFIGURATION"));
       return {
@@ -120,46 +127,27 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     checks.push({
       name: "credentials",
       ok: missing.length === 0,
-      detail: missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`,
+      detail: this.credentialsDetail(missing, jira),
       ...(missing.length ? { code: "AUTHENTICATION" } : {}),
     });
     if (config.tracker === "jira" && env.jiraOauthTokenFile !== undefined)
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
-    if (missing.length === 0) {
-      const controller = new AbortController();
-      const timer = setTimeout(
-        () =>
-          controller.abort(
-            new DOMException("Tracker reachability probe timed out", "TimeoutError"),
-          ),
-        this.timeoutMs,
-      );
-      try {
-        await Promise.race([
-          input.tracker().ping({ signal: controller.signal }),
-          new Promise<never>((_, reject) =>
-            controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
-              once: true,
-            }),
-          ),
-        ]);
-        checks.push({
-          name: "reachable",
-          ok: true,
-          detail: `${config.repo ?? config.jiraProject} responded; write operations were not tested`,
-        });
-      } catch (error) {
-        checks.push(diagnostics.failure("reachable", error, true));
-      } finally {
-        clearTimeout(timer);
-      }
-    } else
-      checks.push({
-        name: "reachable",
-        ok: false,
-        detail: "skipped — credentials missing",
-        code: "AUTHENTICATION",
-      });
+
+    const connection = jira?.kind === "connected" ? jira.connection : undefined;
+    const signInDiagnostics = connection === undefined ? undefined : new NodeJiraSignInDiagnostics({ connection });
+    const tokensBefore = (await signInDiagnostics?.currentTokens()) ?? [];
+    const [cloudIdChecks, reachable] = await Promise.all([
+      this.inspectCloudId(connection),
+      missing.length === 0
+        ? this.inspectReachability(input, config, signInDiagnostics, tokensBefore)
+        : {
+            name: "reachable",
+            ok: false,
+            detail: "skipped — credentials missing",
+            code: "AUTHENTICATION" as const,
+          },
+    ]);
+    checks.push(...cloudIdChecks, reachable);
 
     const qaWorkflow = options.workflow === "reproduce-bug" || options.workflow === "verify-ticket";
     let qa: QaInstructions = { found: false, sources: [] };
@@ -223,11 +211,8 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         }).inspect(options.workflow, options.evidence)),
       );
 
-    const redacted = checks.map((check) => ({
-      ...check,
-      detail: diagnostics.redact(check.detail),
-      ...(check.remedy === undefined ? {} : { remedy: diagnostics.redact(check.remedy) }),
-    }));
+    const redactor = (await signInDiagnostics?.redactorSince(this.env, tokensBefore)) ?? diagnostics;
+    const redacted = redactor.redactChecks(checks);
     return {
       tracker: config.tracker,
       repo: config.repo,
@@ -238,9 +223,59 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     };
   }
 
-  private missingCredentials(config: Config, env: Env, actingAsApp: boolean): string[] {
-    if (config.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
-    const jira = jiraConnectionSource.resolve(config, env);
+  /** Gives an entry only under an OAuth token, and only when the site says what its cloud id is. */
+  private async inspectCloudId(connection: JiraConnection | undefined): Promise<ReadinessCheck[]> {
+    if (connection === undefined || !("accessToken" in connection)) return [];
+    const { host, cloudId } = connection;
+    const check = await new NodeJiraCloudIdCheck({ host, cloudId, timeoutMs: this.timeoutMs }).inspect();
+    return check === undefined ? [] : [check];
+  }
+
+  private async inspectReachability(
+    input: ReadinessInputs,
+    config: Config,
+    signInDiagnostics: JiraSignInDiagnostics | undefined,
+    tokensBefore: string[],
+  ): Promise<ReadinessCheck> {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new DOMException("Tracker reachability probe timed out", "TimeoutError")),
+      this.timeoutMs,
+    );
+    try {
+      await Promise.race([
+        input.tracker().ping({ signal: controller.signal }),
+        new Promise<never>((_, reject) =>
+          controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
+            once: true,
+          }),
+        ),
+      ]);
+      return {
+        name: "reachable",
+        ok: true,
+        detail: `${config.repo ?? config.jiraProject} responded; write operations were not tested`,
+      };
+    } catch (error) {
+      const redacting =
+        (await signInDiagnostics?.redactorSince(this.env, tokensBefore)) ??
+        new RedactedProbeDiagnostics({ env: this.env });
+      const failure = redacting.failure("reachable", error, true);
+      const remedy = failure.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : undefined;
+      return remedy === undefined ? failure : { ...failure, remedy };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private missingCredentials(jira: JiraConnectionResolution | undefined, env: Env, actingAsApp: boolean): string[] {
+    if (jira === undefined) return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
     return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];
+  }
+
+  private credentialsDetail(missing: string[], jira: JiraConnectionResolution | undefined): string {
+    const state = missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`;
+    if (jira?.signIn === undefined) return state;
+    return `${state} — Jira sign-in: ${jira.signIn.method}, from ${jira.signIn.variable}`;
   }
 }

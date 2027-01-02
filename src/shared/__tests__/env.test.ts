@@ -12,6 +12,7 @@ describe("EnvLoader", () => {
     expect(env).toEqual({
       githubToken: "gh",
       jiraToken: "jt",
+      jiraTokenVariable: "JIRA_TOKEN",
       jiraEmail: "me@acme.com",
       jiraHost: "acme.atlassian.net",
     });

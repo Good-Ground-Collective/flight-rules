@@ -780,7 +780,13 @@ describe("registered check command and mapping fields", () => {
   it("reports a skip without failing when there are no credentials", async () => {
     const report = await runCheck(
       mappings("tracker.example.test"),
-      { JIRA_TOKEN: undefined, JIRA_API_TOKEN: undefined, JIRA_API_KEY: undefined },
+      {
+        JIRA_OAUTH_TOKEN_FILE: undefined,
+        JIRA_OAUTH_TOKEN: undefined,
+        JIRA_TOKEN: undefined,
+        JIRA_API_TOKEN: undefined,
+        JIRA_API_KEY: undefined,
+      },
       jira,
     );
     const skipped = report.checks.find((c) => c.name === "ticket-shape-fields");

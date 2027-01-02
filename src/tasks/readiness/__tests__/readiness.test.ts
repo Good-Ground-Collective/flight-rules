@@ -1,15 +1,11 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
-  mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
-  realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,13 +13,12 @@ import { FileAgentRegistry } from "../../../agents/agent-registry/agent-registry
 import { buildProgram } from "../../../cli/cli.js";
 import { CodeWorkflows, WorkflowSchema } from "../readiness.schema.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
-import { QaInstructionsFinder } from "../../qa-instructions/qa-instructions.js";
-import type { TaskTracker } from "../../task-tracker/task-tracker.js";
 import { NodeToolProbe } from "../../tool-probe/tool-probe.js";
 import { RedactedProbeDiagnostics } from "../probe-diagnostics.js";
 import { NodeRepositoryReadiness } from "../repository-readiness.js";
 import { NodeWorkflowPreflight } from "../workflow-preflight.js";
 import { createCheckCommand } from "../../commands/check/command.js";
+import { directory, inputs, removeDirectories } from "./readiness-fixtures.js";
 import type { WorkflowEvidence } from "../readiness.schema.js";
 import type { ReadinessCheck } from "../readiness.schema.js";
 import type { GitHubAppIdentityCheck } from "../app-identity-check/github-app-identity-check.js";
@@ -31,22 +26,10 @@ import type { GitHubAppIdentityCheck } from "../app-identity-check/github-app-id
 const agents = new FileAgentRegistry().load(
   fileURLToPath(new URL("../../../../agents", import.meta.url)),
 );
-const config = {
-  tracker: "github",
-  repo: "acme/repo",
-  defaultLabels: [],
-  rfcStorage: "local",
-} as const;
-const directories: string[] = [];
 const available = {
   state: "available",
   evidence: "Effective host policy and observed access for this scope",
 } as const;
-function directory(): string {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), "fr-preflight-")));
-  directories.push(path);
-  return path;
-}
 function evidence(cwd: string): WorkflowEvidence {
   const context = {
     runId: "run",
@@ -85,53 +68,6 @@ function evidence(cwd: string): WorkflowEvidence {
         },
       },
     })),
-  };
-}
-function inputs() {
-  const tracker: TaskTracker = {
-    createEpic: vi.fn<TaskTracker["createEpic"]>(),
-    getEpic: vi.fn<TaskTracker["getEpic"]>(),
-    getEpicProgress: vi.fn<TaskTracker["getEpicProgress"]>(),
-    getTicketStatus: vi.fn(),
-    getTicketFormatSignals: vi.fn(),
-    createTicket: vi.fn<TaskTracker["createTicket"]>(),
-    getTicket: vi.fn<TaskTracker["getTicket"]>(),
-    linkTicketToEpic: vi.fn<TaskTracker["linkTicketToEpic"]>(),
-    getTicketEpicId: vi.fn<TaskTracker["getTicketEpicId"]>(),
-    blockTicket: vi.fn<TaskTracker["blockTicket"]>(),
-    unblockTicket: vi.fn<TaskTracker["unblockTicket"]>(),
-    transitionTicket: vi.fn<TaskTracker["transitionTicket"]>(),
-    closeEpic: vi.fn<TaskTracker["closeEpic"]>(),
-    listTransitions: vi.fn<TaskTracker["listTransitions"]>(),
-    addLabel: vi.fn<TaskTracker["addLabel"]>(),
-    removeLabel: vi.fn<TaskTracker["removeLabel"]>(),
-    updateEpicMetadata: vi.fn<TaskTracker["updateEpicMetadata"]>(),
-    updateTicketMetadata: vi.fn<TaskTracker["updateTicketMetadata"]>(),
-    updateTddMetadata: vi.fn<TaskTracker["updateTddMetadata"]>(),
-    updateInitiativeMetadata: vi.fn<TaskTracker["updateInitiativeMetadata"]>(),
-    updateEpicDescription: vi.fn<TaskTracker["updateEpicDescription"]>(),
-    updateTicketDescription: vi.fn<TaskTracker["updateTicketDescription"]>(),
-    updateInitiativeDescription: vi.fn<TaskTracker["updateInitiativeDescription"]>(),
-    createInitiative: vi.fn<TaskTracker["createInitiative"]>(),
-    getInitiative: vi.fn<TaskTracker["getInitiative"]>(),
-    linkEpicToInitiative: vi.fn<TaskTracker["linkEpicToInitiative"]>(),
-    createTechnicalDesign: vi.fn<TaskTracker["createTechnicalDesign"]>(),
-    updateTechnicalDesign: vi.fn<TaskTracker["updateTechnicalDesign"]>(),
-    getTechnicalDesign: vi.fn<TaskTracker["getTechnicalDesign"]>(),
-    addComment: vi.fn<TaskTracker["addComment"]>(),
-    addTechnicalDesignComment: vi.fn<TaskTracker["addTechnicalDesignComment"]>(),
-    assertTechnicalDesignAttachments: vi.fn<TaskTracker["assertTechnicalDesignAttachments"]>(),
-    addTechnicalDesignAttachment: vi.fn<TaskTracker["addTechnicalDesignAttachment"]>(),
-    addAttachment: vi.fn<TaskTracker["addAttachment"]>(),
-    getUsers: vi.fn<TaskTracker["getUsers"]>(),
-    ping: vi.fn<TaskTracker["ping"]>().mockResolvedValue(undefined),
-  };
-  return {
-    config: () => ({ ...config, defaultLabels: [] }),
-    configPath: () => "/nonexistent/config.md",
-    tracker: () => tracker,
-    probe: { probe: vi.fn().mockResolvedValue([]) },
-    finder: new QaInstructionsFinder(),
   };
 }
 function checkout(): string {
@@ -190,10 +126,7 @@ function checkCommand(
 }
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const path of directories.splice(0)) {
-    chmodSync(path, 0o755);
-    rmSync(path, { recursive: true, force: true });
-  }
+  removeDirectories();
 });
 
 describe("probe diagnostics", () => {
@@ -635,40 +568,6 @@ describe("workflow readiness", () => {
       checks: [{ name: "config", code: "CONFIGURATION" }],
     });
     expect(JSON.stringify(report)).not.toContain("secret-token");
-  });
-});
-
-describe("Jira token file readiness", () => {
-  async function entriesFor(tracker: "jira" | "github", tokenFile: string | undefined) {
-    const report = await new NodeRepositoryReadiness({
-      cwd: directory(),
-      env: { JIRA_OAUTH_TOKEN_FILE: tokenFile },
-    }).inspect({ ...inputs(), config: () => ({ ...config, tracker, defaultLabels: [] }) });
-    return report.checks.filter((check) => check.name === "jira:token-file-mode");
-  }
-
-  function openTokenFile(): string {
-    const tokenFile = join(directory(), "token");
-    writeFileSync(tokenFile, "token\n");
-    chmodSync(tokenFile, 0o644);
-    return tokenFile;
-  }
-
-  it("adds one advisory entry for a Jira tracker with a token file", async () => {
-    expect(await entriesFor("jira", openTokenFile())).toEqual([
-      expect.objectContaining({ ok: false, required: false, code: "PERMISSION_DENIED" }),
-    ]);
-  });
-
-  it.each([
-    ["no variable", undefined],
-    ["a blank variable", "  "],
-  ])("adds no entry for %s", async (_, tokenFile) => {
-    expect(await entriesFor("jira", tokenFile)).toEqual([]);
-  });
-
-  it("adds no entry for a GitHub tracker", async () => {
-    expect(await entriesFor("github", openTokenFile())).toEqual([]);
   });
 });
 

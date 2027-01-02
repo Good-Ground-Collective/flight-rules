@@ -77,25 +77,43 @@ Credentials live in your environment, never in flight-rules config files. The on
 | `FLIGHT_RULES_GITHUB_APP_TOKEN` | Optional. A ready-made installation token for the GitHub App identity. When set, the app's key is never read. See [docs/github-app-identity.md](docs/github-app-identity.md). |
 | `FLIGHT_RULES_GITHUB_APP_TOKEN_FILE` | Optional. Path of a file holding an installation token, re-read on each use so it can be refreshed mid-session. Takes precedence over `FLIGHT_RULES_GITHUB_APP_TOKEN` and the app's key. See [docs/github-app-identity.md](docs/github-app-identity.md). |
 | `FLIGHT_RULES_GITHUB_APP_SLUG` | Optional. The app's slug, for the token above when `githubAppSlug` is not configured. |
-| `JIRA_TOKEN` | Jira tracker. An Atlassian API token, which also covers Jira Product Discovery and Confluence. `JIRA_API_TOKEN` or `JIRA_API_KEY` work too. Can be set up [here](https://id.atlassian.com/manage-profile/security/api-tokens) |
-| `JIRA_EMAIL` | Optional. The Atlassian account that owns the token. Setup stores it in config as `jiraEmail`; the variable overrides that. |
+| `JIRA_TOKEN` | Jira tracker, signing in as yourself with an Atlassian API token, which also covers Jira Product Discovery and Confluence. `JIRA_API_TOKEN` or `JIRA_API_KEY` work too. Can be set up [here](https://id.atlassian.com/manage-profile/security/api-tokens). A service account's API token goes in `JIRA_OAUTH_TOKEN` instead. |
+| `JIRA_EMAIL` | Only for API tokens: the Atlassian account that owns the token. Optional as a variable, since setup stores it in config as `jiraEmail`; the variable overrides that. OAuth sign-in needs no email. |
 | `JIRA_HOST` | Optional. Overrides the `jiraHost` config value, e.g. `acme.atlassian.net`. |
-| `JIRA_OAUTH_TOKEN` | Optional. A short-lived OAuth access token, used instead of the API token. Jira and Confluence requests then go through `api.atlassian.com`. Confluence commands also need [Confluence's scopes](#confluence-scopes). |
-| `JIRA_CLOUD_ID` | Needed with `JIRA_OAUTH_TOKEN`, unless config sets `jiraCloudId`. `https://<host>/_edge/tenant_info` shows it. |
+| `JIRA_OAUTH_TOKEN_FILE` | Optional. Path of a file holding a short-lived OAuth access token, re-read on each use so that whatever provides the token can renew it mid-session. Keep the file readable by its owner only. Takes precedence over `JIRA_OAUTH_TOKEN` and the API token. |
+| `JIRA_OAUTH_TOKEN` | Optional. A short-lived OAuth access token, or a service account's API token. Used instead of your API token. |
+| `JIRA_CLOUD_ID` | Needed with `JIRA_OAUTH_TOKEN_FILE` or `JIRA_OAUTH_TOKEN`, unless config sets `jiraCloudId`. `https://<host>/_edge/tenant_info` shows it. |
+| `JIRA_REPORTER_ACCOUNT_ID` | Optional. The Atlassian account id of the person who asked. Jira tickets, epics and ideas created while it is set name them as reporter; `--reporter` on a create command wins over it. If Jira refuses the reporter, the work is still created, its description says who asked, and the output warns. It is not a config key, so a shared config can't credit everyone's work to one person. |
 | `FLIGHT_RULES_HOST` | Optional. `claude` or `codex`. Only needed with the generic npm CLI; the plugin CLIs know their host. |
 | `FLIGHT_RULES_CONFIG` | Optional. Points the CLI at one specific config file, for example to use a different tracker for a single repository. |
 
 Put the token exports in your shell profile so every session sees them. If you use 1Password, `op run` works.
 
+### Signing in with OAuth
+
+Once `JIRA_OAUTH_TOKEN_FILE` or `JIRA_OAUTH_TOKEN` is set, Jira and Confluence requests go through `api.atlassian.com`, and nothing falls back to the API token. flight-rules doesn't renew tokens: whatever provides one renews it. `flight-rules check` says which sign-in is in use and what it lacks.
+
+### Jira scopes
+
+An OAuth token needs these scopes for tickets, Product Discovery ideas, search, attachments and looking up people:
+
+- `read:jira-work`
+- `write:jira-work`
+- `read:jira-user`
+
+All three were tested with a service account on a sandbox site.
+
 ### Confluence scopes
 
-For Confluence commands, a `JIRA_OAUTH_TOKEN` needs these scopes on top of Jira's:
+For Confluence commands, an OAuth token needs these scopes on top of Jira's:
 
 - `read:page:confluence` and `write:page:confluence`
 - `read:space:confluence`
 - `read:comment:confluence` and `write:comment:confluence`
 - `read:attachment:confluence`
 - `write:attachment:confluence` and `read:content-details:confluence`, to upload attachments
+
+These come from Atlassian's documentation and are untested against the live gateway. Atlassian marks the two upload scopes as Beta. The older Confluence scopes were tried and refused.
 
 A 401 saying "scope does not match" from Confluence means the token lacks one of them.
 
