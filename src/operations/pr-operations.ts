@@ -16,6 +16,7 @@ import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
 import { PullRequestAttachmentPathError, ReviewThreadNotFoundError } from "./pr-operation-errors.js";
 import { PrUpdateBranchResultSchema } from "./pr-update-branch-result.schema.js";
+import { pullRequestText } from "./pull-request-text.js";
 import { UnsentAttachmentSchema } from "./unsent-attachment.schema.js";
 import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 
@@ -35,14 +36,13 @@ const propsSchema = z.strictObject({
     .describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is."),
 });
 const attributionStripper = new AttributionStripper();
-const emptyTextMessage = "no text is left once attribution lines are removed";
 
-/** Pull request text with its attribution lines removed; blank text becomes empty, so a minimum length rejects it. */
-const unattributedText = z.string().overwrite((text) => {
-  const stripped = attributionStripper.strip(text);
-  return stripped.trim() === "" ? "" : stripped;
-});
-const requiredText = unattributedText.min(1, emptyTextMessage);
+/** Text that must say something once attribution is removed; the minimum length is what the input's JSON schema publishes. */
+const requiredText = z
+  .string()
+  .refine((text) => pullRequestText.withoutAttribution(text) !== "", { abort: true, error: (issue) => pullRequestText.emptyReason(String(issue.input)) })
+  .overwrite((text) => pullRequestText.withoutAttribution(text))
+  .min(1);
 
 const createInput = z.strictObject({
   type: SemanticTypeSchema,
@@ -63,14 +63,18 @@ const createInput = z.strictObject({
 const commentInput = z
   .strictObject({
     number: z.number().int().positive(),
-    body: unattributedText,
+    body: z.string(),
     attach: z.array(z.string()).default([]),
   })
-  .refine((input) => input.body !== "" || input.attach.length > 0, { message: emptyTextMessage, path: ["body"] });
+  .superRefine((input, context) => {
+    if (input.attach.length > 0 || pullRequestText.withoutAttribution(input.body) !== "") return;
+    context.addIssue({ code: "custom", message: pullRequestText.emptyReason(input.body), path: ["body"] });
+  })
+  .overwrite((input) => ({ ...input, body: pullRequestText.withoutAttribution(input.body) }));
 const editInput = z
   .strictObject({
     number: z.number().int().positive(),
-    title: unattributedText.trim().min(1, emptyTextMessage).optional(),
+    title: requiredText.trim().optional(),
     body: requiredText.optional(),
   })
   .refine((input) => input.title !== undefined || input.body !== undefined, { message: "give a title, a body or both" });

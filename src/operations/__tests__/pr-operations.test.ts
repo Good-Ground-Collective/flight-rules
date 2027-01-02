@@ -267,6 +267,9 @@ describe("pr attribution lines", () => {
   const session = "Claude-Session: https://claude.ai/code/session_abc";
   const coAuthored = "Co-Authored-By: Claude <noreply@anthropic.com>";
   const signed = (text: string) => `${text}\n\n${coAuthored}\n${session}`;
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   const setUp = async () => {
     const cwd = await makeRoot();
     const host = hostFixture();
@@ -308,25 +311,47 @@ describe("pr attribution lines", () => {
     await writeFile(join(cwd, "body.md"), `${signed("Done.")}\n`);
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await new CommanderPrCommand({ registry }).create().parseAsync(["comment", "12", "--body-file", join(cwd, "body.md")], { from: "user" });
-    expect(host.commentOnPullRequest).toHaveBeenCalledWith(12, "Done.\n\n", { attach: [] });
-    vi.restoreAllMocks();
+    expect(host.commentOnPullRequest).toHaveBeenCalledWith(12, "Done.\n", { attach: [] });
   });
+
+  const expectNothingPosted = (host: PullRequestHost) => {
+    expect(host.createPullRequest).not.toHaveBeenCalled();
+    expect(host.commentOnPullRequest).not.toHaveBeenCalled();
+    expect(host.editPullRequest).not.toHaveBeenCalled();
+    expect(host.replyToReviewThread).not.toHaveBeenCalled();
+  };
 
   it.each([
     ["pr-comment", { number: 12, body: `${coAuthored}\n${session}\n` }],
-    ["pr-comment", { number: 12, body: "" }],
     ["pr-thread-reply", { threadId: "PRRT_1", body: session }],
     ["pr-thread-reply", { threadId: "PRRT_1", body: `\n${coAuthored}\n` }],
     ["pr-edit", { number: 12, body: session }],
     ["pr-edit", { number: 12, title: session }],
     ["pr-create", { type: "feat", scope: "x", description: "add it", why: session, what: ["Added it."], base: "main", head: "feat/x" }],
-  ])("rejects %s with no text left and posts nothing: %j", async (id, input) => {
+  ])("rejects %s holding only attribution and posts nothing: %j", async (id, input) => {
     const { host, registry } = await setUp();
     await expect(registry.invoke(id, input)).rejects.toThrow("no text is left once attribution lines are removed");
-    expect(host.createPullRequest).not.toHaveBeenCalled();
-    expect(host.commentOnPullRequest).not.toHaveBeenCalled();
-    expect(host.editPullRequest).not.toHaveBeenCalled();
-    expect(host.replyToReviewThread).not.toHaveBeenCalled();
+    expectNothingPosted(host);
+  });
+
+  const createFields = { type: "feat", scope: "x", description: "add it", why: "Because.", what: ["Added it."], base: "main", head: "feat/x" };
+
+  it.each([
+    ["pr-comment", { number: 12, body: "" }],
+    ["pr-comment", { number: 12, body: " \n\t" }],
+    ["pr-thread-reply", { threadId: "PRRT_1", body: " \n " }],
+    ["pr-edit", { number: 12, body: "  " }],
+    ["pr-edit", { number: 12, title: "  " }],
+    ["pr-create", { ...createFields, description: " " }],
+    ["pr-create", { ...createFields, why: " \n" }],
+    ["pr-create", { ...createFields, what: ["  "] }],
+    ["pr-create", { ...createFields, ots: "\n" }],
+  ])("rejects blank text in %s as blank and posts nothing: %j", async (id, input) => {
+    const { host, registry } = await setUp();
+    const rejection = expect(registry.invoke(id, input)).rejects;
+    await rejection.toThrow("the text is blank");
+    await rejection.not.toThrow("attribution");
+    expectNothingPosted(host);
   });
 
   it("posts a comment's attachments when attribution was its only text", async () => {
