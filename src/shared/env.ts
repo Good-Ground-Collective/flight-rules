@@ -28,7 +28,7 @@ const EnvSchema = z.object({
   jiraReporterAccountId: SetVariableSchema.pipe(ReporterAccountIdSchema.optional()),
 });
 
-const ProcessEnvironmentSchema = z.record(z.string(), z.string().optional());
+const ProcessEnvSchema = z.record(z.string(), z.string().optional());
 
 export type Env = z.infer<typeof EnvSchema>;
 export type JiraApiTokenVariable = (typeof jiraApiTokenVariables)[number];
@@ -76,15 +76,15 @@ export class EnvLoader {
 }
 
 /** The whole environment this process was started with, for consumers that pass it on to programs they start. */
-export interface ProcessEnvironment {
+export interface ProcessEnv {
   /** A copy, so nothing a consumer does to it reaches the process. */
-  snapshot(): z.infer<typeof ProcessEnvironmentSchema>;
+  snapshot(): z.infer<typeof ProcessEnvSchema>;
 }
 
-export class NodeProcessEnvironment implements ProcessEnvironment {
-  snapshot(): z.infer<typeof ProcessEnvironmentSchema> {
-    return ProcessEnvironmentSchema.parse({ ...process.env });
+export class NodeProcessEnv implements ProcessEnv {
+  snapshot(): z.infer<typeof ProcessEnvSchema> {
+    return ProcessEnvSchema.parse({ ...process.env });
   }
 }
 
-export const processEnvironment: ProcessEnvironment = new NodeProcessEnvironment();
+export const processEnv: ProcessEnv = new NodeProcessEnv();
