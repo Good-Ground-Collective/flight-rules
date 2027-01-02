@@ -64,3 +64,15 @@ describe("break-down-work host mark", () => {
     expect(text).toContain("--epic-id <epicId> --repository <owner/repo> --sandbox host");
   });
 });
+
+describe("break-down-work tool route", () => {
+  it("loads the tool route document", () => {
+    expect(text).toContain("Run `flight-rules doc tool-route` and read the full output");
+  });
+
+  it("reads before trying again after a write that gives no answer", () => {
+    expect(text).toContain("**When a write gives no answer, read before you try again**, by either route.");
+    expect(text).toContain("read the parent with `epic get` and look for its title in `childIssues`");
+    expect(text).toContain("Don't create it again on your own: ask the human to look for it in the tracker.");
+  });
+});
