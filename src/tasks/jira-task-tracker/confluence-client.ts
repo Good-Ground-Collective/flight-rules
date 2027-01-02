@@ -17,12 +17,11 @@ const ConfluenceErrorBodySchema = z.object({
 })
 
 /**
- * Confluence Cloud REST API v2 client. Shares the classic Atlassian API token
- * and Basic-auth scheme with {@link JiraClient}, but targets the `/wiki` host
- * and v2 base path. {@link siteBaseUrl} is exposed so callers can assemble a
+ * Confluence Cloud REST API v2 client, on the site's `/wiki` host. It signs with
+ * an API token's Basic auth only. {@link siteBaseUrl} is exposed so callers can assemble a
  * page's human URL from its relative `_links.webui`.
  *
- * An OAuth connection is not supported: every request fails before anything is sent.
+ * An OAuth connection is refused: every request fails before anything is sent.
  */
 export class ConfluenceClient {
   readonly siteBaseUrl: string

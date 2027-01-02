@@ -34,22 +34,22 @@ export class SigningAtlassianTransport implements AtlassianTransport {
   }
 
   async send(url: string, request: AtlassianRequest): Promise<Response> {
-    const secret = await this.secret();
-    return this.sendSigned(url, request, secret, { rateLimitAttempt: 0, renewalTried: false });
+    const credentials = await this.authorizationCredentials();
+    return this.sendSigned(url, request, credentials, { rateLimitAttempt: 0, renewalTried: false });
   }
 
   private async sendSigned(
     url: string,
     request: AtlassianRequest,
-    secret: string,
+    credentials: string,
     state: { rateLimitAttempt: number; renewalTried: boolean },
   ): Promise<Response> {
     const scheme = "accessToken" in this.connection ? "Bearer" : "Basic";
-    const res = await fetch(url, { ...request, headers: { Authorization: `${scheme} ${secret}`, ...request.headers } });
+    const res = await fetch(url, { ...request, headers: { ...request.headers, Authorization: `${scheme} ${credentials}` } });
 
     if (res.status === 401 && !state.renewalTried) {
-      const renewed = await this.secret(secret);
-      if (renewed === secret) return res;
+      const renewed = await this.authorizationCredentials(credentials);
+      if (renewed === credentials) return res;
 
       await res.body?.cancel();
       return this.sendSigned(url, request, renewed, { ...state, renewalTried: true });
@@ -57,7 +57,8 @@ export class SigningAtlassianTransport implements AtlassianTransport {
 
     if (res.status === 429 && state.rateLimitAttempt < maxRetries && request.signal === undefined) {
       await this.backOff(res);
-      const current = await this.secret();
+      await res.body?.cancel();
+      const current = await this.authorizationCredentials();
       return this.sendSigned(url, request, current, { ...state, rateLimitAttempt: state.rateLimitAttempt + 1 });
     }
 
@@ -65,7 +66,7 @@ export class SigningAtlassianTransport implements AtlassianTransport {
   }
 
   /** What follows the scheme in the Authorization header. */
-  private async secret(refused?: string): Promise<string> {
+  private async authorizationCredentials(refused?: string): Promise<string> {
     if (!("accessToken" in this.connection)) {
       return Buffer.from(`${this.connection.email}:${this.connection.token}`).toString("base64");
     }

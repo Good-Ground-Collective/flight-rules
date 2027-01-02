@@ -50,6 +50,19 @@ describe("JiraTaskTracker construction", () => {
   });
 
   it.each([
+    ["an invalid cloud id", { cloudId: "acme-site" }],
+    ["no cloud id", {}],
+  ])("rejects an access token beside a complete API token with %s", (_, cloud) => {
+    const config = { ...site, ...apiToken, accessToken: oauth.accessToken, ...cloud };
+
+    expect(() => JiraTaskTrackerPropsSchema.parse(config)).toThrow();
+  });
+
+  it("reads an API token out of a wider object", () => {
+    expect(JiraTaskTrackerPropsSchema.parse({ ...site, ...apiToken, extra: true })).toEqual({ ...site, ...apiToken });
+  });
+
+  it.each([
     ["an email with an access token and no cloud id", { ...site, email: apiToken.email, accessToken: oauth.accessToken }],
     ["a cloud id with an API token and no email", { ...site, token: apiToken.token, cloudId: oauth.cloudId }],
   ])("rejects %s", (_, config) => {

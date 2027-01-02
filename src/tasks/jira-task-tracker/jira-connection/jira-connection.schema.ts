@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { JiraCloudIdSchema } from "../jira-cloud-id.schema.js";
 
 export const ApiTokenJiraConnectionSchema = z.strictObject({
   host: z.string(),
@@ -8,7 +9,7 @@ export const ApiTokenJiraConnectionSchema = z.strictObject({
 
 export const OAuthJiraConnectionSchema = z.strictObject({
   host: z.string(),
-  cloudId: z.guid(),
+  cloudId: JiraCloudIdSchema,
   accessToken: z
     .custom<(refused?: string) => Promise<string>>((value) => typeof value === "function")
     .describe(
@@ -16,10 +17,19 @@ export const OAuthJiraConnectionSchema = z.strictObject({
     ),
 });
 
-/** A connection read out of a wider object: OAuth when it is complete, and other keys are dropped. */
+/**
+ * Lets an object through only while it carries no access token. An object that does is an OAuth
+ * sign-in, so an incomplete one is refused and never read as an API token.
+ */
+export const NoAccessTokenSchema = z.looseObject({ accessToken: z.undefined().optional() });
+
+/**
+ * A connection read out of a wider object, where other keys are dropped. It is OAuth whenever there
+ * is an access token, and an API token otherwise.
+ */
 export const JiraConnectionPropsSchema = z.union([
   z.object(OAuthJiraConnectionSchema.shape),
-  z.object(ApiTokenJiraConnectionSchema.shape),
+  NoAccessTokenSchema.pipe(z.object(ApiTokenJiraConnectionSchema.shape)),
 ]);
 
 export type ApiTokenJiraConnection = z.infer<typeof ApiTokenJiraConnectionSchema>;

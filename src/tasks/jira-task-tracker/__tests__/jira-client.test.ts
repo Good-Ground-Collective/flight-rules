@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { adfBuilder } from '../adf.js'
 import { JiraApiError } from '../jira-api-error.js'
 import { JiraClient } from '../jira-client.js'
@@ -57,6 +57,19 @@ describe('JiraClient.request', () => {
     expect(headers['Content-Type']).toBe('application/json')
     expect(headers['Accept']).toBe('application/json')
     expect(headers['Authorization']).toBe(`Basic ${Buffer.from('me@acme.com:tok').toString('base64')}`)
+  })
+
+  it('sends a refused API token request only once', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ message: 'Unauthorized' }, { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(makeClient().request('GET', '/myself')).rejects.toMatchObject({ status: 401 })
+
+    const authorization = `Basic ${Buffer.from('me@acme.com:tok').toString('base64')}`
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      'https://acme.atlassian.net/rest/api/3/myself',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: authorization }) }),
+    )
   })
 
   it('returns undefined on a 204 No Content response', async () => {
@@ -262,6 +275,10 @@ describe('JiraClient with an OAuth connection', () => {
     vi.unstubAllGlobals()
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it.each([
     ['requests', (client: JiraClient) => client.request('GET', '/issue/FOO-1'), '/issue/FOO-1'],
     ['uploads', (client: JiraClient) => client.upload('/issue/FOO-1/attachments', []), '/issue/FOO-1/attachments'],
@@ -331,7 +348,6 @@ describe('JiraClient with an OAuth connection', () => {
     await expect(pending).resolves.toEqual({ key: 'FOO-1' })
     expect(fetchMock).toHaveBeenCalledTimes(6)
     expect(accessToken).toHaveBeenCalledTimes(6)
-    vi.useRealTimers()
   })
 
   it('resends a 401 for a request with a signal, but not a 429', async () => {

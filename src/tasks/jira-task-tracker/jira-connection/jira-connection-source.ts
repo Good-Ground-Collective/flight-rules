@@ -1,13 +1,11 @@
-import { z } from "zod";
 import type { Config } from "../../../shared/config.js";
 import type { Env } from "../../../shared/env.js";
+import { JiraCloudIdSchema } from "../jira-cloud-id.schema.js";
 import { UnlistedJiraCredentialError } from "./jira-connection-errors.js";
 import type { JiraConnectionResolution, MissingJiraCredential } from "./jira-connection-resolution.js";
 
 export type JiraConnectionConfig = Pick<Config, "jiraHost" | "jiraEmail" | "jiraCloudId">;
 export type JiraConnectionEnv = Pick<Env, "jiraToken" | "jiraEmail" | "jiraHost" | "jiraOauthToken" | "jiraCloudId">;
-
-const CloudIdSchema = z.guid();
 
 export interface JiraConnectionSource {
   resolve(config: JiraConnectionConfig, env: JiraConnectionEnv): JiraConnectionResolution;
@@ -24,7 +22,7 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config.jiraHost);
     const oauthToken = this.nonBlank(env.jiraOauthToken);
     if (oauthToken !== undefined) {
-      const cloudId = this.nonBlank(env.jiraCloudId) ?? this.nonBlank(config.jiraCloudId);
+      const cloudId = this.nonBlank(env.jiraCloudId)?.trim() ?? this.nonBlank(config.jiraCloudId);
       return this.resolveOAuth(oauthToken, cloudId, host);
     }
 
@@ -58,7 +56,7 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     cloudId: string | undefined,
     host: string | undefined,
   ): JiraConnectionResolution {
-    const validCloudId = CloudIdSchema.safeParse(cloudId);
+    const validCloudId = JiraCloudIdSchema.safeParse(cloudId);
     if (validCloudId.success && host !== undefined) {
       const connection = { host, cloudId: validCloudId.data, accessToken: () => Promise.resolve(oauthToken) };
       return { kind: "connected", connection, signIn: "OAuth token" };

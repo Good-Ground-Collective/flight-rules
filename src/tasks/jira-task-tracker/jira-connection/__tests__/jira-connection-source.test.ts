@@ -97,6 +97,10 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
     });
   });
 
+  it("trims a padded JIRA_CLOUD_ID", () => {
+    expect(resolve({ ...oauth, JIRA_CLOUD_ID: ` ${cloudId}\n` })).toMatchObject({ connection: { cloudId } });
+  });
+
   it.each([
     ["a missing cloud id", {}, "JIRA_CLOUD_ID environment variable or jiraCloudId config is required"],
     ["an invalid cloud id", { JIRA_CLOUD_ID: "acme-site" }, "is not a valid cloud id"],

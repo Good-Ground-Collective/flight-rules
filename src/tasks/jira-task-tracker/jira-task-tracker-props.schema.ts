@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { ApiTokenJiraConnectionSchema, OAuthJiraConnectionSchema } from "./jira-connection/jira-connection.schema.js";
+import {
+  ApiTokenJiraConnectionSchema,
+  NoAccessTokenSchema,
+  OAuthJiraConnectionSchema,
+} from "./jira-connection/jira-connection.schema.js";
 import type { TicketShapeStore } from "../ticket-shape/ticket-shape-store.js";
 
 const projectShape = {
@@ -24,5 +28,5 @@ export const OAuthJiraTaskTrackerPropsSchema = z.object({
 /** What {@link JiraTaskTracker} is built from. Keys it does not know are dropped, so a caller may pass a wider object. */
 export const JiraTaskTrackerPropsSchema = z.union([
   OAuthJiraTaskTrackerPropsSchema,
-  ApiTokenJiraTaskTrackerPropsSchema,
+  NoAccessTokenSchema.pipe(ApiTokenJiraTaskTrackerPropsSchema),
 ]);
