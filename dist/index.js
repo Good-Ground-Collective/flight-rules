@@ -8682,7 +8682,7 @@ var JiraIssueMediaResolver = class {
     const uuid = this.extractUuid(location);
     if (uuid === void 0) {
       throw new Error(
-        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (location: ${location})`
+        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (${this.describeHost(location)})`
       );
     }
     return uuid;
@@ -8710,12 +8710,17 @@ var JiraIssueMediaResolver = class {
     try {
       return this.extractUuid(await this.client.locationFor(this.contentPath(attachmentId)));
     } catch (error) {
-      if (error instanceof JiraApiError) return void 0;
+      if (error instanceof JiraApiError && error.status !== 401) return void 0;
       throw error;
     }
   }
   contentPath(attachmentId) {
     return `/attachment/content/${attachmentId}`;
+  }
+  /** An attachment address can carry a token that opens the file, so only its host is ever repeated. */
+  describeHost(location) {
+    const host = URL.canParse(location) ? new URL(location).host : "";
+    return host === "" ? "the address names no readable host" : `host: ${host}`;
   }
   extractUuid(location) {
     let pathname;
@@ -14521,7 +14526,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.72.0";
+var appVersion = false ? devAppVersion : "3.72.1";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {

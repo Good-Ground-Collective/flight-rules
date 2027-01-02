@@ -21,7 +21,8 @@ export type JiraIssueMediaResolverProps = z.input<typeof JiraIssueMediaResolverP
  * so each one costs a request; only files the body shows as images are looked up,
  * and the newest wins when several share a filename. An attachment Jira refuses
  * to locate, or serves from somewhere other than its media store, is left out, so
- * its image stays literal text instead of failing the write.
+ * its image stays literal text instead of failing the write. A refused sign-in is
+ * the exception: it says nothing about the attachment, so it is reported.
  */
 export declare class JiraIssueMediaResolver implements IssueMediaResolver {
     private readonly client;
@@ -32,6 +33,8 @@ export declare class JiraIssueMediaResolver implements IssueMediaResolver {
     private newestByName;
     private findUuid;
     private contentPath;
+    /** An attachment address can carry a token that opens the file, so only its host is ever repeated. */
+    private describeHost;
     private extractUuid;
 }
 export {};
