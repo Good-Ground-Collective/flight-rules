@@ -50,6 +50,19 @@ For project registrations, trust must apply to the actual workflow checkout. Tru
 
 When session policy or an operation failure identifies a Codex sandbox restriction, read [Codex sandbox diagnostics](./codex-sandbox.md), also available through `flight-rules doc codex-sandbox`. This guidance applies only to Codex; it is not a shared workflow prerequisite.
 
+## Version warnings
+
+The `flight-rules` command on PATH and the installed plugin can be different releases. Claude Code puts a plugin's commands after your own PATH, so a separately installed older copy wins. Both of these compare the two:
+
+- The start of a session. The plugin's `SessionStart` hook, on Claude Code and Codex, shows one line with both versions and how to update. It runs for a new session only, not on resume or compaction. Codex runs it once you trust the plugin's hooks in `/hooks`. It is the plugin's own file that runs, so it warns even when the command on PATH is too old to know about this.
+- `flight-rules check`. A mismatch adds a `plugin-version` check with `required: false`, so it never fails the check. The MCP server's `check` tool does not include it.
+
+To update the command, upgrade whatever put it on PATH, or point PATH at the installed plugin's `bin` directory. To update the plugin, run `claude plugin update flight-rules@flight-rules` (add `--scope` for a project or local install), or `codex plugin marketplace upgrade flight-rules && codex plugin add flight-rules@flight-rules`, then start a new session.
+
+The plugin's version comes from Claude Code's `plugins/installed_plugins.json` under `$CLAUDE_CONFIG_DIR` or `~/.claude`, taking the install that applies to the working directory: local over project over user, with a managed install over all of them. For Codex it is the highest version folder under `plugins/cache/<marketplace>/flight-rules/` in `$CODEX_HOME` or `~/.codex`.
+
+Nothing is reported when the versions match, there is no installed plugin or its record can't be read, there is no command on PATH, the command fails or takes more than two seconds, or either side is a development build (including a Codex `local` install).
+
 ## Evidence boundaries
 
 Implementation targets inspected here: Codex CLI 0.162.1 and Claude Code 2.1.296. Recheck native commands when versions differ. Deterministic tests cover host selection, source integrity, repeat installation, conflicts, settings precedence and worktree fallback. Native discovery and the full model-driven RFC → breakdown → implementation proof are recorded separately; the latter belongs to E5's workflow proof ticket #250.

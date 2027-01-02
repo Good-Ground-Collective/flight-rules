@@ -422,6 +422,7 @@ describe("injected core", () => {
       docs: vi.fn(),
       ticketShapes: vi.fn(),
       mappingFieldCheck: vi.fn(),
+      pluginVersionCheck: vi.fn(),
       localOperations: vi.fn(),
       reviewOperations: vi.fn(),
       trackerEntityOperations: vi.fn(),

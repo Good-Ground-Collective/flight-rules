@@ -226,6 +226,7 @@ describe("local discovery operations", () => {
       evidence: () => core.evidence(),
       ticketShapes: () => core.ticketShapes(),
       mappingFieldCheck: () => core.mappingFieldCheck(),
+      pluginVersionCheck: () => core.pluginVersionCheck(),
       reviewOperations: () => core.reviewOperations(),
     };
     const program = buildProgram(
@@ -326,6 +327,7 @@ describe("local discovery operations", () => {
       evidence: () => core.evidence(),
       ticketShapes: () => core.ticketShapes(),
       mappingFieldCheck: () => core.mappingFieldCheck(),
+      pluginVersionCheck: () => core.pluginVersionCheck(),
       reviewOperations: () => core.reviewOperations(),
     };
     const program = buildProgram(
@@ -470,6 +472,7 @@ describe("local discovery operations", () => {
       evidence: () => parityCore.evidence(),
       ticketShapes: () => parityCore.ticketShapes(),
       mappingFieldCheck: () => parityCore.mappingFieldCheck(),
+      pluginVersionCheck: () => parityCore.pluginVersionCheck(),
     };
     const program = buildProgram(
       (override) => parityCore.tracker(override),
@@ -625,6 +628,7 @@ describe("local discovery operations", () => {
       evidence: () => linkedCore.evidence(),
       ticketShapes: () => linkedCore.ticketShapes(),
       mappingFieldCheck: () => linkedCore.mappingFieldCheck(),
+      pluginVersionCheck: () => linkedCore.pluginVersionCheck(),
       reviewOperations: () => linkedCore.reviewOperations(),
     };
     const program = buildProgram(
@@ -707,6 +711,7 @@ describe("registered check command and mapping fields", () => {
       evidence: () => core.evidence(),
       ticketShapes: () => core.ticketShapes(),
       mappingFieldCheck: () => core.mappingFieldCheck(),
+      pluginVersionCheck: () => core.pluginVersionCheck(),
       reviewOperations: () => core.reviewOperations(),
     };
     vi.spyOn(core, "ticketShapes").mockImplementation(
@@ -836,6 +841,7 @@ describe("registered check command and mapping fields", () => {
           reviewOperations: () => isolated.reviewOperations(),
           ticketShapes: () => isolated.ticketShapes(),
           mappingFieldCheck: () => isolated.mappingFieldCheck(),
+          pluginVersionCheck: () => isolated.pluginVersionCheck(),
         },
       );
       const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);

@@ -62,6 +62,11 @@ import {
   type ReviewOperationsLaunchProps,
 } from "../operations/review-operations.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
+import { ClaudeInstalledPlugin } from "../plugins/plugin-version/claude-installed-plugin.js";
+import { CodexInstalledPlugin } from "../plugins/plugin-version/codex-installed-plugin.js";
+import { DefaultPluginVersionCheck } from "../plugins/plugin-version/default-plugin-version-check.js";
+import { PathCommandVersion } from "../plugins/plugin-version/path-command-version.js";
+import type { PluginVersionCheck } from "../plugins/plugin-version/plugin-version-check.js";
 import type { TrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 
 export interface HostResolution {
@@ -108,6 +113,8 @@ export interface FlightRules {
   /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
   mappingFieldCheck(): MappingFieldCheck;
   localOperations(): LocalDiscoveryOperations;
+  /** Compares the command on this instance's PATH with the plugin its host has installed. */
+  pluginVersionCheck(): PluginVersionCheck;
   /** `getActAs` selects the acting identity: the configured GitHub App commits as the bot with the owner as co-author, and `me` commits as the owner. */
   gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
   reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
@@ -393,6 +400,16 @@ export class DefaultFlightRules implements FlightRules {
       getConfigPath: () => this.configPath(),
       getTicketShapes: () => this.ticketShapes(),
       getFieldCheck: () => this.mappingFieldCheck(),
+      getPluginVersionCheck: () => this.pluginVersionCheck(),
+    });
+  }
+
+  pluginVersionCheck(): PluginVersionCheck {
+    const env = { ...this.env };
+    return new DefaultPluginVersionCheck({
+      plugin:
+        this.host() === "codex" ? new CodexInstalledPlugin({ env }) : new ClaudeInstalledPlugin({ cwd: this.cwd, env }),
+      command: new PathCommandVersion({ cwd: this.cwd, env }),
     });
   }
 

@@ -1,6 +1,9 @@
 import { text } from "node:stream/consumers";
 import { Command } from "commander";
 import { z } from "zod";
+import { createFlightRules } from "../../../flight-rules/flight-rules.js";
+import type { NativeHost } from "../../../plugins/native-installation/native-installation.js";
+import type { PluginVersionCheck } from "../../../plugins/plugin-version/plugin-version-check.js";
 import { PreBashHook } from "../../pre-bash/pre-bash.js";
 import { MissionMarkerHook } from "../../mission-marker/mission-marker-hook.js";
 import { MissionStopHook } from "../../mission-stop/mission-stop-hook.js";
@@ -8,6 +11,8 @@ import { OperationMissionStatusReader } from "../../mission-stop/operation-missi
 import { SubagentHarnessSchema, SubagentStatusRecorder } from "../../subagent-status/subagent-status.js";
 import { SessionPresenceStore } from "../../session-presence/session-presence-store.js";
 import { MissionLeaseHeartbeat } from "../../mission-lease/mission-lease-heartbeat.js";
+
+const SessionStartPayloadSchema = z.looseObject({ cwd: z.string().min(1) });
 
 const DeadlineMsSchema = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive());
 
@@ -23,6 +28,8 @@ export function createHookCommand(
   endProcess: (exitCode: number) => void = (exitCode) => process.exit(exitCode),
   getHeartbeat: () => MissionLeaseHeartbeat = () => new MissionLeaseHeartbeat(),
   getPresence: () => SessionPresenceStore = () => new SessionPresenceStore(),
+  getVersionCheck: (host: NativeHost, cwd: string) => PluginVersionCheck = (host, cwd) =>
+    createFlightRules({ host, cwd }).pluginVersionCheck(),
 ): Command {
   const hook = new Command("hook").description("handlers for the plugin's Claude Code hooks");
 
@@ -106,6 +113,29 @@ export function createHookCommand(
         return;
       }
       process.stdout.write(answer, () => endProcess(0));
+    });
+
+  hook
+    .command("plugin-version")
+    .description(
+      "SessionStart: show one line when the flight-rules command on PATH and the installed plugin are different versions; Claude Code and Codex; local only, prints nothing otherwise, never blocks",
+    )
+    .option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code")
+    .exitOverride()
+    .action(async (opts: { harness: string }) => {
+      try {
+        const harness = SubagentHarnessSchema.safeParse(opts.harness);
+        if (!harness.success) return;
+        const { cwd } = SessionStartPayloadSchema.parse(JSON.parse(await readStdin()));
+        const host = harness.data === "codex" ? "codex" : "claude";
+        const mismatch = await getVersionCheck(host, cwd).mismatch();
+        if (mismatch === undefined) return;
+        const systemMessage = `flight-rules versions differ: ${mismatch.detail}. ${mismatch.remedy}`;
+        process.stdout.write(JSON.stringify({ systemMessage }) + "\n");
+      } catch {
+        // A version warning is never worth breaking the start of a session.
+        return;
+      }
     });
 
   return hook;

@@ -40,6 +40,7 @@ A mission can span repositories. `orchestrate` and `execute-wave` read the repos
 | Git context | The active checkout is a Git working tree and HEAD resolves to a commit |
 | Local write access | Filesystem access checks on the working directory and Git/worktree common metadata; no file or ref is written and harness restrictions still apply |
 | pnpm store filesystem | `execute-wave` and `orchestrate` only: `local:pnpm-store-filesystem` is advisory (`required: false`) and warns with `CROSS_FILESYSTEM` when `pnpm store path` and the worktree root are on different filesystems, so ticket worktree installs would copy packages instead of hard-linking them; it reports `ok: true` with a skipped detail when the repository does not use pnpm or pnpm is unavailable; bind mounts can share a device id and still refuse hard links |
+| Plugin version | `plugin-version` is advisory (`required: false`) and appears only when the `flight-rules` command on PATH and the installed plugin are different versions. See [native installation](./native-installation.md#version-warnings) |
 | QA tools/instructions | Required for QA workflows; existing optional/general-check behavior remains available |
 
 On the command line, `credentials` for a GitHub tracker asks `gh` for its login when there is no app and no `GITHUB_TOKEN`, unless `GH_TOKEN` is set, `GITHUB_TOKEN` is blank or `FLIGHT_RULES_GH_LOGIN` is `off`. A token read from `gh` is removed from everything the check prints. The MCP server and library callers that don't ask for the `gh` login don't use it.

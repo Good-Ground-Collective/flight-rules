@@ -244,6 +244,11 @@ const excludedRoutes = [
     reason: "Consumes Claude Code and Codex Stop payloads and answers the host with a block decision; it is the host's lifecycle hook, not a capability an MCP client calls.",
   },
   {
+    path: ["hook", "plugin-version"],
+    aliases: [],
+    reason: "Consumes a SessionStart payload and answers the host with a line to show the person; it is a lifecycle hook, not a capability an MCP client calls.",
+  },
+  {
     path: ["ask"],
     aliases: [],
     reason: "Uses the calling shell's host session and the local session mailbox; an MCP or SDK call has no host session.",
