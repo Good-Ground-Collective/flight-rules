@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFlightRules, type FlightRules } from "../flight-rules.js";
 import { installFakeGh, type FakeGh } from "../../github-login/__tests__/fake-gh.js";
+import { MissingAppSlugError } from "../../github-app/github-app-errors.js";
 
 describe("the GitHub tracker sign-in", () => {
   let cwd: string;
@@ -78,7 +79,7 @@ describe("the GitHub tracker sign-in", () => {
   it("keeps a partly configured app an error", () => {
     const flightRules = core({ FLIGHT_RULES_GITHUB_APP_TOKEN: "ghs_app" });
 
-    expect(() => flightRules.tracker()).toThrow();
+    expect(() => flightRules.tracker()).toThrow(MissingAppSlugError);
     expect(gh.calls()).toEqual([]);
   });
 

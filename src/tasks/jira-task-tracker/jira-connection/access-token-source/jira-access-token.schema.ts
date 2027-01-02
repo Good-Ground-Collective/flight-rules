@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { HeaderSafeTokenSchema } from "../../../../shared/header-safe-token/header-safe-token.schema.js";
 
-/** A token that can go in an Authorization header: a single run of printable ASCII characters. */
-export const JiraAccessTokenSchema = z.string().regex(/^[\x21-\x7e]+$/);
+/** A Jira access token has to be one that can be sent in a header. */
+export const JiraAccessTokenSchema = HeaderSafeTokenSchema;

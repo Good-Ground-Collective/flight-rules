@@ -93,6 +93,30 @@ describe("GhCliGitHubLogin", () => {
     expect(gh.calls()).toHaveLength(2);
   });
 
+  it("redacts a token from stderr when the failed gh printed it among other lines", async () => {
+    const leaked = "plain-made-up-secret";
+    const gh = installFakeGh(cwd, `printf 'warning\\n${leaked}\\n'; printf '${leaked}\\n' >&2; exit 4`);
+
+    const error = await failureOf(loginWith(gh));
+
+    expect(error.message).toContain('"gh auth token" failed with status 4: [REDACTED]');
+    expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain(leaked);
+  });
+
+  it.each([
+    ["an inner newline", "plain-made-up-secret\nsecond-line\n"],
+    ["an inner space", "plain-made-up-secret second-word\n"],
+  ])("refuses output with %s, without repeating it", async (_, stdout) => {
+    const execFileFn = async (): Promise<{ stdout: string; stderr: string }> => ({ stdout, stderr: "" });
+
+    const error = await failureOf(new GhCliGitHubLogin({ env: {}, execFileFn }));
+
+    expect(error).toBeInstanceOf(GitHubLoginUnavailableError);
+    expect(error.message).toContain('"gh auth token" did not print a single token');
+    const serialized = JSON.stringify(error, Object.getOwnPropertyNames(error));
+    for (const run of stdout.trim().split(/\s+/)) expect(serialized).not.toContain(run);
+  });
+
   it("names the system error when gh is not installed", async () => {
     const error = await failureOf(new GhCliGitHubLogin({ cwd, env: { PATH: join(cwd, "empty") } }));
 
@@ -104,6 +128,6 @@ describe("GhCliGitHubLogin", () => {
 
     const error = await failureOf(new GhCliGitHubLogin({ env: {}, execFileFn }));
 
-    expect(error.message).toContain('"gh auth token" printed no token');
+    expect(error.message).toContain('"gh auth token" did not print a single token');
   });
 });

@@ -26,12 +26,12 @@ export class GhCliGitHubLogin implements GitHubLogin {
   private held: string | undefined;
   private pending: Promise<string> | undefined;
 
-  constructor(props: GhCliGitHubLoginProps = {}) {
+  constructor(props: GhCliGitHubLoginProps) {
     const parsed = GhCliGitHubLoginPropsSchema.parse({
       ...props,
-      env: props.env === undefined ? undefined : { ...props.env },
+      env: props.env && { ...props.env },
     });
-    const env = props.env ?? process.env;
+    const env = props.env;
     const cwd = parsed.cwd ?? process.cwd();
     const promisified = promisify(execFile);
     this.env = env;
@@ -82,18 +82,24 @@ export class GhCliGitHubLogin implements GitHubLogin {
       throw new GitHubLoginUnavailableError({ reason: this.failureReason(error) });
     }
 
+    this.remember(stdout);
     const token = GhTokenOutputSchema.safeParse(stdout);
-    if (!token.success) throw new GitHubLoginUnavailableError({ reason: '"gh auth token" printed no token' });
-    this.secrets.add(token.data);
+    if (!token.success) throw new GitHubLoginUnavailableError({ reason: '"gh auth token" did not print a single token' });
     this.held = token.data;
     return token.data;
+  }
+
+  /** Each run of characters counts on its own, because any one of them may be a token repeated elsewhere. */
+  private remember(stdout: string): void {
+    for (const run of stdout.split(/\s+/)) {
+      if (run !== "") this.secrets.add(run);
+    }
   }
 
   /** The original error is left behind because it carries stdout, which may hold a token. */
   private failureReason(error: unknown): string {
     const failure = new GhCommandFailure({ error });
-    const printed = GhTokenOutputSchema.safeParse(failure.stdout);
-    if (printed.success) this.secrets.add(printed.data);
+    this.remember(failure.stdout ?? "");
 
     const diagnostics = new RedactedProbeDiagnostics({ env: this.env, secrets: this.seenSecrets() });
     const stderr = diagnostics.redact(failure.stderr?.trim() ?? "");

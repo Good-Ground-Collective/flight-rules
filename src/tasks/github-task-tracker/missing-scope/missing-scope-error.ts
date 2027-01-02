@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { GitHubTrackerConfigSchema } from "./github-tracker-config.schema.js";
+import type { GitHubTrackerConfigSchema } from "../github-tracker-config.schema.js";
 
 /** Raised when GitHub refuses a request because the token lacks a scope. */
 export class GitHubMissingScopeError extends Error {
