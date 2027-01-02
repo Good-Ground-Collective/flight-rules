@@ -1,4 +1,4 @@
-const trailerText = String.raw`(?:Co-Authored-By:[^\n"']*(?:Claude|anthropic\.com)[^\n"']*|Claude-Session:[^\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
+const trailerText = String.raw`(?:Co-Authored-By:[^\r\n"']*(?:Claude|anthropic\.com)[^\r\n"']*|Claude-Session:[^\r\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
 const lineEnd = String.raw`(?=["']?[ \t]*(?:\r?\n|$))`;
 
 /**
@@ -7,6 +7,15 @@ const lineEnd = String.raw`(?=["']?[ \t]*(?:\r?\n|$))`;
  */
 const closingBlock = new RegExp(
   String.raw`(?:\r?\n[ \t]*)+${trailerText}(?:\r?\n[ \t]*${trailerText})*(?=["'](?:\s|$)|$)`,
+  "gi",
+);
+
+/**
+ * Trailer lines with a blank line after them, taken with the blank lines
+ * before them, so the gap they leave closes to the one that follows.
+ */
+const spacedBlock = new RegExp(
+  String.raw`(?:(?:\r?\n[ \t]*)+${trailerText}${lineEnd})+(?=\r?\n[ \t]*\r?\n)`,
   "gi",
 );
 
@@ -29,9 +38,7 @@ const messageCommand =
  */
 export class AttributionStripper {
   strip(text: string): string {
-    const stripped = text.replace(closingBlock, "").replace(attributionLine, "");
-    if (stripped === text) return text;
-    return stripped.replace(/\n{3,}/g, "\n\n");
+    return text.replace(closingBlock, "").replace(spacedBlock, "").replace(attributionLine, "");
   }
 
   /** The command with attribution removed, or undefined when it writes no message or carries none. */

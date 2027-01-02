@@ -35,6 +35,20 @@ describe("AttributionStripper.strip", () => {
     const text = "See https://claude.ai/code/session_abc for the transcript.\n";
     expect(stripper.strip(text)).toBe(text);
   });
+
+  it.each([
+    ["between two paragraphs", "a\n\nClaude-Session: x\n\nb", "a\n\nb"],
+    ["between two paragraphs, as two spaced trailers", "a\n\nClaude-Session: x\n\nClaude-Session: y\n\nb", "a\n\nb"],
+    ["between two CRLF paragraphs", "a\r\n\r\nClaude-Session: x\r\n\r\nb", "a\r\n\r\nb"],
+    ["directly above a following line", "a\n\nClaude-Session: x\nb", "a\n\nb"],
+  ])("closes only the gap a trailer leaves %s", (_where, text, expected) => {
+    expect(stripper.strip(text)).toBe(expected);
+  });
+
+  it("keeps blank lines away from the removed trailer", () => {
+    const code = "```\none\n\n\n\ntwo\n```";
+    expect(stripper.strip(`${code}\n\nClaude-Session: x\n\nafter\n\n\n\nend`)).toBe(`${code}\n\nafter\n\n\n\nend`);
+  });
 });
 
 describe("AttributionStripper.stripCommand", () => {

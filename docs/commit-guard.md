@@ -78,6 +78,8 @@ The same hook removes Claude Code's attribution from commit messages and PR bodi
 
 The rewrite carries no permission decision, so the command still goes through the normal permission flow. `flight-rules git commit` also drops these lines from `--body`, `--body-file`, and `--footer` itself, which covers a body written to a file the hook cannot see. A message written to a file and committed with raw `git commit -F <file>` keeps them; the guard sends those commits to the CLI in flight-rules repos anyway.
 
+The pull request operations `pr-create`, `pr-edit`, `pr-comment` and `pr-thread-reply` remove the same lines from titles and bodies themselves (and from `pr-create`'s description, why, what and OTS text), so text from the command line, a `--body-file` or an MCP call is covered. Text that is empty afterwards is rejected and nothing is posted; a `pr-comment` with attachments is still posted without text.
+
 To stop Claude Code adding them in the first place, set this in `~/.claude/settings.json`:
 
 ```json
