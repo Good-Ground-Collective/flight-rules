@@ -58455,7 +58455,7 @@ import { dirname as dirname10, join as join14 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.82.0";
+var appVersion = false ? devAppVersion : "3.83.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -60631,6 +60631,7 @@ var portableContextGuard = new RegexPortableContextGuard();
 // src/operations/operation.schema.ts
 var OperationEffectSchema = external_exports.enum(["read", "write", "network", "process"]);
 var OperationIdSchema = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+var ToolGroupSchema = external_exports.enum(["tracker", "pr"]);
 var CliRouteSchema = external_exports.object({
   path: external_exports.array(external_exports.string().min(1)).min(1),
   aliases: external_exports.array(external_exports.string().min(1)).default([])
@@ -85720,6 +85721,109 @@ import { dirname as dirname21, isAbsolute as isAbsolute17, relative as relative1
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 
+// src/operations/tool-group-catalog.ts
+var toolGroupOperations = {
+  tracker: {
+    subject: "tickets, epics, initiatives, technical designs, users and mission status in the repository's tracker",
+    reads: [
+      "ticket-get",
+      "ticket-transitions",
+      "users-get",
+      "tdd-get",
+      "epic-get",
+      "epic-plan",
+      "epic-review-plan",
+      "initiative-get",
+      "initiative-plan",
+      "initiative-review-plan",
+      "mission-status"
+    ],
+    nonDestructiveWrites: [
+      "ticket-create",
+      "ticket-block",
+      "ticket-comment",
+      "tdd-create",
+      "tdd-comment",
+      "epic-create",
+      "epic-link-initiative",
+      "initiative-create"
+    ],
+    destructiveWrites: [
+      "ticket-edit",
+      "ticket-unblock",
+      "ticket-status",
+      "ticket-advance",
+      "ticket-label",
+      "tdd-edit",
+      "epic-edit",
+      "epic-close",
+      "initiative-edit"
+    ]
+  },
+  pr: {
+    subject: "pull requests on GitHub",
+    reads: ["pr-list", "pr-threads", "pr-merge-status"],
+    nonDestructiveWrites: [
+      "pr-create",
+      "pr-comment",
+      "pr-thread-reply",
+      "pr-request-review",
+      "pr-rerun-review"
+    ],
+    destructiveWrites: ["pr-edit", "pr-thread-resolve", "pr-update-branch", "pr-merge"]
+  }
+};
+var StaticToolGroupCatalog = class {
+  operationIds(groups) {
+    return new Set(
+      groups.flatMap((group) => {
+        const { reads, nonDestructiveWrites, destructiveWrites } = toolGroupOperations[group];
+        return [...reads, ...nonDestructiveWrites, ...destructiveWrites];
+      })
+    );
+  }
+  isDestructive(operationId) {
+    return ToolGroupSchema.options.some(
+      (group) => toolGroupOperations[group].destructiveWrites.includes(operationId)
+    );
+  }
+  subjects(groups) {
+    return ToolGroupSchema.options.filter((group) => groups.includes(group)).map((group) => toolGroupOperations[group].subject);
+  }
+};
+var toolGroupCatalog = new StaticToolGroupCatalog();
+
+// src/mcp/server-instructions.ts
+var CatalogServerInstructions = class {
+  compose(groups) {
+    const subjects = toolGroupCatalog.subjects(groups ?? ToolGroupSchema.options).join(", and ");
+    const opening = `flight-rules works with a team's ${subjects}.`;
+    if (groups === void 0)
+      return `${opening} It also works with the acting identity, and the repository's git, branch names, commit messages, configuration, charters and docs, RFCs, checks, QA and reviews. A tool that writes works only if it was allowed when the server started.`;
+    return `${opening} A tool that writes is listed only if it was allowed when the server started.`;
+  }
+};
+var serverInstructions = new CatalogServerInstructions();
+
+// src/mcp/tool-group-errors.ts
+var BlanketWriteGrantError = class extends Error {
+  name = "BlanketWriteGrantError";
+  constructor() {
+    super(
+      "--allow-effect write cannot be used with --tools. Name each write with --allow-operation <id>."
+    );
+  }
+};
+var UnofferedOperationError = class extends Error {
+  name = "UnofferedOperationError";
+  constructor(props) {
+    const { operationIds, groups } = props;
+    super(
+      `--allow-operation names no tool in the chosen groups (${groups.join(", ")}): ${operationIds.join(", ")}`
+    );
+  }
+};
+
 // src/git/clone-locator/clone-locator.schema.ts
 var CloneLocationSchema = external_exports.object({
   repository: external_exports.string().describe("The owner/repo that was looked up"),
@@ -86397,6 +86501,7 @@ var McpLaunchPropsSchema = external_exports.strictObject({
   allowedOperationIds: external_exports.array(external_exports.string()).default([]),
   allowedEffects: external_exports.array(external_exports.enum(["read", "write", "network", "process"])).default(["read", "process", "network"]),
   allowedConfigScopes: external_exports.array(external_exports.enum(configScopes)).default([]),
+  toolGroups: external_exports.array(ToolGroupSchema).min(1).optional(),
   ...ReviewOperationsLaunchPropsSchema.pick({
     trustedRef: true,
     owners: true,
@@ -86460,6 +86565,7 @@ var FlightRulesMcpServer = class {
   instructions;
   constructor(props) {
     this.props = McpLaunchPropsSchema.parse(props);
+    this.requireGrantsWithinToolGroups();
     this.cwd = realpathSync12(this.props.cwd);
     const directory = statSync17(this.cwd);
     this.launchDevice = directory.dev;
@@ -86473,8 +86579,11 @@ var FlightRulesMcpServer = class {
     const instructions = this.instructions;
     if (registry2 === void 0 || operationDescriptors === void 0 || instructions === void 0)
       throw new Error("MCP launch services were not initialized");
-    const server = new McpServer({ name: "flight-rules", version: "1.0.0" });
-    for (const operation of registry2.list()) {
+    const server = new McpServer(
+      { name: "flight-rules", version: appVersion },
+      { instructions: serverInstructions.compose(this.props.toolGroups) }
+    );
+    for (const operation of this.offeredOperations(registry2)) {
       const descriptor = this.findOperation(operation.id);
       if (!(descriptor.inputSchema instanceof external_exports.ZodObject)) {
         throw new Error(`MCP operation input must be an object schema: ${operation.id}`);
@@ -86486,7 +86595,7 @@ var FlightRulesMcpServer = class {
           inputSchema: descriptor.inputSchema,
           annotations: {
             readOnlyHint: !operation.effects.includes("write"),
-            destructiveHint: operation.effects.includes("write"),
+            destructiveHint: this.isDestructive(operation),
             openWorldHint: operation.effects.includes("network")
           }
         },
@@ -86522,6 +86631,31 @@ var FlightRulesMcpServer = class {
         }
       );
     }
+    if (this.props.toolGroups === void 0) this.registerInstructionResources(server, instructions);
+    return server;
+  }
+  isDestructive(operation) {
+    if (this.props.toolGroups === void 0) return operation.effects.includes("write");
+    return toolGroupCatalog.isDestructive(operation.id);
+  }
+  requireGrantsWithinToolGroups() {
+    const { toolGroups, allowedEffects, allowedOperationIds } = this.props;
+    if (toolGroups === void 0) return;
+    if (allowedEffects.includes("write")) throw new BlanketWriteGrantError();
+    const offered = toolGroupCatalog.operationIds(toolGroups);
+    const unoffered = allowedOperationIds.filter((id) => !offered.has(id));
+    if (unoffered.length > 0)
+      throw new UnofferedOperationError({ operationIds: unoffered, groups: toolGroups });
+  }
+  /** With tool groups chosen, only what the launch will run is listed. */
+  offeredOperations(registry2) {
+    const { toolGroups } = this.props;
+    if (toolGroups === void 0) return registry2.list();
+    const grouped = toolGroupCatalog.operationIds(toolGroups);
+    return registry2.admitted().filter(({ id }) => grouped.has(id));
+  }
+  /** The plugin ships its own skills and agents, so a server limited to tool groups omits these. */
+  registerInstructionResources(server, instructions) {
     for (const skill of instructions.listSkills()) {
       const instruction = instructions.loadSkill(resourceId.parse(skill));
       const uri = `flight-rules://skills/${instruction.name}`;
@@ -86556,7 +86690,6 @@ var FlightRulesMcpServer = class {
         })
       );
     }
-    return server;
   }
   initializeLaunchServices() {
     if (this.registry !== void 0) return;
@@ -86684,6 +86817,7 @@ var StdioFlightRulesMcpTransport = class {
 
 // src/mcp/command.ts
 var CommandOptionsSchema = external_exports.object({
+  tools: external_exports.array(ToolGroupSchema).optional(),
   allowOperation: external_exports.array(external_exports.string()).default([]),
   allowEffect: external_exports.array(external_exports.enum(["read", "write", "network", "process"])).default([]),
   allowConfigScope: external_exports.array(external_exports.enum(["user", "project", "local", "file"])).default([]),
@@ -86692,7 +86826,12 @@ var CommandOptionsSchema = external_exports.object({
   requireReviewMapping: external_exports.boolean().default(false)
 });
 function createMcpCommand() {
-  return new Command("mcp").description("Serve flight-rules operations and canonical instructions over MCP stdio").option("--allow-operation <id...>", "allow the named operation (repeatable)", []).option("--allow-effect <effect...>", "allow operations with each named effect", []).option("--allow-config-scope <scope...>", "allow config writes in the named scope", []).option("--review-ref <sha>", "bind review context to this trusted full commit SHA").option("--review-owners-file <path>", "load trusted review role-to-login mappings from JSON").option(
+  return new Command("mcp").description("Serve flight-rules operations and canonical instructions over MCP stdio").addOption(
+    new Option(
+      "--tools <group...>",
+      "offer only the tools of these groups that this launch allows"
+    ).choices(ToolGroupSchema.options)
+  ).option("--allow-operation <id...>", "allow the named operation (repeatable)", []).option("--allow-effect <effect...>", "allow operations with each named effect", []).option("--allow-config-scope <scope...>", "allow config writes in the named scope", []).option("--review-ref <sha>", "bind review context to this trusted full commit SHA").option("--review-owners-file <path>", "load trusted review role-to-login mappings from JSON").option(
     "--require-review-mapping",
     "require every decision owner to have a trusted login mapping",
     false
@@ -86704,6 +86843,7 @@ function createMcpCommand() {
     await new StdioFlightRulesMcpTransport({
       cwd: process.cwd(),
       env: { ...process.env },
+      toolGroups: parsed.tools,
       allowedOperationIds: parsed.allowOperation,
       allowedEffects: [
         .../* @__PURE__ */ new Set(["read", "process", "network", ...parsed.allowEffect])

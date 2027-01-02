@@ -1198,6 +1198,7 @@ import { z as z16 } from "zod";
 import { z as z15 } from "zod";
 var OperationEffectSchema = z15.enum(["read", "write", "network", "process"]);
 var OperationIdSchema = z15.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+var ToolGroupSchema = z15.enum(["tracker", "pr"]);
 var CliRouteSchema = z15.object({
   path: z15.array(z15.string().min(1)).min(1),
   aliases: z15.array(z15.string().min(1)).default([])

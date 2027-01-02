@@ -15389,7 +15389,7 @@ import { dirname as dirname10, join as join14 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.82.0";
+var appVersion = false ? devAppVersion : "3.83.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -17588,6 +17588,7 @@ import { z as z194 } from "zod";
 import { z as z193 } from "zod";
 var OperationEffectSchema = z193.enum(["read", "write", "network", "process"]);
 var OperationIdSchema = z193.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+var ToolGroupSchema = z193.enum(["tracker", "pr"]);
 var CliRouteSchema = z193.object({
   path: z193.array(z193.string().min(1)).min(1),
   aliases: z193.array(z193.string().min(1)).default([])

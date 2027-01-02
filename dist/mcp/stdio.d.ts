@@ -16,6 +16,10 @@ declare const StdioLaunchPropsSchema: z.ZodObject<{
         user: "user";
         project: "project";
     }>>>;
+    toolGroups: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+        pr: "pr";
+        tracker: "tracker";
+    }>>>;
     cwd: z.ZodDefault<z.ZodString>;
     env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
 }, z.core.$strict>;

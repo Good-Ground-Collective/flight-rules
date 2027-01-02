@@ -2855,6 +2855,7 @@ import { z as z61 } from "zod";
 import { z as z60 } from "zod";
 var OperationEffectSchema = z60.enum(["read", "write", "network", "process"]);
 var OperationIdSchema = z60.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+var ToolGroupSchema = z60.enum(["tracker", "pr"]);
 var CliRouteSchema = z60.object({
   path: z60.array(z60.string().min(1)).min(1),
   aliases: z60.array(z60.string().min(1)).default([])
@@ -3046,6 +3047,113 @@ var MapOperationRegistry = class {
         }
       });
     }
+  }
+};
+
+// src/operations/tool-group-catalog.ts
+var toolGroupOperations = {
+  tracker: {
+    subject: "tickets, epics, initiatives, technical designs, users and mission status in the repository's tracker",
+    reads: [
+      "ticket-get",
+      "ticket-transitions",
+      "users-get",
+      "tdd-get",
+      "epic-get",
+      "epic-plan",
+      "epic-review-plan",
+      "initiative-get",
+      "initiative-plan",
+      "initiative-review-plan",
+      "mission-status"
+    ],
+    nonDestructiveWrites: [
+      "ticket-create",
+      "ticket-block",
+      "ticket-comment",
+      "tdd-create",
+      "tdd-comment",
+      "epic-create",
+      "epic-link-initiative",
+      "initiative-create"
+    ],
+    destructiveWrites: [
+      "ticket-edit",
+      "ticket-unblock",
+      "ticket-status",
+      "ticket-advance",
+      "ticket-label",
+      "tdd-edit",
+      "epic-edit",
+      "epic-close",
+      "initiative-edit"
+    ]
+  },
+  pr: {
+    subject: "pull requests on GitHub",
+    reads: ["pr-list", "pr-threads", "pr-merge-status"],
+    nonDestructiveWrites: [
+      "pr-create",
+      "pr-comment",
+      "pr-thread-reply",
+      "pr-request-review",
+      "pr-rerun-review"
+    ],
+    destructiveWrites: ["pr-edit", "pr-thread-resolve", "pr-update-branch", "pr-merge"]
+  }
+};
+var StaticToolGroupCatalog = class {
+  operationIds(groups) {
+    return new Set(
+      groups.flatMap((group) => {
+        const { reads, nonDestructiveWrites, destructiveWrites } = toolGroupOperations[group];
+        return [...reads, ...nonDestructiveWrites, ...destructiveWrites];
+      })
+    );
+  }
+  isDestructive(operationId) {
+    return ToolGroupSchema.options.some(
+      (group) => toolGroupOperations[group].destructiveWrites.includes(operationId)
+    );
+  }
+  subjects(groups) {
+    return ToolGroupSchema.options.filter((group) => groups.includes(group)).map((group) => toolGroupOperations[group].subject);
+  }
+};
+var toolGroupCatalog = new StaticToolGroupCatalog();
+
+// src/version.ts
+var devAppVersion = "0.0.0-dev";
+var appVersion = false ? devAppVersion : "3.83.0";
+
+// src/mcp/server-instructions.ts
+var CatalogServerInstructions = class {
+  compose(groups) {
+    const subjects = toolGroupCatalog.subjects(groups ?? ToolGroupSchema.options).join(", and ");
+    const opening = `flight-rules works with a team's ${subjects}.`;
+    if (groups === void 0)
+      return `${opening} It also works with the acting identity, and the repository's git, branch names, commit messages, configuration, charters and docs, RFCs, checks, QA and reviews. A tool that writes works only if it was allowed when the server started.`;
+    return `${opening} A tool that writes is listed only if it was allowed when the server started.`;
+  }
+};
+var serverInstructions = new CatalogServerInstructions();
+
+// src/mcp/tool-group-errors.ts
+var BlanketWriteGrantError = class extends Error {
+  name = "BlanketWriteGrantError";
+  constructor() {
+    super(
+      "--allow-effect write cannot be used with --tools. Name each write with --allow-operation <id>."
+    );
+  }
+};
+var UnofferedOperationError = class extends Error {
+  name = "UnofferedOperationError";
+  constructor(props) {
+    const { operationIds, groups } = props;
+    super(
+      `--allow-operation names no tool in the chosen groups (${groups.join(", ")}): ${operationIds.join(", ")}`
+    );
   }
 };
 
@@ -18375,12 +18483,6 @@ import { z as z201 } from "zod";
 // src/git/commit-message-builder/commit-message-builder.ts
 import { readFileSync as readFileSync14 } from "node:fs";
 import { dirname as dirname12, join as join17 } from "node:path";
-
-// src/version.ts
-var devAppVersion = "0.0.0-dev";
-var appVersion = typeof _appVersion === "undefined" ? devAppVersion : _appVersion;
-
-// src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
   pluginVersion;
   harnessVersion;
@@ -22155,6 +22257,7 @@ var McpLaunchPropsSchema = z231.strictObject({
   allowedOperationIds: z231.array(z231.string()).default([]),
   allowedEffects: z231.array(z231.enum(["read", "write", "network", "process"])).default(["read", "process", "network"]),
   allowedConfigScopes: z231.array(z231.enum(configScopes)).default([]),
+  toolGroups: z231.array(ToolGroupSchema).min(1).optional(),
   ...ReviewOperationsLaunchPropsSchema.pick({
     trustedRef: true,
     owners: true,
@@ -22218,6 +22321,7 @@ var FlightRulesMcpServer = class {
   instructions;
   constructor(props) {
     this.props = McpLaunchPropsSchema.parse(props);
+    this.requireGrantsWithinToolGroups();
     this.cwd = realpathSync10(this.props.cwd);
     const directory = statSync12(this.cwd);
     this.launchDevice = directory.dev;
@@ -22231,8 +22335,11 @@ var FlightRulesMcpServer = class {
     const instructions = this.instructions;
     if (registry === void 0 || operationDescriptors === void 0 || instructions === void 0)
       throw new Error("MCP launch services were not initialized");
-    const server = new McpServer({ name: "flight-rules", version: "1.0.0" });
-    for (const operation of registry.list()) {
+    const server = new McpServer(
+      { name: "flight-rules", version: appVersion },
+      { instructions: serverInstructions.compose(this.props.toolGroups) }
+    );
+    for (const operation of this.offeredOperations(registry)) {
       const descriptor = this.findOperation(operation.id);
       if (!(descriptor.inputSchema instanceof z231.ZodObject)) {
         throw new Error(`MCP operation input must be an object schema: ${operation.id}`);
@@ -22244,7 +22351,7 @@ var FlightRulesMcpServer = class {
           inputSchema: descriptor.inputSchema,
           annotations: {
             readOnlyHint: !operation.effects.includes("write"),
-            destructiveHint: operation.effects.includes("write"),
+            destructiveHint: this.isDestructive(operation),
             openWorldHint: operation.effects.includes("network")
           }
         },
@@ -22280,6 +22387,31 @@ var FlightRulesMcpServer = class {
         }
       );
     }
+    if (this.props.toolGroups === void 0) this.registerInstructionResources(server, instructions);
+    return server;
+  }
+  isDestructive(operation) {
+    if (this.props.toolGroups === void 0) return operation.effects.includes("write");
+    return toolGroupCatalog.isDestructive(operation.id);
+  }
+  requireGrantsWithinToolGroups() {
+    const { toolGroups, allowedEffects, allowedOperationIds } = this.props;
+    if (toolGroups === void 0) return;
+    if (allowedEffects.includes("write")) throw new BlanketWriteGrantError();
+    const offered = toolGroupCatalog.operationIds(toolGroups);
+    const unoffered = allowedOperationIds.filter((id) => !offered.has(id));
+    if (unoffered.length > 0)
+      throw new UnofferedOperationError({ operationIds: unoffered, groups: toolGroups });
+  }
+  /** With tool groups chosen, only what the launch will run is listed. */
+  offeredOperations(registry) {
+    const { toolGroups } = this.props;
+    if (toolGroups === void 0) return registry.list();
+    const grouped = toolGroupCatalog.operationIds(toolGroups);
+    return registry.admitted().filter(({ id }) => grouped.has(id));
+  }
+  /** The plugin ships its own skills and agents, so a server limited to tool groups omits these. */
+  registerInstructionResources(server, instructions) {
     for (const skill of instructions.listSkills()) {
       const instruction = instructions.loadSkill(resourceId.parse(skill));
       const uri = `flight-rules://skills/${instruction.name}`;
@@ -22314,7 +22446,6 @@ var FlightRulesMcpServer = class {
         })
       );
     }
-    return server;
   }
   initializeLaunchServices() {
     if (this.registry !== void 0) return;
