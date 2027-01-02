@@ -1,5 +1,6 @@
 import type { Config } from "../../../shared/config.js";
 import type { Env } from "../../../shared/env.js";
+import { UnlistedJiraCredentialError } from "./jira-connection-errors.js";
 import type { JiraConnectionResolution, MissingJiraCredential } from "./jira-connection-resolution.js";
 
 export type JiraConnectionConfig = Pick<Config, "jiraHost" | "jiraEmail">;
@@ -15,9 +16,9 @@ export interface JiraConnectionSource {
  */
 export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
   resolve(config: JiraConnectionConfig, env: JiraConnectionEnv): JiraConnectionResolution {
-    const token = this.present(env.jiraToken);
-    const email = this.present(env.jiraEmail) ?? this.present(config.jiraEmail);
-    const host = this.present(env.jiraHost) ?? this.present(config.jiraHost);
+    const token = this.nonBlank(env.jiraToken);
+    const email = this.nonBlank(env.jiraEmail) ?? this.nonBlank(config.jiraEmail);
+    const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config.jiraHost);
 
     if (token !== undefined && email !== undefined && host !== undefined) {
       return { kind: "connected", connection: { host, email, token }, signIn: "API token" };
@@ -36,16 +37,19 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
         message: "JIRA_EMAIL environment variable or jiraEmail config is required",
       });
     }
-    const hostItem = {
-      name: "JIRA_HOST (or jiraHost in the config)",
-      message: "JIRA_HOST environment variable or jiraHost config is required",
-    };
-    if (host === undefined) absent.push(hostItem);
-    const [first = hostItem, ...rest] = absent;
+    if (host === undefined) {
+      absent.push({
+        name: "JIRA_HOST (or jiraHost in the config)",
+        message: "JIRA_HOST environment variable or jiraHost config is required",
+      });
+    }
+
+    const [first, ...rest] = absent;
+    if (first === undefined) throw new UnlistedJiraCredentialError();
     return { kind: "missing", missing: [first, ...rest] };
   }
 
-  private present(value: string | undefined): string | undefined {
+  private nonBlank(value: string | undefined): string | undefined {
     return value?.trim() ? value : undefined;
   }
 }

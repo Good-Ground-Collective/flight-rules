@@ -2,10 +2,10 @@ export class MissingJiraCredentialError extends Error {
   override name = "MissingJiraCredentialError";
 }
 
-export class UnsupportedJiraSignInError extends Error {
-  override name = "UnsupportedJiraSignInError";
+export class UnlistedJiraCredentialError extends Error {
+  override name = "UnlistedJiraCredentialError";
 
   constructor() {
-    super("Signing in to Jira with an OAuth access token is not supported; use an email and API token");
+    super("Jira sign-in is incomplete, but no missing setting is listed");
   }
 }

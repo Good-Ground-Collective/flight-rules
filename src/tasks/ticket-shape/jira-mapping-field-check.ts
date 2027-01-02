@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { JiraApiError } from "../jira-task-tracker/jira-api-error.js";
 import { JiraClient } from "../jira-task-tracker/jira-client.js";
-import { UnsupportedJiraSignInError } from "../jira-task-tracker/jira-connection/jira-connection-errors.js";
 import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import { EnvLoader } from "../../shared/env.js";
@@ -22,10 +21,7 @@ const JiraMappingFieldCheckPropsSchema = z.object({
   timeoutMs: z.int().positive().max(60_000).default(10_000),
   connect: z
     .custom<(connection: JiraConnection) => JiraRequester>((value) => typeof value === "function")
-    .default(() => (connection: JiraConnection) => {
-      if ("accessToken" in connection) throw new UnsupportedJiraSignInError();
-      return new JiraClient(connection);
-    }),
+    .default(() => (connection: JiraConnection) => new JiraClient(connection)),
 });
 export type JiraMappingFieldCheckProps = z.input<typeof JiraMappingFieldCheckPropsSchema>;
 

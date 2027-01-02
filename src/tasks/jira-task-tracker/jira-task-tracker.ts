@@ -3,8 +3,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { JiraClient } from "./jira-client.js";
-import { UnsupportedJiraSignInError } from "./jira-connection/jira-connection-errors.js";
-import { ApiTokenJiraConnectionSchema } from "./jira-connection/jira-connection.schema.js";
+import { JiraTaskTrackerPropsSchema } from "./jira-task-tracker-props.schema.js";
 import { JiraIssueMediaResolver, type IssueMediaResolver } from "./jira-issue-media-resolver.js";
 import { AmbiguousBugIssueTypeError } from "./ambiguous-bug-issue-type-error.js";
 import { EpicCloseTransitionError } from "./epic-close-transition-error.js";
@@ -35,7 +34,6 @@ import type {
   JiraProject,
   JiraSearchResponse,
   JiraTrackerConfig,
-  JiraOAuthTrackerConfig,
 } from "./jira-interfaces.js";
 import type {
   ConfluenceFooterComment,
@@ -151,29 +149,24 @@ export class JiraTaskTracker implements TaskTracker {
   private footerRequestsInFlight = 0;
   private readonly footerRequestWaiters: Array<() => void> = [];
 
-  constructor(config: JiraTrackerConfig | JiraOAuthTrackerConfig) {
-    if ("accessToken" in config) throw new UnsupportedJiraSignInError();
-    const connection = ApiTokenJiraConnectionSchema.parse({
-      host: config.host,
-      email: config.email,
-      token: config.token,
-    });
-    this.client = new JiraClient(connection);
-    this.confluence = new ConfluenceClient(connection);
+  constructor(config: JiraTrackerConfig) {
+    const props = JiraTaskTrackerPropsSchema.parse(config);
+    this.client = new JiraClient(props);
+    this.confluence = new ConfluenceClient(props);
     this.media = new JiraIssueMediaResolver({ client: this.client });
     this.mappedLoader = new FieldMappedTicketLoader({
       client: this.client,
-      site: config.host,
-      store: config.ticketShapes ?? new FileTicketShapeStore(),
+      site: props.host,
+      store: props.ticketShapes ?? new FileTicketShapeStore(),
     });
     this.mappedTickets = new FieldMappedTicketReader({ loader: this.mappedLoader });
     this.mappedWriter = new FieldMappedTicketWriter({
       loader: this.mappedLoader,
       client: this.client,
     });
-    this.project = config.project;
-    this.jpdProject = config.jpdProject;
-    this.confluenceSpaceKey = config.confluenceSpaceKey;
+    this.project = props.project;
+    this.jpdProject = props.jpdProject;
+    this.confluenceSpaceKey = props.confluenceSpaceKey;
   }
 
   async createEpic(input: CreateEpicInput): Promise<Epic> {

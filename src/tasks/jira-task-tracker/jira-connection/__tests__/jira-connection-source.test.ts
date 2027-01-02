@@ -24,10 +24,10 @@ describe("ConfiguredJiraConnectionSource", () => {
   });
 
   it.each([
-    [{}, config, "JIRA_TOKEN (or", "environment variable is required"],
-    [{ JIRA_TOKEN: "tok" }, { jiraHost: config.jiraHost }, "JIRA_EMAIL (or", "jiraEmail config is required"],
-    [{ JIRA_TOKEN: "tok" }, { jiraEmail: config.jiraEmail }, "JIRA_HOST (or", "jiraHost config is required"],
-  ])("names what is missing", (variables: Record<string, string>, from, name, message) => {
+    ["the token", {}, config, "JIRA_TOKEN (or", "environment variable is required"],
+    ["the email", { JIRA_TOKEN: "tok" }, { jiraHost: config.jiraHost }, "JIRA_EMAIL (or", "jiraEmail config is required"],
+    ["the host", { JIRA_TOKEN: "tok" }, { jiraEmail: config.jiraEmail }, "JIRA_HOST (or", "jiraHost config is required"],
+  ])("names %s when it is missing", (_, variables: Record<string, string>, from, name, message) => {
     const resolution = resolve(variables, from);
 
     expect(resolution).toMatchObject({ kind: "missing" });
@@ -60,10 +60,10 @@ describe("ConfiguredJiraConnectionSource", () => {
   });
 
   it.each([
-    [{ JIRA_TOKEN: "first", JIRA_API_TOKEN: "second", JIRA_API_KEY: "third" }, "first"],
-    [{ JIRA_API_TOKEN: "second", JIRA_API_KEY: "third" }, "second"],
-    [{ JIRA_API_KEY: "third" }, "third"],
-  ])("reads the token variables in order", (variables: Record<string, string>, token) => {
+    ["JIRA_TOKEN ahead of both aliases", { JIRA_TOKEN: "first", JIRA_API_TOKEN: "second", JIRA_API_KEY: "third" }, "first"],
+    ["JIRA_API_TOKEN ahead of JIRA_API_KEY", { JIRA_API_TOKEN: "second", JIRA_API_KEY: "third" }, "second"],
+    ["JIRA_API_KEY on its own", { JIRA_API_KEY: "third" }, "third"],
+  ])("reads %s", (_, variables: Record<string, string>, token) => {
     expect(resolve(variables)).toMatchObject({ connection: { token } });
   });
 });

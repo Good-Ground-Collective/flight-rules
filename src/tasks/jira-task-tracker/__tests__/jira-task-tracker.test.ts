@@ -127,3 +127,19 @@ describe('JiraTaskTracker.getTicket status', () => {
     expect(new TicketStatusClassifier({ inReviewStatus: 'In Review' }).classify(ticket.status)).toBe('in-review')
   })
 })
+
+describe('JiraTaskTracker construction', () => {
+  const config = { ticketShapes: noTicketShapes, token: 'tok', host: 'acme.atlassian.net', email: 'me@acme.com', project: 'PROJ' }
+
+  it('refuses a config with no project', () => {
+    const withoutProject: Record<string, unknown> = { ...config, project: undefined }
+
+    expect(() => Reflect.construct(JiraTaskTracker, [withoutProject])).toThrow('project')
+  })
+
+  it('accepts a config that carries keys of its own', () => {
+    const wider = { ...config, accessToken: 'unused', team: 'platform' }
+
+    expect(() => new JiraTaskTracker(wider)).not.toThrow()
+  })
+})
