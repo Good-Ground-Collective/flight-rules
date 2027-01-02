@@ -4,6 +4,7 @@ import { EnvLoader } from "../../../shared/env.js";
 import { jiraConnectionSource } from "../../../tasks/jira-task-tracker/jira-connection/jira-connection-source.js";
 import { DesktopBrowserOpener } from "../../browser-opener/desktop-browser-opener.js";
 import { LoopbackBrowserSignIn } from "../../browser-sign-in/loopback-browser-sign-in.js";
+import { InvalidSignInPortError } from "./auth-errors.js";
 import { AuthCommandPropsSchema, LoginOptionsSchema, type AuthCommandProps } from "./command.schema.js";
 import type { JiraLoginConversation } from "./jira-login-conversation/jira-login-conversation.js";
 import { TerminalJiraLoginConversation } from "./jira-login-conversation/terminal-jira-login-conversation.js";
@@ -26,9 +27,11 @@ export function createAuthCommand(props: AuthCommandProps): Command {
     .option("--no-browser", "print the address without opening it")
     .exitOverride()
     .action(async (_tracker: string, options: unknown) => {
-      const choices = LoginOptionsSchema.parse(options);
+      const choices = LoginOptionsSchema.safeParse(options);
+      if (!choices.success) throw new InvalidSignInPortError();
+
       const env = new EnvLoader().load(parsed.env);
-      const configuredHost = env.jiraHost ?? (ConfigSchema.shape.jiraHost.parse(parsed.configuredValues()["jiraHost"]) || undefined);
+      const configuredHost = env.jiraHost ?? (ConfigSchema.shape.jiraHost.safeParse(parsed.configuredValues()["jiraHost"]).data || undefined);
       const prompt =
         parsed.input.isTTY === true
           ? new ReadlineTerminalPrompt({ input: parsed.input, output: parsed.errorOutput })
@@ -43,7 +46,8 @@ export function createAuthCommand(props: AuthCommandProps): Command {
         configuredHost,
         tokenVariable: jiraConnectionSource.resolve({}, env).signIn?.variable,
       });
-      await conversation.run({ site: choices.site, port: choices.port, openBrowser: choices.browser });
+      const { site, port, browser } = choices.data;
+      await conversation.run({ site, port, openBrowser: browser });
     });
 
   return command;

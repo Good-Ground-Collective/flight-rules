@@ -2,6 +2,7 @@ import { createFlightRules, type FlightRules } from "../flight-rules/flight-rule
 import { Command, Option } from "commander";
 import { parse } from "node:path";
 import { configScopes } from "../shared/config-store.js";
+import { processEnvironment } from "../shared/env.js";
 import { createDocCommand } from "../bundled-docs/commands/doc/command.js";
 import { DocOperation } from "../operations/doc-operation.js";
 import { DefaultLocalDiscoveryOperations } from "../operations/local-discovery-operations.js";
@@ -223,7 +224,12 @@ export function buildProgram(
     }),
   );
   program.addCommand(createMcpCommand());
-  program.addCommand(createAuthCommand({ configuredValues: () => services.configStore().inspect().values }));
+  program.addCommand(
+    createAuthCommand({
+      env: processEnvironment.snapshot(),
+      configuredValues: () => services.configStore().inspect().values,
+    }),
+  );
   cliRouteCoverage.check(program, operationRegistry);
   return program;
 }

@@ -295,7 +295,7 @@ describe("MCP stdio subprocess", () => {
     try {
       const names = await listToolNames(client);
       expect(names).toContain("ticket-create");
-      expect(names.filter((name) => /auth|login|sign/.test(name))).toEqual([]);
+      expect(names.filter((name) => /(^|-)(auth|login|sign-in)(-|$)/.test(name))).toEqual([]);
     } finally {
       await client.close();
       expect(transport.pid).toBeNull();

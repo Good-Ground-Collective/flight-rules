@@ -1,7 +1,6 @@
 /** Who a sign-in sends requests to. */
 export type SignInParty = "the sign-in service" | "Atlassian";
 
-/** Raised when the port asked for is in use. */
 export class SignInPortTakenError extends Error {
   override name = "SignInPortTakenError";
 
@@ -19,7 +18,6 @@ export class SignInListenerError extends Error {
   }
 }
 
-/** Raised when no answer came from the browser in time. */
 export class SignInTimedOutError extends Error {
   override name = "SignInTimedOutError";
 
@@ -28,7 +26,6 @@ export class SignInTimedOutError extends Error {
   }
 }
 
-/** Raised when the caller ends an attempt before it finishes. */
 export class SignInCancelledError extends Error {
   override name = "SignInCancelledError";
 
@@ -37,7 +34,6 @@ export class SignInCancelledError extends Error {
   }
 }
 
-/** Raised when the person declines in the browser. */
 export class SignInDeclinedError extends Error {
   override name = "SignInDeclinedError";
 
@@ -64,7 +60,6 @@ export class SignInAnswerRefusedError extends Error {
   }
 }
 
-/** Raised when too many sign-ins have been asked for. */
 export class SignInRateLimitedError extends Error {
   override name = "SignInRateLimitedError";
 
@@ -101,7 +96,6 @@ export class SignInUnreachableError extends Error {
   }
 }
 
-/** Raised when a request is not answered in time. */
 export class SignInRequestTimedOutError extends Error {
   override name = "SignInRequestTimedOutError";
 
@@ -110,7 +104,6 @@ export class SignInRequestTimedOutError extends Error {
   }
 }
 
-/** Raised when an answer does not have the expected shape. */
 export class MalformedSignInAnswerError extends Error {
   override name = "MalformedSignInAnswerError";
 
@@ -119,20 +112,10 @@ export class MalformedSignInAnswerError extends Error {
   }
 }
 
-/** Raised when none of the approved sites grants access to Jira. */
 export class NoJiraSiteError extends Error {
   override name = "NoJiraSiteError";
 
   constructor() {
     super("No Jira site was approved. Run the command again and pick a site that has Jira.");
-  }
-}
-
-/** Raised when another process took the login lock over before the new login was saved. */
-export class LostLoginLockError extends Error {
-  override name = "LostLoginLockError";
-
-  constructor() {
-    super("Another process took over the Jira login before this sign-in was saved. Run the command again.");
   }
 }

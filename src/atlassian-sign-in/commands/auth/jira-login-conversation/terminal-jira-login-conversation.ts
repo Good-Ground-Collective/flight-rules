@@ -50,8 +50,19 @@ export class TerminalJiraLoginConversation implements JiraLoginConversation {
   }
 
   private async awaitApproval(attempt: SignInAttempt, opened: boolean): Promise<SignInApproval> {
-    this.tell(opened ? "Waiting for you to approve it in the browser." : "Nothing was opened here: open that address yourself.");
-    if (this.prompt === undefined) return attempt.approval;
+    this.tell(
+      opened
+        ? "Opening the browser; if nothing appears, open that address yourself. Waiting for you to approve the sign-in."
+        : "Nothing was opened here: open that address yourself.",
+    );
+    if (this.prompt === undefined) {
+      if (!opened) {
+        this.tell(
+          "The browser has to be on this computer. Run this command in a terminal to be able to paste the address the browser ends on.",
+        );
+      }
+      return attempt.approval;
+    }
 
     this.tell(
       "If the browser ends on a page at http://127.0.0.1 that does not load, paste that page's address here and press Enter. It is not shown as you paste it.",

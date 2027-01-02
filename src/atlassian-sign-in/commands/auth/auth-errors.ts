@@ -7,7 +7,6 @@ export class InvalidSignInPortError extends Error {
   }
 }
 
-/** Raised when `--site` names a site the sign-in did not approve. */
 export class UnapprovedSiteError extends Error {
   override name = "UnapprovedSiteError";
 

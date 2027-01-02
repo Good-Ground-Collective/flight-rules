@@ -4,7 +4,6 @@ import type { JiraLoginStore } from "../jira-login/jira-login-store.js";
 import type { JiraLogin } from "../jira-login/jira-login.schema.js";
 import { FileLoginLock } from "../login-lock/file-login-lock.js";
 import type { LoginLock } from "../login-lock/login-lock.js";
-import { LostLoginLockError } from "./browser-sign-in-errors.js";
 import type { BrowserSignIn, SignInApproval, SignInRequest } from "./browser-sign-in.js";
 import { LoopbackCallbackListener } from "./callback-listener/loopback-callback-listener.js";
 import { LoopbackBrowserSignInPropsSchema, type LoopbackBrowserSignInProps } from "./loopback-browser-sign-in.schema.js";
@@ -66,10 +65,7 @@ export class LoopbackBrowserSignIn implements BrowserSignIn {
 
     return this.lock.exclusive({
       waitMs: this.lockWaitMs,
-      action: async (lock) => {
-        if (!lock.stillHeld()) throw new LostLoginLockError();
-        return this.store.replace({ ...approval, sites: chosenFirst });
-      },
+      action: () => this.store.replace({ ...approval, sites: chosenFirst }),
     });
   }
 

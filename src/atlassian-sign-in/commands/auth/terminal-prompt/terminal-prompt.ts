@@ -1,6 +1,5 @@
 export interface LineHandlers {
   onLine(line: string): void;
-  /** Ctrl-C was pressed. */
   onInterrupt(): void;
 }
 

@@ -2,7 +2,6 @@ import type { CallbackAnswer } from "./callback-answer.schema.js";
 
 /** Waits for the one answer to a sign-in, from the browser or pasted by the person. */
 export interface CallbackListener {
-  /** Starts listening and says on which port. */
   listen(port?: number): Promise<number>;
   /** The first accepted answer. Never settles when none is accepted. */
   answer(): Promise<CallbackAnswer>;

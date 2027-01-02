@@ -203,13 +203,42 @@ describe("auth login jira", () => {
 
     const signIn = run({ args, env: { PATH: directory, DISPLAY: ":0", ...env } });
     const address = await signIn.address();
-    await signIn.seen(opens ? "Waiting for you" : "Nothing was opened");
+    await signIn.seen(opens ? "Opening the browser" : "Nothing was opened");
 
     if (opens) await expect.poll(() => existsSync(`${browser}.opened`) && readFileSync(`${browser}.opened`, "utf8")).toBe(address);
-    else expect(signIn.shown()).not.toContain("Waiting for you");
+    else expect(signIn.shown()).not.toContain("Opening the browser");
     await signIn.approve();
     expect(await signIn.done).toBeUndefined();
     expect(existsSync(`${browser}.opened`)).toBe(opens);
+  });
+
+  it("does not say a browser appeared when the opener cannot be started", async () => {
+    const browser = join(directory, "xdg-open");
+    writeFileSync(browser, `#!${join(directory, "missing")}\n`);
+    chmodSync(browser, 0o755);
+
+    const signIn = run({ env: { PATH: directory, DISPLAY: ":0" } });
+
+    await signIn.seen("if nothing appears, open that address yourself");
+    await signIn.approve();
+    expect(await signIn.done).toBeUndefined();
+  });
+
+  it("says the browser has to be on this computer when there is no terminal and nothing was opened", async () => {
+    const signIn = run({ args: ["--no-browser"] });
+
+    await signIn.seen("The browser has to be on this computer");
+    expect(signIn.shown()).toContain("Run this command in a terminal to be able to paste the address");
+    await signIn.approve();
+    expect(await signIn.done).toBeUndefined();
+  });
+
+  it("ignores a configured jiraHost that is not a string", async () => {
+    const signIn = run({ configured: { jiraHost: 123 } });
+    await signIn.approve();
+
+    expect(await signIn.done).toBeUndefined();
+    expect(signIn.result()).toContain("on acme.atlassian.net");
   });
 
   it.each([
