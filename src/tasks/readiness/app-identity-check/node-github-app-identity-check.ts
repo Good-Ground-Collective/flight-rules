@@ -15,6 +15,7 @@ import type { CachedInstallationToken } from "../../../github-app/installation-t
 import { RedactedProbeDiagnostics } from "../probe-diagnostics.js";
 import type { ReadinessCheck } from "../readiness.schema.js";
 import { requiredAppPermissions } from "../../../github-app/required-app-permissions.js";
+import { AbortableTimeLimit } from "../../../shared/time-limit/abortable-time-limit.js";
 
 const guideRemedy = "see flight-rules doc github-app-identity";
 const permissionRanks: Readonly<Record<string, number>> = { read: 1, write: 2, admin: 3 };
@@ -32,8 +33,8 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     this.identity = AppIdentityCheckPropsSchema.parse(props).identity;
   }
 
-  actingAsApp(): boolean {
-    return this.identity.kind === "app";
+  appLogin(): string | undefined {
+    return this.identity.kind === "app" ? this.identity.app.login : undefined;
   }
 
   async inspect(repo: string, options: IdentityInspectOptions): Promise<ReadinessCheck[]> {
@@ -54,22 +55,8 @@ export class NodeGitHubAppIdentityCheck implements GitHubAppIdentityCheck {
     ];
   }
 
-  private async bounded<T>(timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new DOMException("GitHub request timed out", "TimeoutError")),
-      timeoutMs,
-    );
-    try {
-      return await Promise.race([
-        run(controller.signal),
-        new Promise<never>((_, reject) =>
-          controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }),
-        ),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+  private bounded<T>(timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    return new AbortableTimeLimit({ timeoutMs, expiryMessage: "GitHub request timed out" }).run(run);
   }
 
   private async inspectKey(app: KeyFileGitHubAppIdentity, repo: string, timeoutMs: number): Promise<ReadinessCheck[]> {

@@ -21,6 +21,10 @@ const WorkflowPreflightPropsSchema = z.object({
   env: z.record(z.string(), z.string().optional()),
   timeoutMs: z.int().positive().max(60_000).default(10_000),
   worktreeRoot: z.string().min(1).optional(),
+  getSecrets: z
+    .custom<() => string[]>((value) => typeof value === "function")
+    .optional()
+    .describe("Lists credentials to hide that no environment variable holds."),
 });
 export interface WorkflowPreflight {
   inspect(workflow: Workflow, evidence?: WorkflowEvidence): Promise<ReadinessCheck[]>;
@@ -32,6 +36,7 @@ export class NodeWorkflowPreflight implements WorkflowPreflight {
   private readonly env: Record<string, string | undefined>;
   private readonly timeoutMs: number;
   private readonly worktreeRoot: string | undefined;
+  private readonly getSecrets: (() => string[]) | undefined;
 
   constructor(props: z.input<typeof WorkflowPreflightPropsSchema>) {
     const input = WorkflowPreflightPropsSchema.parse({
@@ -42,12 +47,16 @@ export class NodeWorkflowPreflight implements WorkflowPreflight {
     this.env = props.env;
     this.timeoutMs = input.timeoutMs;
     this.worktreeRoot = input.worktreeRoot;
+    this.getSecrets = input.getSecrets;
   }
 
   async inspect(workflow: Workflow, evidence?: WorkflowEvidence): Promise<ReadinessCheck[]> {
     const selected = WorkflowSchema.parse(workflow);
     const parsed = evidence === undefined ? undefined : WorkflowEvidenceSchema.parse(evidence);
-    const diagnostics = new RedactedProbeDiagnostics({ env: this.env });
+    const diagnostics = new RedactedProbeDiagnostics({
+      env: this.env,
+      ...(this.getSecrets === undefined ? {} : { getSecrets: this.getSecrets }),
+    });
     const codeWorkflow = CodeWorkflows.includes(selected);
     const checks = parsed === undefined ? [] : this.hostChecks(selected, parsed, diagnostics);
 

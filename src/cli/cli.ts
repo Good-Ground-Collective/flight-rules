@@ -111,7 +111,7 @@ export function buildProgram(
     getCharters: () => new DocCharterCatalog({ docs: services.docs() }),
     getRepositoryPaths: () => new GitRepositoryPaths({ cwd: launchCwd }),
     getEvidence: () => services.evidence(),
-    getReadiness: () => services.readiness(),
+    getReadiness: () => services.readiness(actAs),
     getProbe: () => services.probe(),
     getTracker: tracker,
     getConfigPath,

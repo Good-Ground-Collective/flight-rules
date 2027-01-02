@@ -272,6 +272,7 @@ describe("workflow readiness", () => {
       "credentials",
       "reachable",
       "qa-instructions",
+      "github:sign-in",
     ]);
     expect(report.checks.find((check) => check.name === "qa-instructions")?.required).toBe(false);
   });
@@ -287,6 +288,7 @@ describe("workflow readiness", () => {
       "credentials",
       "reachable",
       "qa-instructions",
+      "github:sign-in",
     ]);
   });
   it.each(["available", "unknown", "denied"] as const)(
@@ -422,7 +424,7 @@ describe("workflow readiness", () => {
       actingAsApp: boolean,
       checks: ReadinessCheck[],
     ): GitHubAppIdentityCheck & { inspect: ReturnType<typeof vi.fn> } => ({
-      actingAsApp: () => actingAsApp,
+      appLogin: () => (actingAsApp ? "acme[bot]" : undefined),
       inspect: vi.fn().mockResolvedValue(checks),
     });
     const failing: ReadinessCheck = {
@@ -446,6 +448,7 @@ describe("workflow readiness", () => {
         "reachable",
         "qa-instructions",
         "identity:token",
+        "github:sign-in",
       ]);
       expect(report.ok).toBe(false);
     });
@@ -759,5 +762,36 @@ describe("CodeWorkflows", () => {
   );
   it("does not treat an absent workflow as code", () => {
     expect(CodeWorkflows.includes(undefined)).toBe(false);
+  });
+});
+
+describe("readiness with a gh login that does not answer", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    removeDirectories();
+  });
+
+  it("fails credentials once the time limit passes, and clears the timer", async () => {
+    vi.useFakeTimers();
+    const githubLogin = {
+      token: vi.fn(() => new Promise<string>(() => {})),
+      dropToken: vi.fn(),
+      seenSecrets: () => [],
+    };
+    const request = inputs();
+    const report = new NodeRepositoryReadiness({ cwd: directory(), env: {}, timeoutMs: 20, githubLogin }).inspect(
+      request,
+    );
+
+    await vi.advanceTimersByTimeAsync(20);
+
+    const { checks, ok } = await report;
+    expect(ok).toBe(false);
+    expect(checks.find((check) => check.name === "credentials")).toMatchObject({
+      ok: false,
+      detail: 'No GitHub token: "gh auth token" did not answer within 20 ms. Set GITHUB_TOKEN.',
+    });
+    expect(request.tracker().ping).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

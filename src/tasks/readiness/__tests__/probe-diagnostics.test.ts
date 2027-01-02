@@ -10,6 +10,14 @@ describe("RedactedProbeDiagnostics", () => {
     expect(diagnostics.redact("not set: a  b\t%20")).toBe("not set: a  b\t%20");
   });
 
+  it("removes a listed secret that was read after construction, encoded or not", () => {
+    const later: string[] = [];
+    const diagnostics = new RedactedProbeDiagnostics({ env: {}, getSecrets: () => later });
+    later.push("a+b");
+
+    expect(diagnostics.redact("sent a+b as a%2Bb")).toBe("sent [REDACTED] as [REDACTED]");
+  });
+
   it("removes a set secret", () => {
     const diagnostics = new RedactedProbeDiagnostics({ env: { JIRA_API_TOKEN: "s3cr3t" } });
 

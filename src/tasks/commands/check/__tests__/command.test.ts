@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,11 @@ import type { ToolCheck, ToolProbe } from "../../../tool-probe/tool-probe.js";
 import { QaInstructionsFinder } from "../../../qa-instructions/qa-instructions.js";
 import { FlightRulesHome } from "../../../../shared/flight-rules-home/flight-rules-home.js";
 import { FileTicketShapeStore } from "../../../ticket-shape/file-ticket-shape-store.js";
+import { buildProgram } from "../../../../cli/cli.js";
+import { createFlightRules } from "../../../../flight-rules/flight-rules.js";
+import { GhCliGitHubLogin } from "../../../../github-login/gh-cli-github-login.js";
+import { installFakeGh } from "../../../../github-login/__tests__/fake-gh.js";
+import { NodeRepositoryReadiness } from "../../../readiness/repository-readiness.js";
 
 const config: Config = {
   tracker: "github",
@@ -398,5 +403,134 @@ describe("check ticket shape mappings", () => {
 
     expect(report.checks.some((check) => check["name"] === "ticket-shape")).toBe(false);
     expect(report.ok).toBe(true);
+  });
+});
+
+describe("check GitHub sign-in", () => {
+  type Report = { ok: boolean; checks: { name: string; ok: boolean; detail: string }[] };
+  const ghAuthOk: ToolCheck = { name: "tools:gh-auth", ok: true, detail: "authenticated", required: true };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const capture = async (command: () => Promise<unknown>): Promise<{ report: Report; printed: string }> => {
+    const writes: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      writes.push(String(chunk));
+      return true;
+    });
+    await command().catch((error: unknown) => {
+      if (!(error instanceof Error) || error.name !== "ReadinessFailedError") throw error;
+    });
+    const printed = writes.join("");
+    return { report: JSON.parse(printed) as Report, printed };
+  };
+
+  const checkWith = (
+    execFileFn: () => Promise<{ stdout: string; stderr: string }>,
+    probe: ToolProbe,
+    tracker: Pick<TaskTracker, "ping"> = { ping: vi.fn().mockResolvedValue({ tokenScopes: ["repo", "project"] }) },
+    env: Record<string, string> = {},
+  ) => {
+    const githubLogin = new GhCliGitHubLogin({ env, execFileFn });
+    return capture(() =>
+      createCheckCommand(
+        () => config,
+        () => tracker as TaskTracker,
+        () => "/tmp/does-not-exist/.claude/flight-rules.local.md",
+        () => probe,
+        undefined,
+        () => new NodeRepositoryReadiness({ env, githubLogin }),
+      )
+        .exitOverride()
+        .parseAsync([], { from: "user" }),
+    );
+  };
+
+  const printing = (token: string) => () => Promise.resolve({ stdout: `${token}\n`, stderr: "" });
+  const named = (report: Report, name: string) => report.checks.find((check) => check.name === name);
+
+  it("passes credentials with only a gh login and names it for both", async () => {
+    const { report } = await checkWith(printing("gho_fake"), makeProbe([ghAuthOk]));
+
+    expect(report.ok).toBe(true);
+    expect(named(report, "credentials")).toMatchObject({ ok: true, detail: "present" });
+    expect(named(report, "github:sign-in")?.detail).toBe("tracker: gh login; pull requests: gh login");
+  });
+
+  it("fails credentials when signed out, naming both ways to sign in", async () => {
+    const ping = vi.fn().mockResolvedValue(undefined);
+    const signedOut = () => Promise.reject(Object.assign(new Error("failed"), { code: 1, stderr: "not logged in" }));
+
+    const { report } = await checkWith(signedOut, makeProbe(), { ping });
+
+    expect(named(report, "credentials")?.ok).toBe(false);
+    expect(named(report, "credentials")?.detail).toContain("gh auth login");
+    expect(named(report, "credentials")?.detail).toContain("GITHUB_TOKEN");
+    expect(named(report, "github:sign-in")?.detail).toBe("tracker: none; pull requests: none");
+    expect(ping).not.toHaveBeenCalled();
+  });
+
+  it("does not advise gh auth login when GH_TOKEN keeps the gh login unused", async () => {
+    const execFileFn = vi.fn();
+
+    const { report } = await checkWith(execFileFn, makeProbe(), undefined, { GH_TOKEN: "made-up" });
+
+    const credentials = named(report, "credentials");
+    expect(credentials?.ok).toBe(false);
+    expect(credentials?.detail).toContain("Set GITHUB_TOKEN, or unset GH_TOKEN.");
+    expect(credentials?.detail).not.toContain("gh auth login");
+    expect(execFileFn).not.toHaveBeenCalled();
+  });
+
+  it("names the command that adds a missing project scope without failing", async () => {
+    const tracker = { ping: vi.fn().mockResolvedValue({ tokenScopes: ["repo"] }) };
+
+    const { report } = await checkWith(printing("gho_fake"), makeProbe([ghAuthOk]), tracker);
+
+    expect(report.ok).toBe(true);
+    expect(named(report, "github:sign-in")?.detail).toContain(
+      "gh auth refresh --hostname github.com --scopes project",
+    );
+  });
+
+  it("hides a token of unknown format that a failing probe prints", async () => {
+    const token = "unfamiliar-format-9f8e7d";
+    const probe = new NodeToolProbe({
+      env: {},
+      execFileFn: () => Promise.reject(Object.assign(new Error("failed"), { stderr: `refused ${token}` })),
+    });
+
+    const { report, printed } = await checkWith(printing(token), probe);
+
+    expect(named(report, "tools:gh-auth")?.detail).toBe("refused [REDACTED]");
+    expect(printed).not.toContain(token);
+  });
+
+  it("reports your own sign-in under --as me when an App is configured", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "fr-check-as-me-"));
+    const env = {
+      HOME: directory,
+      PATH: installFakeGh(directory).path,
+      FLIGHT_RULES_GITHUB_APP_TOKEN: "app-token",
+      FLIGHT_RULES_GITHUB_APP_SLUG: "acme",
+    };
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("no network in this test")));
+    const core = createFlightRules({ cwd: directory, env, ghLogin: true });
+    vi.spyOn(core, "probe").mockReturnValue(makeProbe([ghAuthOk]));
+    const program = buildProgram(
+      () => makeTracker() as TaskTracker,
+      () => config,
+      () => core.prHost(),
+      () => join(directory, "flight-rules.local.md"),
+      core,
+    );
+
+    const { report } = await capture(() => program.parseAsync(["--as", "me", "check"], { from: "user" }));
+
+    expect(named(report, "github:sign-in")?.detail).toContain("tracker: gh login; pull requests: gh login");
+    expect(report.checks.filter((check) => check.name.startsWith("identity:"))).toEqual([]);
   });
 });

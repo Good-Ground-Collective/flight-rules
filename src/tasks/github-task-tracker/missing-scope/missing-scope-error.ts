@@ -6,11 +6,13 @@ export class GitHubMissingScopeError extends Error {
   override name = "GitHubMissingScopeError";
 
   constructor(props: { scope: string; signIn: z.output<typeof GitHubTrackerConfigSchema>["signIn"]; cause: unknown }) {
-    super(
-      props.signIn === "gh-login"
-        ? `The gh login lacks the "${props.scope}" scope. Add it with: gh auth refresh --hostname github.com --scopes ${props.scope}`
-        : `The GitHub token lacks the "${props.scope}" scope. Add the scope to that token (GITHUB_TOKEN on the command line).`,
-      { cause: props.cause },
-    );
+    super(GitHubMissingScopeError.advice(props), { cause: props.cause });
+  }
+
+  /** What is missing and how to add it, which differs by where the token comes from. */
+  static advice(props: { scope: string; signIn: z.output<typeof GitHubTrackerConfigSchema>["signIn"] }): string {
+    return props.signIn === "gh-login"
+      ? `The gh login lacks the "${props.scope}" scope. Add it with: gh auth refresh --hostname github.com --scopes ${props.scope}`
+      : `The GitHub token lacks the "${props.scope}" scope. Add the scope to that token (GITHUB_TOKEN on the command line).`;
   }
 }

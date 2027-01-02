@@ -2676,7 +2676,7 @@ describe("GitHubTracker.ping", () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup
     const mockGet = vi.mocked(tracker.octokit.rest.repos.get);
-    mockGet.mockResolvedValueOnce({ data: {} } as never);
+    mockGet.mockResolvedValueOnce({ data: {}, headers: {} } as never);
     const signal = new AbortController().signal;
     await tracker.ping({ signal });
     expect(mockGet).toHaveBeenCalledWith({ owner: "acme", repo: "proj", request: { signal } });
@@ -2686,9 +2686,22 @@ describe("GitHubTracker.ping", () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup
     const mockGet = vi.mocked(tracker.octokit.rest.repos.get);
-    mockGet.mockResolvedValueOnce({ data: { full_name: "acme/proj" } } as never);
+    mockGet.mockResolvedValueOnce({ data: { full_name: "acme/proj" }, headers: {} } as never);
     await tracker.ping();
     expect(mockGet).toHaveBeenCalledWith({ owner: "acme", repo: "proj" });
+  });
+
+  it.each([
+    ["lists the scopes in the header", { "x-oauth-scopes": "repo, read:org" }, { tokenScopes: ["repo", "read:org"] }],
+    ["lists no scopes for an empty header", { "x-oauth-scopes": "" }, {}],
+    ["leaves the scopes out without the header", {}, {}],
+  ])("%s", async (_, headers, answer) => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockGet = vi.mocked(tracker.octokit.rest.repos.get);
+    mockGet.mockResolvedValueOnce({ data: {}, headers } as never);
+
+    expect(await tracker.ping()).toEqual(answer);
   });
 
   it("propagates the error when the repo is unreachable", async () => {
