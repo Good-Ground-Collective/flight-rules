@@ -91,12 +91,19 @@ describe('JiraTaskTracker inline media', () => {
     expect(written('POST', '/issue/PROJ-2/comment').content[0]?.type).toBe('paragraph')
   })
 
-  it('still writes the comment, with the image as text, when Jira refuses the attachment lookup', async () => {
-    locationFor.mockRejectedValue(new JiraApiError(404, ['gone'], {}))
+  it.each([403, 404])('still writes the comment, with the image as text, when the attachment lookup gets a %i', async (status) => {
+    locationFor.mockRejectedValue(new JiraApiError(status, ['refused'], {}))
 
     await makeTracker().addComment('PROJ-2', '![Before](attachment:before.png)')
 
     expect(written('POST', '/issue/PROJ-2/comment').content[0]?.type).toBe('paragraph')
+  })
+
+  it('reports a refused sign-in during the attachment lookup instead of writing the comment', async () => {
+    locationFor.mockRejectedValue(new JiraApiError(401, ['Unauthorized'], {}))
+
+    await expect(makeTracker().addComment('PROJ-2', '![Before](attachment:before.png)')).rejects.toMatchObject({ status: 401 })
+    expect(request.mock.calls.map(([method]) => method)).not.toContain('POST')
   })
 
   it('looks up only files shown as images, not files named in prose', async () => {

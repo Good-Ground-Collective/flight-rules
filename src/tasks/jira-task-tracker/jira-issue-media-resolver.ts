@@ -45,7 +45,8 @@ const mediaUuid = /^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
  * so each one costs a request; only files the body shows as images are looked up,
  * and the newest wins when several share a filename. An attachment Jira refuses
  * to locate, or serves from somewhere other than its media store, is left out, so
- * its image stays literal text instead of failing the write.
+ * its image stays literal text instead of failing the write. A refused sign-in is
+ * the exception: it says nothing about the attachment, so it is reported.
  */
 export class JiraIssueMediaResolver implements IssueMediaResolver {
   private readonly client: AttachmentLocator;
@@ -75,7 +76,7 @@ export class JiraIssueMediaResolver implements IssueMediaResolver {
     const uuid = this.extractUuid(location);
     if (uuid === undefined) {
       throw new Error(
-        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (location: ${location})`,
+        `Jira did not redirect attachment ${attachmentId} to a media file URL, so it cannot be embedded inline (${this.describeHost(location)})`,
       );
     }
     return uuid;
@@ -109,13 +110,19 @@ export class JiraIssueMediaResolver implements IssueMediaResolver {
     try {
       return this.extractUuid(await this.client.locationFor(this.contentPath(attachmentId)));
     } catch (error) {
-      if (error instanceof JiraApiError) return undefined;
+      if (error instanceof JiraApiError && error.status !== 401) return undefined;
       throw error;
     }
   }
 
   private contentPath(attachmentId: string): string {
     return `/attachment/content/${attachmentId}`;
+  }
+
+  /** An attachment address can carry a token that opens the file, so only its host is ever repeated. */
+  private describeHost(location: string): string {
+    const host = URL.canParse(location) ? new URL(location).host : "";
+    return host === "" ? "the address names no readable host" : `host: ${host}`;
   }
 
   private extractUuid(location: string): string | undefined {
