@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import type * as FileSystem from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -81,5 +81,44 @@ describe("LocalAtomicFiles", () => {
     expect(readFileSync(path, "utf-8")).toBe("first");
     expect(mode(path)).toBe(0o600);
     expect(mode(dirname(path))).toBe(0o700);
+  });
+
+  it("reads a missing file as undefined", () => {
+    const path = join(temporaryRoot(), "missing.json");
+
+    const contents = files.read(path);
+
+    expect(contents).toBeUndefined();
+  });
+
+  it("does not throw when asked to remove unfinished writes from a missing folder", () => {
+    const folder = join(temporaryRoot(), "missing");
+
+    expect(() => files.removeUnfinishedWrites(folder)).not.toThrow();
+  });
+
+  it("gives no age for a missing path", () => {
+    const path = join(temporaryRoot(), "missing.json");
+
+    const age = files.ageMs(path);
+
+    expect(age).toBeUndefined();
+  });
+
+  it("measures the age of a file from when it was last modified", () => {
+    const path = join(temporaryRoot(), "saved.json");
+    writeFileSync(path, "saved");
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    utimesSync(path, aMinuteAgo, aMinuteAgo);
+
+    const age = files.ageMs(path);
+
+    expect(age).toBeGreaterThanOrEqual(59_000);
+  });
+
+  it("does not throw when asked to remove a missing path", () => {
+    const path = join(temporaryRoot(), "missing.json");
+
+    expect(() => files.remove(path)).not.toThrow();
   });
 });

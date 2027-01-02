@@ -1,5 +1,6 @@
 /** Reads and writes files that only their owner can read. */
 export interface AtomicFiles {
+  /** Replaces the file in one step, so a reader never sees a partial file. */
   write(path: string, contents: string | Uint8Array): void;
   exists(path: string): boolean;
   read(path: string): string | undefined;

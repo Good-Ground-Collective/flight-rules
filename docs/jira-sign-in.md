@@ -109,7 +109,7 @@ The Jira sign-in service could not renew the login. The login is kept; try again
 flight-rules auth status
 ```
 
-It shows who you are, your sites, whether Confluence was approved, where the secret is and when the login was last renewed. It can renew the login. It exits 0 when you are signed in, and 1 when you are not or the login has ended. It also exits 1 when the access token has expired or Jira refuses it, and the keychain secret needed to renew the login cannot be reached. It also says when a token variable is set, or when the login does not cover your configured site.
+It shows who you are, your sites, whether Confluence was approved, where the secret is and when the login was last renewed. It can renew the login. It exits 0 when you are signed in, and 1 when you are not or the login has ended. It also exits 1 when it has to renew the login and cannot reach the keychain secret it needs for that. It also says when a token variable is set, or when the login does not cover your configured site.
 
 ```bash
 flight-rules auth logout
