@@ -80,7 +80,7 @@ Credentials live in your environment, never in flight-rules config files. The on
 | `JIRA_TOKEN` | Jira tracker. An Atlassian API token, which also covers Jira Product Discovery and Confluence. `JIRA_API_TOKEN` or `JIRA_API_KEY` work too. Can be set up [here](https://id.atlassian.com/manage-profile/security/api-tokens) |
 | `JIRA_EMAIL` | Optional. The Atlassian account that owns the token. Setup stores it in config as `jiraEmail`; the variable overrides that. |
 | `JIRA_HOST` | Optional. Overrides the `jiraHost` config value, e.g. `acme.atlassian.net`. |
-| `JIRA_OAUTH_TOKEN` | Optional. A short-lived OAuth access token, used instead of the API token. Jira requests then go through `api.atlassian.com`. Confluence commands are not supported with it yet. |
+| `JIRA_OAUTH_TOKEN` | Optional. A short-lived OAuth access token, used instead of the API token. Jira and Confluence requests then go through `api.atlassian.com`. The token needs Confluence's scopes as well as Jira's for Confluence commands. |
 | `JIRA_CLOUD_ID` | Needed with `JIRA_OAUTH_TOKEN`, unless config sets `jiraCloudId`. `https://<host>/_edge/tenant_info` shows it. |
 | `FLIGHT_RULES_HOST` | Optional. `claude` or `codex`. Only needed with the generic npm CLI; the plugin CLIs know their host. |
 | `FLIGHT_RULES_CONFIG` | Optional. Points the CLI at one specific config file, for example to use a different tracker for a single repository. |

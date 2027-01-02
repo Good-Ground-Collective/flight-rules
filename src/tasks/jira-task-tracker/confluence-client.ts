@@ -1,11 +1,8 @@
 import { z } from 'zod'
 
-import { ConfluenceSignInUnsupportedError } from './jira-connection/jira-connection-errors.js'
+import { SigningAtlassianTransport, type AtlassianTransport } from './jira-connection/atlassian-transport.js'
 import { JiraConnectionPropsSchema, type JiraConnection } from './jira-connection/jira-connection.schema.js'
 
-const maxRetries = 4
-const defaultRetryAfterSeconds = 2
-const maxBackoffMs = 30_000
 const attachmentXsrfHeader = 'no-check'
 
 const ConfluenceErrorBodySchema = z.object({
@@ -17,27 +14,23 @@ const ConfluenceErrorBodySchema = z.object({
 })
 
 /**
- * Confluence Cloud REST API v2 client, on the site's `/wiki` host. It signs with
- * an API token's Basic auth only. {@link siteBaseUrl} is exposed so callers can assemble a
- * page's human URL from its relative `_links.webui`.
- *
- * An OAuth connection is refused: every request fails before anything is sent.
+ * Confluence Cloud REST API v2 client, signed in the same way as Jira. {@link siteBaseUrl} is the
+ * site's `/wiki` address whichever address requests go to, so that callers can assemble a page's
+ * human URL from its relative `_links.webui`.
  */
 export class ConfluenceClient {
   readonly siteBaseUrl: string
+  private readonly transport: AtlassianTransport
   private readonly baseUrl: string
   private readonly legacyBaseUrl: string
-  private readonly authHeader: string | undefined
 
   constructor(props: JiraConnection) {
     const connection = JiraConnectionPropsSchema.parse(props)
+    this.transport = new SigningAtlassianTransport(connection)
     this.siteBaseUrl = `https://${connection.host}/wiki`
-    this.baseUrl = `${this.siteBaseUrl}/api/v2`
-    this.legacyBaseUrl = `${this.siteBaseUrl}/rest/api`
-    this.authHeader =
-      'accessToken' in connection
-        ? undefined
-        : `Basic ${Buffer.from(`${connection.email}:${connection.token}`).toString('base64')}`
+    const apiBase = `${this.transport.apiBase('confluence')}/wiki`
+    this.baseUrl = `${apiBase}/api/v2`
+    this.legacyBaseUrl = `${apiBase}/rest/api`
   }
 
   async request<T>(
@@ -49,9 +42,9 @@ export class ConfluenceClient {
     const url = new URL(`${this.baseUrl}${path}`)
     if (params) Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)))
 
-    const res = await this.fetchWithRetry(url.toString(), {
+    const res = await this.transport.send(url.toString(), {
       method,
-      headers: { Authorization: this.authorization(), 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     })
 
@@ -72,10 +65,9 @@ export class ConfluenceClient {
     const form = new FormData()
     files.forEach((file) => form.append('file', file, file.name))
 
-    const res = await this.fetchWithRetry(`${this.legacyBaseUrl}${path}`, {
+    const res = await this.transport.send(`${this.legacyBaseUrl}${path}`, {
       method: 'PUT',
       headers: {
-        Authorization: this.authorization(),
         Accept: 'application/json',
         'X-Atlassian-Token': attachmentXsrfHeader,
       },
@@ -86,25 +78,6 @@ export class ConfluenceClient {
     const text = await res.text()
     const data: T = text.length > 0 ? JSON.parse(text) : undefined
     return data
-  }
-
-  private authorization(): string {
-    if (this.authHeader === undefined) throw new ConfluenceSignInUnsupportedError()
-    return this.authHeader
-  }
-
-  private async fetchWithRetry(url: string, init: RequestInit, attempt = 0): Promise<Response> {
-    const res = await fetch(url, init)
-    if (res.status === 429 && attempt < maxRetries) {
-      const retryAfterHeader = res.headers.get('Retry-After')
-      const parsedRetryAfter = retryAfterHeader !== null ? Number(retryAfterHeader) : NaN
-      const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds
-      const jitter = 0.7 + Math.random() * 0.6
-      const delayMs = Math.min(retryAfterSeconds * 1000 * jitter, maxBackoffMs)
-      await new Promise((resolve) => setTimeout(resolve, delayMs))
-      return this.fetchWithRetry(url, init, attempt + 1)
-    }
-    return res
   }
 
   private async throwApiError(res: Response): Promise<never> {
