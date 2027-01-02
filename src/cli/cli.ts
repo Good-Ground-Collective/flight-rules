@@ -43,6 +43,7 @@ import { DefaultMergeCoAuthorResolver } from "../github-app/merge-co-author-reso
 import { DefaultIdentityOperations } from "../operations/identity-operations.js";
 import { createWhoamiCommand } from "../github-app/commands/whoami/command.js";
 import { createMcpCommand } from "../mcp/command.js";
+import { createAuthCommand } from "../atlassian-sign-in/commands/auth/command.js";
 import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import { DefaultRepositoryOperations } from "../operations/repository-operations.js";
 import { createRepositoryCommand } from "../git/commands/repository/command.js";
@@ -222,6 +223,7 @@ export function buildProgram(
     }),
   );
   program.addCommand(createMcpCommand());
+  program.addCommand(createAuthCommand({ configuredValues: () => services.configStore().inspect().values }));
   cliRouteCoverage.check(program, operationRegistry);
   return program;
 }

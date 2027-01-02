@@ -189,6 +189,11 @@ const excludedRoutes = [
       "Starts a local stdio transport whose operations are registered from the shared catalog.",
   },
   {
+    path: ["auth", "login"],
+    aliases: [],
+    reason: "Signs a person in through their own browser and terminal on this computer; deliberately not an operation so it is never served over MCP.",
+  },
+  {
     path: ["git", "raw"],
     aliases: [],
     reason: "Runs host git with inherited stdio; deliberately not an operation so it is never served over MCP.",
