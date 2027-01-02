@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { FileJiraLoginStore } from "../../../../jira-login/file-jira-login-store.js";
 import { installFakeSecurity, type FakeSecurityAnswers } from "../../../../keychain/__tests__/fake-security.js";
 import { renewedBody, send, startFakeSignInService } from "../../../../renewal/__tests__/fake-sign-in-service.js";
@@ -93,6 +93,7 @@ describe("auth logout", () => {
 
   it("waits for a renewal underway, which then cannot bring the login back", async () => {
     const service = await startFakeSignInService();
+    onTestFinished(() => service.close());
     service.answer((response) => void setTimeout(() => send(response, 200, renewedBody(2)), 400));
     const { security, store, saved } = await saveKeychainLogin({}, service.address, -1);
     const renewal = new SavedLoginJiraAccessTokenSource({ store }).accessToken();
@@ -104,6 +105,5 @@ describe("auth logout", () => {
     expect(run.error).toBeUndefined();
     expect(security.entry(saved.id)).toBeUndefined();
     expect(readdirSync(authFolder())).toEqual([]);
-    await service.close();
   });
 });

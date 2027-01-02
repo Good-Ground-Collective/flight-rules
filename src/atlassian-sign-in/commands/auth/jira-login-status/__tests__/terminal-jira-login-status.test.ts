@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeSecurity } from "../../../../keychain/__tests__/fake-security.js";
 import { FileJiraLoginStore } from "../../../../jira-login/file-jira-login-store.js";
-import { send, startFakeSignInService, type FakeSignInService } from "../../../../renewal/__tests__/fake-sign-in-service.js";
+import { renewedBody, send, startFakeSignInService, type FakeSignInService } from "../../../../renewal/__tests__/fake-sign-in-service.js";
 import { cloudId, saveFileLogin, signInWith, verifier } from "../../../../renewal/__tests__/saved-jira-login.js";
 import { createAuthCommand } from "../../command.js";
 
@@ -129,6 +129,12 @@ describe("auth status", () => {
   it.each([
     { failure: "cannot be connected to", reason: "Jira could not be reached.", answer: () => Promise.reject(new TypeError("fetch failed")) },
     {
+      failure: "breaks off its answer",
+      reason: "Jira could not be reached.",
+      answer: () =>
+        Promise.resolve(new Response(new ReadableStream({ start: (body) => body.error(new TypeError("terminated")) }))),
+    },
+    {
       failure: "answers with an error",
       reason: "Jira answered with status 503.",
       answer: () => Promise.resolve(Response.json({ errorMessages: ["echo access-1"] }, { status: 503 })),
@@ -151,6 +157,28 @@ describe("auth status", () => {
     const run = await status();
 
     expect(run).toEqual({ error: undefined, result: shownAbout(`unknown (${reason})`), shown: "" });
+  });
+
+  it("fails with an error that is not a lost connection", async () => {
+    await save();
+    const fault = new TypeError("x is not a function");
+    jira = () => Promise.reject(fault);
+
+    const run = await status();
+
+    expect(run.error).toBe(fault);
+    expect(run.result + run.shown).not.toContain("Jira could not be reached.");
+  });
+
+  it("shows the rest when another sign-in replaces the login during its renewal", async () => {
+    await save({ minutesLeft: -1 });
+    service.answer((response) => void save({ minutesLeft: -1 }).then(() => send(response, 200, renewedBody(2))));
+
+    const run = await status();
+
+    expect(run.error).toBeUndefined();
+    expect(run.result).toContain("Person: unknown (The Jira login changed while it was being renewed. Try again.)");
+    expect(toJira).toEqual([]);
   });
 
   it("shows the rest when the sign-in service cannot renew an expired login", async () => {

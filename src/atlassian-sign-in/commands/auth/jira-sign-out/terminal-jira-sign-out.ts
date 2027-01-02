@@ -24,7 +24,7 @@ export class TerminalJiraSignOut implements JiraSignOut {
     const lock = new FileLoginLock({ loginPath: this.store.path() });
 
     try {
-      const signedIn = await lock.exclusive({ waitMs: this.lockWaitMs, action: () => this.remove() });
+      const signedIn = await lock.exclusive({ waitMs: this.lockWaitMs, action: () => this.removeAndReportSignedIn() });
       if (!signedIn) {
         this.tell("Nobody is signed in to Jira.");
         return;
@@ -38,7 +38,7 @@ export class TerminalJiraSignOut implements JiraSignOut {
   }
 
   /** Whether anyone was signed in. */
-  private async remove(): Promise<boolean> {
+  private async removeAndReportSignedIn(): Promise<boolean> {
     const login = await this.store.read();
     await this.store.remove();
     return login !== undefined;

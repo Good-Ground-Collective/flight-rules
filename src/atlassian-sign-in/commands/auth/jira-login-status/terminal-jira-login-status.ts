@@ -32,6 +32,9 @@ type PersonAnswer =
   | { kind: "unnamed"; reason: string }
   | { kind: "unusable"; error: unknown };
 
+/** What fetch's TypeError says when the connection fails, or breaks while the answer is read. */
+const lostConnectionMessages = new Set(["fetch failed", "terminated"]);
+
 /** Shows the login on stdout, with notices about what commands use instead or refuse on stderr. */
 export class TerminalJiraLoginStatus implements JiraLoginStatus {
   private readonly store: JiraLoginStore;
@@ -88,20 +91,19 @@ export class TerminalJiraLoginStatus implements JiraLoginStatus {
 
     try {
       await source.accessToken();
-      const [person] = await Promise.all(
-        login.sites.slice(0, 1).map(({ host, cloudId }) => {
-          const client = new JiraClient({ host, cloudId, accessToken: (refused) => source.accessToken(refused) });
-          return this.limit.run((signal) => client.request<unknown>("GET", "/myself", undefined, undefined, signal));
-        }),
+      const [{ host, cloudId }] = login.sites;
+      const client = new JiraClient({ host, cloudId, accessToken: (refused) => source.accessToken(refused) });
+      const person = await this.limit.run((signal) =>
+        client.request<unknown>("GET", "/myself", undefined, undefined, signal),
       );
       return { kind: "named", person: JiraPersonSchema.parse(person) };
     } catch (error) {
-      return this.withoutName(error);
+      return this.classifyFailure(error);
     }
   }
 
   /** Nothing Jira wrote is repeated in a reason. */
-  private withoutName(error: unknown): PersonAnswer {
+  private classifyFailure(error: unknown): PersonAnswer {
     if (
       error instanceof UnavailableJiraSignInServiceError ||
       error instanceof ChangedJiraLoginError ||
@@ -113,7 +115,9 @@ export class TerminalJiraLoginStatus implements JiraLoginStatus {
     if (error instanceof DOMException && error.name === "TimeoutError") {
       return { kind: "unnamed", reason: "Jira did not answer in time." };
     }
-    if (error instanceof TypeError) return { kind: "unnamed", reason: "Jira could not be reached." };
+    if (error instanceof TypeError && lostConnectionMessages.has(error.message)) {
+      return { kind: "unnamed", reason: "Jira could not be reached." };
+    }
     if (error instanceof SyntaxError || error instanceof z.ZodError) {
       return { kind: "unnamed", reason: "Jira's answer did not name anyone." };
     }
