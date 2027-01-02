@@ -1,9 +1,8 @@
-import type { Stats } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
 import { z } from "zod";
 import { TokenFileModeError, UnusableTokenFileError } from "../github-app-errors.js";
 import { GitHubBotProfile } from "../github-bot-profile.js";
 import { type GitIdentity, GitIdentitySchema } from "../../git/git-identity/git-identity.schema.js";
+import { TokenFile } from "../../shared/token-file/token-file.js";
 import { EnvTokenGitHubAppIdentity } from "./env-token-github-app-identity.js";
 import type { GitHubAppIdentity } from "./github-app-identity.js";
 
@@ -16,20 +15,23 @@ export type FileTokenGitHubAppIdentityProps = z.input<typeof FileTokenPropsSchem
 
 /**
  * Acts as the app with an installation token that whoever started the session keeps current in a file.
- * The file is read on every use and nothing is held in memory, so a rewritten token takes effect at once.
+ * The {@link TokenFile} is read on every use, so a rewritten token takes effect at once.
  */
 export class FileTokenGitHubAppIdentity implements GitHubAppIdentity {
   readonly login: string;
   private readonly props: z.output<typeof FileTokenPropsSchema>;
+  private readonly tokenFile: TokenFile;
   private knownBot: GitHubBotProfile | undefined;
 
   constructor(props: FileTokenGitHubAppIdentityProps) {
     this.props = FileTokenPropsSchema.parse(props);
     this.login = new GitHubBotProfile({ slug: this.props.slug }).login();
+    this.tokenFile = new TokenFile({ path: this.props.tokenFile });
   }
 
   async installationToken(): Promise<string> {
-    const token = (await this.readTokenFile()).trim();
+    const token = await this.tokenFile.content();
+    if (token === undefined) throw new UnusableTokenFileError("is missing or cannot be read");
     if (token === "") throw new UnusableTokenFileError("is empty");
     return token;
   }
@@ -37,8 +39,9 @@ export class FileTokenGitHubAppIdentity implements GitHubAppIdentity {
   evict(): void {}
 
   async verifyTokenFileMode(): Promise<void> {
-    const mode = (await this.tokenFileStats()).mode & 0o777;
-    if ((mode & 0o077) !== 0) throw new TokenFileModeError(mode);
+    const permissions = await this.tokenFile.permissions();
+    if (permissions.access === "unreadable") throw new UnusableTokenFileError("is missing or cannot be read");
+    if (permissions.access === "shared") throw new TokenFileModeError(permissions.mode);
   }
 
   /** As {@link EnvTokenGitHubAppIdentity.verifyRepositoryAccess}, with the token the file holds now. */
@@ -67,23 +70,5 @@ export class FileTokenGitHubAppIdentity implements GitHubAppIdentity {
     await bot.userId();
     this.knownBot = bot;
     return bot;
-  }
-
-  /** Drops the underlying error for the same reason as {@link FileTokenGitHubAppIdentity.readTokenFile}. */
-  private async tokenFileStats(): Promise<Stats> {
-    try {
-      return await stat(this.props.tokenFile);
-    } catch {
-      throw new UnusableTokenFileError("is missing or cannot be read");
-    }
-  }
-
-  /** The underlying error is dropped because it quotes the variable's value, which may be a misplaced token. */
-  private async readTokenFile(): Promise<string> {
-    try {
-      return await readFile(this.props.tokenFile, "utf8");
-    } catch {
-      throw new UnusableTokenFileError("is missing or cannot be read");
-    }
   }
 }

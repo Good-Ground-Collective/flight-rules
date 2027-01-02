@@ -1,4 +1,4 @@
-import { JiraAccessTokenSchema } from "./jira-access-token.schema.js";
+import { JiraAccessTokenSchema } from "./access-token-source/jira-access-token.schema.js";
 import { UnusableJiraAccessTokenError } from "./jira-connection-errors.js";
 import { JiraConnectionPropsSchema, type JiraConnection } from "./jira-connection.schema.js";
 

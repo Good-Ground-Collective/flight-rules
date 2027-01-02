@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 
 import { adfBuilder } from '../adf.js'
 import { JiraApiError } from '../jira-api-error.js'
 import { JiraClient } from '../jira-client.js'
-import { FileJiraAccessTokenSource } from '../jira-connection/file-jira-access-token-source.js'
+import { FileJiraAccessTokenSource } from '../jira-connection/access-token-source/file-jira-access-token-source.js'
 
 const makeClient = () => new JiraClient({ host: 'acme.atlassian.net', email: 'me@acme.com', token: 'tok' })
 

@@ -1,4 +1,4 @@
-import { FileJiraAccessTokenSource } from "../../jira-task-tracker/jira-connection/file-jira-access-token-source.js";
+import { FileJiraAccessTokenSource } from "../../jira-task-tracker/jira-connection/access-token-source/file-jira-access-token-source.js";
 import { JiraTokenFileModeError } from "../../jira-task-tracker/jira-connection/jira-connection-errors.js";
 import { RedactedProbeDiagnostics } from "../probe-diagnostics.js";
 import type { ReadinessCheck } from "../readiness.schema.js";

@@ -1,9 +1,9 @@
 import type { Config } from "../../../shared/config.js";
 import type { Env } from "../../../shared/env.js";
 import { JiraCloudIdSchema } from "../jira-cloud-id.schema.js";
-import { EnvJiraAccessTokenSource } from "./env-jira-access-token-source.js";
-import { FileJiraAccessTokenSource } from "./file-jira-access-token-source.js";
-import type { JiraAccessTokenSource } from "./jira-access-token-source.js";
+import { EnvJiraAccessTokenSource } from "./access-token-source/env-jira-access-token-source.js";
+import { FileJiraAccessTokenSource } from "./access-token-source/file-jira-access-token-source.js";
+import type { JiraAccessTokenSource } from "./access-token-source/jira-access-token-source.js";
 import { UnlistedJiraCredentialError } from "./jira-connection-errors.js";
 import type { JiraConnectionResolution, MissingJiraCredential } from "./jira-connection-resolution.js";
 
