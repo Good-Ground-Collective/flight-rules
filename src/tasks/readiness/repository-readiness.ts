@@ -51,7 +51,7 @@ export interface RepositoryReadiness {
   inspect(input: ReadinessInputs): Promise<ReadinessReport>;
 }
 
-interface ResolvedSignIns {
+interface CredentialContext {
   identityCheck: GitHubAppIdentityCheck | undefined;
   appLogin: string | undefined;
   env: Env;
@@ -123,9 +123,9 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       ok: true,
       detail: `tracker=${config.tracker} repo=${config.repo}`,
     });
-    let signIns: ResolvedSignIns;
+    let credentialContext: CredentialContext;
     try {
-      signIns = await this.resolveSignIns(config);
+      credentialContext = await this.resolveCredentialContext(config);
     } catch (error) {
       checks.push(diagnostics.failure("credentials", error, true, "CONFIGURATION"));
       return {
@@ -137,8 +137,8 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         ...(options.workflow === undefined ? {} : { workflow: options.workflow }),
       };
     }
-    const { env, jira, identityCheck, appLogin } = signIns;
-    const credentials = this.credentialsCheck(signIns);
+    const { env, jira, identityCheck, appLogin } = credentialContext;
+    const credentials = this.credentialsCheck(credentialContext);
     checks.push(credentials);
     if (config.tracker === "jira" && env.jiraOauthTokenFile !== undefined)
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
@@ -205,7 +205,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     });
     checks.push(
       ...toolChecks,
-      this.githubSignInCheck(signIns, toolChecks, ping),
+      this.githubSignInCheck(credentialContext, toolChecks, ping),
     );
     if (codeWorkflow && config.repo === undefined)
       checks.push({
@@ -239,22 +239,25 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     };
   }
 
-  /** Reads which identity commands act as and which sign-in each side of the configured tracker would use. */
-  private async resolveSignIns(config: Config): Promise<ResolvedSignIns> {
+  /** Reads which identity commands act as, the environment and the sign-ins for the configured tracker. */
+  private async resolveCredentialContext(config: Config): Promise<CredentialContext> {
     const identityCheck = this.getIdentityCheck?.();
     const appLogin = identityCheck?.appLogin();
+
     const env = new EnvLoader().load(this.env);
     const jira = config.tracker === "jira" ? jiraConnectionSource.resolve(config, env) : undefined;
+
     const githubSignIn = new NodeGitHubSignIn({
       env: this.env,
       ...(this.githubLogin === undefined ? {} : { githubLogin: this.githubLogin }),
       ...(appLogin === undefined ? {} : { appLogin }),
     });
     const trackerSignIn = jira === undefined ? await this.inspectTrackerSignIn(githubSignIn) : undefined;
+
     return { identityCheck, appLogin, env, jira, githubSignIn, trackerSignIn };
   }
 
-  private credentialsCheck({ jira, trackerSignIn }: ResolvedSignIns): ReadinessCheck {
+  private credentialsCheck({ jira, trackerSignIn }: CredentialContext): ReadinessCheck {
     const missing = this.missingCredentials(jira, trackerSignIn);
     return {
       name: "credentials",
@@ -265,7 +268,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
   }
 
   private githubSignInCheck(
-    { githubSignIn, trackerSignIn }: ResolvedSignIns,
+    { githubSignIn, trackerSignIn }: CredentialContext,
     toolChecks: ReadinessCheck[],
     ping: TrackerPing | undefined,
   ): ReadinessCheck {
