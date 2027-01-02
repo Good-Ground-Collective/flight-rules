@@ -16112,7 +16112,7 @@ import { dirname as dirname11, join as join15 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.89.0";
+var appVersion = false ? devAppVersion : "3.90.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {

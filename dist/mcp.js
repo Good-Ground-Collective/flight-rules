@@ -3159,7 +3159,7 @@ var toolGroupCatalog = new StaticToolGroupCatalog();
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.89.0";
+var appVersion = false ? devAppVersion : "3.90.0";
 
 // src/mcp/server-instructions.ts
 var CatalogServerInstructions = class {
