@@ -14,6 +14,10 @@ export declare class SigningAtlassianTransport implements AtlassianTransport {
     constructor(props: JiraConnection);
     apiBase(product: AtlassianProduct): string;
     send(url: string, request: AtlassianRequest): Promise<Response>;
+    /**
+     * `Accept-Language` is sent empty so that Atlassian answers in the site's own language. It cannot be left out:
+     * `fetch` then adds `*`, which Atlassian answers with Chinese for an account that has no language set.
+     */
     private sendSigned;
     /** What follows the scheme in the Authorization header. */
     private authorizationCredentials;

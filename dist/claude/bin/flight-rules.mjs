@@ -42944,9 +42944,14 @@ var SigningAtlassianTransport = class {
     const credentials = await this.authorizationCredentials();
     return this.sendSigned(url2, request2, credentials, { rateLimitAttempt: 0, renewalTried: false });
   }
+  /**
+   * `Accept-Language` is sent empty so that Atlassian answers in the site's own language. It cannot be left out:
+   * `fetch` then adds `*`, which Atlassian answers with Chinese for an account that has no language set.
+   */
   async sendSigned(url2, request2, credentials, state) {
     const scheme = "accessToken" in this.connection ? "Bearer" : "Basic";
-    const res = await fetch(url2, { ...request2, headers: { ...request2.headers, Authorization: `${scheme} ${credentials}` } });
+    const headers = { ...request2.headers, "Accept-Language": "", Authorization: `${scheme} ${credentials}` };
+    const res = await fetch(url2, { ...request2, headers });
     if (res.status === 401 && !state.renewalTried) {
       const renewed = await this.authorizationCredentials(credentials).catch(async (error62) => {
         await res.body?.cancel();
@@ -57990,7 +57995,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.77.0";
+var appVersion = false ? devAppVersion : "3.77.1";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
