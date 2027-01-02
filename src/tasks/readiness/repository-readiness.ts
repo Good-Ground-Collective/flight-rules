@@ -211,7 +211,8 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         }).inspect(options.workflow, options.evidence)),
       );
 
-    const redacted = (await this.buildRedactingDiagnostics(signInDiagnostics, tokensBefore)).redactChecks(checks);
+    const redactor = (await signInDiagnostics?.redactorSince(this.env, tokensBefore)) ?? diagnostics;
+    const redacted = redactor.redactChecks(checks);
     return {
       tracker: config.tracker,
       repo: config.repo,
@@ -256,22 +257,15 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         detail: `${config.repo ?? config.jiraProject} responded; write operations were not tested`,
       };
     } catch (error) {
-      const redacting = await this.buildRedactingDiagnostics(signInDiagnostics, tokensBefore);
+      const redacting =
+        (await signInDiagnostics?.redactorSince(this.env, tokensBefore)) ??
+        new RedactedProbeDiagnostics({ env: this.env });
       const failure = redacting.failure("reachable", error, true);
       const remedy = failure.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : undefined;
       return remedy === undefined ? failure : { ...failure, remedy };
     } finally {
       clearTimeout(timer);
     }
-  }
-
-  /** Reads the token again, because a token file may have been renewed since it was first read. */
-  private async buildRedactingDiagnostics(
-    signInDiagnostics: JiraSignInDiagnostics | undefined,
-    tokensBefore: string[],
-  ): Promise<RedactedProbeDiagnostics> {
-    const tokensNow = (await signInDiagnostics?.currentTokens()) ?? [];
-    return new RedactedProbeDiagnostics({ env: this.env, secrets: [...tokensBefore, ...tokensNow] });
   }
 
   private missingCredentials(jira: JiraConnectionResolution | undefined, env: Env, actingAsApp: boolean): string[] {

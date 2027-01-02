@@ -5,7 +5,6 @@ import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-c
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import { EnvLoader } from "../../shared/env.js";
 import { NodeJiraSignInDiagnostics } from "../readiness/jira-sign-in-diagnostics/node-jira-sign-in-diagnostics.js";
-import { RedactedProbeDiagnostics } from "../readiness/probe-diagnostics.js";
 import type { ReadinessCheck } from "../readiness/readiness.schema.js";
 import type { JiraSignInDiagnostics } from "../readiness/jira-sign-in-diagnostics/jira-sign-in-diagnostics.js";
 import type { JiraFieldType } from "./jira-field.js";
@@ -74,9 +73,8 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
     const signInDiagnostics = new NodeJiraSignInDiagnostics({ connection: jira.connection });
     const tokensBefore = await signInDiagnostics.currentTokens();
     const found = await this.queryMappings(sameSite, site, jira.connection, signInDiagnostics);
-    const tokensAfter = await signInDiagnostics.currentTokens();
 
-    const diagnostics = new RedactedProbeDiagnostics({ env: this.env, secrets: [...tokensBefore, ...tokensAfter] });
+    const diagnostics = await signInDiagnostics.redactorSince(this.env, tokensBefore);
     return diagnostics.redactChecks([...checks, ...found]);
   }
 

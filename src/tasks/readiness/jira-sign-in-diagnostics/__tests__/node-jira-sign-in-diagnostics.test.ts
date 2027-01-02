@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NodeJiraSignInDiagnostics } from "../node-jira-sign-in-diagnostics.js";
 
@@ -19,5 +22,24 @@ describe("NodeJiraSignInDiagnostics", () => {
     });
 
     await expect(diagnostics.currentTokens()).resolves.toEqual([]);
+  });
+
+  it("hides the token from before a request and the one written to the file since", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "jira-sign-in-"));
+    const tokenFile = join(directory, "token");
+    try {
+      await writeFile(tokenFile, "first-made-up");
+      const diagnostics = new NodeJiraSignInDiagnostics({
+        connection: { ...oauth, accessToken: () => readFile(tokenFile, "utf8") },
+      });
+      const tokensBefore = await diagnostics.currentTokens();
+
+      await writeFile(tokenFile, "renewed-made-up");
+      const redactor = await diagnostics.redactorSince({}, tokensBefore);
+
+      expect(redactor.redact("first-made-up then renewed-made-up")).toBe("[REDACTED] then [REDACTED]");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

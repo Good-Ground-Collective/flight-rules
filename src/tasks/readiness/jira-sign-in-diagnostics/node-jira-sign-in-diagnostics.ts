@@ -1,4 +1,5 @@
 import type { JiraConnection } from "../../jira-task-tracker/jira-connection/jira-connection.schema.js";
+import { RedactedProbeDiagnostics, type ProbeDiagnostics } from "../probe-diagnostics.js";
 import { JiraSignInDiagnosticsPropsSchema, type JiraSignInDiagnosticsProps } from "./jira-sign-in-diagnostics.schema.js";
 import type { JiraSignInDiagnostics } from "./jira-sign-in-diagnostics.js";
 
@@ -16,6 +17,11 @@ export class NodeJiraSignInDiagnostics implements JiraSignInDiagnostics {
     } catch {
       return [];
     }
+  }
+
+  async redactorSince(env: Record<string, string | undefined>, tokensBefore: string[]): Promise<ProbeDiagnostics> {
+    const tokensNow = await this.currentTokens();
+    return new RedactedProbeDiagnostics({ env, secrets: [...tokensBefore, ...tokensNow] });
   }
 
   refusalRemedy(): string | undefined {
