@@ -30,7 +30,7 @@ export class LoopbackBrowserSignIn implements BrowserSignIn {
 
   constructor(props: LoopbackBrowserSignInProps) {
     const parsed = LoopbackBrowserSignInPropsSchema.parse(props);
-    this.serviceUrl = parsed.serviceUrl.replace(/\/+$/, "");
+    this.serviceUrl = parsed.serviceUrl;
     this.waitMs = parsed.waitMs;
     this.lockWaitMs = parsed.lockWaitMs;
     this.store = new FileJiraLoginStore(parsed);

@@ -11,3 +11,9 @@ export const ConfluenceScopeSchema = z.enum([
   "write:attachment:confluence",
   "read:content-details:confluence",
 ]);
+
+/** Whether a sign-in's scopes, listed or space-separated, have Confluence approved. */
+export const ConfluenceApprovalSchema = z.preprocess(
+  (scopes) => (typeof scopes === "string" ? scopes.split(" ") : scopes),
+  z.array(z.string()).transform((scopes) => scopes.some((scope) => ConfluenceScopeSchema.safeParse(scope).success)),
+);

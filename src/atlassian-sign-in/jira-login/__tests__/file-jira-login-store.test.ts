@@ -14,6 +14,7 @@ import {
   DamagedJiraLoginError,
   MissingJiraVerifierError,
   NoKeychainForJiraLoginError,
+  UnremovedJiraKeychainEntryError,
   UnreadableJiraLoginError,
   UnsavedJiraLoginError,
 } from "../jira-login-errors.js";
@@ -322,6 +323,30 @@ describe("FileJiraLoginStore", () => {
     expect(fake.calls()).toHaveLength(calls);
   });
 
+  it("removes what cut-short saves left beside the login, and nothing else", async () => {
+    const { store } = setUp("linux");
+    const folder = dirname(store.path());
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, ".0123456789ab.tmp"), "a whole login");
+    writeFileSync(join(folder, ".0123456789.tmp"), "another file");
+
+    await store.remove();
+
+    expect(readdirSync(folder)).toEqual([".0123456789.tmp"]);
+  });
+
+  it("names the entry the keychain would not delete", async () => {
+    const { store } = setUp("darwin", { remove: "exit 51" });
+    const saved = await store.replace(signIn());
+
+    const failure = await failureOf(store.remove());
+
+    expect(failure).toBeInstanceOf(UnremovedJiraKeychainEntryError);
+    expect(failure.message).toContain(`service flight-rules, account ${saved.id}`);
+    expect(failure.message).toContain("refused access");
+    await expect(store.read()).resolves.toBeUndefined();
+  });
+
   it("removes a login kept wholly in the file", async () => {
     const { store } = setUp("linux");
     await store.replace(signIn());
@@ -335,7 +360,7 @@ describe("FileJiraLoginStore", () => {
     await setUp("darwin").store.replace(signIn());
     const { store } = setUp("linux");
 
-    await expect(store.remove()).rejects.toBeInstanceOf(NoKeychainForJiraLoginError);
+    await expect(store.remove()).rejects.toBeInstanceOf(UnremovedJiraKeychainEntryError);
 
     await expect(store.read()).resolves.toBeUndefined();
   });

@@ -1,21 +1,10 @@
 import { z } from "zod";
 import { JiraLoginSchema } from "../jira-login/jira-login.schema.js";
+import { ServiceAddressSchema } from "../service-address.schema.js";
 
 const defaultRetrySeconds = 30;
 
-/**
- * Where a login may be sent: over https, or to this computer's loopback address. Trailing slashes
- * are dropped.
- */
-export const SignInServiceAddressSchema = z
-  .url({ abort: true })
-  .refine((address) => {
-    const { protocol, hostname } = new URL(address);
-    return protocol === "https:" || (protocol === "http:" && hostname === "127.0.0.1");
-  })
-  .transform((address) => address.replace(/\/+$/, ""));
-
-export const HttpSignInServicePropsSchema = z.object({ address: SignInServiceAddressSchema });
+export const HttpSignInServicePropsSchema = z.object({ address: ServiceAddressSchema });
 
 const { accessToken, login } = JiraLoginSchema.shape;
 

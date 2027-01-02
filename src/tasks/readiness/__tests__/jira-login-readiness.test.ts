@@ -5,6 +5,7 @@ import {
   startFakeSignInService,
   type FakeSignInService,
 } from "../../../atlassian-sign-in/renewal/__tests__/fake-sign-in-service.js";
+import { ChangedJiraLoginError } from "../../../atlassian-sign-in/renewal/renewal-errors.js";
 import { saveFileLogin } from "../../../atlassian-sign-in/renewal/__tests__/saved-jira-login.js";
 import { FileJiraLoginStore } from "../../../atlassian-sign-in/jira-login/file-jira-login-store.js";
 import { ConfiguredJiraConnectionSource } from "../../jira-task-tracker/jira-connection/jira-connection-source.js";
@@ -115,6 +116,25 @@ describe("Jira readiness with the saved login", () => {
     const report = await inspect();
 
     expect(named(report, "reachable")).toMatchObject({ ok: false, code: "NETWORK" });
+    expect(toAtlassian).toEqual([]);
+  });
+
+  it("reports a login changed during its renewal as unknown, without asking the tracker", async () => {
+    const connection = {
+      host: "acme.atlassian.net",
+      cloudId: "11111111-2222-3333-4444-555555555555",
+      accessToken: () => Promise.reject(new ChangedJiraLoginError()),
+    };
+    const ping = vi.fn();
+
+    const report = await new NodeRepositoryReadiness({
+      cwd: directory(),
+      env: {},
+      jiraConnections: { resolve: () => ({ kind: "connected", connection, signIn: { method: "saved login" } }) },
+    }).inspect({ ...inputs(), config: () => jiraConfig, tracker: () => ({ ...inputs().tracker(), ping }) });
+
+    expect(named(report, "reachable")).toMatchObject({ ok: false, code: "UNKNOWN" });
+    expect(ping).not.toHaveBeenCalled();
     expect(toAtlassian).toEqual([]);
   });
 

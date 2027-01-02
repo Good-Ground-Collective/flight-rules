@@ -13,10 +13,9 @@ import {
   KeychainRefusedError,
   KeychainTimeoutError,
 } from "./keychain-errors.js";
-import type { Keychain } from "./keychain.js";
+import { keychainServiceName, type Keychain } from "./keychain.js";
 import { MacSecurityKeychainPropsSchema, type MacSecurityKeychainProps } from "./mac-security-keychain.schema.js";
 
-const service = "flight-rules";
 const notFoundStatus = 44;
 const lockedStatus = 36;
 const refusedStatus = 51;
@@ -77,7 +76,7 @@ export class MacSecurityKeychain implements Keychain {
   /** Which entry a call is about. Nothing is run for an id that could add to the command. */
   private entryArguments(id: string): string[] {
     if (!LoginIdSchema.safeParse(id).success) throw new InvalidKeychainValueError({ value: "id" });
-    return ["-s", service, "-a", id];
+    return ["-s", keychainServiceName, "-a", id];
   }
 
   private async find(entry: string[], signal: AbortSignal): Promise<string | undefined> {

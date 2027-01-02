@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { ConfluenceApprovalSchema } from "../../../tasks/jira-task-tracker/jira-connection/confluence-scope.schema.js";
 import { JiraCloudIdSchema } from "../../../tasks/jira-task-tracker/jira-cloud-id.schema.js";
-import { ServiceAddressSchema } from "../service-address.schema.js";
+import { ServiceAddressSchema } from "../../service-address.schema.js";
 
 export const AtlassianSiteDirectoryPropsSchema = z.object({
   sitesUrl: ServiceAddressSchema,
@@ -11,9 +12,6 @@ export type AtlassianSiteDirectoryProps = z.input<typeof AtlassianSiteDirectoryP
 
 /** Classic scopes read `read:jira-work`, granular ones `read:issue:jira`. Jira Service Management's are neither. */
 const jiraScope = /^[a-z]+:jira-[a-z-]+$|:jira(-software)?$/;
-
-/** Classic scopes read `read:confluence-content.all`, granular ones `read:page:confluence`. */
-const confluenceScope = /^[a-z]+:confluence-[a-z.-]+$|:confluence$/;
 
 /** Atlassian's list, which can name one site several times, once per product's scopes. */
 export const AccessibleResourcesSchema = z
@@ -30,7 +28,7 @@ export const AccessibleResourcesSchema = z
       const scopes = entries.flatMap((entry) => entry.scopes);
       if (!scopes.some((scope) => jiraScope.test(scope))) return [];
 
-      const confluence = scopes.some((scope) => confluenceScope.test(scope));
+      const confluence = ConfluenceApprovalSchema.parse(scopes);
       return entries.slice(0, 1).map(({ id, url, name }) => ({ host: new URL(url).host, cloudId: id, name, confluence }));
     }),
   );

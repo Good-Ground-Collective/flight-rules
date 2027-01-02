@@ -20,7 +20,14 @@ describe("Atlassian's list of resources", () => {
     },
   );
 
-  it.each(["read:confluence-content.all", "read:confluence-space.summary", "read:page:confluence", "search:confluence"])(
+  it.each(["read:confluence-content.all", "read:confluence-space.summary", "search:confluence"])(
+    "names the site without Confluence for %s, which commands cannot use",
+    (scope) => {
+      expect(sitesWith(["read:jira-work"], [scope])).toMatchObject([{ confluence: false }]);
+    },
+  );
+
+  it.each(["read:page:confluence", "write:attachment:confluence"])(
     "names a site once, with Confluence for %s",
     (scope) => {
       expect(sitesWith(["read:jira-work"], [scope])).toEqual([

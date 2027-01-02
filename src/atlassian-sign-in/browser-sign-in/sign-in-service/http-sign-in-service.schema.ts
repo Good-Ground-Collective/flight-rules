@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ServiceAddressSchema } from "../service-address.schema.js";
+import { ServiceAddressSchema } from "../../service-address.schema.js";
 
 export const HttpSignInServicePropsSchema = z.object({
   serviceUrl: ServiceAddressSchema,

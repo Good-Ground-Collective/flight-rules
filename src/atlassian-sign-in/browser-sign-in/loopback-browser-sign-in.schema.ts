@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FileJiraLoginStorePropsSchema } from "../jira-login/file-jira-login-store.schema.js";
-import { ServiceAddressSchema } from "./service-address.schema.js";
+import { ServiceAddressSchema } from "../service-address.schema.js";
 
 export const LoopbackBrowserSignInPropsSchema = FileJiraLoginStorePropsSchema.extend({
   serviceUrl: ServiceAddressSchema.default("https://dash.doublel.studio/mc/oauth/flight-rules/atlassian").describe(

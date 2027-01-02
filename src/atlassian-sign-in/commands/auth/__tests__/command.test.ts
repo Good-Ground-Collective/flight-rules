@@ -253,6 +253,21 @@ describe("auth login jira", () => {
     expect(signIn.shown()).not.toContain("secret");
   });
 
+  it("signs in again over a saved login, with no notice about a variable", async () => {
+    const first = run();
+    await first.approve();
+    await first.done;
+    const { id } = JSON.parse(readFileSync(loginFile(), "utf8")) as { id: string };
+
+    const again = run();
+    await again.approve();
+
+    expect(await again.done).toBeUndefined();
+    expect(again.result()).toContain("Signed in for Jira and Confluence on acme.atlassian.net.");
+    expect(again.shown()).not.toContain("is set, so it will be used instead");
+    expect((JSON.parse(readFileSync(loginFile(), "utf8")) as { id: string }).id).not.toBe(id);
+  });
+
   it.each(["80", "65536", "1e4", "abc"])("refuses --port %s", async (port) => {
     const signIn = run({ args: ["--port", port] });
 
