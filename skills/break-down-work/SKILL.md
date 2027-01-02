@@ -205,7 +205,7 @@ A `partial` `ticket create` under an epic may leave the ticket out of that epic'
 
 **When a write gives no answer, read before you try again**, by either route. The write may have happened, and a second create makes a second node.
 
-- Before the first `ticket create` under an epic, note the ids in its `childIssues` (step 1's read may give them), and add each id you create. After a create that gave no answer, read the epic again with `epic get`. A ticket with your title and an id you hadn't noted is yours: use that id. Create it again only when there is none.
+- Before the first `ticket create` under an epic, note the ids in its `childIssues` (step 1's read may give them), and add each id you create. After a create that gave no answer, read the epic again with `epic get`. A ticket with your title and an id you hadn't noted is yours: use that id. When there is none, the ticket can still exist without its epic link, so don't create it again on your own. Ask the human to look for it in the tracker, and wait for the answer before any second create. If you can't ask (`QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`), stop the run and report the title you were creating.
 - After `epic link-initiative`, read the initiative with `initiative get` and look for the epic in its `epics`.
 - After an edit or a block, read the node you wrote.
 - After `tdd create`, read the epic with `epic get`. If `metadata.tddId` is there, use that artifact. If it isn't, the artifact may still exist, so don't create a second one without asking the human.

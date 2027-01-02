@@ -76,7 +76,15 @@ describe("break-down-work tool route", () => {
 
   it("tells a new ticket apart from an existing child with the same title", () => {
     expect(text).toContain("Before the first `ticket create` under an epic, note the ids in its `childIssues` (step 1's read may give them), and add each id you create.");
-    expect(text).toContain("After a create that gave no answer, read the epic again with `epic get`. A ticket with your title and an id you hadn't noted is yours: use that id. Create it again only when there is none.");
+    expect(text).toContain("After a create that gave no answer, read the epic again with `epic get`. A ticket with your title and an id you hadn't noted is yours: use that id.");
+  });
+
+  it("asks the human before a second create when the epic lists no new ticket", () => {
+    expect(text).toContain("When there is none, the ticket can still exist without its epic link, so don't create it again on your own. Ask the human to look for it in the tracker, and wait for the answer before any second create.");
+  });
+
+  it("stops the run and reports the title when it can't ask", () => {
+    expect(text).toContain("If you can't ask (`QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`), stop the run and report the title you were creating.");
   });
 
   it("checks a link on the initiative, and an edit or block on the node", () => {
