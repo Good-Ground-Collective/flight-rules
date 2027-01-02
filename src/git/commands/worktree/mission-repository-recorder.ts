@@ -68,7 +68,7 @@ export class MissionRepositoryRecorder {
     const key = { trackerIdentity, ...mission };
     this.persist(
       entry,
-      () => this.runs.readIfUnambiguous(key, entry.mainCheckout),
+      () => this.runs.adoptIfUnambiguous(key, entry.mainCheckout),
       (run) => this.runs.write(run),
     );
   }

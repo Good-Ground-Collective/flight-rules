@@ -92,7 +92,8 @@ interface StartOptions {
  * A mission is identified by the tracker it reads, its scope and its id, so
  * every command runs from any directory, inside a git checkout or not. A run
  * stored before that, under the checkout it started in, is found through the
- * checkout the command runs in or by scanning, and adopted under the new key.
+ * checkout the command runs in or by scanning. The commands that write or remove
+ * the run move it to the new key first; `mission status` leaves it where it is.
  * `mission status` prints a mission's classified state as JSON, with the run
  * stored for it. `mission start` records the go-ahead for the
  * scope, or with `--resume` reads back the one already stored. `mission settle` records an item the run has given up on.
@@ -217,7 +218,7 @@ export function createMissionCommand(
     return { sweeps };
   };
   const storedRun = (key: MissionRunKey): MissionRun => {
-    const run = local.runs.read(key, launchRepository());
+    const run = local.runs.adopt(key, launchRepository());
     if (run === undefined) {
       throw new MissionRunError(`no go-ahead is stored for ${key.scope} ${key.id}; ask for one and run \`flight-rules mission start ${key.scope} ${key.id}\``);
     }
@@ -267,7 +268,7 @@ export function createMissionCommand(
         return;
       }
 
-      const previous = local.runs.readIfUnambiguous(key, launchRepository());
+      const previous = local.runs.adoptIfUnambiguous(key, launchRepository());
       const run: MissionRun = {
         v: 2,
         ...key,
@@ -337,7 +338,7 @@ export function createMissionCommand(
       if (scope !== undefined && id !== undefined) {
         const key = runKey(scope, missionId(id));
         const repositoryRoot = launchRepository();
-        const run = local.runs.read(key, repositoryRoot);
+        const run = local.runs.adopt(key, repositoryRoot);
         const cleared = run === undefined ? [] : [{ scope, id: key.id }];
         local.runs.remove(key, repositoryRoot);
         releaseScopeLease(key, holder);
@@ -359,7 +360,7 @@ export function createMissionCommand(
         const markerTracker = markerDirectory === undefined ? undefined : local.directoryTrackerIdentity(markerDirectory);
         const key = { trackerIdentity: marker.trackerIdentity ?? markerTracker ?? local.trackerIdentity(), scope: marker.scope, id: marker.id };
         const repositoryRoot = marker.repositoryRoot ?? launchRepository();
-        const run = local.runs.readIfUnambiguous(key, repositoryRoot);
+        const run = local.runs.adoptIfUnambiguous(key, repositoryRoot);
         local.runs.remove(key, repositoryRoot);
         releaseScopeLease(key, holder);
         sweep = await sweepWorktrees(key, MissionSweepTargets.of(repositoryRoot, marker.repositories, run?.repositories), holder);

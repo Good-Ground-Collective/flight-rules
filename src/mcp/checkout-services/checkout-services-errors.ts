@@ -10,6 +10,6 @@ export class QaInstructionsPathNotFoundError extends Error {
   override name = "QaInstructionsPathNotFoundError";
 }
 
-export class UnknownOperationError extends Error {
-  override name = "UnknownOperationError";
+export class CheckoutOperationNotFoundError extends Error {
+  override name = "CheckoutOperationNotFoundError";
 }

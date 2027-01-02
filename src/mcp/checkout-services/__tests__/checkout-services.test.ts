@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { CheckoutOperationNotFoundError } from "../checkout-services-errors.js";
 import { LaunchBoundCheckoutServices } from "../checkout-services.js";
 
 const fixtures: string[] = [];
@@ -30,5 +31,14 @@ describe("LaunchBoundCheckoutServices", () => {
       name: "LaunchCheckoutChangedError",
     });
     await expect(untouched.invoke("branch-name", input)).resolves.toMatchObject({ status: "success" });
+  });
+
+  it("names the missing operation when asked for the input schema of one it does not have", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "flight-rules-checkout-"));
+    fixtures.push(scratch);
+    const services = checkout(join(scratch, "checkout"));
+
+    expect(() => services.inputSchema("not-registered")).toThrow(CheckoutOperationNotFoundError);
+    expect(() => services.inputSchema("not-registered")).toThrow("not-registered");
   });
 });

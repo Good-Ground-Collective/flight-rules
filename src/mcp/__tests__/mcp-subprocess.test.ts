@@ -7,10 +7,12 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -20,6 +22,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { cliRouteCoverage } from "../../operations/cli-coverage.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
+import type { MissionRun } from "../../tasks/mission-run/mission-run.schema.js";
+import { MissionStateFile } from "../../tasks/mission-run/mission-state-file.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const binary = join(root, "bin", "flight-rules.mjs");
@@ -30,6 +34,18 @@ const fixture = (): string => {
   fixtures.push(path);
   return path;
 };
+
+/** Every path under `folder`, with its bytes and modification time when it is a file. */
+const folderContents = (folder: string): unknown[] =>
+  readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .sort()
+    .map((name) => {
+      const path = join(folder, name);
+      const stats = statSync(path);
+      return stats.isFile()
+        ? { name, bytes: readFileSync(path, "base64"), modified: stats.mtimeMs }
+        : { name };
+    });
 
 const isolatedEnvironment = (configPath: string): Record<string, string> => {
   const env = Object.fromEntries(
@@ -202,6 +218,19 @@ describe("MCP stdio subprocess", () => {
           error: { message: expect.stringContaining("escapes the launch checkout") },
         });
       }
+
+      const missing = await client.callTool({
+        name: "qa-instructions",
+        arguments: { from: "does-not-exist" },
+      });
+      expect(missing.isError).toBe(true);
+      expect(missing.structuredContent).toMatchObject({
+        status: "error",
+        error: {
+          name: "QaInstructionsPathNotFoundError",
+          message: expect.stringContaining("QA instructions path does not exist: does-not-exist"),
+        },
+      });
 
       const { resources } = await client.listResources();
       expect(
@@ -861,7 +890,20 @@ process.stdout.write(JSON.stringify(responses[endpoint]));
     }
   });
 
-  it("returns the stored run from mission-status", async () => {
+  it.each([
+    ["current", (run: MissionRun) => run],
+    [
+      "earlier checkout",
+      ({ scope, id, goAhead, settled }: MissionRun, cwd: string) => ({
+        v: 1,
+        repositoryRoot: cwd,
+        scope,
+        id,
+        goAhead,
+        settled,
+      }),
+    ],
+  ])("returns a run stored under the %s key from mission-status and changes no file", async (_key, toStored) => {
     const cwd = fixture();
     const configPath = join(cwd, "flight-rules.yml");
     writeFileSync(configPath, "---\ntracker: github\nrepo: acme/project\n---\n");
@@ -885,10 +927,10 @@ process.stdout.write(JSON.stringify(responses[endpoint]));
 `,
     );
     const home = fixture();
-    const run = {
-      v: 2 as const,
+    const run: MissionRun = {
+      v: 2,
       trackerIdentity: "github:acme/project",
-      scope: "epic" as const,
+      scope: "epic",
       id: "5",
       goAhead: {
         givenAt: "2026-12-07T10:00:00Z",
@@ -899,12 +941,29 @@ process.stdout.write(JSON.stringify(responses[endpoint]));
       },
       settled: [],
     };
-    new MissionRunStore({ env: {}, home }).write(run);
-    const { client, transport } = await connect(cwd, configPath, [], "auto", binary, {
+    const runsFolder = new MissionRunStore({ env: {}, home }).folder();
+    const stored = toStored(run, cwd);
+    const owner = "repositoryRoot" in stored ? stored.repositoryRoot : stored.trackerIdentity;
+    mkdirSync(runsFolder, { recursive: true });
+    writeFileSync(
+      join(runsFolder, new MissionStateFile().fileName([owner, run.scope, run.id])),
+      JSON.stringify(stored),
+    );
+    const before = folderContents(home);
+    const overrides = {
       HOME: home,
       GITHUB_TOKEN: "fixture-token",
       NODE_OPTIONS: `--import=${pathToFileURL(fakeGitHub).href}`,
-    });
+    };
+    const environment = { ...isolatedEnvironment(configPath), ...overrides };
+    const { client, transport } = await connect(
+      cwd,
+      configPath,
+      [],
+      "auto",
+      binary,
+      overrides,
+    );
 
     try {
       const status = await client.callTool({
@@ -916,6 +975,19 @@ process.stdout.write(JSON.stringify(responses[endpoint]));
         status: "success",
         data: { run: { goAhead: run.goAhead, settled: run.settled } },
       });
+      expect(folderContents(home)).toEqual(before);
+
+      const command = spawnSync(process.execPath, [binary, "mission", "status", "epic", "5"], {
+        cwd,
+        env: environment,
+        encoding: "utf8",
+      });
+      expect(command.status).toBe(0);
+      expect(status.structuredContent).toEqual({
+        status: "success",
+        data: JSON.parse(command.stdout),
+      });
+      expect(folderContents(home)).toEqual(before);
     } finally {
       await client.close();
       expect(transport.pid).toBeNull();

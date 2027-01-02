@@ -126,11 +126,32 @@ describe('MissionRunStore', () => {
   })
 
   describe('a run stored under the earlier checkout key', () => {
+    it.each([
+      ['in the runs folder, through the checkout hint', false, '/work/repo'],
+      ['in the runs folder, by scanning', false, undefined],
+      ['in the old XDG state folder, by scanning', true, undefined],
+    ])('is read %s without changing a file', (_where, inXdg, legacyRoot) => {
+      const places = state()
+      const runs = storeIn(places)
+      const file = writeLegacy(runs, '/work/repo', inXdg ? join(places.xdg, 'flight-rules', 'missions', 'runs') : runs.folder())
+      const before = readFileSync(file)
+
+      const found = runs.read(key, legacyRoot)
+
+      expect(found).toMatchObject({ v: 2, trackerIdentity: tracker, goAhead: { baseBranch: 'release', bases: {} } })
+      expect(runs.readIfUnambiguous(key, legacyRoot)).toEqual(found)
+      expect(readFileSync(file)).toEqual(before)
+      const files = [places.home, places.xdg].flatMap((root) => readdirSync(root, { recursive: true, encoding: 'utf-8' })).filter((name) => name.endsWith('.json'))
+      expect(files).toHaveLength(1)
+      expect(runs.adopt(key, legacyRoot)).toEqual(found)
+      expect(existsSync(file)).toBe(false)
+    })
+
     it('is found and adopted through the checkout the caller is in, and its file removed', () => {
       const runs = store()
       const file = writeLegacy(runs, '/work/repo')
 
-      const adopted = runs.read(key, '/work/repo')
+      const adopted = runs.adopt(key, '/work/repo')
 
       expect(adopted).toEqual({
         v: 2,
@@ -147,11 +168,11 @@ describe('MissionRunStore', () => {
     it('is found by scanning when the caller is outside any checkout, or in another one', () => {
       const first = store()
       writeLegacy(first, '/work/repo')
-      expect(first.read(key)?.v).toBe(2)
+      expect(first.adopt(key)?.v).toBe(2)
 
       const second = store()
       writeLegacy(second, '/work/repo')
-      expect(second.read(key, '/work/elsewhere')?.goAhead.baseBranch).toBe('release')
+      expect(second.adopt(key, '/work/elsewhere')?.goAhead.baseBranch).toBe('release')
     })
 
     it('is found in the old XDG state folder and removed from it', () => {
@@ -159,7 +180,7 @@ describe('MissionRunStore', () => {
       const runs = storeIn(places)
       const file = writeLegacy(runs, '/work/repo', join(places.xdg, 'flight-rules', 'missions', 'runs'))
 
-      expect(runs.read(key)?.goAhead.baseBranch).toBe('release')
+      expect(runs.adopt(key)?.goAhead.baseBranch).toBe('release')
       expect(existsSync(file)).toBe(false)
     })
 
@@ -169,13 +190,13 @@ describe('MissionRunStore', () => {
       const runs = storeIn(places, (root) => identities[root])
       const foreign = writeLegacy(runs, '/work/other')
 
-      expect(runs.read(key)).toBeUndefined()
-      expect(runs.read(key, '/work/other')).toBeUndefined()
+      expect(runs.adopt(key)).toBeUndefined()
+      expect(runs.adopt(key, '/work/other')).toBeUndefined()
       expect(existsSync(foreign)).toBe(true)
       expect(readdirSync(runs.folder())).toEqual([foreign.split('/').pop()])
 
       const own = writeLegacy(runs, '/work/same')
-      const adopted = runs.read(key)
+      const adopted = runs.adopt(key)
 
       expect(adopted).toMatchObject({ v: 2, trackerIdentity: tracker, scope: 'epic', id: '352' })
       expect(existsSync(own)).toBe(false)
@@ -186,7 +207,7 @@ describe('MissionRunStore', () => {
       const runs = storeIn(state(), () => undefined)
       const file = writeLegacy(runs, '/work/deleted')
 
-      expect(runs.read(key)).toMatchObject({ v: 2, trackerIdentity: tracker })
+      expect(runs.adopt(key)).toMatchObject({ v: 2, trackerIdentity: tracker })
       expect(existsSync(file)).toBe(false)
     })
 
@@ -207,6 +228,9 @@ describe('MissionRunStore', () => {
 
       expect(() => runs.read(key)).toThrow(/\/work\/repo-a.*\/work\/repo-b|\/work\/repo-b.*\/work\/repo-a/)
       expect(() => runs.read(key)).toThrow(MissionRunError)
+      expect(() => runs.adopt(key)).toThrow(MissionRunError)
+      expect(runs.readIfUnambiguous(key)).toBeUndefined()
+      expect(runs.adoptIfUnambiguous(key)).toBeUndefined()
       expect(files.every((file) => existsSync(file))).toBe(true)
       expect(readdirSync(runs.folder())).toHaveLength(2)
     })
@@ -216,7 +240,7 @@ describe('MissionRunStore', () => {
       const other = writeLegacy(runs, '/work/repo-a')
       const wanted = writeLegacy(runs, '/work/repo-b', runs.folder(), { goAhead: { givenAt: 'now', trustedLogins: [], baseBranch: 'develop', subset: null } })
 
-      expect(runs.read(key, '/work/repo-b')?.goAhead.baseBranch).toBe('develop')
+      expect(runs.adopt(key, '/work/repo-b')?.goAhead.baseBranch).toBe('develop')
       expect(existsSync(wanted)).toBe(false)
       expect(existsSync(other)).toBe(true)
     })
@@ -229,6 +253,7 @@ describe('MissionRunStore', () => {
       const file = writeLegacy(runs, '/work/repo')
       runs.write(run())
       expect(runs.read(key, '/work/repo')?.goAhead.baseBranch).toBe('main')
+      expect(runs.adopt(key, '/work/repo')?.goAhead.baseBranch).toBe('main')
       expect(existsSync(file)).toBe(true)
     })
 

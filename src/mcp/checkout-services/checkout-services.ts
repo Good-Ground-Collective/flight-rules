@@ -19,9 +19,9 @@ import { DefaultRepositoryOperations } from "../../operations/repository-operati
 import { QaInstructionsFinder } from "../../tasks/qa-instructions/qa-instructions.js";
 import { TrackerTicketLifecycleAdvancer } from "../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
 import {
+  CheckoutOperationNotFoundError,
   LaunchCheckoutChangedError,
   QaInstructionsPathNotFoundError,
-  UnknownOperationError,
 } from "./checkout-services-errors.js";
 import { CheckoutServicesPropsSchema } from "./checkout-services.schema.js";
 import {
@@ -76,7 +76,7 @@ export class LaunchBoundCheckoutServices implements CheckoutServices {
   inputSchema(id: string): OperationDescriptor["inputSchema"] {
     const descriptor = this.services().descriptors.find((operation) => operation.id === id);
     if (descriptor === undefined)
-      throw new UnknownOperationError(`Operation descriptor disappeared: ${id}`);
+      throw new CheckoutOperationNotFoundError(`Operation descriptor disappeared: ${id}`);
     return descriptor.inputSchema;
   }
 

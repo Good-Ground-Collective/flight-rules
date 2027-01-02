@@ -622,13 +622,32 @@ describe("createMissionCommand", () => {
       expect((await run(["start", "epic", "352"]))["mission"]).toBe("started");
     });
 
-    it("adopts the run when the command runs outside a checkout, by scanning", async () => {
+    it.each([
+      ["start --resume", ["start", "epic", "352", "--resume"], { goAhead: { baseBranch: "release" } }],
+      ["start", ["start", "epic", "352", "--base", "main"], { goAhead: { baseBranch: "main" } }],
+      ["settle", ["settle", "epic", "352", "353", "--reason", "parked"], { goAhead: { baseBranch: "release" }, settled: [{ ticket: "353" }] }],
+      ["hold", ["hold", "epic", "352"], { goAhead: { baseBranch: "release" }, held: { by: null } }],
+    ])("moves the run to the new key on mission %s, found by scanning from outside a checkout", async (_command, args, expected) => {
       const { run, runs, repository, world } = setup();
       const { runFile } = storeEarlierState(repository, runs);
       world.cwd = temporary("flight-rules-mission-nogit-");
 
-      expect((await run(["status", "epic", "352"]))["run"]).toMatchObject({ goAhead: { baseBranch: "release" } });
+      await run(args);
+
       expect(existsSync(runFile)).toBe(false);
+      const files = readdirSync(runs.folder());
+      expect(files).toHaveLength(1);
+      const stored: unknown = JSON.parse(readFileSync(join(runs.folder(), files[0] ?? ""), "utf8"));
+      expect(stored).toMatchObject({ v: 2, trackerIdentity: tracker, ...expected });
+    });
+
+    it("leaves no run behind when stop finds it by scanning from outside a checkout", async () => {
+      const { run, runs, repository, world } = setup();
+      storeEarlierState(repository, runs);
+      world.cwd = temporary("flight-rules-mission-nogit-");
+
+      expect(await run(["stop", "epic", "352"])).toMatchObject({ cleared: [{ scope: "epic", id: "352" }] });
+      expect(readdirSync(runs.folder())).toEqual([]);
     });
 
     it("names the checkouts when the same scope was started in two of them", async () => {

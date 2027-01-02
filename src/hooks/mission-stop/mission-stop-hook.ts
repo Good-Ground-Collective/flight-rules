@@ -115,7 +115,7 @@ export class MissionStopHook {
     if (status.complete) {
       const trackerIdentity = marker.trackerIdentity ?? this.trackerIdentity(launchDir);
       const runRepositories =
-        trackerIdentity === undefined ? undefined : this.runs.readIfUnambiguous({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.repositories;
+        trackerIdentity === undefined ? undefined : this.runs.adoptIfUnambiguous({ trackerIdentity, scope: marker.scope, id: marker.id }, marker.repositoryRoot)?.repositories;
       if (trackerIdentity !== undefined) {
         this.runs.remove(
           { trackerIdentity, scope: marker.scope, id: marker.id },
