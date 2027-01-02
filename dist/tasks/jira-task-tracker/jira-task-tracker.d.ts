@@ -18,6 +18,7 @@ export declare class JiraTaskTracker implements TaskTracker {
     private readonly project;
     private readonly jpdProject;
     private readonly confluenceSpaceKey;
+    private readonly defaultReporter;
     private readonly metadata;
     private readonly bodyFormat;
     private readonly mimeTypes;
@@ -89,6 +90,19 @@ export declare class JiraTaskTracker implements TaskTracker {
     ping(options?: {
         signal?: AbortSignal;
     }): Promise<void>;
+    /**
+     * Creates an issue reported by `reporter`, else by the default reporter. Jira refuses the whole
+     * issue when it cannot set the reporter, so a refused create is sent once more without one, its
+     * description starting with who asked.
+     */
+    private createIssue;
+    private postIssue;
+    private isReporterRefusal;
+    /** The person's display name, or the account id when Jira will not give one. */
+    private reporterName;
+    /** Names the person as plain text rather than a mention, so nobody is notified. */
+    private withRequester;
+    private withWarnings;
     private searchChildren;
     private loadEpic;
     /** A done-category status reads as `closed` whatever the workflow calls it; the classifier is the only interpreter. */

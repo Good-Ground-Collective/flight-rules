@@ -19,7 +19,8 @@ export type CreateFieldRequirementsProps = z.input<typeof CreateFieldRequirement
  * Lists the fields a project insists on when a ticket of one issue type is
  * created, reading every page of Jira's create metadata. A field Jira fills in
  * itself (it has a default, or it is the project, issue type or reporter) or
- * that the create request already carries is not left unfilled.
+ * that the create request already carries is not left unfilled. A reporter the
+ * request names may still be dropped, when Jira refuses it.
  */
 export declare class JiraCreateFieldRequirements implements CreateFieldRequirements {
     private readonly reader;

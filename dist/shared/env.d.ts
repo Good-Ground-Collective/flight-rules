@@ -10,6 +10,7 @@ declare const EnvSchema: z.ZodObject<{
     jiraOauthTokenFile: z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>;
     jiraOauthToken: z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>;
     jiraCloudId: z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>;
+    jiraReporterAccountId: z.ZodPipe<z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>, z.ZodOptional<z.ZodString>>;
 }, z.core.$strip>;
 export type Env = z.infer<typeof EnvSchema>;
 export declare class EnvLoader {

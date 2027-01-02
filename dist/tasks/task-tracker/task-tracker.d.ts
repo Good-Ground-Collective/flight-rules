@@ -23,6 +23,7 @@ export declare const EntityMetadataSchema: z.ZodObject<{
     }>>>;
 }, z.core.$loose>;
 export type EntityMetadata = z.infer<typeof EntityMetadataSchema>;
+export declare const CreateWarningsSchema: z.ZodOptional<z.ZodArray<z.ZodString>>;
 export declare const CommentSchema: z.ZodObject<{
     id: z.ZodString;
     body: z.ZodString;
@@ -241,6 +242,7 @@ export declare const EpicSchema: z.ZodObject<{
         }>>>;
     }, z.core.$loose>>;
     updatedAt: z.ZodString;
+    warnings: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }, z.core.$strip>;
 export declare const CreateEpicInputSchema: z.ZodObject<{
     title: z.ZodString;
@@ -261,6 +263,7 @@ export declare const CreateEpicInputSchema: z.ZodObject<{
             container: "container";
         }>>>;
     }, z.core.$loose>>;
+    reporter: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export declare const CreateTicketInputSchema: z.ZodObject<{
     title: z.ZodString;
@@ -268,6 +271,7 @@ export declare const CreateTicketInputSchema: z.ZodObject<{
     epicId: z.ZodOptional<z.ZodString>;
     labels: z.ZodDefault<z.ZodArray<z.ZodString>>;
     assignee: z.ZodOptional<z.ZodString>;
+    reporter: z.ZodOptional<z.ZodString>;
     metadata: z.ZodOptional<z.ZodObject<{
         tddId: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
         epicId: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>>;
@@ -358,6 +362,7 @@ export declare const InitiativeSchema: z.ZodObject<{
             container: "container";
         }>>>;
     }, z.core.$loose>>;
+    warnings: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }, z.core.$strip>;
 export declare const CreateInitiativeInputSchema: z.ZodObject<{
     title: z.ZodString;
@@ -377,6 +382,7 @@ export declare const CreateInitiativeInputSchema: z.ZodObject<{
             container: "container";
         }>>>;
     }, z.core.$loose>>;
+    reporter: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export type Comment = z.infer<typeof CommentSchema>;
 export type Attachment = z.infer<typeof AttachmentSchema>;
@@ -401,13 +407,18 @@ export interface UpdateTechnicalDesignOptions {
     uploaded?: readonly Attachment[];
 }
 export type UpdateInitiativeInput = z.infer<typeof UpdateInitiativeInputSchema>;
-/** A tracker write completed, but a follow-up step failed; callers can reconcile by id. */
+/**
+ * A tracker write completed, but a follow-up step failed; callers can reconcile by id. Warnings the
+ * write already earned join the message, which is all the command line prints.
+ */
 export declare class TaskTrackerPartialWriteError extends Error {
     name: string;
     readonly id: string;
+    readonly warnings: string[] | undefined;
     constructor(props: {
         id: string;
         cause: unknown;
+        warnings?: string[] | undefined;
     });
     /** Recognizes adapter failures across independently bundled package entry points. */
     static isPartialWrite(error: unknown): error is TaskTrackerPartialWriteError;

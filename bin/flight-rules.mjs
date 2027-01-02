@@ -37290,6 +37290,9 @@ var EvidenceLocation = class {
   }
 };
 
+// src/tasks/task-tracker/reporter-account-id.schema.ts
+var ReporterAccountIdSchema = external_exports.string().trim().min(1);
+
 // src/shared/env.ts
 var SetVariableSchema = external_exports.preprocess(
   (value) => [value].flat().find((candidate) => candidate !== void 0 && (typeof candidate !== "string" || candidate.trim() !== "")),
@@ -37305,7 +37308,8 @@ var EnvSchema = external_exports.object({
   jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional()),
   jiraOauthTokenFile: SetVariableSchema,
   jiraOauthToken: SetVariableSchema,
-  jiraCloudId: SetVariableSchema
+  jiraCloudId: SetVariableSchema,
+  jiraReporterAccountId: SetVariableSchema.pipe(ReporterAccountIdSchema.optional())
 });
 var EnvLoader = class {
   overrides;
@@ -37325,7 +37329,8 @@ var EnvLoader = class {
       jiraHost: source["JIRA_HOST"],
       jiraOauthTokenFile: source["JIRA_OAUTH_TOKEN_FILE"],
       jiraOauthToken: source["JIRA_OAUTH_TOKEN"],
-      jiraCloudId: source["JIRA_CLOUD_ID"]
+      jiraCloudId: source["JIRA_CLOUD_ID"],
+      jiraReporterAccountId: source["JIRA_REPORTER_ACCOUNT_ID"]
     });
     this.cachedEnv = {
       ...this.cachedEnv,
@@ -41417,6 +41422,10 @@ var EntityMetadataSchema = external_exports.object({
   sandbox: StoredSandboxSchema
 }).passthrough();
 var createEntityMetadata = EntityMetadataSchema.extend({ sandbox: SandboxSchema.optional() }).partial().optional();
+var createReporter = ReporterAccountIdSchema.optional().describe(
+  "Account id of the person who asked for the work, set as its reporter. When Jira refuses it, the work is created without one and says who asked; GitHub cannot set a reporter. Either case returns a warning."
+);
+var CreateWarningsSchema = external_exports.array(external_exports.string()).optional().describe("What was asked of a create and not applied, such as a reporter.");
 var CommentSchema = external_exports.object({
   id: external_exports.string(),
   body: external_exports.string(),
@@ -41464,7 +41473,9 @@ var TicketSchema = external_exports.object({
   bodyFormat: external_exports.enum(["layered-body", "bug-report"]).optional().describe(
     "The body format the ticket's project mapping declares. Absent when no mapping sets one, so readers decide from the metadata kind, issue type and headings."
   ),
-  warnings: external_exports.array(external_exports.string()).optional().describe("Problems found while assembling the body from mapped fields, such as a field of an unsupported type."),
+  warnings: external_exports.array(external_exports.string()).optional().describe(
+    "Problems found while assembling the body from mapped fields, such as a field of an unsupported type, and what a create did not apply, such as a reporter."
+  ),
   updatedAt: external_exports.string()
 });
 var EpicSchema = external_exports.object({
@@ -41478,13 +41489,15 @@ var EpicSchema = external_exports.object({
   comments: external_exports.array(CommentSchema),
   tdd: TechnicalDesignSchema.optional(),
   metadata: EntityMetadataSchema.default({}),
-  updatedAt: external_exports.string()
+  updatedAt: external_exports.string(),
+  warnings: CreateWarningsSchema
 });
 var CreateEpicInputSchema = external_exports.object({
   title: external_exports.string(),
   body: external_exports.string(),
   labels: external_exports.array(external_exports.string()).default([]),
-  metadata: createEntityMetadata
+  metadata: createEntityMetadata,
+  reporter: createReporter
 });
 var CreateTicketInputSchema = external_exports.object({
   title: external_exports.string(),
@@ -41493,6 +41506,7 @@ var CreateTicketInputSchema = external_exports.object({
   epicId: external_exports.string().optional(),
   labels: external_exports.array(external_exports.string()).default([]),
   assignee: external_exports.string().optional(),
+  reporter: createReporter,
   metadata: createEntityMetadata,
   repository: RepositorySlugSchema.optional(),
   kind: external_exports.enum(["bug", "story"]).optional().describe(
@@ -41532,26 +41546,30 @@ var InitiativeSchema = external_exports.object({
   title: external_exports.string(),
   body: external_exports.string(),
   epics: external_exports.array(external_exports.object({ id: external_exports.string(), title: external_exports.string() })).default([]),
-  metadata: EntityMetadataSchema.default({})
+  metadata: EntityMetadataSchema.default({}),
+  warnings: CreateWarningsSchema
 });
 var CreateInitiativeInputSchema = external_exports.object({
   title: external_exports.string(),
   body: external_exports.string(),
-  metadata: createEntityMetadata
+  metadata: createEntityMetadata,
+  reporter: createReporter
 });
 var partialWriteErrorSchema = external_exports.object({
   name: external_exports.literal("TaskTrackerPartialWriteError"),
   id: external_exports.string().min(1),
-  message: external_exports.string()
+  message: external_exports.string(),
+  warnings: CreateWarningsSchema
 });
 var TaskTrackerPartialWriteError = class extends Error {
   name = "TaskTrackerPartialWriteError";
   id;
+  warnings;
   constructor(props) {
-    super(props.cause instanceof Error ? props.cause.message : String(props.cause), {
-      cause: props.cause
-    });
+    const failure3 = props.cause instanceof Error ? props.cause.message : String(props.cause);
+    super([failure3, ...props.warnings ?? []].join("\n"), { cause: props.cause });
     this.id = props.id;
+    this.warnings = props.warnings;
   }
   /** Recognizes adapter failures across independently bundled package entry points. */
   static isPartialWrite(error62) {
@@ -41975,7 +41993,9 @@ var GitHubTaskTracker = class {
       body,
       labels: ["epic", ...input2.labels]
     });
+    const warnings = this.unappliedReporterWarnings(input2.reporter);
     return {
+      ...warnings === void 0 ? {} : { warnings },
       id: String(data.number),
       size: "epic",
       status: data.state,
@@ -42011,12 +42031,14 @@ var GitHubTaskTracker = class {
     );
     const project = createProjectV2.projectV2;
     const id = String(project.number);
+    const warnings = this.unappliedReporterWarnings(input2.reporter);
     try {
       await this.updateProjectReadme(project.id, readme);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id, cause });
+      throw new TaskTrackerPartialWriteError({ id, cause, warnings });
     }
     return {
+      ...warnings === void 0 ? {} : { warnings },
       id,
       size: "initiative",
       title: project.title,
@@ -42188,14 +42210,16 @@ var GitHubTaskTracker = class {
       ...input2.assignee !== void 0 ? { assignee: input2.assignee } : {}
     };
     const { data } = await this.createIssue(request2, input2.kind === "bug" ? "Bug" : void 0);
+    const warnings = this.unappliedReporterWarnings(input2.reporter);
     if (input2.epicId !== void 0) {
       try {
         await this.linkTicketToEpic(String(data.number), input2.epicId);
       } catch (cause) {
-        throw new TaskTrackerPartialWriteError({ id: String(data.number), cause });
+        throw new TaskTrackerPartialWriteError({ id: String(data.number), cause, warnings });
       }
     }
-    return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? ""));
+    const ticket = this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? ""));
+    return warnings === void 0 ? ticket : { ...ticket, warnings };
   }
   async getTicket(id) {
     const ref = this.refs.parse(id);
@@ -42678,6 +42702,10 @@ var GitHubTaskTracker = class {
     if (!project) throw this.initiativeNotFound(initiativeId);
     return { id: project.id, readme: project.readme ?? "" };
   }
+  unappliedReporterWarnings(reporter) {
+    if (reporter === void 0) return void 0;
+    return [`The reporter ${reporter} was not applied: GitHub does not let a reporter be set.`];
+  }
   /** The README to store: the body with its metadata spliced in, refused when too long to be written. */
   composeReadme(body, metadata) {
     const readme = this.bodyMetadata.splice(body, metadata);
@@ -43053,7 +43081,8 @@ var projectShape = {
   project: external_exports.string(),
   jpdProject: external_exports.string().optional(),
   confluenceSpaceKey: external_exports.string().optional(),
-  ticketShapes: external_exports.custom((value) => typeof value === "object" && value !== null).optional()
+  ticketShapes: external_exports.custom((value) => typeof value === "object" && value !== null).optional(),
+  defaultReporter: ReporterAccountIdSchema.optional()
 };
 var ApiTokenJiraTaskTrackerPropsSchema = external_exports.object({
   ...ApiTokenJiraConnectionSchema.shape,
@@ -54342,6 +54371,7 @@ var jpdProjectType = "product_discovery";
 var deliveryLinkOutward = "implements";
 var footerCommentConcurrency = 4;
 var tddMetadataPropertyKey = "flight-rules-metadata";
+var JiraUserNameSchema = external_exports.object({ displayName: external_exports.string().trim().min(1) });
 var JiraUploadedAttachmentSchema = external_exports.object({
   id: external_exports.union([external_exports.string(), external_exports.number()]).transform(String),
   filename: external_exports.string(),
@@ -54371,6 +54401,7 @@ var JiraTaskTracker = class {
   project;
   jpdProject;
   confluenceSpaceKey;
+  defaultReporter;
   metadata = new JiraAdfMetadataService();
   bodyFormat = markdownAdfConverter;
   mimeTypes = new ExtensionMimeTypeResolver();
@@ -54403,6 +54434,7 @@ var JiraTaskTracker = class {
     this.project = props.project;
     this.jpdProject = props.jpdProject;
     this.confluenceSpaceKey = props.confluenceSpaceKey;
+    this.defaultReporter = props.defaultReporter;
   }
   async createEpic(input2) {
     const issuetype = await this.resolveIssueType("Epic");
@@ -54410,19 +54442,20 @@ var JiraTaskTracker = class {
       this.bodyFormat.toAdf(input2.body),
       input2.metadata ?? {}
     );
-    const created = await this.client.request("POST", "/issue", {
-      fields: {
+    const { key, warnings } = await this.createIssue(
+      {
         project: { key: this.project },
         issuetype: { name: issuetype },
         summary: input2.title,
         description,
         labels: input2.labels
-      }
-    });
+      },
+      input2.reporter
+    );
     try {
-      return await this.getEpic(created.key);
+      return this.withWarnings(await this.getEpic(key), warnings);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: created.key, cause });
+      throw new TaskTrackerPartialWriteError({ id: key, cause, warnings });
     }
   }
   async getEpic(id) {
@@ -54454,13 +54487,14 @@ var JiraTaskTracker = class {
         ...input2.repository !== void 0 ? { repository: input2.repository } : {}
       }
     );
-    const created = await this.client.request("POST", "/issue", {
-      fields: { ...baseFields, description, ...plan?.fields }
-    });
+    const { key, warnings } = await this.createIssue(
+      { ...baseFields, description, ...plan?.fields },
+      input2.reporter
+    );
     try {
-      return await this.getTicket(created.key);
+      return this.withWarnings(await this.getTicket(key), warnings);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: created.key, cause });
+      throw new TaskTrackerPartialWriteError({ id: key, cause, warnings });
     }
   }
   async getTicket(id) {
@@ -54648,18 +54682,19 @@ var JiraTaskTracker = class {
   }
   async createInitiative(input2) {
     const projectKey = await this.ensureJpdProject();
-    const created = await this.client.request("POST", "/issue", {
-      fields: {
+    const { key, warnings } = await this.createIssue(
+      {
         project: { key: projectKey },
         issuetype: { name: ideaIssueType },
         summary: input2.title,
         description: this.ideaDescription(this.bodyFormat.toAdf(input2.body), input2.metadata ?? {})
-      }
-    });
+      },
+      input2.reporter
+    );
     try {
-      return await this.getInitiative(created.key);
+      return this.withWarnings(await this.getInitiative(key), warnings);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: created.key, cause });
+      throw new TaskTrackerPartialWriteError({ id: key, cause, warnings });
     }
   }
   async getInitiative(id) {
@@ -54852,6 +54887,57 @@ var JiraTaskTracker = class {
   async ping(options) {
     if (options?.signal === void 0) await this.client.request("GET", "/myself");
     else await this.client.request("GET", "/myself", void 0, void 0, options.signal);
+  }
+  /**
+   * Creates an issue reported by `reporter`, else by the default reporter. Jira refuses the whole
+   * issue when it cannot set the reporter, so a refused create is sent once more without one, its
+   * description starting with who asked.
+   */
+  async createIssue(fields2, reporter) {
+    const accountId = reporter ?? this.defaultReporter;
+    if (accountId === void 0) return this.postIssue(fields2);
+    try {
+      return await this.postIssue({ ...fields2, reporter: { id: accountId } });
+    } catch (error62) {
+      if (!this.isReporterRefusal(error62)) throw error62;
+    }
+    const name = await this.reporterName(accountId);
+    const { key } = await this.postIssue({ ...fields2, description: this.withRequester(fields2.description, name) });
+    return {
+      key,
+      warnings: [`Jira refused the reporter, so ${key} was created without one. Its description says ${name} asked.`]
+    };
+  }
+  async postIssue(fields2) {
+    return this.client.request("POST", "/issue", { fields: fields2 });
+  }
+  isReporterRefusal(error62) {
+    if (!(error62 instanceof JiraApiError)) return false;
+    return (error62.status === 400 || error62.status === 403) && Object.hasOwn(error62.fieldErrors, "reporter");
+  }
+  /** The person's display name, or the account id when Jira will not give one. */
+  async reporterName(accountId) {
+    try {
+      const user = await this.client.request("GET", "/user", void 0, { accountId });
+      return JiraUserNameSchema.parse(user).displayName;
+    } catch {
+      return accountId;
+    }
+  }
+  /** Names the person as plain text rather than a mention, so nobody is notified. */
+  withRequester(description, name) {
+    const line = {
+      type: "paragraph",
+      content: [
+        { type: "text", text: "Requested by:", marks: [{ type: "strong" }] },
+        { type: "text", text: ` ${name}` }
+      ]
+    };
+    return { ...description, content: [line, ...description.content] };
+  }
+  withWarnings(entity, warnings) {
+    if (warnings === void 0) return entity;
+    return { ...entity, warnings: [...entity.warnings ?? [], ...warnings] };
   }
   async searchChildren(epicKey) {
     const [page, blocksLinkType] = await Promise.all([
@@ -57904,7 +57990,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.76.0";
+var appVersion = false ? devAppVersion : "3.77.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -63122,13 +63208,14 @@ var partialTicketEdit = external_exports.object({
   completedSteps: external_exports.array(external_exports.enum(["body-updated", "repository-updated", "sandbox-updated"])).optional().describe("Writes that landed before the failure.")
 });
 var ticketEditResult = external_exports.union([TicketSchema, partialTicketEdit]);
-var partialTicketCreate = external_exports.object({ id: entityId, title: external_exports.string() });
+var partialTicketCreate = external_exports.object({ id: entityId, title: external_exports.string(), warnings: CreateWarningsSchema });
 var ticketCreateResult = external_exports.union([TicketSchema, partialTicketCreate]);
 var partialEntityWrite = external_exports.object({
   id: entityId,
   title: external_exports.string().optional(),
   body: external_exports.string().optional()
 });
+var partialParentCreate = partialEntityWrite.extend({ warnings: CreateWarningsSchema });
 var partialParentEdit = external_exports.object({
   ...partialEntityWrite.shape,
   completedSteps: external_exports.array(external_exports.enum(["body-updated", "sandbox-updated"])).optional().describe("Writes that landed before the failure.")
@@ -63195,7 +63282,7 @@ var DefaultTrackerEntityOperations = class {
         ["write", "network"],
         ["epic", "create"],
         createEpicInput,
-        external_exports.union([EpicSchema, partialEntityWrite]),
+        external_exports.union([EpicSchema, partialParentCreate]),
         (input2) => this.createEpic(input2)
       ),
       this.descriptor(
@@ -63237,7 +63324,7 @@ var DefaultTrackerEntityOperations = class {
         ["write", "network"],
         ["initiative", "create"],
         createInitiativeInput,
-        external_exports.union([InitiativeSchema, partialEntityWrite]),
+        external_exports.union([InitiativeSchema, partialParentCreate]),
         (input2) => this.createInitiative(input2)
       ),
       this.descriptor(
@@ -63336,7 +63423,12 @@ var DefaultTrackerEntityOperations = class {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error62)) throw error62;
       return {
         status: "partial",
-        data: { id: error62.id, title: fields2.title, body: fields2.body },
+        data: {
+          id: error62.id,
+          title: fields2.title,
+          body: fields2.body,
+          ...error62.warnings === void 0 ? {} : { warnings: error62.warnings }
+        },
         error: { name: error62.name, message: error62.message }
       };
     }
@@ -63495,7 +63587,11 @@ var DefaultTrackerEntityOperations = class {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error62)) throw error62;
       return {
         status: "partial",
-        data: { id: error62.id, title: fields2.title },
+        data: {
+          id: error62.id,
+          title: fields2.title,
+          ...error62.warnings === void 0 ? {} : { warnings: error62.warnings }
+        },
         error: { name: error62.name, message: error62.message }
       };
     }
@@ -63889,6 +63985,7 @@ var DefaultFlightRules = class {
     return new JiraTaskTracker({
       ...jira.connection,
       project: config2.jiraProject,
+      ...env.jiraReporterAccountId !== void 0 ? { defaultReporter: env.jiraReporterAccountId } : {},
       ...config2.jpdProject !== void 0 ? { jpdProject: config2.jpdProject } : {},
       ...config2.confluenceSpaceKey !== void 0 ? { confluenceSpaceKey: config2.confluenceSpaceKey } : {}
     });
@@ -66677,7 +66774,7 @@ function createEpicCommand(getTracker, getPrHost, getConfig = () => ({}), regist
       "--sandbox <mode>",
       "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
     ).choices(SandboxSchema.options)
-  ).option(
+  ).option("--reporter <accountId>", "account id of the person who asked, set as the Jira reporter").option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -66691,6 +66788,7 @@ function createEpicCommand(getTracker, getPrHost, getConfig = () => ({}), regist
         title: opts.title,
         body,
         labels: opts.labels !== void 0 ? opts.labels.split(",") : [],
+        ...opts.reporter !== void 0 ? { reporter: opts.reporter } : {},
         ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
@@ -66801,7 +66899,7 @@ function createInitiativeCommand(getTracker, getPrHost, getConfig = () => ({}), 
       "--sandbox <mode>",
       "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
     ).choices(SandboxSchema.options)
-  ).option(
+  ).option("--reporter <accountId>", "account id of the person who asked, set as the Jira reporter").option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -66814,6 +66912,7 @@ function createInitiativeCommand(getTracker, getPrHost, getConfig = () => ({}), 
       {
         title: opts.title,
         body,
+        ...opts.reporter !== void 0 ? { reporter: opts.reporter } : {},
         ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false
@@ -66925,7 +67024,7 @@ function createTicketCommand(getTracker, registry2) {
       "--sandbox <mode>",
       "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)"
     ).choices(SandboxSchema.options)
-  ).option(
+  ).option("--reporter <accountId>", "account id of the person who asked, set as the Jira reporter").option(
     "--allow-local-paths",
     "accept machine-local paths in the body (see docs/layered-body-format.md)"
   ).option(
@@ -66943,6 +67042,7 @@ function createTicketCommand(getTracker, registry2) {
         ...opts.assignee !== void 0 ? { assignee: opts.assignee } : {},
         ...opts.kind !== void 0 ? { kind: opts.kind } : {},
         ...opts.repository !== void 0 ? { repository: opts.repository } : {},
+        ...opts.reporter !== void 0 ? { reporter: opts.reporter } : {},
         ...opts.sandbox !== void 0 ? { sandbox: opts.sandbox } : {},
         allowLocalPaths: opts.allowLocalPaths ?? false,
         skipBodyValidation: opts.skipBodyValidation ?? false

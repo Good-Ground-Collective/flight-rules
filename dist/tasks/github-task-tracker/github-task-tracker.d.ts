@@ -95,6 +95,7 @@ export declare class GitHubTaskTracker implements TaskTracker {
     private projectQuery;
     private initiativeNotFound;
     private loadProject;
+    private unappliedReporterWarnings;
     /** The README to store: the body with its metadata spliced in, refused when too long to be written. */
     private composeReadme;
     private updateProjectReadme;

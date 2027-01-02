@@ -5,6 +5,7 @@ export declare const ApiTokenJiraTaskTrackerPropsSchema: z.ZodObject<{
     jpdProject: z.ZodOptional<z.ZodString>;
     confluenceSpaceKey: z.ZodOptional<z.ZodString>;
     ticketShapes: z.ZodOptional<z.ZodCustom<TicketShapeStore, TicketShapeStore>>;
+    defaultReporter: z.ZodOptional<z.ZodString>;
     host: z.ZodString;
     email: z.ZodString;
     token: z.ZodString;
@@ -14,6 +15,7 @@ export declare const OAuthJiraTaskTrackerPropsSchema: z.ZodObject<{
     jpdProject: z.ZodOptional<z.ZodString>;
     confluenceSpaceKey: z.ZodOptional<z.ZodString>;
     ticketShapes: z.ZodOptional<z.ZodCustom<TicketShapeStore, TicketShapeStore>>;
+    defaultReporter: z.ZodOptional<z.ZodString>;
     host: z.ZodString;
     cloudId: z.ZodGUID;
     accessToken: z.ZodCustom<(refused?: string) => Promise<string>, (refused?: string) => Promise<string>>;
@@ -24,6 +26,7 @@ export declare const JiraTaskTrackerPropsSchema: z.ZodUnion<readonly [z.ZodObjec
     jpdProject: z.ZodOptional<z.ZodString>;
     confluenceSpaceKey: z.ZodOptional<z.ZodString>;
     ticketShapes: z.ZodOptional<z.ZodCustom<TicketShapeStore, TicketShapeStore>>;
+    defaultReporter: z.ZodOptional<z.ZodString>;
     host: z.ZodString;
     cloudId: z.ZodGUID;
     accessToken: z.ZodCustom<(refused?: string) => Promise<string>, (refused?: string) => Promise<string>>;
@@ -34,6 +37,7 @@ export declare const JiraTaskTrackerPropsSchema: z.ZodUnion<readonly [z.ZodObjec
     jpdProject: z.ZodOptional<z.ZodString>;
     confluenceSpaceKey: z.ZodOptional<z.ZodString>;
     ticketShapes: z.ZodOptional<z.ZodCustom<TicketShapeStore, TicketShapeStore>>;
+    defaultReporter: z.ZodOptional<z.ZodString>;
     host: z.ZodString;
     email: z.ZodString;
     token: z.ZodString;
