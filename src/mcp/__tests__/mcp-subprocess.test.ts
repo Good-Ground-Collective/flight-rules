@@ -15,8 +15,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const binary = join(root, "bin", "flight-rules.mjs");
@@ -799,6 +800,67 @@ process.stdout.write(JSON.stringify(responses[endpoint]));
       expect(readFileSync(configPath, "utf8")).toContain("fixture/example");
     } finally {
       await permitted.client.close();
+    }
+  });
+
+  it("returns the stored run from mission-status", async () => {
+    const cwd = fixture();
+    const configPath = join(cwd, "flight-rules.yml");
+    writeFileSync(configPath, "---\ntracker: github\nrepo: acme/project\n---\n");
+    const fakeGitHub = join(cwd, "fake-github.mjs");
+    writeFileSync(
+      fakeGitHub,
+      `globalThis.fetch = async (url, init) => {
+  const { query, variables } = JSON.parse(init.body);
+  const isEpicRead =
+    String(url) === "https://api.github.com/graphql" &&
+    query.includes("subIssues(") &&
+    variables.name === "project" &&
+    variables.number === 5;
+  if (!isEpicRead) throw new Error("unexpected request: " + url);
+  const subIssues = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
+  const data = { repository: { issue: { title: "Fixture epic", state: "OPEN", subIssues } } };
+  return new Response(JSON.stringify({ data }), {
+    headers: { "content-type": "application/json" },
+  });
+};
+`,
+    );
+    const home = fixture();
+    const run = {
+      v: 2 as const,
+      trackerIdentity: "github:acme/project",
+      scope: "epic" as const,
+      id: "5",
+      goAhead: {
+        givenAt: "2026-12-07T10:00:00Z",
+        trustedLogins: ["reviewer"],
+        baseBranch: "main",
+        bases: {},
+        subset: null,
+      },
+      settled: [],
+    };
+    new MissionRunStore({ env: {}, home }).write(run);
+    const { client, transport } = await connect(cwd, configPath, [], "auto", binary, {
+      HOME: home,
+      GITHUB_TOKEN: "fixture-token",
+      NODE_OPTIONS: `--import=${pathToFileURL(fakeGitHub).href}`,
+    });
+
+    try {
+      const status = await client.callTool({
+        name: "mission-status",
+        arguments: { scope: "epic", id: "5" },
+      });
+
+      expect(status.structuredContent).toMatchObject({
+        status: "success",
+        data: { run: { goAhead: run.goAhead, settled: run.settled } },
+      });
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
     }
   });
 
