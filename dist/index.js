@@ -226,19 +226,22 @@ var GitIdentityEnv = class {
 };
 
 // src/shared/attribution-stripper/attribution-stripper.ts
-var trailerText = String.raw`(?:Co-Authored-By:[^\n"']*(?:Claude|anthropic\.com)[^\n"']*|Claude-Session:[^\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
+var trailerText = String.raw`(?:Co-Authored-By:[^\r\n"']*(?:Claude|anthropic\.com)[^\r\n"']*|Claude-Session:[^\r\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+[ \t]*)`;
 var lineEnd = String.raw`(?=["']?[ \t]*(?:\r?\n|$))`;
+var openingBlock = new RegExp(String.raw`^(?:[ \t]*${trailerText}\r?\n(?:[ \t]*\r?\n)*)+`, "i");
 var closingBlock = new RegExp(
-  String.raw`(?:\r?\n[ \t]*)+${trailerText}(?:\r?\n[ \t]*${trailerText})*(?=["'](?:\s|$)|$)`,
+  String.raw`(?:(?:\r?\n[ \t]*)+${trailerText})+(?=["'](?:\s|$)|(?:\r?\n)?$)`,
+  "gi"
+);
+var spacedBlock = new RegExp(
+  String.raw`(?:(?:\r?\n[ \t]*)+${trailerText}${lineEnd})+(?=\r?\n[ \t]*\r?\n)`,
   "gi"
 );
 var attributionLine = new RegExp(String.raw`(?:^|\r?\n)[ \t]*${trailerText}${lineEnd}`, "gi");
 var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\b(?:commit|merge)\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+(?:commit|raw)|pr\s+create)\b)/;
 var AttributionStripper = class {
   strip(text) {
-    const stripped = text.replace(closingBlock, "").replace(attributionLine, "");
-    if (stripped === text) return text;
-    return stripped.replace(/\n{3,}/g, "\n\n");
+    return text.replace(openingBlock, "").replace(closingBlock, "").replace(spacedBlock, "").replace(attributionLine, "");
   }
   /** The command with attribution removed, or undefined when it writes no message or carries none. */
   stripCommand(command) {
@@ -15343,7 +15346,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.80.0";
+var appVersion = false ? devAppVersion : "3.81.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {

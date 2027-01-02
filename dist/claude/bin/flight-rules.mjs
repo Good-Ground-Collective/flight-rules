@@ -30629,19 +30629,22 @@ var GitIdentityEnv = class {
 };
 
 // src/shared/attribution-stripper/attribution-stripper.ts
-var trailerText = String.raw`(?:Co-Authored-By:[^\n"']*(?:Claude|anthropic\.com)[^\n"']*|Claude-Session:[^\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
+var trailerText = String.raw`(?:Co-Authored-By:[^\r\n"']*(?:Claude|anthropic\.com)[^\r\n"']*|Claude-Session:[^\r\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+[ \t]*)`;
 var lineEnd = String.raw`(?=["']?[ \t]*(?:\r?\n|$))`;
+var openingBlock = new RegExp(String.raw`^(?:[ \t]*${trailerText}\r?\n(?:[ \t]*\r?\n)*)+`, "i");
 var closingBlock = new RegExp(
-  String.raw`(?:\r?\n[ \t]*)+${trailerText}(?:\r?\n[ \t]*${trailerText})*(?=["'](?:\s|$)|$)`,
+  String.raw`(?:(?:\r?\n[ \t]*)+${trailerText})+(?=["'](?:\s|$)|(?:\r?\n)?$)`,
+  "gi"
+);
+var spacedBlock = new RegExp(
+  String.raw`(?:(?:\r?\n[ \t]*)+${trailerText}${lineEnd})+(?=\r?\n[ \t]*\r?\n)`,
   "gi"
 );
 var attributionLine = new RegExp(String.raw`(?:^|\r?\n)[ \t]*${trailerText}${lineEnd}`, "gi");
 var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\b(?:commit|merge)\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+(?:commit|raw)|pr\s+create)\b)/;
 var AttributionStripper = class {
   strip(text6) {
-    const stripped = text6.replace(closingBlock, "").replace(attributionLine, "");
-    if (stripped === text6) return text6;
-    return stripped.replace(/\n{3,}/g, "\n\n");
+    return text6.replace(openingBlock, "").replace(closingBlock, "").replace(spacedBlock, "").replace(attributionLine, "");
   }
   /** The command with attribution removed, or undefined when it writes no message or carries none. */
   stripCommand(command) {
@@ -58413,7 +58416,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.80.0";
+var appVersion = false ? devAppVersion : "3.81.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -85507,6 +85510,19 @@ var PrUpdateBranchResultSchema = external_exports.strictObject({
   message: external_exports.string().describe("GitHub's own message for the outcome.")
 });
 
+// src/operations/pull-request-text.ts
+var UnattributedPullRequestText = class {
+  stripper = new AttributionStripper();
+  withoutAttribution(text6) {
+    const stripped = this.stripper.strip(text6);
+    return stripped.trim() === "" ? "" : stripped;
+  }
+  emptyReason(text6) {
+    return this.stripper.strip(text6) === text6 ? "the text is blank" : "no text is left once attribution lines are removed";
+  }
+};
+var pullRequestText = new UnattributedPullRequestText();
+
 // src/operations/unsent-attachment.schema.ts
 var UnsentAttachmentSchema = external_exports.strictObject({
   attachment: external_exports.string().describe("The attachment spec, formatted as path#caption, that did not reach the pull request."),
@@ -85521,13 +85537,15 @@ var propsSchema8 = external_exports.strictObject({
   getMergeCoAuthor: external_exports.custom((value) => typeof value === "function").optional().describe("The co-author to credit on a squash or merge commit; without it, or when it returns nothing, the merge carries no co-author line."),
   getAdvancer: external_exports.custom((value) => typeof value === "function").optional().describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is.")
 });
+var attributionStripper = new AttributionStripper();
+var requiredText = external_exports.string().refine((text6) => pullRequestText.withoutAttribution(text6) !== "", { abort: true, error: (issue2) => pullRequestText.emptyReason(String(issue2.input)) }).overwrite((text6) => pullRequestText.withoutAttribution(text6)).min(1);
 var createInput = external_exports.strictObject({
   type: SemanticTypeSchema,
   scope: external_exports.string().min(1),
-  description: external_exports.string().min(1),
-  why: external_exports.string().min(1),
-  what: external_exports.array(external_exports.string().min(1).max(256)).min(1).max(5),
-  ots: external_exports.string().min(1).optional(),
+  description: requiredText,
+  why: requiredText,
+  what: external_exports.array(requiredText.max(256)).min(1).max(5),
+  ots: requiredText.optional(),
   base: external_exports.string().min(1),
   head: external_exports.string().min(1),
   ticketId: external_exports.string().min(1).optional(),
@@ -85541,11 +85559,14 @@ var commentInput2 = external_exports.strictObject({
   number: external_exports.number().int().positive(),
   body: external_exports.string(),
   attach: external_exports.array(external_exports.string()).default([])
-});
+}).superRefine((input2, context) => {
+  if (input2.attach.length > 0 || pullRequestText.withoutAttribution(input2.body) !== "") return;
+  context.addIssue({ code: "custom", message: pullRequestText.emptyReason(input2.body), path: ["body"] });
+}).overwrite((input2) => ({ ...input2, body: pullRequestText.withoutAttribution(input2.body) }));
 var editInput = external_exports.strictObject({
   number: external_exports.number().int().positive(),
-  title: external_exports.string().trim().min(1).optional(),
-  body: external_exports.string().min(1).optional()
+  title: requiredText.trim().optional(),
+  body: requiredText.optional()
 }).refine((input2) => input2.title !== void 0 || input2.body !== void 0, { message: "give a title, a body or both" });
 var editResultSchema = external_exports.object({ number: external_exports.number().int().positive(), url: external_exports.string() });
 var listInput = external_exports.strictObject({ ticket: external_exports.array(external_exports.string().min(1)).min(1) });
@@ -85559,7 +85580,7 @@ var threadsInput = external_exports.strictObject({
 });
 var threadReplyInput = external_exports.strictObject({
   threadId: external_exports.string().min(1),
-  body: external_exports.string().min(1)
+  body: requiredText
 });
 var threadReplyResultSchema = external_exports.strictObject({ id: external_exports.string(), url: external_exports.string() });
 var threadResolveInput = external_exports.strictObject({
@@ -85829,12 +85850,11 @@ var DefaultPrOperations = class {
     return [...headlines.map((headline) => `* ${headline}`), "", ...trailers, configured].join("\n");
   }
   carriedCoAuthors(bodies, configuredEmail) {
-    const stripper = new AttributionStripper();
     const seen = /* @__PURE__ */ new Set([configuredEmail.toLowerCase()]);
     const carried = [];
     for (const line of bodies.flatMap((body) => body.split(/\r?\n/))) {
       const email3 = /^\s*co-authored-by:[^<]*<([^<>\s]+)>\s*$/i.exec(line)?.[1]?.toLowerCase();
-      if (email3 === void 0 || seen.has(email3) || stripper.isAttribution(line)) continue;
+      if (email3 === void 0 || seen.has(email3) || attributionStripper.isAttribution(line)) continue;
       seen.add(email3);
       carried.push(line.trim());
     }

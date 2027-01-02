@@ -8306,19 +8306,22 @@ var GitIdentityEnv = class {
 };
 
 // src/shared/attribution-stripper/attribution-stripper.ts
-var trailerText = String.raw`(?:Co-Authored-By:[^\n"']*(?:Claude|anthropic\.com)[^\n"']*|Claude-Session:[^\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+)`;
+var trailerText = String.raw`(?:Co-Authored-By:[^\r\n"']*(?:Claude|anthropic\.com)[^\r\n"']*|Claude-Session:[^\r\n"']*|https://claude\.ai/code/session_[A-Za-z0-9_-]+[ \t]*)`;
 var lineEnd = String.raw`(?=["']?[ \t]*(?:\r?\n|$))`;
+var openingBlock = new RegExp(String.raw`^(?:[ \t]*${trailerText}\r?\n(?:[ \t]*\r?\n)*)+`, "i");
 var closingBlock = new RegExp(
-  String.raw`(?:\r?\n[ \t]*)+${trailerText}(?:\r?\n[ \t]*${trailerText})*(?=["'](?:\s|$)|$)`,
+  String.raw`(?:(?:\r?\n[ \t]*)+${trailerText})+(?=["'](?:\s|$)|(?:\r?\n)?$)`,
+  "gi"
+);
+var spacedBlock = new RegExp(
+  String.raw`(?:(?:\r?\n[ \t]*)+${trailerText}${lineEnd})+(?=\r?\n[ \t]*\r?\n)`,
   "gi"
 );
 var attributionLine = new RegExp(String.raw`(?:^|\r?\n)[ \t]*${trailerText}${lineEnd}`, "gi");
 var messageCommand = /(^|[\s;&|(])(?:git\b[^\n;&|]*\b(?:commit|merge)\b|gh\s+pr\s+(?:create|edit)\b|flight-rules\s+(?:git\s+(?:commit|raw)|pr\s+create)\b)/;
 var AttributionStripper = class {
   strip(text) {
-    const stripped = text.replace(closingBlock, "").replace(attributionLine, "");
-    if (stripped === text) return text;
-    return stripped.replace(/\n{3,}/g, "\n\n");
+    return text.replace(openingBlock, "").replace(closingBlock, "").replace(spacedBlock, "").replace(attributionLine, "");
   }
   /** The command with attribution removed, or undefined when it writes no message or carries none. */
   stripCommand(command) {
@@ -21195,6 +21198,19 @@ var PrUpdateBranchResultSchema = z217.strictObject({
   message: z217.string().describe("GitHub's own message for the outcome.")
 });
 
+// src/operations/pull-request-text.ts
+var UnattributedPullRequestText = class {
+  stripper = new AttributionStripper();
+  withoutAttribution(text) {
+    const stripped = this.stripper.strip(text);
+    return stripped.trim() === "" ? "" : stripped;
+  }
+  emptyReason(text) {
+    return this.stripper.strip(text) === text ? "the text is blank" : "no text is left once attribution lines are removed";
+  }
+};
+var pullRequestText = new UnattributedPullRequestText();
+
 // src/operations/unsent-attachment.schema.ts
 import { z as z218 } from "zod";
 var UnsentAttachmentSchema = z218.strictObject({
@@ -21210,13 +21226,15 @@ var propsSchema6 = z219.strictObject({
   getMergeCoAuthor: z219.custom((value) => typeof value === "function").optional().describe("The co-author to credit on a squash or merge commit; without it, or when it returns nothing, the merge carries no co-author line."),
   getAdvancer: z219.custom((value) => typeof value === "function").optional().describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is.")
 });
+var attributionStripper = new AttributionStripper();
+var requiredText = z219.string().refine((text) => pullRequestText.withoutAttribution(text) !== "", { abort: true, error: (issue) => pullRequestText.emptyReason(String(issue.input)) }).overwrite((text) => pullRequestText.withoutAttribution(text)).min(1);
 var createInput = z219.strictObject({
   type: SemanticTypeSchema,
   scope: z219.string().min(1),
-  description: z219.string().min(1),
-  why: z219.string().min(1),
-  what: z219.array(z219.string().min(1).max(256)).min(1).max(5),
-  ots: z219.string().min(1).optional(),
+  description: requiredText,
+  why: requiredText,
+  what: z219.array(requiredText.max(256)).min(1).max(5),
+  ots: requiredText.optional(),
   base: z219.string().min(1),
   head: z219.string().min(1),
   ticketId: z219.string().min(1).optional(),
@@ -21230,11 +21248,14 @@ var commentInput2 = z219.strictObject({
   number: z219.number().int().positive(),
   body: z219.string(),
   attach: z219.array(z219.string()).default([])
-});
+}).superRefine((input, context) => {
+  if (input.attach.length > 0 || pullRequestText.withoutAttribution(input.body) !== "") return;
+  context.addIssue({ code: "custom", message: pullRequestText.emptyReason(input.body), path: ["body"] });
+}).overwrite((input) => ({ ...input, body: pullRequestText.withoutAttribution(input.body) }));
 var editInput = z219.strictObject({
   number: z219.number().int().positive(),
-  title: z219.string().trim().min(1).optional(),
-  body: z219.string().min(1).optional()
+  title: requiredText.trim().optional(),
+  body: requiredText.optional()
 }).refine((input) => input.title !== void 0 || input.body !== void 0, { message: "give a title, a body or both" });
 var editResultSchema = z219.object({ number: z219.number().int().positive(), url: z219.string() });
 var listInput = z219.strictObject({ ticket: z219.array(z219.string().min(1)).min(1) });
@@ -21248,7 +21269,7 @@ var threadsInput = z219.strictObject({
 });
 var threadReplyInput = z219.strictObject({
   threadId: z219.string().min(1),
-  body: z219.string().min(1)
+  body: requiredText
 });
 var threadReplyResultSchema = z219.strictObject({ id: z219.string(), url: z219.string() });
 var threadResolveInput = z219.strictObject({
@@ -21518,12 +21539,11 @@ var DefaultPrOperations = class {
     return [...headlines.map((headline) => `* ${headline}`), "", ...trailers, configured].join("\n");
   }
   carriedCoAuthors(bodies, configuredEmail) {
-    const stripper = new AttributionStripper();
     const seen = /* @__PURE__ */ new Set([configuredEmail.toLowerCase()]);
     const carried = [];
     for (const line of bodies.flatMap((body) => body.split(/\r?\n/))) {
       const email = /^\s*co-authored-by:[^<]*<([^<>\s]+)>\s*$/i.exec(line)?.[1]?.toLowerCase();
-      if (email === void 0 || seen.has(email) || stripper.isAttribution(line)) continue;
+      if (email === void 0 || seen.has(email) || attributionStripper.isAttribution(line)) continue;
       seen.add(email);
       carried.push(line.trim());
     }
