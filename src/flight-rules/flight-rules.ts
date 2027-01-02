@@ -44,7 +44,12 @@ import {
 import { FlightRulesHome } from "../shared/flight-rules-home/flight-rules-home.js";
 import { FileTicketShapeStore } from "../tasks/ticket-shape/file-ticket-shape-store.js";
 import { MissingJiraCredentialError } from "../tasks/jira-task-tracker/jira-connection/jira-connection-errors.js";
-import { jiraConnectionSource } from "../tasks/jira-task-tracker/jira-connection/jira-connection-source.js";
+import {
+  ConfiguredJiraConnectionSource,
+  jiraConnectionSource,
+  type JiraConnectionSource,
+} from "../tasks/jira-task-tracker/jira-connection/jira-connection-source.js";
+import { FileJiraLoginStore } from "../atlassian-sign-in/jira-login/file-jira-login-store.js";
 import { JiraMappingFieldCheck } from "../tasks/ticket-shape/jira-mapping-field-check.js";
 import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
 import type { TicketShapeStore } from "../tasks/ticket-shape/ticket-shape-store.js";
@@ -90,6 +95,9 @@ export interface FlightRules {
    * A GitHub tracker sends the app's installation token with its requests unless `actAs` is "me" or no app is
    * configured; in those two cases it uses GITHUB_TOKEN. Without that, it is an error, unless the `ghLogin` prop is
    * on: then the first request asks `gh` for its login, and fails when that is missing or must not be used.
+   *
+   * A Jira tracker signs in with the token in the environment. With the `jiraLogin` prop on, and no token variable
+   * set, it uses the saved Jira login.
    */
   tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
   /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
@@ -110,7 +118,10 @@ export interface FlightRules {
   docs(): DocResolver;
   /** The ticket shape mappings in the flight-rules home folder named by this instance's environment. */
   ticketShapes(): TicketShapeStore;
-  /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
+  /**
+   * Checks mapped Jira fields with the credentials in this instance's environment, never process.env, or with the
+   * saved Jira login as {@link FlightRules.tracker} does.
+   */
   mappingFieldCheck(): MappingFieldCheck;
   localOperations(): LocalDiscoveryOperations;
   /** Compares the command on this instance's PATH with the plugin its host has installed. */
@@ -133,6 +144,7 @@ export class DefaultFlightRules implements FlightRules {
   private readonly actAs: "me" | undefined;
   private readonly configWritePolicy: FlightRulesProps["configWritePolicy"];
   private readonly githubLogin: GitHubLogin | undefined;
+  private readonly jiraLogin: boolean;
   private locator: CloneLocator | undefined;
   private untrackedRoot: { value: string | undefined } | undefined;
 
@@ -151,6 +163,7 @@ export class DefaultFlightRules implements FlightRules {
     this.actAs = parsed.actAs;
     this.configWritePolicy = parsed.configWritePolicy;
     this.githubLogin = parsed.ghLogin ? new GhCliGitHubLogin({ cwd: this.cwd, env: this.env }) : undefined;
+    this.jiraLogin = parsed.jiraLogin;
   }
 
   configPath(): string {
@@ -265,7 +278,7 @@ export class DefaultFlightRules implements FlightRules {
       return new GitHubTaskTracker({ token: env.githubToken, owner, repo });
     }
 
-    const jira = jiraConnectionSource.resolve(config, env);
+    const jira = this.jiraConnections().resolve(config, env);
     if (jira.kind === "missing") throw new MissingJiraCredentialError(jira.missing[0].message);
     if (config.jiraProject === undefined)
       throw new Error("jiraProject is required when tracker is jira");
@@ -370,6 +383,7 @@ export class DefaultFlightRules implements FlightRules {
       cwd: this.cwd,
       env: this.env,
       getIdentityCheck: () => new NodeGitHubAppIdentityCheck({ identity: this.identity(actAs) }),
+      jiraConnections: this.jiraConnections(),
       ...(this.githubLogin === undefined ? {} : { githubLogin: this.githubLogin }),
     });
   }
@@ -383,7 +397,7 @@ export class DefaultFlightRules implements FlightRules {
   }
 
   mappingFieldCheck(): MappingFieldCheck {
-    return new JiraMappingFieldCheck({ env: { ...this.env } });
+    return new JiraMappingFieldCheck({ env: { ...this.env }, jiraConnections: this.jiraConnections() });
   }
 
   localOperations(): LocalDiscoveryOperations {
@@ -432,6 +446,11 @@ export class DefaultFlightRules implements FlightRules {
       getTrackerIdentity: () => this.trackerIdentity(),
       cwd: this.cwd,
     });
+  }
+
+  private jiraConnections(): JiraConnectionSource {
+    if (!this.jiraLogin) return jiraConnectionSource;
+    return new ConfiguredJiraConnectionSource({ loginStore: new FileJiraLoginStore({ env: this.env }) });
   }
 }
 

@@ -3,8 +3,10 @@ import { getQaRecipePath, type Config } from "../../shared/config.js";
 import { EnvLoader, type Env } from "../../shared/env.js";
 import { AbortableTimeLimit } from "../../shared/time-limit/abortable-time-limit.js";
 import type { JiraConnectionResolution } from "../jira-task-tracker/jira-connection/jira-connection-resolution.js";
-import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
-import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
+import {
+  jiraConnectionSource,
+  type JiraConnectionSource,
+} from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import type { TaskTracker, TrackerPing } from "../task-tracker/task-tracker.js";
 import type { GitHubLogin } from "../../github-login/github-login.js";
 import type { GitHubSignIn, GitHubTrackerSignIn } from "./github-sign-in/github-sign-in.js";
@@ -38,6 +40,10 @@ const RepositoryReadinessPropsSchema = z.object({
     .custom<GitHubLogin>((value) => typeof value === "object" && value !== null)
     .optional()
     .describe("The gh login, which signs in a GitHub tracker when nothing ahead of it does; omitted leaves it unused."),
+  jiraConnections: z
+    .custom<JiraConnectionSource>((value) => typeof value === "object" && value !== null)
+    .default(() => jiraConnectionSource)
+    .describe("Decides how to sign in to Jira; the default does not use the saved Jira login."),
 });
 export interface ReadinessInputs {
   config(): Config;
@@ -67,6 +73,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
   private readonly timeoutMs: number;
   private readonly getIdentityCheck: (() => GitHubAppIdentityCheck) | undefined;
   private readonly githubLogin: GitHubLogin | undefined;
+  private readonly jiraConnections: JiraConnectionSource;
 
   constructor(props: z.input<typeof RepositoryReadinessPropsSchema> = {}) {
     const input = RepositoryReadinessPropsSchema.parse({
@@ -78,6 +85,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     this.timeoutMs = input.timeoutMs;
     this.getIdentityCheck = input.getIdentityCheck;
     this.githubLogin = input.githubLogin;
+    this.jiraConnections = input.jiraConnections;
   }
 
   async inspect(input: ReadinessInputs): Promise<ReadinessReport> {
@@ -144,10 +152,12 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
 
     const connection = jira?.kind === "connected" ? jira.connection : undefined;
-    const signInDiagnostics = connection === undefined ? undefined : new NodeJiraSignInDiagnostics({ connection });
+    const savedLogin = jira?.signIn?.method === "saved login";
+    const signInDiagnostics =
+      connection === undefined ? undefined : new NodeJiraSignInDiagnostics({ connection, savedLogin });
     const tokensBefore = (await signInDiagnostics?.currentTokens()) ?? [];
     const [cloudIdChecks, { check: reachable, ping }] = await Promise.all([
-      this.inspectCloudId(connection),
+      this.inspectCloudId(jira),
       credentials.ok
         ? this.inspectReachability(input, config, signInDiagnostics, tokensBefore)
         : {
@@ -245,7 +255,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     const appLogin = identityCheck?.appLogin();
 
     const env = new EnvLoader().load(this.env);
-    const jira = config.tracker === "jira" ? jiraConnectionSource.resolve(config, env) : undefined;
+    const jira = config.tracker === "jira" ? this.jiraConnections.resolve(config, env) : undefined;
 
     const githubSignIn = new NodeGitHubSignIn({
       env: this.env,
@@ -279,9 +289,14 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     });
   }
 
-  /** Gives an entry only under an OAuth token, and only when the site says what its cloud id is. */
-  private async inspectCloudId(connection: JiraConnection | undefined): Promise<ReadinessCheck[]> {
-    if (connection === undefined || !("accessToken" in connection)) return [];
+  /**
+   * Gives an entry only under an OAuth token, and only when the site says what its cloud id is. The
+   * saved login's cloud id came with the site, so it is not compared.
+   */
+  private async inspectCloudId(jira: JiraConnectionResolution | undefined): Promise<ReadinessCheck[]> {
+    if (jira?.kind !== "connected" || jira.signIn.method === "saved login") return [];
+    const { connection } = jira;
+    if (!("accessToken" in connection)) return [];
     const { host, cloudId } = connection;
     const check = await new NodeJiraCloudIdCheck({ host, cloudId, timeoutMs: this.timeoutMs }).inspect();
     return check === undefined ? [] : [check];
@@ -310,6 +325,11 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     signInDiagnostics: JiraSignInDiagnostics | undefined,
     tokensBefore: string[],
   ): Promise<{ check: ReadinessCheck; ping: TrackerPing | undefined }> {
+    const unusable = signInDiagnostics?.savedLoginFailure();
+    if (unusable !== undefined) {
+      return { check: this.diagnostics().failure("reachable", unusable, true, "AUTHENTICATION"), ping: undefined };
+    }
+
     const limit = new AbortableTimeLimit({
       timeoutMs: this.timeoutMs,
       expiryMessage: "Tracker reachability probe timed out",
@@ -356,6 +376,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     if (trackerSignIn?.source === "none" && trackerSignIn.reason !== undefined) return trackerSignIn.reason;
     const state = missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`;
     if (jira?.signIn === undefined) return state;
-    return `${state} — Jira sign-in: ${jira.signIn.method}, from ${jira.signIn.variable}`;
+    const from = "variable" in jira.signIn ? `, from ${jira.signIn.variable}` : "";
+    return `${state} — Jira sign-in: ${jira.signIn.method}${from}`;
   }
 }

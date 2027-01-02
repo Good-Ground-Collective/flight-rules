@@ -10,6 +10,8 @@ export interface JiraLoginStore {
   path(): string;
   /** The saved login, or `undefined` when nobody is signed in. The keychain is not asked. */
   read(): Promise<JiraLogin | undefined>;
+  /** {@link read} for a caller that cannot wait, such as one deciding how to sign in. */
+  readSync(): JiraLogin | undefined;
   /** The secret the login is renewed with, from wherever the login says it is kept. */
   verifier(login: JiraLogin): Promise<string>;
   /**

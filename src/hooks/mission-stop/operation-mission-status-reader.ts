@@ -12,7 +12,7 @@ import type { MissionScope } from "../mission-marker/mission-marker.schema.js";
  */
 export class OperationMissionStatusReader {
   async read(scope: MissionScope, id: string, cwd: string): Promise<MissionSnapshot> {
-    const flightRules = createFlightRules({ cwd, ghLogin: true });
+    const flightRules = createFlightRules({ cwd, ghLogin: true, jiraLogin: true });
     const operations = new DefaultTrackerReadOperations({
       getTracker: () => flightRules.tracker(),
       getPrHost: () => flightRules.prHost(),

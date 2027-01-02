@@ -41,3 +41,23 @@ export class JiraTokenFileModeError extends Error {
     );
   }
 }
+
+export class JiraSiteNotInLoginError extends Error {
+  override name = "JiraSiteNotInLoginError";
+
+  constructor(props: { host: string; covered: string[] }) {
+    super(
+      `The saved Jira login does not cover the configured site ${props.host}; it covers ${props.covered.join(", ")}. Run \`flight-rules auth login jira\` and approve the configured site, or correct jiraHost (or JIRA_HOST).`,
+    );
+  }
+}
+
+export class UnapprovedConfluenceError extends Error {
+  override name = "UnapprovedConfluenceError";
+
+  constructor() {
+    super(
+      "The saved Jira login was not approved for Confluence, so nothing was sent to it. Run `flight-rules auth login jira` again and approve Confluence.",
+    );
+  }
+}

@@ -27,6 +27,10 @@ export const FlightRulesPropsSchema = z.object({
     .boolean()
     .default(false)
     .describe("Lets a GitHub tracker use the gh CLI's login when there is no GitHub App and no GITHUB_TOKEN"),
+  jiraLogin: z
+    .boolean()
+    .default(false)
+    .describe("Lets a Jira tracker use the login saved by `flight-rules auth login jira` when no Jira token variable is set"),
   configWritePolicy: z
     .object({
       scopes: z.array(ConfigScopeSchema).optional(),

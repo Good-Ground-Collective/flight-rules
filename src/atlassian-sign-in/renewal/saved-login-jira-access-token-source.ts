@@ -71,10 +71,18 @@ export class SavedLoginJiraAccessTokenSource implements RenewingJiraAccessTokenS
   private tokenWithoutRenewal(login: JiraLogin, refused: string | undefined): string | undefined {
     const { value, expiresAt } = login.accessToken;
     if (value !== refused && Date.parse(expiresAt) - Date.now() > renewWithinMs) return value;
-    if (login.refusedAt !== undefined) throw new EndedJiraLoginError();
+
+    const unusable = this.unusableLoginError(login);
+    if (unusable === undefined) return undefined;
+    if (unusable instanceof UnavailableJiraSignInServiceError && this.stillWorks(login, refused)) return value;
+    throw unusable;
+  }
+
+  /** Why no renewal may be asked for: the login has ended, or the wait after an unanswered renewal is not over. */
+  private unusableLoginError(login: JiraLogin): EndedJiraLoginError | UnavailableJiraSignInServiceError | undefined {
+    if (login.refusedAt !== undefined) return new EndedJiraLoginError();
     if (login.retryAt === undefined || Date.parse(login.retryAt) <= Date.now()) return undefined;
-    if (this.stillWorks(login, refused)) return value;
-    throw new UnavailableJiraSignInServiceError();
+    return new UnavailableJiraSignInServiceError();
   }
 
   /** A renewal that fails for any reason but an ended login leaves a token that still works in use. */
@@ -111,8 +119,7 @@ export class SavedLoginJiraAccessTokenSource implements RenewingJiraAccessTokenS
     const current = await this.savedLogin();
     if (current.id !== login.id || current.generation !== login.generation) {
       if (this.stillWorks(current, refused)) return current.accessToken.value;
-      this.tokenWithoutRenewal(current, refused);
-      throw new ChangedJiraLoginError();
+      throw this.unusableLoginError(current) ?? new ChangedJiraLoginError();
     }
 
     if (answer.outcome === "renewed") return this.saveRenewal(current, answer, lock);

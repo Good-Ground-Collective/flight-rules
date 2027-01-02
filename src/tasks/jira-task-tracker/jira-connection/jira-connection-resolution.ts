@@ -10,16 +10,17 @@ export interface MissingJiraCredential {
 
 export type JiraOAuthTokenVariable = "JIRA_OAUTH_TOKEN_FILE" | "JIRA_OAUTH_TOKEN";
 
-/** How a command signs in, and the variable that chose it, as named in messages. */
+/** How a command signs in, and the variable that chose it where a variable did, as named in messages. */
 export type JiraSignIn =
   | { method: "API token"; variable: JiraApiTokenVariable }
-  | { method: "OAuth token"; variable: JiraOAuthTokenVariable };
+  | { method: "OAuth token"; variable: JiraOAuthTokenVariable }
+  | { method: "saved login" };
 
 export type JiraConnectionResolution =
   | { kind: "connected"; connection: JiraConnection; signIn: JiraSignIn }
   | {
       kind: "missing";
       missing: [MissingJiraCredential, ...MissingJiraCredential[]];
-      /** Absent while no token is set. */
+      /** Absent while no token is set and no login is saved. */
       signIn?: JiraSignIn;
     };
