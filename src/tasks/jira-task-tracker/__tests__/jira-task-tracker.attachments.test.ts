@@ -70,6 +70,19 @@ describe('JiraTaskTracker.addAttachment', () => {
     await expect(makeTracker().addAttachment('PROJ-2', '/tmp/before.png')).rejects.toThrow(/30003/)
   })
 
+  it.each([
+    ['absolute', 'https://files.example.com/private/report?token=secret', 'host: files.example.com'],
+    ['relative', '/private/report?token=secret', 'the address names no readable host'],
+    ['unreadable', 'https://[private/report?token=secret', 'the address names no readable host'],
+  ])('keeps the path and query of an unexpected %s address out of the error', async (_form, location, named) => {
+    upload.mockResolvedValue([{ id: '80008', filename: 'before.png', mimeType: 'image/png' }])
+    locationFor.mockResolvedValue(location)
+
+    await expect(makeTracker().addAttachment('PROJ-2', '/tmp/before.png')).rejects.toThrow(
+      new Error(`Jira did not redirect attachment 80008 to a media file URL, so it cannot be embedded inline (${named})`),
+    )
+  })
+
   it('resolves the UUID from the real absolute media URL Jira returns', async () => {
     upload.mockResolvedValue([{ id: '40004', filename: 'before.png', mimeType: 'image/png' }])
     locationFor.mockResolvedValue(
