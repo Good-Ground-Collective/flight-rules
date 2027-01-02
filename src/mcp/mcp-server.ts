@@ -16,6 +16,7 @@ import {
 import { ToolGroupSchema } from "../operations/operation.schema.js";
 import { toolGroupCatalog } from "../operations/tool-group-catalog.js";
 import { appVersion } from "../version.js";
+import { serverInstructions } from "./server-instructions.js";
 import { BlanketWriteGrantError, UnofferedOperationError } from "./tool-group-errors.js";
 import { ReviewOperationsLaunchPropsSchema } from "../operations/review-operations.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
@@ -51,9 +52,6 @@ const McpLaunchPropsSchema = z.strictObject({
 });
 
 export type McpLaunchProps = z.input<typeof McpLaunchPropsSchema>;
-
-const serverInstructions =
-  "flight-rules works with a team's tickets, epics, initiatives, technical designs and pull requests. Use its tools to read and change them in the repository's tracker and on GitHub. A tool that writes works only if it was allowed when the server started.";
 
 const resourceId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
@@ -151,7 +149,7 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
       throw new Error("MCP launch services were not initialized");
     const server = new McpServer(
       { name: "flight-rules", version: appVersion },
-      { instructions: serverInstructions },
+      { instructions: serverInstructions.compose(this.props.toolGroups) },
     );
 
     for (const operation of this.offeredOperations(registry)) {
@@ -208,13 +206,11 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
     return server;
   }
 
-  /** Without tool groups every write is destructive; with them, only those the catalog names. */
   private isDestructive(operation: OperationSummary): boolean {
     if (this.props.toolGroups === undefined) return operation.effects.includes("write");
     return toolGroupCatalog.isDestructive(operation.id);
   }
 
-  /** With tool groups chosen, a grant that reaches past the named tools is refused. */
   private requireGrantsWithinToolGroups(): void {
     const { toolGroups, allowedEffects, allowedOperationIds } = this.props;
     if (toolGroups === undefined) return;

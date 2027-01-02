@@ -1,6 +1,7 @@
 import { ToolGroupSchema, type ToolGroup } from "./operation.schema.js";
 
 export interface ToolGroupOperations {
+  subject: string;
   reads: readonly string[];
   nonDestructiveWrites: readonly string[];
   destructiveWrites: readonly string[];
@@ -12,6 +13,8 @@ export interface ToolGroupOperations {
  */
 export const toolGroupOperations: Readonly<Record<ToolGroup, ToolGroupOperations>> = {
   tracker: {
+    subject:
+      "tickets, epics, initiatives, technical designs, users and mission status in the repository's tracker",
     reads: [
       "ticket-get",
       "ticket-transitions",
@@ -48,6 +51,7 @@ export const toolGroupOperations: Readonly<Record<ToolGroup, ToolGroupOperations
     ],
   },
   pr: {
+    subject: "pull requests on GitHub",
     reads: ["pr-list", "pr-threads", "pr-merge-status"],
     nonDestructiveWrites: [
       "pr-create",
@@ -63,6 +67,7 @@ export const toolGroupOperations: Readonly<Record<ToolGroup, ToolGroupOperations
 export interface ToolGroupCatalog {
   operationIds(groups: readonly ToolGroup[]): ReadonlySet<string>;
   isDestructive(operationId: string): boolean;
+  subjects(groups: readonly ToolGroup[]): string[];
 }
 
 /** Answers what the tool groups hold and which operations can overwrite or remove work. */
@@ -80,6 +85,12 @@ export class StaticToolGroupCatalog implements ToolGroupCatalog {
     return ToolGroupSchema.options.some((group) =>
       toolGroupOperations[group].destructiveWrites.includes(operationId),
     );
+  }
+
+  subjects(groups: readonly ToolGroup[]): string[] {
+    return ToolGroupSchema.options
+      .filter((group) => groups.includes(group))
+      .map((group) => toolGroupOperations[group].subject);
   }
 }
 

@@ -320,20 +320,90 @@ describe("MCP stdio subprocess", () => {
     }
   });
 
-  it("reports the package version and short instructions", async () => {
+  it("reports the package version", async () => {
     const cwd = fixture();
     const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"));
 
     try {
       const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
       expect(client.getServerVersion()).toMatchObject({ name: "flight-rules", version });
-      expect(client.getInstructions()).toContain("pull requests");
-      expect(client.getInstructions()?.length).toBeLessThanOrEqual(512);
     } finally {
       await client.close();
       expect(transport.pid).toBeNull();
     }
   });
+
+  it("describes every kind of tool in short instructions without --tools", async () => {
+    const cwd = fixture();
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"));
+
+    try {
+      const instructions = client.getInstructions() ?? "";
+
+      for (const subject of [
+        "tickets",
+        "epics",
+        "initiatives",
+        "technical designs",
+        "users",
+        "mission status",
+        "pull requests",
+        "git",
+        "configuration",
+        "charters and docs",
+        "QA",
+        "reviews",
+      ]) {
+        expect(instructions).toContain(subject);
+      }
+      expect(instructions).toContain("A tool that writes works only if it was allowed");
+      expect(instructions.length).toBeLessThanOrEqual(512);
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  it.each([
+    {
+      groups: ["tracker"],
+      claimed: ["tickets", "epics"],
+      unclaimed: ["pull requests"],
+    },
+    {
+      groups: ["pr"],
+      claimed: ["pull requests"],
+      unclaimed: ["tickets", "epics"],
+    },
+    {
+      groups: ["tracker", "pr"],
+      claimed: ["tickets", "epics", "pull requests"],
+      unclaimed: [],
+    },
+  ])(
+    "describes only the chosen groups in short instructions with --tools $groups",
+    async ({ groups, claimed, unclaimed }) => {
+      const cwd = fixture();
+      const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), [
+        "--tools",
+        ...groups,
+      ]);
+
+      try {
+        const instructions = client.getInstructions() ?? "";
+
+        for (const subject of claimed) expect(instructions).toContain(subject);
+        for (const subject of [...unclaimed, "git,", "configuration", "reviews"]) {
+          expect(instructions).not.toContain(subject);
+        }
+        expect(instructions).toContain("A tool that writes is listed only if it was allowed");
+        expect(instructions.length).toBeLessThanOrEqual(512);
+      } finally {
+        await client.close();
+        expect(transport.pid).toBeNull();
+      }
+    },
+  );
 
   it("reports the package version when served from the published library entry", async () => {
     const cwd = fixture();
