@@ -31,7 +31,7 @@ So every fact an implementer needs lives in one of three places, per [Portable c
 
 Never point a body at a local path, an uncommitted or unmerged file, a `specs/` or planning draft, `.claude/` scratch, or an RFC that exists only in a local `rfcs/` folder. Never leave a decision in the conversation. If you wrote planning notes while you worked, move what matters into a body or the artifact, then forget the file.
 
-The CLI rejects bodies with home paths, `~/` paths, and `file://` URLs. It cannot catch an unmerged repo-relative path or a decision you never wrote down. Step 10 catches those.
+`flight-rules` rejects bodies with home paths, `~/` paths, and `file://` URLs. It cannot catch an unmerged repo-relative path or a decision you never wrote down. Step 10 catches those.
 
 ## The second hard rule: epics are self-contained
 
@@ -50,7 +50,7 @@ A cross-epic edge is allowed only when it is absolutely necessary, and only with
 Two entry modes:
 
 - **RFC file path** (the first hop): a human-authored `rfcs/RFC-NNN.md`. Read its frontmatter `size` and its sections. The RFC file is an input, not a reference. Carry its Problem, Solution, and Acceptance Criteria into the bodies you emit. Link the RFC only when it is merged to a default branch, and then by its GitHub URL, never by its path.
-- **Tracker node** (a node written by `/new`, or every subsequent hop): a type and an id, such as `epic 31`. Resolve it through the CLI with the getter for its type — never call GitHub/Jira directly:
+- **Tracker node** (a node written by `/new`, or every subsequent hop): a type and an id, such as `epic 31`. Resolve it through `flight-rules` with the getter for its type — never call GitHub/Jira directly:
 
   ```bash
   flight-rules initiative get <id>
@@ -83,6 +83,8 @@ Read `flight-rules doc orchestration-interface` and `flight-rules doc native-orc
 
 Human questions and the creation go-ahead require invocation-level `allowHumanQuestions: true` and supported `ask`. Without that opt-in, return `QUESTIONS_DISABLED` with the unresolved decision; unavailable host questions return `QUESTIONS_UNAVAILABLE`. Do not call `ask_human`, publish a question or mutate the tracker to bypass this boundary; a question is still a question on every route. When opted in, wait for an actual answer and honor already supplied answers/authorization. Run `flight-rules doc human-interaction` and read the full output: it sets the route order (the tools first, with the commands as the backup), the one-route rule, return-now/collect-later, and the pinned-comment loop that every question below follows.
 
+Run `flight-rules doc tool-route` and read the full output. The tracker steps in this skill are written as commands. When the session has the tools, read, create, edit and link tracker nodes through them. Documents, checks, repository lookups and git stay commands.
+
 ## Working with the human
 
 You are a staff engineer working **with** a PM — not a batch job. Decompose confidently when the picture is clear, but **check in rather than guess** when it isn't.
@@ -99,7 +101,7 @@ Ask as `flight-rules doc human-interaction` describes, and after every answer ch
 
 ## Preconditions
 
-- The session may start outside the repository, such as in `~/Developer`. Run each repository-specific command from the target **repo root**, using the tool’s working-directory option or `cd <repo> && <command>`. This includes the parent’s preflight, tracker, Git and PR commands; changing only a worker’s directory is insufficient. Initialize task context for that repository and give workers the same target path. No session restart is needed.
+- The session may start outside the repository, such as in `~/Developer`. Run each repository-specific command from the target **repo root**, using the tool’s working-directory option or `cd <repo> && <command>`. This includes the parent’s preflight, tracker, Git and PR commands; changing only a worker’s directory is insufficient. When that repo root is not the checkout the tools work in, use the commands there. Initialize task context for that repository and give workers the same target path. No session restart is needed.
 - Before the first repository or tracker mutation, run `flight-rules check --workflow break-down-work` and require `"ok": true` for the workflow’s environment checks. Resolve failed required checks before continuing. Use the native harness for permissions and worker dispatch; no runtime evidence file is required. This skill is **tracker-agnostic** — it talks to the configured tracker only through `flight-rules`.
 
 ## Process
@@ -191,11 +193,23 @@ Run `flight-rules doc layered-body-format`, read the full output, and follow it 
 - **Tickets only:** a `<details><summary>Guided Walkthrough</summary>` plain-markdown section (never inside the YAML — a nested fence would break it).
 - The `size` of the **child** is implied by the create command you run (`epic create` → epic, `ticket create` → ticket); it is derived from the entity's kind on read, never stored in the LLM-Context block.
 
-Write each body to a temp file and pass it with `--body-file <file>` — the deterministic way to hand large layered-body markdown (fenced YAML, nested code) to the CLI without shell-escaping it. The temp file is a transport, not a reference: never name it in any body.
+A tool takes the body as text. For a command, write each body to a temp file and pass it with `--body-file <file>` — the deterministic way to hand large layered-body markdown (fenced YAML, nested code) to the command without shell-escaping it. A temp file is a transport, not a reference: never name it in any body.
 
-### 8. Create and link via the CLI
+### 8. Create and link through `flight-rules`
 
-Use only `flight-rules` — never the tracker's native API directly.
+Use only `flight-rules`, by tool or command — never the tracker's native API directly.
+
+A tool returns a new node's id as `data.id`. A `partial` create means the node exists: don't create it again, and finish what is left. A `partial` edit means some writes may have landed: read the node and redo only what is missing.
+
+A `partial` `ticket create` under an epic may leave the ticket out of that epic's `childIssues` (`epic get`). No command or tool links it there. Tell the human which ticket id to link to which epic. Don't create the ticket again, and don't link it through the tracker's native API.
+
+**When a write gives no answer, read before you try again**, by either route. The write may have happened, and a second create makes a second node.
+
+- Before the first `ticket create` under an epic, note the ids in its `childIssues` (step 1's read may give them), and add each id you create. After a create that gave no answer, read the epic again with `epic get`. A ticket with your title and an id you hadn't noted is yours: use that id. When there is none, the ticket can still exist without its epic link, so don't create it again on your own. Ask the human to look for it in the tracker, and wait for the answer before any second create. If you can't ask (`QUESTIONS_DISABLED` or `QUESTIONS_UNAVAILABLE`), stop the run and report the title you were creating.
+- After `epic link-initiative`, read the initiative with `initiative get` and look for the epic in its `epics`.
+- After an edit or a block, read the node you wrote.
+- After `tdd create`, read the epic with `epic get`. If `metadata.tddId` is there, use that artifact. If it isn't, the artifact may still exist, so don't create a second one without asking the human.
+- An initiative, an unlinked epic or a standalone ticket may have no parent that lists it. Don't create it again on your own: ask the human to look for it in the tracker.
 
 **When the input is a tracker node, it already exists.** Don't create it again. Link new epics to the existing initiative with `epic link-initiative`, create tickets under the existing epic with `--epic-id`, and update the parent's body with its `edit` command when this hop adds decisions. A ticket input is enriched in place: add the Guided Walkthrough and any decisions with `ticket edit`, keeping the human-written sections as they are.
 
@@ -222,7 +236,7 @@ On an initiative hop, run it after each `epic create` that needs one. On an epic
 flight-rules ticket create --title "<title>" --body-file ticket-N.md --epic-id <epicId> --repository <owner/repo>   # → { "id": <ticketId> }
 # then wire dependencies discovered during synthesis (blocker in the same epic)
 flight-rules ticket block <ticketId> --by <blockerTicketId>
-# only an edge that is absolutely necessary may leave the epic; the CLI refuses it without a reason
+# only an edge that is absolutely necessary may leave the epic; flight-rules refuses it without a reason
 flight-rules ticket block <ticketId> --by <blockerInAnotherEpic> --cross-epic-reason "<one-line justification>"
 ```
 
@@ -255,7 +269,7 @@ For an epic hop, sanity-check the dependency graph:
 ```bash
 flight-rules epic plan <epicId>   # expect clean waves, no cycles, no unjustified crossEpicEdges
 ```
-If `cycles` is non-empty, fix the offending `block` edges.
+If `cycles` is non-empty, fix the offending `block` edges. A cycle makes the command exit with an error, but the tool returns `success`, so read `data.cycles` there. The tool's warnings are in `data.warnings`.
 
 Then check `crossEpicEdges`. **The breakdown fails this check if any entry has `"justification": null`.** Fix it by restructuring (move the ticket, merge the tickets, or sequence the epics) and removing the edge with `flight-rules ticket unblock <ticketId> --by <blockerTicketId>`. Only if the edge is absolutely necessary, record the reason by re-running `ticket block` with `--cross-epic-reason`. A justified edge still goes in your report, so the human sees every edge that leaves the epic.
 
@@ -290,10 +304,10 @@ Report the created node ids and their links. **Stop — one altitude only.** Do 
 - **Never implement.** This skill produces deliverables, not code.
 - **Never create nodes without the go-ahead.** Preview first (step 6); creating is irreversible.
 - **Check in when unsure, don't guess.** Ask only inside the question opt-in. Ambiguity, RFC/code contradiction, real forks, and size mismatches are all stop-and-wait triggers (see "Working with the human").
-- **Everything through `flight-rules`.** The skill stays tracker-agnostic; the CLI resolves GitHub/Jira.
+- **Everything through `flight-rules`.** The skill stays tracker-agnostic; `flight-rules` resolves GitHub/Jira, by tool or command.
 - **Epics are self-contained.** Every blocked-by edge stays inside one epic. A cross-epic edge needs to be absolutely necessary and carry a one-line justification; an unjustified one fails step 9.
-- **Bodies follow their format.** A `create` or `edit` that fails with `body does not follow the … format` names each missing or empty section. Fix those sections in the body file and rerun the command; nothing was written.
-- **Portable context only.** No body references a local path, an unmerged file, or an unwritten decision. Never pass `--allow-local-paths` to get a context pointer past the CLI; publish the context instead.
+- **Bodies follow their format.** A `create` or `edit` that fails with `body does not follow the … format` names each missing or empty section. Fix those sections in the body and run the `create` or `edit` again; nothing was written.
+- **Portable context only.** No body references a local path, an unmerged file, or an unwritten decision. Never pass `--allow-local-paths` to get a context pointer past `flight-rules`; publish the context instead.
 
 ## What Good Looks Like
 
