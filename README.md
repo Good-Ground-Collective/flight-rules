@@ -92,7 +92,7 @@ Put the token exports in your shell profile so every session sees them. If you u
 
 ### Signing in to GitHub with gh
 
-On the command line, and in the mission Stop hook, the GitHub tracker signs in with the first of these: the GitHub App, `GITHUB_TOKEN`, then the login `gh` has for github.com (`gh auth login`). flight-rules asks `gh` for the token only when it makes a request, and asks again if GitHub rejects it.
+On the command line, and in the mission Stop hook, the GitHub tracker signs in with the first of these: the GitHub App, `GITHUB_TOKEN`, then the login `gh` has for github.com (`gh auth login`). A tracker command asks `gh` for the token when it makes a request, and asks again if GitHub rejects it. `flight-rules check` asks for it for its `credentials` check, before any request.
 
 The `gh` login is not used when `GH_TOKEN` is set to anything, when `GITHUB_TOKEN` is set but blank, or when `FLIGHT_RULES_GH_LOGIN` is `off`. The MCP server doesn't use it. `flight-rules check` accepts the `gh` login, and its `github:sign-in` check names the sign-in used for the tracker and for pull requests, which can differ. If the `gh` login lacks the scope for initiatives, add it with `gh auth refresh --hostname github.com --scopes project`.
 

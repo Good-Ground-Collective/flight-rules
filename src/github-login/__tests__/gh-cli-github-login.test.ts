@@ -61,19 +61,30 @@ describe("GhCliGitHubLogin", () => {
   });
 
   it.each([
-    ["GH_TOKEN is a placeholder", { GH_TOKEN: "no-github-access" }, "because GH_TOKEN is set"],
-    ["GH_TOKEN is empty", { GH_TOKEN: "" }, "because GH_TOKEN is set"],
-    ["GITHUB_TOKEN is blank", { GITHUB_TOKEN: "  " }, "because GITHUB_TOKEN is set but blank"],
-    ["the login is turned off", { FLIGHT_RULES_GH_LOGIN: "off" }, "because FLIGHT_RULES_GH_LOGIN is off"],
-  ])("never asks gh when %s", async (_, env, reason) => {
+    [
+      "GH_TOKEN is a placeholder",
+      { GH_TOKEN: "no-github-access" },
+      "because GH_TOKEN is set. Set GITHUB_TOKEN, or unset GH_TOKEN.",
+    ],
+    ["GH_TOKEN is empty", { GH_TOKEN: "" }, "because GH_TOKEN is set. Set GITHUB_TOKEN, or unset GH_TOKEN."],
+    [
+      "GITHUB_TOKEN is blank",
+      { GITHUB_TOKEN: "  " },
+      "because GITHUB_TOKEN is set but blank. Set GITHUB_TOKEN to a token, or unset it.",
+    ],
+    [
+      "the login is turned off",
+      { FLIGHT_RULES_GH_LOGIN: "off" },
+      "because FLIGHT_RULES_GH_LOGIN is off. Set GITHUB_TOKEN, or unset FLIGHT_RULES_GH_LOGIN.",
+    ],
+  ])("never asks gh when %s", async (_, env, ending) => {
     const gh = installFakeGh(cwd);
 
     const error = await failureOf(loginWith(gh, env));
 
     expect(error).toBeInstanceOf(GitHubLoginUnavailableError);
-    expect(error.message).toContain(reason);
-    expect(error.message).toContain("GITHUB_TOKEN");
-    expect(error.message).toContain("gh auth login");
+    expect(error.message).toContain(ending);
+    expect(error.message).not.toContain("gh auth login");
     expect(gh.calls()).toEqual([]);
   });
 

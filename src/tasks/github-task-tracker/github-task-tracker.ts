@@ -887,15 +887,16 @@ export class GitHubTaskTracker implements TaskTracker {
     return data.map((member) => ({ accountId: member.login, displayName: member.login }));
   }
 
-  /** GitHub lists scopes for classic and gh login tokens, and none for app or fine-grained tokens. */
+  /** Reports no token scopes when the `x-oauth-scopes` header is absent or lists none. */
   async ping(options?: { signal?: AbortSignal }): Promise<TrackerPing> {
     const { headers } = await this.octokit.rest.repos.get({
       owner: this.owner,
       repo: this.repo,
       ...(options?.signal === undefined ? {} : { request: { signal: options.signal } }),
     });
-    const scopes = headers["x-oauth-scopes"];
-    return scopes === undefined ? {} : { tokenScopes: TokenScopesSchema.parse(scopes) };
+    const header = headers["x-oauth-scopes"];
+    const tokenScopes = header === undefined ? [] : TokenScopesSchema.parse(header);
+    return tokenScopes.length === 0 ? {} : { tokenScopes };
   }
 
   /**

@@ -6,7 +6,7 @@ import { EnvLoader } from "../shared/env.js";
 import { RedactedProbeDiagnostics } from "../tasks/readiness/probe-diagnostics.js";
 import { GhCliGitHubLoginPropsSchema, type GhCliGitHubLoginProps } from "./gh-cli-github-login-props.schema.js";
 import { GhTokenOutputSchema } from "./gh-token-output.schema.js";
-import { GitHubLoginUnavailableError } from "./github-login-unavailable-error.js";
+import { GitHubLoginUnavailableError, type GhLoginRefusingSetting } from "./github-login-unavailable-error.js";
 import type { GitHubLogin } from "./github-login.js";
 
 /**
@@ -48,7 +48,8 @@ export class GhCliGitHubLogin implements GitHubLogin {
   async token(): Promise<string> {
     const refusal = this.refusal();
     if (refusal !== undefined) {
-      throw new GitHubLoginUnavailableError({ reason: `the gh login was not used because ${refusal}` });
+      const reason = `the gh login was not used because ${refusal.because}`;
+      throw new GitHubLoginUnavailableError({ reason, refusedBy: refusal.setting });
     }
     if (this.held !== undefined) return this.held;
 
@@ -66,11 +67,13 @@ export class GhCliGitHubLogin implements GitHubLogin {
     return [...this.secrets];
   }
 
-  private refusal(): string | undefined {
+  private refusal(): { setting: GhLoginRefusingSetting; because: string } | undefined {
     const env = new EnvLoader().load(this.env);
-    if (env.ghToken !== undefined) return "GH_TOKEN is set";
-    if (env.githubToken?.trim() === "") return "GITHUB_TOKEN is set but blank";
-    if (env.ghLoginSetting === "off") return "FLIGHT_RULES_GH_LOGIN is off";
+    if (env.ghToken !== undefined) return { setting: "GH_TOKEN", because: "GH_TOKEN is set" };
+    if (env.githubToken?.trim() === "") return { setting: "GITHUB_TOKEN", because: "GITHUB_TOKEN is set but blank" };
+    if (env.ghLoginSetting === "off") {
+      return { setting: "FLIGHT_RULES_GH_LOGIN", because: "FLIGHT_RULES_GH_LOGIN is off" };
+    }
     return undefined;
   }
 

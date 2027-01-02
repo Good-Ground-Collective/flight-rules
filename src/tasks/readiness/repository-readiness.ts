@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getQaRecipePath, type Config } from "../../shared/config.js";
 import { EnvLoader, type Env } from "../../shared/env.js";
+import { AbortableTimeLimit } from "../../shared/time-limit/abortable-time-limit.js";
 import type { JiraConnectionResolution } from "../jira-task-tracker/jira-connection/jira-connection-resolution.js";
 import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
@@ -130,7 +131,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         ...(this.githubLogin === undefined ? {} : { githubLogin: this.githubLogin }),
         ...(appLogin === undefined ? {} : { appLogin }),
       });
-      trackerSignIn = jira === undefined ? await githubSignIn.tracker() : undefined;
+      trackerSignIn = jira === undefined ? await this.inspectTrackerSignIn(githubSignIn) : undefined;
       missing = this.missingCredentials(jira, trackerSignIn);
     } catch (error) {
       checks.push(diagnostics.failure("credentials", error, true, "CONFIGURATION"));
@@ -260,26 +261,35 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     return check === undefined ? [] : [check];
   }
 
+  /**
+   * Stops waiting for the gh login's token after the time limit. `gh` is left
+   * running, because stopping it while it renews a token can lose the stored login.
+   */
+  private async inspectTrackerSignIn(githubSignIn: GitHubSignIn): Promise<GitHubTrackerSignIn> {
+    const limit = new AbortableTimeLimit({
+      timeoutMs: this.timeoutMs,
+      expiryMessage: `"gh auth token" did not answer within ${this.timeoutMs} ms`,
+    });
+    try {
+      return await limit.run(() => githubSignIn.tracker());
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "TimeoutError")) throw error;
+      return { source: "none", reason: `No GitHub token: ${error.message}. Set GITHUB_TOKEN.` };
+    }
+  }
+
   private async inspectReachability(
     input: ReadinessInputs,
     config: Config,
     signInDiagnostics: JiraSignInDiagnostics | undefined,
     tokensBefore: string[],
   ): Promise<{ check: ReadinessCheck; ping: TrackerPing | undefined }> {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new DOMException("Tracker reachability probe timed out", "TimeoutError")),
-      this.timeoutMs,
-    );
+    const limit = new AbortableTimeLimit({
+      timeoutMs: this.timeoutMs,
+      expiryMessage: "Tracker reachability probe timed out",
+    });
     try {
-      const ping = await Promise.race([
-        input.tracker().ping({ signal: controller.signal }),
-        new Promise<never>((_, reject) =>
-          controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
-            once: true,
-          }),
-        ),
-      ]);
+      const ping = await limit.run((signal) => input.tracker().ping({ signal }));
       return {
         check: {
           name: "reachable",
@@ -293,8 +303,6 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       const failure = redacting.failure("reachable", error, true);
       const remedy = failure.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : undefined;
       return { check: remedy === undefined ? failure : { ...failure, remedy }, ping: undefined };
-    } finally {
-      clearTimeout(timer);
     }
   }
 

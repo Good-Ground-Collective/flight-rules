@@ -2693,7 +2693,7 @@ describe("GitHubTracker.ping", () => {
 
   it.each([
     ["lists the scopes in the header", { "x-oauth-scopes": "repo, read:org" }, { tokenScopes: ["repo", "read:org"] }],
-    ["lists no scopes for an empty header", { "x-oauth-scopes": "" }, { tokenScopes: [] }],
+    ["lists no scopes for an empty header", { "x-oauth-scopes": "" }, {}],
     ["leaves the scopes out without the header", {}, {}],
   ])("%s", async (_, headers, answer) => {
     const tracker = makeTracker();

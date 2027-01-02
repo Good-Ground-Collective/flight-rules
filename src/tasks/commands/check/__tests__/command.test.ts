@@ -432,8 +432,8 @@ describe("check GitHub sign-in", () => {
     execFileFn: () => Promise<{ stdout: string; stderr: string }>,
     probe: ToolProbe,
     tracker: Pick<TaskTracker, "ping"> = { ping: vi.fn().mockResolvedValue({ tokenScopes: ["repo", "project"] }) },
+    env: Record<string, string> = {},
   ) => {
-    const env = {};
     const githubLogin = new GhCliGitHubLogin({ env, execFileFn });
     return capture(() =>
       createCheckCommand(
@@ -471,6 +471,18 @@ describe("check GitHub sign-in", () => {
     expect(named(report, "credentials")?.detail).toContain("GITHUB_TOKEN");
     expect(named(report, "github:sign-in")?.detail).toBe("tracker: none; pull requests: none");
     expect(ping).not.toHaveBeenCalled();
+  });
+
+  it("does not advise gh auth login when GH_TOKEN keeps the gh login unused", async () => {
+    const execFileFn = vi.fn();
+
+    const { report } = await checkWith(execFileFn, makeProbe(), undefined, { GH_TOKEN: "made-up" });
+
+    const credentials = named(report, "credentials");
+    expect(credentials?.ok).toBe(false);
+    expect(credentials?.detail).toContain("Set GITHUB_TOKEN, or unset GH_TOKEN.");
+    expect(credentials?.detail).not.toContain("gh auth login");
+    expect(execFileFn).not.toHaveBeenCalled();
   });
 
   it("names the command that adds a missing project scope without failing", async () => {
