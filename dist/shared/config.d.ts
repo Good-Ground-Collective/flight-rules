@@ -7,6 +7,7 @@ export declare const ConfigSchema: z.ZodObject<{
     repo: z.ZodOptional<z.ZodString>;
     jiraHost: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>;
     jiraEmail: z.ZodOptional<z.ZodString>;
+    jiraCloudId: z.ZodOptional<z.ZodGUID>;
     jiraProject: z.ZodOptional<z.ZodString>;
     jpdProject: z.ZodOptional<z.ZodString>;
     confluenceSpaceKey: z.ZodOptional<z.ZodString>;

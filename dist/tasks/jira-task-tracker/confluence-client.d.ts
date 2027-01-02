@@ -1,20 +1,17 @@
-export interface ConfluenceClientConfig {
-    host: string;
-    email: string;
-    token: string;
-}
+import { type JiraConnection } from './jira-connection/jira-connection.schema.js';
 /**
- * Confluence Cloud REST API v2 client. Shares the classic Atlassian API token
- * and Basic-auth scheme with {@link JiraClient}, but targets the `/wiki` host
- * and v2 base path. {@link siteBaseUrl} is exposed so callers can assemble a
+ * Confluence Cloud REST API v2 client, on the site's `/wiki` host. It signs with
+ * an API token's Basic auth only. {@link siteBaseUrl} is exposed so callers can assemble a
  * page's human URL from its relative `_links.webui`.
+ *
+ * An OAuth connection is refused: every request fails before anything is sent.
  */
 export declare class ConfluenceClient {
     readonly siteBaseUrl: string;
     private readonly baseUrl;
     private readonly legacyBaseUrl;
     private readonly authHeader;
-    constructor(config: ConfluenceClientConfig);
+    constructor(props: JiraConnection);
     request<T>(method: string, path: string, body?: unknown, params?: Record<string, string | number>): Promise<T>;
     /**
      * Uploads files as page attachments. v2 has no upload endpoint, so this targets the v1
@@ -22,6 +19,7 @@ export declare class ConfluenceClient {
      * is left unset so undici writes the multipart boundary itself.
      */
     upload<T>(path: string, files: File[]): Promise<T>;
+    private authorization;
     private fetchWithRetry;
     private throwApiError;
 }

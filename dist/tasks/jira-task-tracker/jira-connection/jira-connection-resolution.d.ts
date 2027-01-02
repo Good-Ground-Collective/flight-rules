@@ -5,10 +5,11 @@ export interface MissingJiraCredential {
     /** The full sentence for a command that cannot go on without it. */
     message: string;
 }
+export type JiraSignIn = "API token" | "OAuth token";
 export type JiraConnectionResolution = {
     kind: "connected";
     connection: JiraConnection;
-    signIn: string;
+    signIn: JiraSignIn;
 } | {
     kind: "missing";
     missing: [MissingJiraCredential, ...MissingJiraCredential[]];

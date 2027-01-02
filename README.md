@@ -80,12 +80,24 @@ Credentials live in your environment, never in flight-rules config files. The on
 | `JIRA_TOKEN` | Jira tracker. An Atlassian API token, which also covers Jira Product Discovery and Confluence. `JIRA_API_TOKEN` or `JIRA_API_KEY` work too. Can be set up [here](https://id.atlassian.com/manage-profile/security/api-tokens) |
 | `JIRA_EMAIL` | Optional. The Atlassian account that owns the token. Setup stores it in config as `jiraEmail`; the variable overrides that. |
 | `JIRA_HOST` | Optional. Overrides the `jiraHost` config value, e.g. `acme.atlassian.net`. |
-| `JIRA_OAUTH_TOKEN` | Optional. A short-lived OAuth access token, used instead of the API token. Jira requests then go through `api.atlassian.com`. Confluence commands are not supported with it yet. |
+| `JIRA_OAUTH_TOKEN` | Optional. A short-lived OAuth access token, used instead of the API token. Jira and Confluence requests then go through `api.atlassian.com`. Confluence commands also need [Confluence's scopes](#confluence-scopes). |
 | `JIRA_CLOUD_ID` | Needed with `JIRA_OAUTH_TOKEN`, unless config sets `jiraCloudId`. `https://<host>/_edge/tenant_info` shows it. |
 | `FLIGHT_RULES_HOST` | Optional. `claude` or `codex`. Only needed with the generic npm CLI; the plugin CLIs know their host. |
 | `FLIGHT_RULES_CONFIG` | Optional. Points the CLI at one specific config file, for example to use a different tracker for a single repository. |
 
 Put the token exports in your shell profile so every session sees them. If you use 1Password, `op run` works.
+
+### Confluence scopes
+
+For Confluence commands, a `JIRA_OAUTH_TOKEN` needs these scopes on top of Jira's:
+
+- `read:page:confluence` and `write:page:confluence`
+- `read:space:confluence`
+- `read:comment:confluence` and `write:comment:confluence`
+- `read:attachment:confluence`
+- `write:attachment:confluence` and `read:content-details:confluence`, to upload attachments
+
+A 401 saying "scope does not match" from Confluence means the token lacks one of them.
 
 ## Set up
 
