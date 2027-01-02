@@ -199,6 +199,51 @@ swift-format prints `path:line:column: severity: [Rule] message`. SwiftLint
 entries give `file`, `line`, `rule_id` and `reason`. Without `--force-exclude`,
 SwiftLint lints files the repo excludes when they are named on the command line.
 
+### Ruff and the type checker (Python)
+
+The Python charter names Ruff rule codes and type-checker settings, so resolve
+each row against the tool it names. Run the versions the project pins: `uv run`
+where there is a `uv.lock`, `poetry run` where there is a `poetry.lock`, or the
+pre-commit hook when that is where the repo pins them.
+
+Ruff coverage lives in the nearest `pyproject.toml` (`[tool.ruff]`), `ruff.toml`
+or `.ruff.toml` above the file. Print what it resolves to:
+
+```bash
+ruff check --show-settings <a changed file>
+```
+
+A code listed under `linter.rules.enabled` is **enforced**, unless
+`linter.per_file_ignores` turns it off for the file's path, which is **waived**.
+A code the config names under `ignore` or `extend-ignore` is **waived**. One
+nothing selects is **reviewed**. Three rows depend on more than the code being
+on. `TID252` bans only parent imports unless `ban-relative-imports` is `"all"`.
+A code marked preview runs only with `preview = true`. The `UP` rules offer only
+what the resolved target version allows, so an idiom newer than
+`requires-python` is not a finding.
+
+Type-checker coverage lives in `[tool.mypy]`, `mypy.ini` or `setup.cfg`, or in
+`[tool.pyright]` or `pyrightconfig.json`. `strict = true` in mypy turns on
+`disallow_untyped_defs` and `disallow_any_generics` but not `explicit-override`
+or `exhaustive-match`, which must be listed under `enable_error_code`. A module
+under an override with `ignore_errors = true` is **waived**, unless this PR added
+it to the list, which is a P-1 finding.
+
+Run Ruff on the changed files. Run the type checker the way CI does, because it
+needs the whole project, and keep only the findings on lines the PR changed:
+
+```bash
+ruff check --force-exclude --output-format json <changed files>
+ruff format --check --force-exclude <changed files>
+mypy --output json <the paths CI checks>
+```
+
+Ruff entries give `code`, `message`, `filename` and `location.row`. mypy prints
+one JSON object per line with `file`, `line`, `code` and `message`. A repo that
+formats with Black leaves the formatting row **waived**. Without
+`--force-exclude`, Ruff checks files the repo excludes when they are named on the
+command line.
+
 ### Waivers, and no linter at all
 
 **On waived mandates.** `flight-rules` itself waives four rules for

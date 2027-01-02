@@ -25,6 +25,8 @@ describe("review policy charters", () => {
     expect(ids(["README.md"])).toEqual(["coding-charter"]);
     expect(ids(["internal/order/store.go"])).toEqual(["coding-charter", "coding-charter-go"]);
     expect(ids(["App/Orders/OrderList.swift"])).toEqual(["coding-charter", "coding-charter-swift"]);
+    expect(ids(["main.py"])).toEqual(["coding-charter", "coding-charter-python"]);
+    expect(ids(["src/shop/orders/pricing.pyi"])).toEqual(["coding-charter", "coding-charter-python"]);
   });
   it("lists every Tier A mandate of the selected charters", () => {
     expect(policy.load({ paths: ["README.md"] }).tierA).toEqual(["M-1", "M-2", "M-10", "M-11", "M-14", "M-15", "M-16", "M-17", "M-20"]);
@@ -54,6 +56,10 @@ describe("review policy charters", () => {
     expect(policy.load({ paths: ["App/Orders/OrderList.swift"] }).tierA).toEqual([
       "M-1", "M-2", "M-10", "M-11", "M-14", "M-15", "M-16", "M-17", "M-20",
       "S-1", "S-2", "S-3", "S-4", "S-7", "S-8", "S-9", "S-10", "S-11", "S-12", "S-13", "S-14",
+    ]);
+    expect(policy.load({ paths: ["src/shop/orders/pricing.py"] }).tierA).toEqual([
+      "M-1", "M-2", "M-10", "M-11", "M-14", "M-15", "M-16", "M-17", "M-20",
+      "P-1", "P-2", "P-3", "P-4", "P-5", "P-7", "P-8", "P-9", "P-10", "P-11", "P-12", "P-13", "P-15", "P-16", "P-17",
     ]);
   });
   it("renders the selected charters into one charter document, core first", () => {
