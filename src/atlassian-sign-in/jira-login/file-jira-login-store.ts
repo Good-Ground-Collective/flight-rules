@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AbortableTimeLimit } from "../../shared/time-limit/abortable-time-limit.js";
 import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
 import { mailboxFiles } from "../../session-mailbox/mailbox-files/mailbox-files.js";
 import type { Keychain } from "../keychain/keychain.js";
@@ -23,6 +24,9 @@ import {
 } from "./jira-login.schema.js";
 
 const unfit = "it does not fit the login file's format";
+
+/** How long after a sign-in began its failure is reported at the latest, however the keychain behaves. */
+const failedSignInDeadlineMs = 2750;
 
 /**
  * Keeps the login in `auth/jira.json` under the flight-rules home, readable by its owner only and
@@ -71,13 +75,13 @@ export class FileJiraLoginStore implements JiraLoginStore {
   }
 
   async replace(login: NewJiraLogin): Promise<JiraLogin> {
+    const startedAt = performance.now();
     const checked = NewJiraLoginSchema.safeParse(login);
     if (!checked.success) throw new UnsavedJiraLoginError({ path: this.file, reason: unfit });
     const previous = await this.read();
     const { verifier, ...details } = checked.data;
     const id = randomUUID();
 
-    await this.keychain?.save(id, verifier);
     const saved: JiraLogin = {
       ...details,
       version: 1,
@@ -87,9 +91,10 @@ export class FileJiraLoginStore implements JiraLoginStore {
     };
 
     try {
-      await this.update(saved);
+      await this.keychain?.save(id, verifier);
+      this.write(saved);
     } catch (error) {
-      await this.discardEntry(id);
+      await this.discardEntryWithin(id, failedSignInDeadlineMs - (performance.now() - startedAt));
       throw error;
     }
 
@@ -101,11 +106,16 @@ export class FileJiraLoginStore implements JiraLoginStore {
     const checked = JiraLoginSchema.safeParse(login);
     if (!checked.success) throw new UnsavedJiraLoginError({ path: this.file, reason: unfit });
 
-    try {
-      mailboxFiles.write(this.file, `${JSON.stringify(checked.data, null, 2)}\n`);
-    } catch (error) {
-      throw new UnsavedJiraLoginError({ path: this.file, reason: SystemErrorCodeSchema.parse(error) });
+    const saved = await this.read();
+    if (saved === undefined) throw new UnsavedJiraLoginError({ path: this.file, reason: "nobody is signed in" });
+    if (saved.id !== checked.data.id) {
+      throw new UnsavedJiraLoginError({ path: this.file, reason: "another sign-in has replaced it" });
     }
+    if (saved.verifier.keptIn !== checked.data.verifier.keptIn) {
+      throw new UnsavedJiraLoginError({ path: this.file, reason: "it would move the verifier to another place" });
+    }
+
+    this.write(checked.data);
   }
 
   async remove(): Promise<void> {
@@ -121,6 +131,31 @@ export class FileJiraLoginStore implements JiraLoginStore {
     if (login.verifier.keptIn === "file") return;
     if (this.keychain === undefined) throw new NoKeychainForJiraLoginError({ path: this.file });
     await this.keychain.delete(login.id);
+  }
+
+  private write(login: JiraLogin): void {
+    try {
+      mailboxFiles.write(this.file, `${JSON.stringify(login, null, 2)}\n`);
+    } catch (error) {
+      throw new UnsavedJiraLoginError({ path: this.file, reason: SystemErrorCodeSchema.parse(error) });
+    }
+  }
+
+  /**
+   * Waits for an entry to be discarded only as long as there is time left. A deletion that takes
+   * longer goes on by itself, under the keychain's own time limit.
+   */
+  private async discardEntryWithin(id: string, leftMs: number): Promise<void> {
+    const limit = new AbortableTimeLimit({
+      timeoutMs: Math.max(1, Math.floor(leftMs)),
+      expiryMessage: "the keychain entry was not discarded in time",
+    });
+
+    try {
+      await limit.run(() => this.discardEntry(id));
+    } catch {
+      return;
+    }
   }
 
   /** Tidies away an entry no login uses. A failure is dropped: it would hide how the save itself went. */

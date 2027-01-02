@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,6 +8,7 @@ import { build } from "esbuild";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileLoginLock } from "../file-login-lock.js";
 import { LoginLockBusyError, LoginLockUnavailableError } from "../login-lock-errors.js";
+import { WatchedLockFile } from "../watched-lock-file.js";
 
 const timing = { refreshMs: 50, confirmMs: 300, staleMs: 1500, pollMs: 20 };
 const hourMs = 3_600_000;
@@ -68,6 +69,23 @@ await lock.exclusive({
     writeFileSync(path, "a-dead-holder");
     const date = new Date(Date.now() + datedMs);
     utimesSync(path, date, date);
+  };
+  const guardPath = (number: number): string => {
+    const lock = new WatchedLockFile({ path: lockPath, ...timing });
+    return lock.breakGuardPath(lock.observe()?.mark ?? "", number);
+  };
+  /** Runs `meanwhile` once, just after a waiter has looked at a guard and before it acts on what it saw. */
+  const afterLookingAt = (path: () => string, meanwhile: () => void): void => {
+    const observe = WatchedLockFile.prototype.observe;
+    let done = false;
+    vi.spyOn(WatchedLockFile.prototype, "observe").mockImplementation(function (this: WatchedLockFile) {
+      const seen = observe.call(this);
+      if (!done && this["path"] === path() && (seen === undefined || seen.abandoned)) {
+        done = true;
+        meanwhile();
+      }
+      return seen;
+    });
   };
   const holder = (log: string, holdMs: number): ChildProcess => {
     const child = spawn(process.execPath, [holderScript, loginPath, log, String(holdMs)], { env: {}, stdio: "ignore" });
@@ -211,13 +229,78 @@ await lock.exclusive({
     );
   });
 
-  it("gets past a dead break guard together with a dead lock", async () => {
+  it.each([
+    { content: "a dead holder's token", text: "a-dead-holder" },
+    { content: "nothing", text: "" },
+    { content: "text that is no file name", text: "../../a\nb\0" },
+  ])("gets past a dead lock holding $content", async ({ text }) => {
     leave(lockPath, -hourMs);
-    leave(`${lockPath}.break`, hourMs);
+    writeFileSync(lockPath, text);
+
+    await expect(take(2000)).resolves.toBe("taken");
+    expect(readdirSync(join(directory, "auth"))).toEqual([]);
+  });
+
+  it("gets past dead break guards together with a dead lock, and leaves none", async () => {
+    leave(lockPath, -hourMs);
+    leave(guardPath(0), hourMs);
+    leave(guardPath(1), -hourMs);
 
     await expect(take(1000)).resolves.toBe("taken");
-    expect(existsSync(`${lockPath}.break`)).toBe(false);
+    expect(readdirSync(join(directory, "auth"))).toEqual([]);
   });
+
+  it("leaves the guard another waiter made after it judged the old one dead", async () => {
+    leave(lockPath, -hourMs);
+    leave(guardPath(0), -hourMs);
+    const [first, second] = [guardPath(0), guardPath(1)];
+    afterLookingAt(() => first, () => writeFileSync(second, "the-second-waiter"));
+    const action = vi.fn(() => Promise.resolve());
+
+    await expect(newLock().exclusive({ waitMs: 900, action })).rejects.toBeInstanceOf(LoginLockBusyError);
+
+    expect(action).not.toHaveBeenCalled();
+    expect(readFileSync(second, "utf8")).toBe("the-second-waiter");
+    expect(readFileSync(lockPath, "utf8")).toBe("a-dead-holder");
+  });
+
+  it("removes no lock or guard made after another waiter finished the break", async () => {
+    leave(lockPath, -hourMs);
+    leave(guardPath(0), -hourMs);
+    const [first, second] = [guardPath(0), guardPath(1)];
+    afterLookingAt(
+      () => second,
+      () => {
+        rmSync(first);
+        rmSync(lockPath);
+        writeFileSync(lockPath, "the-second-waiter");
+        writeFileSync(first, "a-late-waiter");
+      },
+    );
+    const action = vi.fn(() => Promise.resolve());
+
+    await expect(newLock().exclusive({ waitMs: 900, action })).rejects.toBeInstanceOf(LoginLockBusyError);
+
+    expect(action).not.toHaveBeenCalled();
+    expect(readFileSync(lockPath, "utf8")).toBe("the-second-waiter");
+    expect(readFileSync(first, "utf8")).toBe("a-late-waiter");
+  });
+
+  it("lets one process in at a time, starting from a dead lock and a dead guard", async () => {
+    const log = join(directory, "log");
+    leave(lockPath, -hourMs);
+    leave(guardPath(0), -hourMs);
+
+    const exits = Array.from({ length: 6 }, () => new Promise((resolve) => holder(log, 40).on("exit", resolve)));
+
+    await expect(Promise.all(exits)).resolves.toEqual([0, 0, 0, 0, 0, 0]);
+    const lines = readFileSync(log, "utf8").trim().split("\n");
+    expect(lines).toHaveLength(12);
+    for (let turn = 0; turn < lines.length; turn += 2) {
+      expect(lines[turn + 1]).toBe(lines[turn]?.replace("in", "out"));
+    }
+    expect(readdirSync(join(directory, "auth"))).toEqual([]);
+  }, 20_000);
 
   it("tells a holder whose lock was taken over, and leaves the new holder's lock", async () => {
     await whileHeld(async (stillHeld) => {

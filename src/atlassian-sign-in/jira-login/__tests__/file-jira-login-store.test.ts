@@ -4,7 +4,11 @@ import { dirname, join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFakeSecurity, type FakeSecurityAnswers } from "../../keychain/__tests__/fake-security.js";
-import { KeychainRefusedError } from "../../keychain/keychain-errors.js";
+import {
+  KeychainNotSavedError,
+  KeychainRefusedError,
+  KeychainTimeoutError,
+} from "../../keychain/keychain-errors.js";
 import { FileJiraLoginStore } from "../file-jira-login-store.js";
 import {
   DamagedJiraLoginError,
@@ -17,6 +21,8 @@ import type { NewJiraLogin } from "../jira-login.schema.js";
 
 const verifier = "k".repeat(43);
 const otherVerifier = "m".repeat(43);
+
+const hang = `trap '' TERM; /bin/sleep 5 & wait`;
 
 const signIn = (overrides: Partial<NewJiraLogin> = {}): NewJiraLogin => ({
   service: "https://sign-in.invalid",
@@ -134,7 +140,7 @@ describe("FileJiraLoginStore", () => {
     await expect(store.read()).resolves.toEqual(second);
   });
 
-  it("keeps the earlier login, and no new entry, when the file cannot be written", async () => {
+  it.skipIf(process.getuid?.() === 0)("keeps the earlier login, and no new entry, when the file cannot be written", async () => {
     const { store } = setUp("darwin");
     const first = await store.replace(signIn());
     chmodSync(dirname(store.path()), 0o500);
@@ -158,6 +164,90 @@ describe("FileJiraLoginStore", () => {
     await expect(refusing.replace(signIn({ verifier: otherVerifier }))).rejects.toBeInstanceOf(KeychainRefusedError);
 
     await expect(refusing.read()).resolves.toEqual(first);
+  });
+
+  const entries = (): string[] => readdirSync(directory).filter((name) => name.startsWith("entry-"));
+
+  it.each([
+    { readBack: "does not match", answers: { add: `printf 'fr1.%s\\n' "${"z".repeat(43)}" > "$dir/entry-$id"` }, error: KeychainNotSavedError },
+    { readBack: "is refused", answers: { find: "exit 51" }, error: KeychainRefusedError },
+  ])("discards the new entry when the read-back $readBack", async ({ answers, error }) => {
+    const first = await setUp("darwin").store.replace(signIn());
+    const { store } = setUp("darwin", answers);
+
+    const failure = await failureOf(store.replace(signIn({ verifier: otherVerifier })));
+
+    expect(failure).toBeInstanceOf(error);
+    expect(everythingIn(failure)).not.toContain(otherVerifier);
+    expect(entries()).toEqual([`entry-${first.id}`]);
+    await expect(store.read()).resolves.toEqual(first);
+  });
+
+  it("reports a hung save within three seconds and discards the new entry", async () => {
+    const { store } = setUp("darwin", { find: hang });
+    const started = performance.now();
+
+    await expect(store.replace(signIn())).rejects.toBeInstanceOf(KeychainTimeoutError);
+
+    expect(performance.now() - started).toBeLessThan(3000);
+    await expect.poll(entries).toEqual([]);
+  }, 10_000);
+
+  it("reports a hung save within three seconds when the discarding hangs too", async () => {
+    const { fake, store } = setUp("darwin", { find: hang, remove: hang });
+    const started = performance.now();
+
+    await expect(store.replace(signIn())).rejects.toBeInstanceOf(KeychainTimeoutError);
+
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(fake.calls().at(-1)).toContain("delete-generic-password");
+  }, 10_000);
+
+  it("does not move a keychain-kept verifier into the file", async () => {
+    const { store } = setUp("darwin");
+    const saved = await store.replace(signIn());
+
+    const failure = await failureOf(store.update({ ...saved, verifier: { keptIn: "file", value: verifier } }));
+
+    expect(failure).toBeInstanceOf(UnsavedJiraLoginError);
+    expect(failure.message).toContain("move the verifier");
+    expect(everythingIn(failure)).not.toContain(verifier);
+    expect(readFileSync(store.path(), "utf8")).not.toContain(verifier);
+  });
+
+  it("does not write a login from before a later sign-in", async () => {
+    const { fake, store } = setUp("darwin");
+    const earlier = await store.replace(signIn());
+    const later = await store.replace(signIn({ verifier: otherVerifier }));
+    const calls = fake.calls().length;
+
+    const failure = await failureOf(store.update({ ...earlier, generation: 5 }));
+
+    expect(failure).toBeInstanceOf(UnsavedJiraLoginError);
+    expect(failure.message).toContain("another sign-in");
+    await expect(store.read()).resolves.toEqual(later);
+    expect(fake.calls()).toHaveLength(calls);
+  });
+
+  it("does not bring back a login after signing out", async () => {
+    const { store } = setUp("linux");
+    const saved = await store.replace(signIn());
+    await store.remove();
+
+    const failure = await failureOf(store.update(saved));
+
+    expect(failure).toBeInstanceOf(UnsavedJiraLoginError);
+    expect(failure.message).toContain("nobody is signed in");
+    expect(readdirSync(dirname(store.path()))).toEqual([]);
+  });
+
+  it("writes a change that keeps the generation", async () => {
+    const { store } = setUp("darwin");
+    const saved = await store.replace(signIn());
+
+    await store.update({ ...saved, retryAt: "2027-01-02T09:05:00.000Z" });
+
+    await expect(store.read()).resolves.toEqual({ ...saved, retryAt: "2027-01-02T09:05:00.000Z" });
   });
 
   it("saves nothing for a login that does not fit the format", async () => {

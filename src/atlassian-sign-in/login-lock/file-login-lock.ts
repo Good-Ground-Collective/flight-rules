@@ -11,12 +11,11 @@ import { WatchedLockFile } from "./watched-lock-file.js";
 /**
  * A lock file beside the login, holding its holder's random token, that stays held across
  * `await`s. The holder refreshes it, and a waiter breaks one that has stopped changing, under a
- * second short-lived guard file. Process ids play no part, because containers can share a home
- * folder.
+ * short-lived guard file named for the lock being broken. Process ids play no part, because
+ * containers can share a home folder.
  */
 export class FileLoginLock implements LoginLock {
   private readonly path: string;
-  private readonly guardPath: string;
   private readonly refreshMs: number;
   private readonly confirmMs: number;
   private readonly staleMs: number;
@@ -25,7 +24,6 @@ export class FileLoginLock implements LoginLock {
   constructor(props: FileLoginLockProps) {
     const parsed = FileLoginLockPropsSchema.parse(props);
     this.path = `${parsed.loginPath}.lock`;
-    this.guardPath = `${this.path}.break`;
     this.refreshMs = parsed.refreshMs;
     this.confirmMs = parsed.confirmMs;
     this.staleMs = parsed.staleMs;
@@ -35,10 +33,10 @@ export class FileLoginLock implements LoginLock {
   async exclusive<T>(request: LoginLockRequest<T>): Promise<T> {
     const token = randomUUID();
     const lock = this.watch(this.path);
-    const guard = this.watch(this.guardPath);
+    const guards = new Map<string, WatchedLockFile>();
     const deadline = performance.now() + request.waitMs;
 
-    while (!this.claim(token, lock, guard)) {
+    while (!this.claim(token, lock, guards)) {
       const instead = await request.whileBusy?.();
       if (instead !== undefined) return instead;
 
@@ -61,22 +59,50 @@ export class FileLoginLock implements LoginLock {
   }
 
   /** One try at the lock, clearing away what dead processes left. */
-  private claim(token: string, lock: WatchedLockFile, guard: WatchedLockFile): boolean {
+  private claim(token: string, lock: WatchedLockFile, guards: Map<string, WatchedLockFile>): boolean {
     try {
-      const deadGuard = guard.abandonedMark();
-      if (deadGuard !== undefined) guard.removeIfStill(deadGuard);
       if (mailboxFiles.createExclusive(this.path, token)) return true;
 
-      const dead = lock.abandonedMark();
-      if (dead === undefined || !mailboxFiles.createExclusive(this.guardPath, token)) return false;
-      try {
-        lock.removeIfStill(dead);
-      } finally {
-        this.release(this.guardPath, token);
-      }
+      this.breakIfAbandoned(token, lock, guards);
       return mailboxFiles.createExclusive(this.path, token);
     } catch (error) {
       throw new LoginLockUnavailableError({ path: this.path, code: SystemErrorCodeSchema.parse(error) });
+    }
+  }
+
+  /**
+   * Breaks an abandoned lock under a guard named for the lock as it was seen. A dead breaker's
+   * guard is not cleared to be made again, which two waiters could do over each other: the next
+   * breaker makes the guard with the next number. The dead ones are removed only by the breaker
+   * that removed the lock, and a waiter that makes one anew after that finds another lock.
+   *
+   * The guards are looked at while the lock is still being watched, so that a dead guard and a
+   * dead lock are waited out together.
+   */
+  private breakIfAbandoned(token: string, lock: WatchedLockFile, guards: Map<string, WatchedLockFile>): void {
+    const seen = lock.observe();
+    if (seen === undefined) return;
+
+    const deadGuards: string[] = [];
+    let guardPath = lock.breakGuardPath(seen.mark, 0);
+    for (;;) {
+      const watch = guards.get(guardPath) ?? this.watch(guardPath);
+      guards.set(guardPath, watch);
+      const guard = watch.observe();
+      if (guard === undefined) break;
+      if (!guard.abandoned) return;
+
+      deadGuards.push(guardPath);
+      guardPath = lock.breakGuardPath(seen.mark, deadGuards.length);
+    }
+
+    if (!seen.abandoned || !mailboxFiles.createExclusive(guardPath, token)) return;
+    try {
+      if (lock.removeIfStill(seen.mark)) {
+        for (const dead of deadGuards) mailboxFiles.remove(dead);
+      }
+    } finally {
+      this.release(guardPath, token);
     }
   }
 

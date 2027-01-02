@@ -14,10 +14,15 @@ export interface JiraLoginStore {
   verifier(login: JiraLogin): Promise<string>;
   /**
    * Saves a new sign-in in place of any earlier one, and says in the result where its verifier
-   * went. When it cannot be saved, the earlier login stays.
+   * went. When it cannot be saved, the earlier login stays, and the keychain is asked to delete
+   * the new entry.
    */
   replace(login: NewJiraLogin): Promise<JiraLogin>;
-  /** Saves a change to the login in hand, such as a renewal. The keychain is not touched. */
+  /**
+   * Saves a change to the saved login, such as a renewal. Refuses one when nobody is signed in,
+   * when it is of another sign-in than the saved one, or when it would keep the verifier
+   * somewhere else. The keychain is not touched.
+   */
   update(login: JiraLogin): Promise<void>;
   /** Signs out: removes the file, then the keychain entry. Does nothing when nobody is signed in. */
   remove(): Promise<void>;
