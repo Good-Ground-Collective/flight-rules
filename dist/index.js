@@ -15389,7 +15389,7 @@ import { dirname as dirname10, join as join14 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.83.0";
+var appVersion = false ? devAppVersion : "3.84.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -21556,6 +21556,80 @@ import {
 import { join as join25, resolve as resolve15 } from "node:path";
 import { createHash as createHash4 } from "node:crypto";
 import { z as z224 } from "zod";
+
+// src/operations/tool-group-catalog.ts
+var toolGroupOperations = {
+  tracker: {
+    subject: "tickets, epics, initiatives, technical designs, users and mission status in the repository's tracker",
+    reads: [
+      "ticket-get",
+      "ticket-transitions",
+      "users-get",
+      "tdd-get",
+      "epic-get",
+      "epic-plan",
+      "epic-review-plan",
+      "initiative-get",
+      "initiative-plan",
+      "initiative-review-plan",
+      "mission-status"
+    ],
+    nonDestructiveWrites: [
+      "ticket-create",
+      "ticket-block",
+      "ticket-comment",
+      "tdd-create",
+      "tdd-comment",
+      "epic-create",
+      "epic-link-initiative",
+      "initiative-create"
+    ],
+    destructiveWrites: [
+      "ticket-edit",
+      "ticket-unblock",
+      "ticket-status",
+      "ticket-advance",
+      "ticket-label",
+      "tdd-edit",
+      "epic-edit",
+      "epic-close",
+      "initiative-edit"
+    ]
+  },
+  pr: {
+    subject: "pull requests on GitHub",
+    reads: ["pr-list", "pr-threads", "pr-merge-status"],
+    nonDestructiveWrites: [
+      "pr-create",
+      "pr-comment",
+      "pr-thread-reply",
+      "pr-request-review",
+      "pr-rerun-review"
+    ],
+    destructiveWrites: ["pr-edit", "pr-thread-resolve", "pr-update-branch", "pr-merge"]
+  }
+};
+var StaticToolGroupCatalog = class {
+  operationIds(groups) {
+    return new Set(
+      groups.flatMap((group) => {
+        const { reads, nonDestructiveWrites, destructiveWrites } = toolGroupOperations[group];
+        return [...reads, ...nonDestructiveWrites, ...destructiveWrites];
+      })
+    );
+  }
+  isDestructive(operationId) {
+    return ToolGroupSchema.options.some(
+      (group) => toolGroupOperations[group].destructiveWrites.includes(operationId)
+    );
+  }
+  subjects(groups) {
+    return ToolGroupSchema.options.filter((group) => groups.includes(group)).map((group) => toolGroupOperations[group].subject);
+  }
+};
+var toolGroupCatalog = new StaticToolGroupCatalog();
+
+// src/plugins/plugin-compiler/plugin-compiler.ts
 var NativePluginCompilerPropsSchema = z224.strictObject({ sourceDir: z224.string().min(1) });
 var PluginHostSchema = z224.enum(["claude", "codex"]);
 var PackageVersionSchema = z224.object({ version: z224.string().min(1) });
@@ -21566,6 +21640,8 @@ var PluginIdentitySchema = z224.strictObject({
   author: z224.strictObject({ name: z224.string().min(1) }),
   license: z224.string().min(1)
 });
+var pluginToolGroups = ["tracker", "pr"];
+var pluginWithheldWrites = ["pr-merge", "pr-thread-resolve", "epic-close"];
 var InvalidPluginSourceError = class extends Error {
   name = "InvalidPluginSourceError";
 };
@@ -21678,7 +21754,8 @@ var NativePluginCompiler = class {
       ...identity,
       version,
       skills: "./skills/",
-      agents: agents.map((agent) => `./agents/${agent.name}.md`)
+      agents: agents.map((agent) => `./agents/${agent.name}.md`),
+      mcpServers: this.claudeMcpServers()
     } : { ...identity, version, skills: "./skills/" };
     writeFileSync8(join25(manifestDirectory, "plugin.json"), JSON.stringify(manifest, null, 2) + "\n");
     if (target === "codex") {
@@ -21689,6 +21766,29 @@ var NativePluginCompiler = class {
       );
     }
     return { directory, agents: agents.map((agent) => agent.name), diagnostics };
+  }
+  /** People's permission rules contain the server name, so renaming it breaks them. */
+  claudeMcpServers() {
+    const withheld = new Set(pluginWithheldWrites);
+    const writes = pluginToolGroups.flatMap((group) => {
+      const { nonDestructiveWrites, destructiveWrites } = toolGroupOperations[group];
+      return [...nonDestructiveWrites, ...destructiveWrites];
+    }).filter((id) => !withheld.has(id));
+    return {
+      "flight-rules": {
+        command: "node",
+        args: [
+          "${CLAUDE_PLUGIN_ROOT}/bin/flight-rules.mjs",
+          "mcp",
+          "--cwd",
+          "${CLAUDE_PROJECT_DIR}",
+          "--tools",
+          ...pluginToolGroups,
+          "--allow-operation",
+          ...writes
+        ]
+      }
+    };
   }
   validateSource(path) {
     const stat3 = lstatSync3(path);

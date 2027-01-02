@@ -58455,7 +58455,7 @@ import { dirname as dirname10, join as join14 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.83.0";
+var appVersion = false ? devAppVersion : "3.84.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -86817,6 +86817,7 @@ var StdioFlightRulesMcpTransport = class {
 
 // src/mcp/command.ts
 var CommandOptionsSchema = external_exports.object({
+  cwd: external_exports.string().min(1).default(() => process.cwd()),
   tools: external_exports.array(ToolGroupSchema).optional(),
   allowOperation: external_exports.array(external_exports.string()).default([]),
   allowEffect: external_exports.array(external_exports.enum(["read", "write", "network", "process"])).default([]),
@@ -86831,7 +86832,7 @@ function createMcpCommand() {
       "--tools <group...>",
       "offer only the tools of these groups that this launch allows"
     ).choices(ToolGroupSchema.options)
-  ).option("--allow-operation <id...>", "allow the named operation (repeatable)", []).option("--allow-effect <effect...>", "allow operations with each named effect", []).option("--allow-config-scope <scope...>", "allow config writes in the named scope", []).option("--review-ref <sha>", "bind review context to this trusted full commit SHA").option("--review-owners-file <path>", "load trusted review role-to-login mappings from JSON").option(
+  ).option("--cwd <path>", "serve the checkout in this folder (default: the current folder)").option("--allow-operation <id...>", "allow the named operation (repeatable)", []).option("--allow-effect <effect...>", "allow operations with each named effect", []).option("--allow-config-scope <scope...>", "allow config writes in the named scope", []).option("--review-ref <sha>", "bind review context to this trusted full commit SHA").option("--review-owners-file <path>", "load trusted review role-to-login mappings from JSON").option(
     "--require-review-mapping",
     "require every decision owner to have a trusted login mapping",
     false
@@ -86841,7 +86842,7 @@ function createMcpCommand() {
       JSON.parse(readFileSync40(parsed.reviewOwnersFile, "utf8"))
     );
     await new StdioFlightRulesMcpTransport({
-      cwd: process.cwd(),
+      cwd: parsed.cwd,
       env: { ...process.env },
       toolGroups: parsed.tools,
       allowedOperationIds: parsed.allowOperation,

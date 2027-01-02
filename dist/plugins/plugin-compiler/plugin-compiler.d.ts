@@ -23,6 +23,8 @@ export declare class NativePluginCompiler implements PluginCompiler {
     private readonly sourceDir;
     constructor(props: z.infer<typeof NativePluginCompilerPropsSchema>);
     compile(host?: PluginHost): CompiledPlugin;
+    /** People's permission rules contain the server name, so renaming it breaks them. */
+    private claudeMcpServers;
     private validateSource;
     private copyDirectory;
 }
