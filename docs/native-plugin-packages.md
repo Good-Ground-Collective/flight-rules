@@ -2,6 +2,8 @@
 
 `NativePluginCompiler` assembles native packages under `dist/claude` and `dist/codex`. Both contain canonical skills and resources, docs, the bundled CLI and executable shim, model bindings and native manifests. Claude also contains native Markdown agent registrations and existing Claude hooks. Codex contains standalone TOML agent registrations under `.codex/agents`, the reasoning profile and `hooks/hooks.json` with the sub-agent status and mission marker hooks.
 
+The Claude manifest also registers the [MCP server](mcp.md#the-claude-code-plugin) under the name `flight-rules`. It runs the package's own CLI with `node`, on the folder Claude Code gives as the project. People's permission rules contain the server name, so it does not change. The Codex manifest registers no server.
+
 Canonical identity lives in `adapters/plugin.json`; version comes from the root package. Skill and document bytes are copied unchanged. Agent metadata is emitted from the neutral registry, with the canonical prompt body preserved. A fresh assembly replaces the owned target tree so removed resources do not survive an earlier build. Source symlinks and a symlinked output parent fail validation before replacement.
 
 ```typescript

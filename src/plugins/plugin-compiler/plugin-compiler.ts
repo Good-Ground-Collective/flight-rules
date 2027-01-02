@@ -16,6 +16,8 @@ import { z } from "zod";
 import { MarkdownClaudeAgentEmitter } from "../../agents/agent-emitter/claude-agent-emitter.js";
 import { TomlCodexAgentEmitter } from "../../agents/agent-emitter/codex-agent-emitter.js";
 import { FileAgentRegistry } from "../../agents/agent-registry/agent-registry.js";
+import type { ToolGroup } from "../../operations/operation.schema.js";
+import { toolGroupOperations } from "../../operations/tool-group-catalog.js";
 
 const NativePluginCompilerPropsSchema = z.strictObject({ sourceDir: z.string().min(1) });
 const PluginHostSchema = z.enum(["claude", "codex"]);
@@ -28,6 +30,15 @@ const PluginIdentitySchema = z.strictObject({
   author: z.strictObject({ name: z.string().min(1) }),
   license: z.string().min(1),
 });
+
+const pluginToolGroups: readonly ToolGroup[] = ["tracker", "pr"];
+
+/**
+ * Writes the plugin's MCP server is not granted. Its grants are fixed when it
+ * starts, a merge or an epic close can't be undone, and `pr-thread-resolve`
+ * has an input that skips its own rules.
+ */
+export const pluginWithheldWrites = ["pr-merge", "pr-thread-resolve", "epic-close"] as const;
 
 export interface CompiledPlugin {
   directory: string;
@@ -170,6 +181,7 @@ export class NativePluginCompiler implements PluginCompiler {
             version,
             skills: "./skills/",
             agents: agents.map((agent) => `./agents/${agent.name}.md`),
+            mcpServers: this.claudeMcpServers(),
           }
         : { ...identity, version, skills: "./skills/" };
     writeFileSync(join(manifestDirectory, "plugin.json"), JSON.stringify(manifest, null, 2) + "\n");
@@ -183,6 +195,33 @@ export class NativePluginCompiler implements PluginCompiler {
     }
 
     return { directory, agents: agents.map((agent) => agent.name), diagnostics };
+  }
+
+  /** People's permission rules contain the server name, so renaming it breaks them. */
+  private claudeMcpServers(): Record<string, { command: string; args: string[] }> {
+    const withheld = new Set<string>(pluginWithheldWrites);
+    const writes = pluginToolGroups
+      .flatMap((group) => {
+        const { nonDestructiveWrites, destructiveWrites } = toolGroupOperations[group];
+        return [...nonDestructiveWrites, ...destructiveWrites];
+      })
+      .filter((id) => !withheld.has(id));
+
+    return {
+      "flight-rules": {
+        command: "node",
+        args: [
+          "${CLAUDE_PLUGIN_ROOT}/bin/flight-rules.mjs",
+          "mcp",
+          "--cwd",
+          "${CLAUDE_PROJECT_DIR}",
+          "--tools",
+          ...pluginToolGroups,
+          "--allow-operation",
+          ...writes,
+        ],
+      },
+    };
   }
 
   private validateSource(path: string): void {

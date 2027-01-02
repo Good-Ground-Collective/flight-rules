@@ -2,7 +2,7 @@
 
 `flight-rules mcp` serves completed flight-rules operations and canonical instructions over the official TypeScript MCP server. The stdio transport keeps standard output for protocol messages and writes launch diagnostics to standard error.
 
-The default launch grants allow operations composed only of `read`, `process`, and `network` effects. Operations with a `write` effect are denied unless the launch grants `write` or names that operation with `--allow-operation`. Config writes also require a matching `--allow-config-scope` value. Config writes are confined to the launch checkout. A request cannot add grants or select a different checkout. The server captures the checkout's directory identity at launch and rejects tool calls while that path is moved or replaced, including replacement by a symlink.
+The default launch grants allow operations composed only of `read`, `process`, and `network` effects. Operations with a `write` effect are denied unless the launch grants `write` or names that operation with `--allow-operation`. Config writes also require a matching `--allow-config-scope` value. Config writes are confined to the launch checkout. The checkout is the folder the command starts in, or the one named by `--cwd <path>`; other paths on the command line are still read from the folder the command starts in. A request cannot add grants or select a different checkout. The server captures the checkout's directory identity at launch and rejects tool calls while that path is moved or replaced, including replacement by a symlink.
 
 For example, allow a local configuration edit in the checkout's project scope:
 
@@ -34,6 +34,14 @@ These values are validated launch configuration, also available through `StdioFl
 The `flight-rules://skills/<name>` resources return the canonical skill Markdown. The `flight-rules://agents/<name>` resources return each named registration's canonical prompt body; role metadata and variant settings remain separate. Reading an instruction resource supplies context only; it does not invoke a skill or dispatch an agent.
 
 The MCP SDK supports modern protocol discovery and the legacy initialize exchange. Cancellation prevents a late protocol reply, but an operation already in progress may finish because shared domain services do not accept abort signals. Cancellation cannot undo a completed file, Git, or remote mutation. Closing standard input requests graceful shutdown.
+
+## The Claude Code plugin
+
+Installing the [Claude Code plugin](native-plugin-packages.md) registers this server under the name `flight-rules`, so there is nothing to add by hand. It runs with `node`, and the `flight-rules` command does not have to be on your own PATH. The server works on the project the session was opened in, and offers every tracker and pull request tool except `pr-merge`, `pr-thread-resolve` and `epic-close`.
+
+Those three are left out because the server's grants are given when it starts, not by a person each time. Merging a pull request and closing an epic can't be undone, and `pr-thread-resolve` has an input that skips its own rules. The skills use the command line for them.
+
+The server inherits its credentials from Claude Code, so export tokens such as `GITHUB_TOKEN` or `JIRA_TOKEN` in the environment Claude Code starts with. The server doesn't use the `gh` login for the GitHub tracker; the pull request tools run `gh`, which has to be installed. After a failed start, fix the cause, then choose Reconnect for the server in `/mcp`.
 
 ## Tracker and pull request tools only
 
