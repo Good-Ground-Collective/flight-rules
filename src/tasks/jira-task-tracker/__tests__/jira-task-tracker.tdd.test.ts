@@ -629,7 +629,14 @@ describe('JiraTaskTracker technical design attachments', () => {
     ])
   })
 
-  it('follows the attachments cursor so every attachment is read', async () => {
+  it.each([
+    { address: 'relative', next: '/wiki/api/v2/pages/111/attachments?cursor=n2&limit=250' },
+    { address: 'on the site', next: 'https://acme.atlassian.net/wiki/api/v2/pages/111/attachments?cursor=n2&limit=250' },
+    {
+      address: 'on the gateway',
+      next: 'https://api.atlassian.com/ex/confluence/11111111-2222-4333-8444-555555555555/wiki/api/v2/pages/111/attachments?cursor=n2&limit=250',
+    },
+  ])('follows an attachments next link that is $address', async ({ next }) => {
     const params: Array<Record<string, unknown> | undefined> = []
     confluenceRequest.mockImplementation((method: string, path: string, _b?: unknown, p?: Record<string, unknown>) => {
       if (method === 'GET' && path === '/pages/111')
@@ -637,7 +644,7 @@ describe('JiraTaskTracker technical design attachments', () => {
       if (method === 'GET' && path === '/pages/111/attachments') {
         params.push(p)
         if (p?.['cursor'] === undefined)
-          return Promise.resolve({ results: [imageAttachment], _links: { next: '/wiki/api/v2/pages/111/attachments?cursor=n2&limit=250' } })
+          return Promise.resolve({ results: [imageAttachment], _links: { next } })
         return Promise.resolve({ results: [{ id: '902', title: 'b.png', fileId: 'f2' }] })
       }
       if (method === 'GET' && path === '/pages/111/properties') return Promise.resolve({ results: [] })

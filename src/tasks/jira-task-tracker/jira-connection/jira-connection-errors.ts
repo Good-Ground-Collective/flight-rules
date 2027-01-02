@@ -10,16 +10,6 @@ export class UnusableJiraAccessTokenError extends Error {
   }
 }
 
-export class ConfluenceSignInUnsupportedError extends Error {
-  override name = "ConfluenceSignInUnsupportedError";
-
-  constructor() {
-    super(
-      "Confluence is not supported with a Jira OAuth token yet; unset JIRA_OAUTH_TOKEN and sign in with an API token",
-    );
-  }
-}
-
 export class UnlistedJiraCredentialError extends Error {
   override name = "UnlistedJiraCredentialError";
 
