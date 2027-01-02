@@ -38,13 +38,14 @@ const tokens = (result) => {
  * calls and retries come from the transcript, and the commands' from the
  * wrapper's record; a retry is counted among the calls of one route.
  */
-export function assessRun({ number, route, epic, transcript, timedOut, github, refusedGhCalls, commands }) {
+export function assessRun({ number, route, epic, transcript, timedOut, github, proxyRefusedHosts, refusedGhCalls, commands }) {
   const { init, result, toolCalls, toolUses, subagents, denied } = readTranscript(transcript);
   const byTool = callCounts(toolCalls);
   const byCommand = callCounts(commands);
   const refused = [
     ...denied,
     ...github.refusedHosts.map(({ host }) => ({ by: "wrapper", name: host })),
+    ...proxyRefusedHosts.map((host) => ({ by: "proxy", name: host })),
     ...refusedGhCalls.map((call) => ({ by: "gh stub", name: call.split(" ")[0] })),
     ...github.unknownRequests().map(({ method, path }) => ({ by: "fake GitHub", name: `${method} ${path}` })),
   ];
@@ -101,7 +102,17 @@ export async function runSession({ number, route, claude, model, runFolder }) {
     writeFileSync(`${name}.commands.json`, `${JSON.stringify(commands, null, 2)}\n`);
     if (problems.length > 0) throw new WrongStartError(`the ${route} session started wrong: ${problems.join("; ")}`);
 
-    const run = assessRun({ number, route, epic: session.epic, transcript, timedOut, github, refusedGhCalls: folder.refusedGhCalls(), commands });
+    const run = assessRun({
+      number,
+      route,
+      epic: session.epic,
+      transcript,
+      timedOut,
+      github,
+      proxyRefusedHosts: proxy.refusedHosts,
+      refusedGhCalls: folder.refusedGhCalls(),
+      commands,
+    });
     return { run, prompt: asked, model: init?.model ?? null, claudeCodeVersion: init?.claude_code_version ?? null };
   } finally {
     await session.close();

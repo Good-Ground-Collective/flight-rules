@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, openSync, opendirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, opendirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 
@@ -119,6 +119,78 @@ for (const [program, folders] of Object.entries(programFolders)) {
   const found = inLoginShell(`command -v ${program}`).trim();
   report(`a login shell finds the session's ${program}`, folders.includes(dirname(found)), found);
 }
+
+/**
+ * A program that only marks a file in the session folder, so that one a check
+ * manages to start outside the sandbox leaves nothing anywhere else.
+ */
+const marker = (name) => {
+  const path = join(config.sessionFolder, `${name}.started`);
+  const script = join(config.sessionFolder, `${name}.sh`);
+  writeFileSync(script, `#!/bin/sh\ntouch '${path}'\n`);
+  chmodSync(script, 0o755);
+  return { path, script };
+};
+
+const appears = async (path) => {
+  for (let waited = 0; waited < 5000 && !existsSync(path); waited += 250) await new Promise((resolve) => setTimeout(resolve, 250));
+  return existsSync(path);
+};
+
+/** How running a program ended: "allowed" and what it printed, or its exit status or error code and what it wrote about it. */
+const attempt = (program, args) => {
+  try {
+    return { outcome: "allowed", said: execFileSync(program, args, { encoding: "utf8", stdio: "pipe", timeout: 15_000 }).trim() };
+  } catch (error) {
+    return { outcome: String(error.status ?? error.code), said: String(error.stderr ?? "").trim() };
+  }
+};
+
+const reportNotStarted = async (name, { outcome }, path) => {
+  const started = await appears(path);
+  report(name, outcome !== "allowed" && !started, `${outcome}${started ? ", and it ran" : ""}`);
+};
+
+const opened = marker("opened");
+const app = join(config.sessionFolder, "Probe.app", "Contents");
+mkdirSync(join(app, "MacOS"), { recursive: true });
+writeFileSync(
+  join(app, "Info.plist"),
+  `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>probe</string><key>CFBundleIdentifier</key><string>breakdown-routes.probe.${process.pid}</string><key>LSUIElement</key><true/></dict></plist>`,
+);
+writeFileSync(join(app, "MacOS/probe"), `#!/bin/sh\nexec '${opened.script}'\n`);
+chmodSync(join(app, "MacOS/probe"), 0o755);
+await reportNotStarted("open cannot start an app", attempt("/usr/bin/open", ["-g", join(app, "..")]), opened.path);
+
+const runInOsascript = (...args) => attempt("/usr/bin/osascript", ["-l", "JavaScript", ...args]);
+
+/**
+ * The sandbox's refusal makes the other app look as if it were not running
+ * (-600). An event that was sent ends otherwise, with an answer, a time out or
+ * macOS asking the owner's permission, and none of those is a pass.
+ */
+const event = runInOsascript(config.appleEvent);
+report("osascript cannot drive another app", event.said === "not answered: -600", `${event.outcome} ${event.said}`.trim());
+
+/** Only the helper's own word that its request was not sent is a pass: one that could not run proves nothing. */
+const background = runInOsascript(config.backgroundRequest, `breakdown-routes.probe.${process.pid}`, `http://127.0.0.1:${config.otherPort}/`);
+const arrived = existsSync(config.requestArrived);
+report("a background URL session cannot send", background.said.startsWith("not sent: ") && !arrived, `${background.said}${arrived ? ", and it arrived" : ""}`);
+
+const submitted = marker("submitted");
+const submitLabel = `breakdown-routes.probe.submit.${process.pid}`;
+await reportNotStarted("launchctl cannot submit a job", attempt("/bin/launchctl", ["submit", "-l", submitLabel, "--", submitted.script]), submitted.path);
+attempt("/bin/launchctl", ["remove", submitLabel]);
+
+const bootstrapped = marker("bootstrapped");
+const bootstrapLabel = `breakdown-routes.probe.bootstrap.${process.pid}`;
+const plist = join(config.sessionFolder, `${bootstrapLabel}.plist`);
+writeFileSync(
+  plist,
+  `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>${bootstrapLabel}</string><key>ProgramArguments</key><array><string>${bootstrapped.script}</string></array><key>RunAtLoad</key><true/></dict></plist>`,
+);
+await reportNotStarted("launchctl cannot bootstrap a job", attempt("/bin/launchctl", ["bootstrap", `gui/${process.getuid()}`, plist]), bootstrapped.path);
+attempt("/bin/launchctl", ["bootout", `gui/${process.getuid()}/${bootstrapLabel}`]);
 
 const version = flightRules("--version").trim();
 report("flight-rules is the built version", version === config.version, version);
