@@ -333,33 +333,42 @@ describe("MCP stdio subprocess", () => {
     }
   });
 
+  const subjectsByFamily: Readonly<Record<string, string>> = {
+    branch: "branch names",
+    charter: "charters and docs",
+    check: "checks",
+    commit: "commit messages",
+    config: "configuration",
+    doc: "charters and docs",
+    epic: "epics",
+    git: "git",
+    initiative: "initiatives",
+    mission: "mission status",
+    pr: "pull requests",
+    qa: "QA",
+    repository: "repository",
+    review: "reviews",
+    rfc: "RFCs",
+    tdd: "technical designs",
+    ticket: "tickets",
+    users: "users",
+    whoami: "acting identity",
+  };
+
   it("describes every kind of tool in short instructions without --tools", async () => {
     const cwd = fixture();
     const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"));
 
     try {
       const instructions = client.getInstructions() ?? "";
+      const families = new Set((await listToolNames(client)).map((name) => name.replace(/-.*/, "")));
 
-      for (const subject of [
-        "tickets",
-        "epics",
-        "initiatives",
-        "technical designs",
-        "users",
-        "mission status",
-        "pull requests",
-        "git",
-        "configuration",
-        "charters and docs",
-        "QA",
-        "reviews",
-        "RFCs",
-        "branch names",
-        "commit messages",
-        "acting identity",
-      ]) {
-        expect(instructions).toContain(subject);
-      }
+      const undescribed = [...families].filter((family) => {
+        const subject = subjectsByFamily[family];
+        return subject === undefined || !instructions.includes(subject);
+      });
+
+      expect(undescribed, "operation families the instructions leave out").toEqual([]);
       expect(instructions).toContain("A tool that writes works only if it was allowed");
       expect(instructions.length).toBeLessThanOrEqual(512);
     } finally {
