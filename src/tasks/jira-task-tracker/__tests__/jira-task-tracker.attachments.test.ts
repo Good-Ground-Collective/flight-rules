@@ -73,8 +73,9 @@ describe('JiraTaskTracker.addAttachment', () => {
   it.each([
     ['absolute', 'https://files.example.com/private/report?token=secret', 'host: files.example.com'],
     ['relative', '/private/report?token=secret', 'the address names no readable host'],
+    ['credential-bearing', 'https://user:secret@files.example.com/private/report?token=secret', 'host: files.example.com'],
     ['unreadable', 'https://[private/report?token=secret', 'the address names no readable host'],
-  ])('keeps the path and query of an unexpected %s address out of the error', async (_form, location, named) => {
+  ])('keeps the secrets of an unexpected %s address out of the error', async (_form, location, named) => {
     upload.mockResolvedValue([{ id: '80008', filename: 'before.png', mimeType: 'image/png' }])
     locationFor.mockResolvedValue(location)
 
