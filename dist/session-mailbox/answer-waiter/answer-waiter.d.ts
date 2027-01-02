@@ -1,6 +1,6 @@
 import { type AgentAnswer } from "@good-ground-collective/agentic-communication-standards";
 import { z } from "zod";
-import { type MailboxFiles } from "../mailbox-files/mailbox-files.js";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
 declare const WaitPropsSchema: z.ZodObject<{
     root: z.ZodString;
     sessionId: z.ZodString;
@@ -29,7 +29,7 @@ export declare class PollingAnswerWaiter implements AnswerWaiter {
     private readonly files;
     private readonly intervalMs;
     constructor(props?: {
-        files?: MailboxFiles;
+        files?: AtomicFiles;
         intervalMs?: number;
     });
     wait(props: WaitProps): Promise<WaitResult>;

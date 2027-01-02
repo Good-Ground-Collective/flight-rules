@@ -35,6 +35,8 @@ The `flight-rules://skills/<name>` resources return the canonical skill Markdown
 
 The MCP SDK supports modern protocol discovery and the legacy initialize exchange. Cancellation prevents a late protocol reply, but an operation already in progress may finish because shared domain services do not accept abort signals. Cancellation cannot undo a completed file, Git, or remote mutation. Closing standard input requests graceful shutdown.
 
+Each tool's description names the command it does the same work as. [Tool route](tool-route.md) says when a skill uses the tool and when it runs the command.
+
 ## The Claude Code plugin
 
 Installing the [Claude Code plugin](native-plugin-packages.md) registers this server under the name `flight-rules`, so there is nothing to add by hand. It runs with `node`, and the `flight-rules` command does not have to be on your own PATH. The server works on the project the session was opened in, and offers every tracker and pull request tool except `pr-merge`, `pr-thread-resolve` and `epic-close`.

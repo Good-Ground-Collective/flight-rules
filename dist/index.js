@@ -12803,13 +12803,13 @@ import { randomUUID } from "node:crypto";
 import { utimesSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
-// src/session-mailbox/mailbox-files/mailbox-files.ts
+// src/shared/atomic-files/local-atomic-files.ts
 import { randomBytes } from "node:crypto";
 import { existsSync as existsSync7, mkdirSync as mkdirSync5, readdirSync as readdirSync3, readFileSync as readFileSync9, renameSync, rmSync, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
 import { dirname as dirname9, join as join11 } from "node:path";
 var temporaryNameBytes = 6;
 var temporaryName = new RegExp(`^\\.[0-9a-f]{${temporaryNameBytes * 2}}\\.tmp$`);
-var AtomicMailboxFiles = class {
+var LocalAtomicFiles = class {
   write(path, contents) {
     const folder = dirname9(path);
     mkdirSync5(folder, { recursive: true, mode: 448 });
@@ -12865,7 +12865,7 @@ var AtomicMailboxFiles = class {
     }
   }
 };
-var mailboxFiles = new AtomicMailboxFiles();
+var atomicFiles = new LocalAtomicFiles();
 
 // src/atlassian-sign-in/system-error-code.schema.ts
 import { z as z134 } from "zod";
@@ -13003,9 +13003,9 @@ var FileLoginLock = class {
   /** One try at the lock, clearing away what dead processes left. */
   claim(token, lock, guards) {
     try {
-      if (mailboxFiles.createExclusive(this.path, token)) return true;
+      if (atomicFiles.createExclusive(this.path, token)) return true;
       this.breakIfAbandoned(token, lock, guards);
-      return mailboxFiles.createExclusive(this.path, token);
+      return atomicFiles.createExclusive(this.path, token);
     } catch (error) {
       throw new LoginLockUnavailableError({ path: this.path, code: SystemErrorCodeSchema.parse(error) });
     }
@@ -13033,10 +13033,10 @@ var FileLoginLock = class {
       deadGuards.push(guardPath);
       guardPath = lock.breakGuardPath(seen.mark, deadGuards.length);
     }
-    if (!seen.abandoned || !mailboxFiles.createExclusive(guardPath, token)) return;
+    if (!seen.abandoned || !atomicFiles.createExclusive(guardPath, token)) return;
     try {
       if (lock.removeIfStill(seen.mark)) {
-        for (const dead of deadGuards) mailboxFiles.remove(dead);
+        for (const dead of deadGuards) atomicFiles.remove(dead);
       }
     } finally {
       this.release(guardPath, token);
@@ -13044,7 +13044,7 @@ var FileLoginLock = class {
   }
   holds(path, token) {
     try {
-      return mailboxFiles.read(path) === token;
+      return atomicFiles.read(path) === token;
     } catch {
       return false;
     }
@@ -13063,7 +13063,7 @@ var FileLoginLock = class {
   release(path, token) {
     if (!this.holds(path, token)) return;
     try {
-      mailboxFiles.remove(path);
+      atomicFiles.remove(path);
     } catch {
       return;
     }
@@ -16112,7 +16112,7 @@ import { dirname as dirname11, join as join15 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.88.0";
+var appVersion = false ? devAppVersion : "3.89.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -17335,7 +17335,7 @@ var FileJiraLoginStore = class {
   readSync() {
     let text;
     try {
-      text = mailboxFiles.read(this.file);
+      text = atomicFiles.read(this.file);
     } catch (error) {
       throw new UnreadableJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error) });
     }
@@ -17385,8 +17385,8 @@ var FileJiraLoginStore = class {
   async remove() {
     const login2 = await this.read();
     try {
-      mailboxFiles.removeUnfinishedWrites(dirname14(this.file));
-      if (login2 !== void 0) mailboxFiles.remove(this.file);
+      atomicFiles.removeUnfinishedWrites(dirname14(this.file));
+      if (login2 !== void 0) atomicFiles.remove(this.file);
     } catch (error) {
       throw new UnremovedJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error) });
     }
@@ -17432,7 +17432,7 @@ var FileJiraLoginStore = class {
   }
   write(login2) {
     try {
-      mailboxFiles.write(this.file, `${JSON.stringify(login2, null, 2)}
+      atomicFiles.write(this.file, `${JSON.stringify(login2, null, 2)}
 `);
     } catch (error) {
       throw new UnsavedJiraLoginError({ path: this.file, reason: SystemErrorCodeSchema.parse(error) });

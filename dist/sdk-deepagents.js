@@ -4,7 +4,7 @@ import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { HumanMessage, isAIMessage } from "@langchain/core/messages";
 import { tool } from "langchain";
-import { z as z15 } from "zod";
+import { z as z16 } from "zod";
 
 // src/agents/agent-emitter/agent-emitter.schema.ts
 import { z as z2 } from "zod";
@@ -1063,7 +1063,7 @@ import { createMiddleware } from "langchain";
 // src/sdk/skill-runtime-core.ts
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
-import { z as z14 } from "zod";
+import { z as z15 } from "zod";
 
 // src/operations/operation-registry.ts
 import { z as z13 } from "zod";
@@ -1158,6 +1158,12 @@ var UnknownOperationError = class extends Error {
   name = "UnknownOperationError";
 };
 
+// src/operations/operation-routes/operation-routes.schema.ts
+import { z as z14 } from "zod";
+var OperationRoutesPropsSchema = z14.strictObject({
+  operations: z14.array(z14.custom())
+});
+
 // src/sdk/skill-runtime-core.ts
 var skillToolNames = {
   operation: "flight_rules_operation",
@@ -1165,14 +1171,14 @@ var skillToolNames = {
   sibling: "flight_rules_sibling_skill",
   ask: "flight_rules_ask_human"
 };
-var PartialOperationSchema = z14.strictObject({
-  operationId: z14.string().min(1),
-  status: z14.literal("partial"),
-  data: z14.unknown(),
-  error: z14.strictObject({ name: z14.string().min(1), message: z14.string() })
+var PartialOperationSchema = z15.strictObject({
+  operationId: z15.string().min(1),
+  status: z15.literal("partial"),
+  data: z15.unknown(),
+  error: z15.strictObject({ name: z15.string().min(1), message: z15.string() })
 });
-var PartialOperationFailurePropsSchema = z14.strictObject({
-  operations: z14.array(PartialOperationSchema).min(1)
+var PartialOperationFailurePropsSchema = z15.strictObject({
+  operations: z15.array(PartialOperationSchema).min(1)
 });
 var PartialOperationFailure = class extends Error {
   name = "PartialOperationFailure";
@@ -1375,9 +1381,6 @@ var OperationEffectCapabilities = class {
   }
 };
 var operationEffectCapabilities = new OperationEffectCapabilities();
-var SkillOperationRoutesPropsSchema = z14.strictObject({
-  operations: z14.array(z14.custom())
-});
 var SkillWorkerModes = class {
   modes = /* @__PURE__ */ new Map();
   constructor() {
@@ -1760,26 +1763,26 @@ var InFlightModelTracker = class extends BaseCallbackHandler {
     }
   }
 };
-var ModelInstancesSchema = z15.strictObject({
-  standard: z15.instanceof(BaseChatModel),
-  escalated: z15.instanceof(BaseChatModel),
-  expert: z15.instanceof(BaseChatModel)
+var ModelInstancesSchema = z16.strictObject({
+  standard: z16.instanceof(BaseChatModel),
+  escalated: z16.instanceof(BaseChatModel),
+  expert: z16.instanceof(BaseChatModel)
 });
-var DeepAgentsRuntimePropsSchema = z15.strictObject({
-  agents: z15.array(AgentDefinitionSchema).min(1),
+var DeepAgentsRuntimePropsSchema = z16.strictObject({
+  agents: z16.array(AgentDefinitionSchema).min(1),
   models: ModelInstancesSchema,
-  toolGrants: z15.record(
-    z15.string(),
-    z15.array(
-      z15.custom(
+  toolGrants: z16.record(
+    z16.string(),
+    z16.array(
+      z16.custom(
         (value) => typeof value === "object" && value !== null && "name" in value && typeof value.name === "string" && "invoke" in value && typeof value.invoke === "function"
       )
     )
   ),
-  observe: z15.custom(
+  observe: z16.custom(
     (value) => typeof value === "function"
   ),
-  maxGraphSteps: z15.int().positive().default(64)
+  maxGraphSteps: z16.int().positive().default(64)
 });
 var DeepAgentsConfigurationError = class extends WorkerDispatchConfigurationError {
   name = "DeepAgentsConfigurationError";
@@ -1904,31 +1907,31 @@ import { BaseChatModel as BaseChatModel2 } from "@langchain/core/language_models
 import { AsyncLocalStorageProviderSingleton } from "@langchain/core/singletons";
 import { createDeepAgent as createDeepAgent2 } from "deepagents";
 import { createMiddleware as createMiddleware2, tool as tool2 } from "langchain";
-import { z as z16 } from "zod";
-var SkillRuntimePropsSchema = z16.strictObject({
-  instructions: z16.custom(
+import { z as z17 } from "zod";
+var SkillRuntimePropsSchema = z17.strictObject({
+  instructions: z17.custom(
     (value) => typeof value === "object" && value !== null && "loadSkill" in value && typeof value.loadSkill === "function"
   ),
-  agents: z16.array(AgentDefinitionSchema).min(1),
-  models: z16.strictObject({
-    standard: z16.instanceof(BaseChatModel2),
-    escalated: z16.instanceof(BaseChatModel2),
-    expert: z16.instanceof(BaseChatModel2)
+  agents: z17.array(AgentDefinitionSchema).min(1),
+  models: z17.strictObject({
+    standard: z17.instanceof(BaseChatModel2),
+    escalated: z17.instanceof(BaseChatModel2),
+    expert: z17.instanceof(BaseChatModel2)
   }),
-  operations: z16.custom(
+  operations: z17.custom(
     (value) => typeof value === "object" && value !== null && "invoke" in value && typeof value.invoke === "function" && "list" in value && typeof value.list === "function"
   ),
-  workers: z16.custom(
+  workers: z17.custom(
     (value) => typeof value === "object" && value !== null && "dispatch" in value && typeof value.dispatch === "function"
   ),
-  observe: z16.custom((value) => typeof value === "function"),
-  toolGrants: z16.custom(
+  observe: z17.custom((value) => typeof value === "function"),
+  toolGrants: z17.custom(
     (value) => typeof value === "function"
   ),
-  checkpointer: z16.custom(
+  checkpointer: z17.custom(
     (value) => typeof value === "object" && value !== null && "getTuple" in value && typeof value.getTuple === "function"
   ).default(() => new MemorySaver()),
-  maxGraphSteps: z16.int().positive().default(128)
+  maxGraphSteps: z17.int().positive().default(128)
 });
 var DeepAgentsSkillConfigurationError = class extends SkillConfigurationError {
   name = "DeepAgentsSkillConfigurationError";
@@ -2010,15 +2013,15 @@ ${JSON.stringify(input)}`
       );
     } catch (cause) {
       await execution?.run.waitForIdle();
-      const interruption = isGraphInterrupt(cause) ? z16.array(
-        z16.object({
-          id: z16.string().optional(),
-          value: z16.unknown()
+      const interruption = isGraphInterrupt(cause) ? z17.array(
+        z17.object({
+          id: z17.string().optional(),
+          value: z17.unknown()
         })
       ).safeParse(cause.interrupts) : this.questionInterruptionFromError(cause);
-      const question = interruption.success ? z16.object({
-        questionId: z16.string(),
-        question: z16.string()
+      const question = interruption.success ? z17.object({
+        questionId: z17.string(),
+        question: z17.string()
       }).safeParse(interruption.data[0]?.value) : void 0;
       if (question?.success === true && options.allowHumanQuestions === true && isGraphInterrupt(cause)) {
         const pause = this.pauses.register({
@@ -2131,9 +2134,9 @@ ${JSON.stringify(input)}`
       tool2(async ({ operationId, input }) => handlers.operation({ operationId, input }), {
         name: skillToolNames.operation,
         description: "Run a launch-authorized shared flight-rules operation.",
-        schema: z16.object({
-          operationId: z16.string(),
-          input: z16.record(z16.string(), z16.unknown())
+        schema: z17.object({
+          operationId: z17.string(),
+          input: z17.record(z17.string(), z17.unknown())
         })
       }),
       tool2(
@@ -2141,10 +2144,10 @@ ${JSON.stringify(input)}`
         {
           name: skillToolNames.dispatch,
           description: "Dispatch one registered named worker under observed host grants.",
-          schema: z16.object({
-            agent: z16.string(),
-            dispatchId: z16.string(),
-            input: z16.record(z16.string(), z16.json())
+          schema: z17.object({
+            agent: z17.string(),
+            dispatchId: z17.string(),
+            input: z17.record(z17.string(), z17.json())
           })
         }
       ),
@@ -2174,9 +2177,9 @@ ${JSON.stringify(input)}`
         {
           name: skillToolNames.sibling,
           description: "Invoke another canonical skill with this same caller context.",
-          schema: z16.object({
-            siblingSkill: z16.string(),
-            input: z16.record(z16.string(), z16.unknown())
+          schema: z17.object({
+            siblingSkill: z17.string(),
+            input: z17.record(z17.string(), z17.unknown())
           })
         }
       ),
@@ -2191,7 +2194,7 @@ ${JSON.stringify(input)}`
         {
           name: skillToolNames.ask,
           description: "Pause this skill and wait for an actual answer from the human caller.",
-          schema: z16.object({ question: z16.string().min(1) })
+          schema: z17.object({ question: z17.string().min(1) })
         }
       )
     ];
@@ -2242,7 +2245,7 @@ ${JSON.stringify(input)}`
       questionId: paused.questionId,
       question: paused.question
     });
-    const answer = z16.object({ questionId: z16.string(), answer: z16.string() }).parse(answerValue);
+    const answer = z17.object({ questionId: z17.string(), answer: z17.string() }).parse(answerValue);
     if (answer.questionId !== paused.questionId) {
       throw new InvalidSkillResumeError("The answer belongs to another sibling question.");
     }
@@ -2261,7 +2264,7 @@ ${JSON.stringify(input)}`
     });
   }
   questionInterruptionFromError(cause) {
-    const schema = z16.array(z16.object({ id: z16.string().optional(), value: z16.unknown() }));
+    const schema = z17.array(z17.object({ id: z17.string().optional(), value: z17.unknown() }));
     if (!(cause instanceof Error)) return schema.safeParse(null);
     try {
       return schema.safeParse(JSON.parse(cause.message));
@@ -2270,11 +2273,11 @@ ${JSON.stringify(input)}`
     }
   }
   result(graph, result, context, invocationId, threadId, skill, allowHumanQuestions) {
-    const graphResult = z16.record(z16.string(), z16.unknown()).parse(result);
-    const messages = z16.array(z16.instanceof(BaseMessage)).parse(graphResult["messages"]);
-    const interruptions = z16.array(z16.object({ value: z16.unknown() })).safeParse(graphResult["__interrupt__"]);
+    const graphResult = z17.record(z17.string(), z17.unknown()).parse(result);
+    const messages = z17.array(z17.instanceof(BaseMessage)).parse(graphResult["messages"]);
+    const interruptions = z17.array(z17.object({ value: z17.unknown() })).safeParse(graphResult["__interrupt__"]);
     const task = interruptions.success ? interruptions.data[0] : void 0;
-    const question = task === void 0 ? void 0 : z16.object({ questionId: z16.string(), question: z16.string() }).safeParse(task.value);
+    const question = task === void 0 ? void 0 : z17.object({ questionId: z17.string(), question: z17.string() }).safeParse(task.value);
     if (question?.success === true) {
       const pause = this.pauses.register({
         context,

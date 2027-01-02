@@ -1,6 +1,6 @@
 import { type ArtifactComment } from "@good-ground-collective/agentic-communication-standards";
 import { z } from "zod";
-import { type MailboxFiles } from "../mailbox-files/mailbox-files.js";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
 declare const CommentTargetSchema: z.ZodObject<{
     root: z.ZodString;
     sessionId: z.ZodString;
@@ -34,7 +34,7 @@ export interface CommentInbox {
 export declare class MailboxCommentInbox implements CommentInbox {
     private readonly files;
     constructor(props?: {
-        files?: MailboxFiles;
+        files?: AtomicFiles;
     });
     list(props: ListCommentsProps): CommentListing;
     markHandled(props: MarkHandledProps): void;
