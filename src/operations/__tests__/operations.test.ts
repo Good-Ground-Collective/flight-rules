@@ -241,7 +241,7 @@ describe("shared operations", () => {
       policy: new LaunchOperationAccessPolicy({ allowedEffects: ["read", "process", "network"] }),
     });
     const routes = cliRouteCoverage.check(program, registry);
-    expect(routes).toHaveLength(96);
+    expect(routes).toHaveLength(98);
     expect(cliRouteCoverage.list().filter((item) => item.status === "supported")).toHaveLength(67);
     expect(
       cliRouteCoverage.list().filter((item) => item.status === "pending-migration"),
@@ -250,12 +250,14 @@ describe("shared operations", () => {
       { path: ["hook", "pre-bash"], aliases: ["guard-commit"] },
     ]);
     const excluded = cliRouteCoverage.list().filter((item) => item.status === "excluded");
-    expect(excluded).toHaveLength(29);
+    expect(excluded).toHaveLength(31);
     expect(excluded.map((item) => item.route.path.join(" ")).sort()).toEqual(
       [
         "agents install",
         "ask",
         "auth login",
+        "auth logout",
+        "auth status",
         "comments",
         "agents status",
         "git force-grant",

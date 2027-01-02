@@ -34,7 +34,7 @@ export const otherCloudId = "22222222-2222-4222-8222-222222222222";
 
 export const acme: FakeResource[] = [
   { id: jiraCloudId, url: "https://acme.atlassian.net", name: "acme", scopes: ["read:jira-work", "write:jira-work"] },
-  { id: jiraCloudId, url: "https://acme.atlassian.net", name: "acme", scopes: ["read:confluence-content.all"] },
+  { id: jiraCloudId, url: "https://acme.atlassian.net", name: "acme", scopes: ["read:page:confluence"] },
 ];
 
 export const beta: FakeResource = {

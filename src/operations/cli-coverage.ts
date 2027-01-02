@@ -194,6 +194,16 @@ const excludedRoutes = [
     reason: "Signs a person in through their own browser and terminal on this computer; deliberately not an operation so it is never served over MCP.",
   },
   {
+    path: ["auth", "status"],
+    aliases: [],
+    reason: "Shows the person their own sign-in on this computer; deliberately not an operation so it is never served over MCP.",
+  },
+  {
+    path: ["auth", "logout"],
+    aliases: [],
+    reason: "Ends a person's sign-in on this computer; deliberately not an operation so it is never served over MCP.",
+  },
+  {
     path: ["git", "raw"],
     aliases: [],
     reason: "Runs host git with inherited stdio; deliberately not an operation so it is never served over MCP.",

@@ -34,6 +34,17 @@ export class UnremovedJiraLoginError extends Error {
   }
 }
 
+/** Raised when signing out removed the login file and left its keychain entry behind. */
+export class UnremovedJiraKeychainEntryError extends Error {
+  override name = "UnremovedJiraKeychainEntryError";
+
+  constructor(props: { service: string; account: string; reason: string }) {
+    super(
+      `The Jira login was removed from this computer, but its keychain entry was not (service ${props.service}, account ${props.account}): ${props.reason} The entry alone cannot be used to sign in.`,
+    );
+  }
+}
+
 /** Raised when the login says its verifier is in a keychain, and this system has none. */
 export class NoKeychainForJiraLoginError extends Error {
   override name = "NoKeychainForJiraLoginError";

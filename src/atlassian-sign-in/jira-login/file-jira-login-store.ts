@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
 import { AbortableTimeLimit } from "../../shared/time-limit/abortable-time-limit.js";
 import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
 import { mailboxFiles } from "../../session-mailbox/mailbox-files/mailbox-files.js";
-import type { Keychain } from "../keychain/keychain.js";
+import { keychainServiceName, type Keychain } from "../keychain/keychain.js";
 import { MacSecurityKeychain } from "../keychain/mac-security-keychain.js";
 import { SystemErrorCodeSchema } from "../system-error-code.schema.js";
 import { FileJiraLoginStorePropsSchema, type FileJiraLoginStoreProps } from "./file-jira-login-store.schema.js";
@@ -11,6 +12,7 @@ import {
   MissingJiraVerifierError,
   NoKeychainForJiraLoginError,
   UnreadableJiraLoginError,
+  UnremovedJiraKeychainEntryError,
   UnremovedJiraLoginError,
   UnsavedJiraLoginError,
 } from "./jira-login-errors.js";
@@ -124,17 +126,28 @@ export class FileJiraLoginStore implements JiraLoginStore {
 
   async remove(): Promise<void> {
     const login = await this.read();
-    if (login === undefined) return;
 
     try {
-      mailboxFiles.remove(this.file);
+      mailboxFiles.removeUnfinishedWrites(dirname(this.file));
+      if (login !== undefined) mailboxFiles.remove(this.file);
     } catch (error) {
       throw new UnremovedJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error) });
     }
 
-    if (login.verifier.keptIn === "file") return;
-    if (this.keychain === undefined) throw new NoKeychainForJiraLoginError({ path: this.file });
-    await this.keychain.delete(login.id);
+    if (login?.verifier.keptIn === "keychain") await this.removeEntry(login.id);
+  }
+
+  private async removeEntry(id: string): Promise<void> {
+    const entry = { service: keychainServiceName, account: id };
+    if (this.keychain === undefined) {
+      throw new UnremovedJiraKeychainEntryError({ ...entry, reason: "This system has no keychain." });
+    }
+
+    try {
+      await this.keychain.delete(id);
+    } catch (error) {
+      throw new UnremovedJiraKeychainEntryError({ ...entry, reason: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   private write(login: JiraLogin): void {

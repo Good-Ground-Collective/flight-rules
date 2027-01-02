@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { FileJiraLoginStore } from "../jira-login/file-jira-login-store.js";
 import type { JiraLoginStore } from "../jira-login/jira-login-store.js";
-import type { JiraLogin } from "../jira-login/jira-login.schema.js";
+import { SignedInSitesSchema, type JiraLogin } from "../jira-login/jira-login.schema.js";
 import { FileLoginLock } from "../login-lock/file-login-lock.js";
 import type { LoginLock } from "../login-lock/login-lock.js";
 import type { BrowserSignIn, SignInApproval, SignInRequest } from "./browser-sign-in.js";
@@ -30,7 +30,7 @@ export class LoopbackBrowserSignIn implements BrowserSignIn {
 
   constructor(props: LoopbackBrowserSignInProps) {
     const parsed = LoopbackBrowserSignInPropsSchema.parse(props);
-    this.serviceUrl = parsed.serviceUrl.replace(/\/+$/, "");
+    this.serviceUrl = parsed.serviceUrl;
     this.waitMs = parsed.waitMs;
     this.lockWaitMs = parsed.lockWaitMs;
     this.store = new FileJiraLoginStore(parsed);
@@ -59,8 +59,8 @@ export class LoopbackBrowserSignIn implements BrowserSignIn {
   }
 
   async save(approval: SignInApproval, cloudId: string): Promise<JiraLogin> {
-    const chosenFirst = approval.sites.toSorted(
-      (left, right) => Number(right.cloudId === cloudId) - Number(left.cloudId === cloudId),
+    const chosenFirst = SignedInSitesSchema.parse(
+      approval.sites.toSorted((left, right) => Number(right.cloudId === cloudId) - Number(left.cloudId === cloudId)),
     );
 
     return this.lock.exclusive({

@@ -3,6 +3,11 @@ import { HeaderSafeTokenSchema } from "../../shared/header-safe-token/header-saf
 import { JiraCloudIdSchema } from "../../tasks/jira-task-tracker/jira-cloud-id.schema.js";
 import { LoginIdSchema, VerifierSchema } from "./login-secrets.schema.js";
 
+const SiteSchema = z.object({ host: z.string().min(1), cloudId: JiraCloudIdSchema, name: z.string() });
+
+/** The sites a login covers, never none, with the one chosen at sign-in first. */
+export const SignedInSitesSchema = z.tuple([SiteSchema], SiteSchema);
+
 const JiraLoginDetailsSchema = z.object({
   service: z.url().describe("The sign-in service that renews this login"),
   login: z.string().min(1).describe("The sealed login, which is no use without the verifier"),
@@ -11,9 +16,7 @@ const JiraLoginDetailsSchema = z.object({
     expiresAt: z.iso.datetime(),
     scope: z.string(),
   }),
-  sites: z
-    .array(z.object({ host: z.string().min(1), cloudId: JiraCloudIdSchema, name: z.string() }))
-    .min(1),
+  sites: SignedInSitesSchema,
   signedInAt: z.iso.datetime(),
   renewedAt: z.iso.datetime(),
   refusedAt: z.iso.datetime().optional().describe("When the service refused this login, which has then ended"),

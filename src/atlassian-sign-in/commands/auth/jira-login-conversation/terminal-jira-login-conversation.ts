@@ -3,6 +3,7 @@ import type { BrowserSignIn, SignInApproval } from "../../../browser-sign-in/bro
 import type { SignInAttempt } from "../../../browser-sign-in/sign-in-attempt.js";
 import type { ApprovedSite } from "../../../browser-sign-in/site-directory/site-directory.js";
 import type { JiraLogin } from "../../../jira-login/jira-login.schema.js";
+import { secretPlaces } from "../secret-places.js";
 import { ApprovedSiteChoice } from "../site-choice/approved-site-choice.js";
 import type { SiteChoice } from "../site-choice/site-choice.js";
 import type { TerminalPrompt } from "../terminal-prompt/terminal-prompt.js";
@@ -102,8 +103,7 @@ export class TerminalJiraLoginConversation implements JiraLoginConversation {
     }
 
     const products = site.confluence ? `Jira and Confluence on ${site.host}` : `Jira on ${site.host}; Confluence was not approved for it`;
-    const secret = saved.verifier.keptIn === "keychain" ? "in the keychain" : "in the login file, which only you can read";
-    this.output.write(`Signed in for ${products}. The login's secret is kept ${secret}.\n`);
+    this.output.write(`Signed in for ${products}. The login's secret is kept ${secretPlaces[saved.verifier.keptIn]}.\n`);
   }
 
   private tell(message: string): void {
