@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { InstallationTokenRequestHook } from "../installation-token-request-hook.js";
+import { TokenRequestHook } from "../token-request-hook.js";
 
-describe("InstallationTokenRequestHook", () => {
+describe("TokenRequestHook", () => {
   it("signs each request with the token from the callback, asked for only when a request is made", async () => {
     const token = vi.fn(async () => "ghs_install");
-    const hook = new InstallationTokenRequestHook({ token });
+    const hook = new TokenRequestHook({ token });
     const request = vi.fn(async () => "ok");
     expect(token).not.toHaveBeenCalled();
 
@@ -14,7 +14,7 @@ describe("InstallationTokenRequestHook", () => {
   });
 
   it("writes the authorization header onto the options object it was given", async () => {
-    const hook = new InstallationTokenRequestHook({ token: async () => "ghs_install" });
+    const hook = new TokenRequestHook({ token: async () => "ghs_install" });
     const request = vi.fn(async (options: unknown) => (options === undefined ? "none" : "ok"));
     const options = { headers: { accept: "json" } as Record<string, unknown> };
 
@@ -28,7 +28,7 @@ describe("InstallationTokenRequestHook", () => {
     const tokens = ["stale", "fresh"];
     const token = vi.fn(async () => tokens.shift() ?? "none");
     const evictToken = vi.fn();
-    const hook = new InstallationTokenRequestHook({ token, evictToken });
+    const hook = new TokenRequestHook({ token, evictToken });
     const seen: unknown[] = [];
     const request = vi
       .fn()
@@ -48,7 +48,7 @@ describe("InstallationTokenRequestHook", () => {
   });
 
   it("surfaces a second 401 and other failures without retrying again", async () => {
-    const hook = new InstallationTokenRequestHook({ token: async () => "t", evictToken: vi.fn() });
+    const hook = new TokenRequestHook({ token: async () => "t", evictToken: vi.fn() });
     const unauthorized = Object.assign(new Error("nope"), { status: 401 });
     const request = vi.fn().mockRejectedValue(unauthorized);
     await expect(hook.send(request, {})).rejects.toBe(unauthorized);

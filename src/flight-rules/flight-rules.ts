@@ -16,6 +16,8 @@ import type { HostSettingsSource } from "../shared/host-settings/host-settings-s
 import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import { DirectoryScanCloneLocator } from "../git/clone-locator/directory-scan-clone-locator.js";
 import { ConfigSchema } from "../shared/config.js";
+import { GhCliGitHubLogin } from "../github-login/gh-cli-github-login.js";
+import type { GitHubLogin } from "../github-login/github-login.js";
 import { WorktreeLocator } from "../git/worktree-locator/worktree-locator.js";
 import { EvidenceLocation } from "../tasks/evidence/evidence-location.js";
 import { EnvLoader } from "../shared/env.js";
@@ -81,7 +83,8 @@ export interface FlightRules {
   config(overrideTracker?: string): Config;
   /**
    * A GitHub tracker sends the app's installation token with its requests unless `actAs` is "me" or no app is
-   * configured; in those two cases GITHUB_TOKEN is required.
+   * configured; in those two cases it uses GITHUB_TOKEN. Without that, it is an error, unless the `ghLogin` prop is
+   * on: then the first request asks `gh` for its login, and fails when that is missing or must not be used.
    */
   tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
   /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
@@ -121,6 +124,7 @@ export class DefaultFlightRules implements FlightRules {
   private readonly explicitHost: NativeHost | undefined;
   private readonly actAs: "me" | undefined;
   private readonly configWritePolicy: FlightRulesProps["configWritePolicy"];
+  private readonly githubLogin: GitHubLogin | undefined;
   private locator: CloneLocator | undefined;
   private untrackedRoot: { value: string | undefined } | undefined;
 
@@ -138,6 +142,7 @@ export class DefaultFlightRules implements FlightRules {
     this.explicitHost = parsed.host;
     this.actAs = parsed.actAs;
     this.configWritePolicy = parsed.configWritePolicy;
+    this.githubLogin = parsed.ghLogin ? new GhCliGitHubLogin({ cwd: this.cwd, env: this.env }) : undefined;
   }
 
   configPath(): string {
@@ -231,6 +236,17 @@ export class DefaultFlightRules implements FlightRules {
         return new GitHubTaskTracker({
           token: () => app.installationToken(slug),
           evictToken: () => app.evict(slug),
+          owner,
+          repo,
+        });
+      }
+
+      const login = this.githubLogin;
+      if (login !== undefined && !env.githubToken?.trim()) {
+        return new GitHubTaskTracker({
+          token: () => login.token(),
+          evictToken: () => login.dropToken(),
+          signIn: "gh-login",
           owner,
           repo,
         });

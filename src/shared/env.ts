@@ -13,6 +13,8 @@ const SetVariableSchema = z.preprocess(
 
 const EnvSchema = z.object({
   githubToken: z.string().optional(),
+  ghToken: z.string().optional(),
+  ghLoginSetting: z.string().optional().describe("The value of FLIGHT_RULES_GH_LOGIN; \"off\" keeps the gh login unused."),
   githubAppToken: z.string().optional(),
   githubAppTokenFile: z.string().optional(),
   githubAppSlug: z.string().optional(),
@@ -47,6 +49,8 @@ export class EnvLoader {
 
     this.cachedEnv = EnvSchema.parse({
       githubToken: source["GITHUB_TOKEN"],
+      ghToken: source["GH_TOKEN"],
+      ghLoginSetting: source["FLIGHT_RULES_GH_LOGIN"],
       githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
       githubAppTokenFile: source["FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"],
       githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],

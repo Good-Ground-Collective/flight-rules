@@ -1,4 +1,3 @@
-import type { graphql } from "@octokit/graphql";
 import { z } from "zod";
 import type { IssueRefCodec } from "../../git/issue-ref/github-issue-ref-codec.js";
 import type { GitHubIssueRef } from "../../git/issue-ref/github-issue-ref.schema.js";
@@ -8,7 +7,7 @@ import {
   type BlockerPageSchema,
 } from "./epic-progress-reader.schema.js";
 
-export type GraphqlClient = ReturnType<typeof graphql.defaults>;
+export type GraphqlClient = (query: string, variables: Record<string, unknown>) => Promise<unknown>;
 
 const ReaderPropsSchema = z.object({
   gql: z.custom<GraphqlClient>((value) => typeof value === "function"),

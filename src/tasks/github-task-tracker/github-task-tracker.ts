@@ -7,6 +7,8 @@ import type { z } from "zod";
 import { GitHubTrackerConfigSchema } from "./github-tracker-config.schema.js";
 import { ParentNotFoundSchema } from "./parent-not-found.schema.js";
 import { UnprocessableSchema } from "./unprocessable.schema.js";
+import { MissingScopeSchema } from "./missing-scope.schema.js";
+import { GitHubMissingScopeError } from "./missing-scope-error.js";
 import { ProjectNotFoundSchema } from "./project-not-found.schema.js";
 import { UnsupportedTrackerOperationError } from "../task-tracker/unsupported-tracker-operation-error.js";
 import { TaskTrackerPartialWriteError } from "../task-tracker/task-tracker.js";
@@ -24,7 +26,7 @@ import {
   type IssueRef,
   type IssueTarget,
 } from "./github-issue-list.schema.js";
-import { InstallationTokenRequestHook } from "./installation-token-request-hook.js";
+import { TokenRequestHook } from "./token-request-hook/token-request-hook.js";
 import { GraphqlEpicProgressReader, type EpicProgressReader } from "./epic-progress-reader.js";
 import type {
   Attachment,
@@ -108,6 +110,7 @@ const projectReadmeLimit = 65_536;
 export class GitHubTaskTracker implements TaskTracker {
   private octokit: Octokit;
   private gql: ReturnType<typeof graphql.defaults>;
+  private readonly signIn: z.output<typeof GitHubTrackerConfigSchema>["signIn"];
   private owner: string;
   private repo: string;
   private readonly bodyMetadata = new BodyMetadataService();
@@ -123,7 +126,7 @@ export class GitHubTaskTracker implements TaskTracker {
       this.octokit = new Octokit({ auth: config.token, ...baseUrl });
       this.gql = graphql.defaults({ ...baseUrl, headers: { authorization: `token ${config.token}` } });
     } else {
-      const signer = new InstallationTokenRequestHook({
+      const signer = new TokenRequestHook({
         token: config.token,
         ...(config.evictToken === undefined ? {} : { evictToken: config.evictToken }),
       });
@@ -131,11 +134,12 @@ export class GitHubTaskTracker implements TaskTracker {
       this.octokit.hook.wrap("request", (request, options) => signer.send(request, options));
       this.gql = graphql.defaults({ ...baseUrl, request: { hook: signer.send.bind(signer) } });
     }
+    this.signIn = config.signIn;
     this.owner = config.owner;
     this.repo = config.repo;
     this.refs = new GitHubIssueRefCodec({ owner: config.owner, repo: config.repo });
     this.epicProgress = new GraphqlEpicProgressReader({
-      gql: this.gql,
+      gql: (query, variables) => this.query(query, variables),
       refs: this.refs,
       isDone: (issue) =>
         new TicketStatusClassifier().isDone(this.ticketStatus(issue.state, issue.labels)),
@@ -174,13 +178,13 @@ export class GitHubTaskTracker implements TaskTracker {
    */
   async createInitiative(input: CreateInitiativeInput): Promise<Initiative> {
     const readme = this.composeReadme(input.body, input.metadata ?? {});
-    const { repository } = await this.gql<{ repository: { id: string; owner: { id: string } } }>(
+    const { repository } = await this.query<{ repository: { id: string; owner: { id: string } } }>(
       `query InitiativeOwner($owner: String!, $repo: String!) {
         repository(owner: $owner, name: $repo) { id owner { id } }
       }`,
       { owner: this.owner, repo: this.repo },
     );
-    const { createProjectV2 } = await this.gql<{
+    const { createProjectV2 } = await this.query<{
       createProjectV2: { projectV2: { id: string; number: number; title: string } };
     }>(
       `mutation CreateInitiative($ownerId: ID!, $repositoryId: ID!, $title: String!) {
@@ -297,7 +301,7 @@ export class GitHubTaskTracker implements TaskTracker {
     if (!projectId) throw this.initiativeNotFound(initiativeId);
     if (!repository.issue)
       throw new Error(`epic ${epicId} not found in ${epicRef.owner}/${epicRef.repo}`);
-    await this.gql(
+    await this.query(
       `mutation LinkEpicToInitiative($projectId: ID!, $contentId: ID!) {
         addProjectV2ItemById(input: { projectId: $projectId, contentId: $contentId }) { item { id } }
       }`,
@@ -611,7 +615,7 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async updateTddMetadata(tddId: string, patch: Partial<EntityMetadata>): Promise<void> {
-    const fetchData = await this.gql<{
+    const fetchData = await this.query<{
       repository: { discussion: { id: string; body: string } | null };
     }>(
       `query GetDiscussionForUpdate($owner: String!, $repo: String!, $number: Int!) {
@@ -623,7 +627,7 @@ export class GitHubTaskTracker implements TaskTracker {
     );
     const discussion = fetchData.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${tddId} not found`);
-    await this.gql(
+    await this.query(
       `mutation UpdateDiscussion($discussionId: ID!, $body: String!) {
         updateDiscussion(input: { discussionId: $discussionId, body: $body }) {
           discussion { number }
@@ -638,7 +642,7 @@ export class GitHubTaskTracker implements TaskTracker {
 
   async createTechnicalDesign(input: CreateTechnicalDesignInput): Promise<TechnicalDesign> {
     const epicRef = this.refs.parse(input.epicId);
-    const repoData = await this.gql<{
+    const repoData = await this.query<{
       repository: { id: string; discussionCategory: { id: string } | null };
     }>(
       `query GetRepoAndCategory($owner: String!, $repo: String!, $slug: String!) {
@@ -661,7 +665,7 @@ export class GitHubTaskTracker implements TaskTracker {
       epicId: epicRef.number,
       ...input.metadata,
     });
-    const createData = await this.gql<{
+    const createData = await this.query<{
       createDiscussion: {
         discussion: { number: number; body: string; updatedAt: string; url?: string };
       };
@@ -699,7 +703,7 @@ export class GitHubTaskTracker implements TaskTracker {
     id: string,
     input: UpdateTechnicalDesignInput,
   ): Promise<TechnicalDesign> {
-    const fetched = await this.gql<{
+    const fetched = await this.query<{
       repository: { discussion: { id: string; body: string } | null };
     }>(
       `query GetDiscussionForEdit($owner: String!, $repo: String!, $number: Int!) {
@@ -718,7 +722,7 @@ export class GitHubTaskTracker implements TaskTracker {
         ? {}
         : { body: this.bodyMetadata.splice(input.body, this.bodyMetadata.parse(discussion.body)) }),
     };
-    await this.gql(
+    await this.query(
       `mutation UpdateDiscussion($discussionId: ID!, $title: String, $body: String) {
         updateDiscussion(input: { discussionId: $discussionId, title: $title, body: $body }) {
           discussion { number }
@@ -736,7 +740,7 @@ export class GitHubTaskTracker implements TaskTracker {
 
   async getTechnicalDesign(id: string): Promise<TechnicalDesign> {
     const designRef = this.refs.parse(id);
-    const data = await this.gql<{
+    const data = await this.query<{
       repository: {
         discussion: {
           number: number;
@@ -808,7 +812,7 @@ export class GitHubTaskTracker implements TaskTracker {
   }
 
   async addTechnicalDesignComment(id: string, body: string): Promise<Comment> {
-    const fetchData = await this.gql<{
+    const fetchData = await this.query<{
       repository: { discussion: { id: string } | null };
     }>(
       `query GetDiscussionForComment($owner: String!, $repo: String!, $number: Int!) {
@@ -821,7 +825,7 @@ export class GitHubTaskTracker implements TaskTracker {
     const discussion = fetchData.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${id} not found`);
 
-    const data = await this.gql<{
+    const data = await this.query<{
       addDiscussionComment: {
         comment: {
           id: string;
@@ -920,7 +924,7 @@ export class GitHubTaskTracker implements TaskTracker {
   private async projectListsItem(projectId: string, contentId: string): Promise<boolean> {
     let after: string | null = null;
     do {
-      const response: ProjectItemIdsResponse = await this.gql<ProjectItemIdsResponse>(
+      const response: ProjectItemIdsResponse = await this.query<ProjectItemIdsResponse>(
         `query InitiativeItemIds($projectId: ID!, $after: String) {
           node(id: $projectId) {
             ... on ProjectV2 {
@@ -941,6 +945,17 @@ export class GitHubTaskTracker implements TaskTracker {
     return false;
   }
 
+  /** Every GraphQL request goes through here, so a token without a needed scope is reported the same way everywhere. */
+  private async query<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+    try {
+      return await this.gql<T>(query, variables);
+    } catch (error) {
+      const missing = MissingScopeSchema.safeParse(error);
+      if (!missing.success) throw error;
+      throw new GitHubMissingScopeError({ scope: missing.data, signIn: this.signIn, cause: error });
+    }
+  }
+
   private projectNumber(initiativeId: string): number {
     const number = Number(initiativeId);
     if (!Number.isInteger(number) || number <= 0) {
@@ -956,7 +971,7 @@ export class GitHubTaskTracker implements TaskTracker {
     variables: Record<string, unknown>,
   ): Promise<T> {
     try {
-      return await this.gql<T>(query, variables);
+      return await this.query<T>(query, variables);
     } catch (error) {
       const parsed = ProjectNotFoundSchema.safeParse(error);
       if (
@@ -1011,7 +1026,7 @@ export class GitHubTaskTracker implements TaskTracker {
     readme: string,
     title?: string,
   ): Promise<void> {
-    await this.gql(
+    await this.query(
       `mutation UpdateInitiative($input: UpdateProjectV2Input!) {
         updateProjectV2(input: $input) { projectV2 { id } }
       }`,

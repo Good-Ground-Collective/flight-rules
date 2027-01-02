@@ -6,7 +6,7 @@ const GhCommandFailurePropsSchema = z.object({
 
 export type GhCommandFailureProps = z.input<typeof GhCommandFailurePropsSchema>
 
-/** What a failed `gh` call left behind: the stdout and stderr the child process printed, and a one-line description. */
+/** What a failed `gh` call left behind: its status, the stdout and stderr the child process printed, and a one-line description. */
 export class GhCommandFailure {
   private readonly error: unknown
 
@@ -20,6 +20,13 @@ export class GhCommandFailure {
 
   get stderr(): string | undefined {
     return this.readString('stderr')
+  }
+
+  /** The exit status, or the system's error code when the command did not run. */
+  get status(): number | string | undefined {
+    if (typeof this.error !== 'object' || this.error === null || !('code' in this.error)) return undefined
+    const { code } = this.error
+    return typeof code === 'number' || typeof code === 'string' ? code : undefined
   }
 
   /** The first non-empty line of stderr, or of the error's own message when stderr is missing or blank. */

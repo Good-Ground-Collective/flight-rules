@@ -2,11 +2,12 @@
 // Separate from cli.ts so the bundle always runs when invoked, without argv-based main-module sniffing that breaks when the binary is renamed.
 import { CommanderError } from 'commander'
 import { run } from './cli/cli.js'
+import { createFlightRules } from './flight-rules/flight-rules.js'
 import { ExitCodeError } from './session-mailbox/errors.js'
 
 export { agentFrontmatterParser } from './agents/agent-frontmatter/agent-frontmatter.js'
 
-run(process.argv.slice(2)).catch((err: unknown) => {
+run(process.argv.slice(2), createFlightRules({ ghLogin: true })).catch((err: unknown) => {
   if (err instanceof CommanderError) {
     // Commander already wrote help/usage/error output; just honor its exit code.
     process.exit(err.exitCode)
