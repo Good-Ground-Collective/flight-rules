@@ -29,11 +29,11 @@ describe("TokenFile", () => {
     expect(await tokenFile.permissions()).toEqual({ access: "owner-only" });
   });
 
-  it("reports a missing file as unreadable", async () => {
+  it("reports the permissions of a missing file as unknown", async () => {
     const tokenFile = new TokenFile({ path: join(root, "missing") });
 
     expect(await tokenFile.content()).toBeUndefined();
-    expect(await tokenFile.permissions()).toEqual({ access: "unreadable" });
+    expect(await tokenFile.permissions()).toEqual({ access: "unknown" });
   });
 
   it("gives no content for an empty file", async () => {

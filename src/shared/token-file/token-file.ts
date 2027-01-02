@@ -29,7 +29,7 @@ export class TokenFile {
       const mode = (await stat(this.path)).mode & 0o777;
       return (mode & 0o077) === 0 ? { access: "owner-only" } : { access: "shared", mode };
     } catch {
-      return { access: "unreadable" };
+      return { access: "unknown" };
     }
   }
 }

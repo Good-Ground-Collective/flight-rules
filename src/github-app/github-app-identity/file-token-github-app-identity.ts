@@ -40,7 +40,7 @@ export class FileTokenGitHubAppIdentity implements GitHubAppIdentity {
 
   async verifyTokenFileMode(): Promise<void> {
     const permissions = await this.tokenFile.permissions();
-    if (permissions.access === "unreadable") throw new UnusableTokenFileError("is missing or cannot be read");
+    if (permissions.access === "unknown") throw new UnusableTokenFileError("is missing or cannot be read");
     if (permissions.access === "shared") throw new TokenFileModeError(permissions.mode);
   }
 

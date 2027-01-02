@@ -29,7 +29,7 @@ export class FileJiraAccessTokenSource implements JiraAccessTokenSource {
 
   async verifyTokenFileMode(): Promise<void> {
     const permissions = await this.tokenFile.permissions();
-    if (permissions.access === "unreadable") throw new UnusableJiraTokenFileError(unreadable);
+    if (permissions.access === "unknown") throw new UnusableJiraTokenFileError(unreadable);
     if (permissions.access === "shared") throw new JiraTokenFileModeError(permissions.mode);
   }
 }

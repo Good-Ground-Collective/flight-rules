@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { layeredBody } from "../../tasks/body-validation/__tests__/valid-bodies.js";
@@ -48,6 +48,19 @@ const writeConfig = (dir: string, content: string): string => {
   const filePath = join(claudeDir, "flight-rules.local.md");
   writeFileSync(filePath, content);
   return filePath;
+};
+
+/** A real `gh` is slow to start on a cold CI runner and `gh auth status` depends on the host's login. */
+const stubGh = (dir: string): void => {
+  const binDir = join(dir, "bin");
+  mkdirSync(binDir, { recursive: true });
+  const fakeGh = join(binDir, "gh");
+  writeFileSync(
+    fakeGh,
+    '#!/bin/sh\ncase "$1" in\n  --version) echo "gh version 2.99.0" ;;\n  api) echo true ;;\nesac\n',
+  );
+  chmodSync(fakeGh, 0o755);
+  vi.stubEnv("PATH", `${binDir}:${process.env["PATH"] ?? ""}`);
 };
 
 describe("run", () => {
@@ -122,6 +135,7 @@ describe("run", () => {
 
   it("builds a JiraTaskTracker for a jira config so check passes", async () => {
     const dir = join(tmpdir(), `fr-cli-jira-${Date.now()}`);
+    stubGh(dir);
     const configPath = writeConfig(
       dir,
       `---\ntracker: jira\njiraHost: acme.atlassian.net\njiraEmail: me@acme.com\njiraProject: PROJ\n---\n`,
@@ -141,6 +155,7 @@ describe("run", () => {
 
   it("takes the jira email from config and the token from JIRA_API_TOKEN when nothing else is set", async () => {
     const dir = join(tmpdir(), `fr-cli-jira-alias-${Date.now()}`);
+    stubGh(dir);
     const configPath = writeConfig(
       dir,
       `---\ntracker: jira\njiraHost: acme.atlassian.net\njiraEmail: me@acme.com\njiraProject: PROJ\n---\n`,
