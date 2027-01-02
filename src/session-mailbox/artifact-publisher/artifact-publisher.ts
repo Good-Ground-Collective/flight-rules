@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { agentArtifact, agentArtifactWidths } from "@good-ground-collective/agentic-communication-standards";
 import { SessionMailbox } from "@good-ground-collective/agentic-communication-standards/mailbox";
 import { z } from "zod";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
+import { LocalAtomicFiles } from "../../shared/atomic-files/local-atomic-files.js";
 import { ExtensionArtifactFileKinds, type ArtifactFileKinds } from "../artifact-file-kinds/artifact-file-kinds.js";
 import { FileArtifactIndex, type ArtifactIndex } from "../artifact-index/artifact-index.js";
 import { ShowUsageError } from "../errors.js";
-import { AtomicMailboxFiles, type MailboxFiles } from "../mailbox-files/mailbox-files.js";
 
 const PublishPropsSchema = z.object({
   root: z.string().min(1).describe("The mailbox root"),
@@ -28,13 +29,14 @@ export interface ArtifactPublisher {
   publish(props: PublishArtifactProps): PublishedArtifact;
 }
 
+/** Each file it writes appears whole, so a reader never sees half a message. */
 export class MailboxArtifactPublisher implements ArtifactPublisher {
-  private readonly files: MailboxFiles;
+  private readonly files: AtomicFiles;
   private readonly index: ArtifactIndex;
   private readonly kinds: ArtifactFileKinds;
 
-  constructor(props: { files?: MailboxFiles; index?: ArtifactIndex; kinds?: ArtifactFileKinds } = {}) {
-    this.files = props.files ?? new AtomicMailboxFiles();
+  constructor(props: { files?: AtomicFiles; index?: ArtifactIndex; kinds?: ArtifactFileKinds } = {}) {
+    this.files = props.files ?? new LocalAtomicFiles();
     this.index = props.index ?? new FileArtifactIndex({ files: this.files });
     this.kinds = props.kinds ?? new ExtensionArtifactFileKinds();
   }

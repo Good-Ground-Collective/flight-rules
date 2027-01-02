@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { PathExecutableSearch } from "../../shared/executable-search/path-executable-search.js";
 import { AbortableTimeLimit } from "../../shared/time-limit/abortable-time-limit.js";
 import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
-import { mailboxFiles } from "../../session-mailbox/mailbox-files/mailbox-files.js";
+import { atomicFiles } from "../../shared/atomic-files/local-atomic-files.js";
 import { keychainServiceName, type Keychain } from "../keychain/keychain.js";
 import { MacSecurityKeychain } from "../keychain/mac-security-keychain.js";
 import { SecretToolKeychain } from "../keychain/secret-tool-keychain.js";
@@ -69,7 +69,7 @@ export class FileJiraLoginStore implements JiraLoginStore {
   readSync(): JiraLogin | undefined {
     let text: string | undefined;
     try {
-      text = mailboxFiles.read(this.file);
+      text = atomicFiles.read(this.file);
     } catch (error) {
       throw new UnreadableJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error) });
     }
@@ -131,8 +131,8 @@ export class FileJiraLoginStore implements JiraLoginStore {
     const login = await this.read();
 
     try {
-      mailboxFiles.removeUnfinishedWrites(dirname(this.file));
-      if (login !== undefined) mailboxFiles.remove(this.file);
+      atomicFiles.removeUnfinishedWrites(dirname(this.file));
+      if (login !== undefined) atomicFiles.remove(this.file);
     } catch (error) {
       throw new UnremovedJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error) });
     }
@@ -186,7 +186,7 @@ export class FileJiraLoginStore implements JiraLoginStore {
 
   private write(login: JiraLogin): void {
     try {
-      mailboxFiles.write(this.file, `${JSON.stringify(login, null, 2)}\n`);
+      atomicFiles.write(this.file, `${JSON.stringify(login, null, 2)}\n`);
     } catch (error) {
       throw new UnsavedJiraLoginError({ path: this.file, reason: SystemErrorCodeSchema.parse(error) });
     }
