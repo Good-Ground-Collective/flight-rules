@@ -52,6 +52,10 @@ export class FileJiraLoginStore implements JiraLoginStore {
   }
 
   async read(): Promise<JiraLogin | undefined> {
+    return this.readSync();
+  }
+
+  readSync(): JiraLogin | undefined {
     let text: string | undefined;
     try {
       text = mailboxFiles.read(this.file);

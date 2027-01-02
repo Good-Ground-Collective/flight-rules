@@ -15,6 +15,10 @@ export const OAuthJiraConnectionSchema = z.strictObject({
     .describe(
       "Gives the current access token. It is handed the token Jira refused, so that a source which renews tokens knows it must.",
     ),
+  confluenceApproved: z
+    .boolean()
+    .optional()
+    .describe("False when the sign-in is known not to cover Confluence, which is then sent nothing; omitted when unknown"),
 });
 
 /**

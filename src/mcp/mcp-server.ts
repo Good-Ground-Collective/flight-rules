@@ -44,6 +44,7 @@ const McpLaunchPropsSchema = z.strictObject({
     .default(["read", "process", "network"]),
   allowedConfigScopes: z.array(z.enum(configScopes)).default([]),
   toolGroups: z.array(ToolGroupSchema).min(1).optional(),
+  jiraLogin: z.boolean().default(false).describe("Lets the Jira tools use the saved Jira login"),
   ...ReviewOperationsLaunchPropsSchema.pick({
     trustedRef: true,
     owners: true,
@@ -277,6 +278,7 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
     const core = new DefaultFlightRules({
       cwd,
       env: this.props.env,
+      jiraLogin: this.props.jiraLogin,
       configWritePolicy: { scopes: this.props.allowedConfigScopes, roots: [cwd] },
     });
     const operationDescriptors = this.operations(core, cwd);

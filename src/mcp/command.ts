@@ -57,6 +57,7 @@ export function createMcpCommand(): Command {
         trustedRef: parsed.reviewRef,
         owners,
         requireMapping: parsed.requireReviewMapping,
+        jiraLogin: true,
       }).serve();
     });
 }
