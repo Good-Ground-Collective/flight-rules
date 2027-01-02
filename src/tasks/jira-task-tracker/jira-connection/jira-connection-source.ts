@@ -32,7 +32,8 @@ export interface JiraConnectionSource {
  * `JIRA_OAUTH_TOKEN_FILE` wins over `JIRA_OAUTH_TOKEN`, and either wins over the API token. Once one
  * is set nothing falls back past it, even if the file turns out to be unusable when a request reads it.
  * Missing items are listed in the order a command reports them: token, email, host for an API token;
- * cloud id, host for an OAuth token.
+ * cloud id, host for an OAuth token. An API token whose variable the environment did not record is
+ * named `JIRA_TOKEN`.
  */
 export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
   resolve(config: JiraConnectionConfig, env: JiraConnectionEnv): JiraConnectionResolution {
@@ -45,10 +46,9 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
 
     const token = this.nonBlank(env.jiraToken);
     const email = this.nonBlank(env.jiraEmail) ?? this.nonBlank(config.jiraEmail);
-    const signIn: JiraSignIn | undefined =
-      env.jiraTokenVariable === undefined ? undefined : { method: "API token", variable: env.jiraTokenVariable };
+    const signIn: JiraSignIn = { method: "API token", variable: env.jiraTokenVariable ?? "JIRA_TOKEN" };
 
-    if (token !== undefined && signIn !== undefined && email !== undefined && host !== undefined) {
+    if (token !== undefined && email !== undefined && host !== undefined) {
       return { kind: "connected", connection: { host, email, token }, signIn };
     }
 
@@ -67,7 +67,7 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     }
     if (host === undefined) absent.push(this.missingHost());
 
-    return this.missing(absent, signIn);
+    return this.missing(absent, token === undefined ? undefined : signIn);
   }
 
   private oauthToken(env: JiraConnectionEnv): OAuthTokenChoice | undefined {

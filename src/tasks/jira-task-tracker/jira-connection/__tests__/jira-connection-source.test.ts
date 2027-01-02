@@ -74,6 +74,15 @@ describe("ConfiguredJiraConnectionSource", () => {
     expect(resolve({ [variable]: "tok" })).toMatchObject({ signIn: { method: "API token", variable } });
   });
 
+  it("names JIRA_TOKEN for an API token whose variable was not recorded", () => {
+    const env = { jiraToken: "tok", jiraEmail: "me@acme.com", jiraHost: config.jiraHost };
+
+    expect(new ConfiguredJiraConnectionSource().resolve({}, env)).toMatchObject({
+      kind: "connected",
+      signIn: { method: "API token", variable: "JIRA_TOKEN" },
+    });
+  });
+
   it("names the sign-in of an incomplete setup once a token is set, and none before", () => {
     expect(resolve({ JIRA_API_KEY: "tok" }, {})).toMatchObject({ kind: "missing", signIn: { variable: "JIRA_API_KEY" } });
     expect(resolve({ JIRA_OAUTH_TOKEN: "tok" }, {})).toMatchObject({

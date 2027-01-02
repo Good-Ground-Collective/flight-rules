@@ -1,29 +1,24 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
-  mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
-  realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileAgentRegistry } from "../../../agents/agent-registry/agent-registry.js";
 import { buildProgram } from "../../../cli/cli.js";
 import { CodeWorkflows, WorkflowSchema } from "../readiness.schema.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
-import { QaInstructionsFinder } from "../../qa-instructions/qa-instructions.js";
-import type { TaskTracker } from "../../task-tracker/task-tracker.js";
 import { NodeToolProbe } from "../../tool-probe/tool-probe.js";
 import { RedactedProbeDiagnostics } from "../probe-diagnostics.js";
 import { NodeRepositoryReadiness } from "../repository-readiness.js";
 import { NodeWorkflowPreflight } from "../workflow-preflight.js";
 import { createCheckCommand } from "../../commands/check/command.js";
+import { directory, inputs, removeDirectories } from "./readiness-fixtures.js";
 import type { WorkflowEvidence } from "../readiness.schema.js";
 import type { ReadinessCheck } from "../readiness.schema.js";
 import type { GitHubAppIdentityCheck } from "../app-identity-check/github-app-identity-check.js";
@@ -31,22 +26,10 @@ import type { GitHubAppIdentityCheck } from "../app-identity-check/github-app-id
 const agents = new FileAgentRegistry().load(
   fileURLToPath(new URL("../../../../agents", import.meta.url)),
 );
-const config = {
-  tracker: "github",
-  repo: "acme/repo",
-  defaultLabels: [],
-  rfcStorage: "local",
-} as const;
-const directories: string[] = [];
 const available = {
   state: "available",
   evidence: "Effective host policy and observed access for this scope",
 } as const;
-function directory(): string {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), "fr-preflight-")));
-  directories.push(path);
-  return path;
-}
 function evidence(cwd: string): WorkflowEvidence {
   const context = {
     runId: "run",
@@ -85,53 +68,6 @@ function evidence(cwd: string): WorkflowEvidence {
         },
       },
     })),
-  };
-}
-function inputs() {
-  const tracker: TaskTracker = {
-    createEpic: vi.fn<TaskTracker["createEpic"]>(),
-    getEpic: vi.fn<TaskTracker["getEpic"]>(),
-    getEpicProgress: vi.fn<TaskTracker["getEpicProgress"]>(),
-    getTicketStatus: vi.fn(),
-    getTicketFormatSignals: vi.fn(),
-    createTicket: vi.fn<TaskTracker["createTicket"]>(),
-    getTicket: vi.fn<TaskTracker["getTicket"]>(),
-    linkTicketToEpic: vi.fn<TaskTracker["linkTicketToEpic"]>(),
-    getTicketEpicId: vi.fn<TaskTracker["getTicketEpicId"]>(),
-    blockTicket: vi.fn<TaskTracker["blockTicket"]>(),
-    unblockTicket: vi.fn<TaskTracker["unblockTicket"]>(),
-    transitionTicket: vi.fn<TaskTracker["transitionTicket"]>(),
-    closeEpic: vi.fn<TaskTracker["closeEpic"]>(),
-    listTransitions: vi.fn<TaskTracker["listTransitions"]>(),
-    addLabel: vi.fn<TaskTracker["addLabel"]>(),
-    removeLabel: vi.fn<TaskTracker["removeLabel"]>(),
-    updateEpicMetadata: vi.fn<TaskTracker["updateEpicMetadata"]>(),
-    updateTicketMetadata: vi.fn<TaskTracker["updateTicketMetadata"]>(),
-    updateTddMetadata: vi.fn<TaskTracker["updateTddMetadata"]>(),
-    updateInitiativeMetadata: vi.fn<TaskTracker["updateInitiativeMetadata"]>(),
-    updateEpicDescription: vi.fn<TaskTracker["updateEpicDescription"]>(),
-    updateTicketDescription: vi.fn<TaskTracker["updateTicketDescription"]>(),
-    updateInitiativeDescription: vi.fn<TaskTracker["updateInitiativeDescription"]>(),
-    createInitiative: vi.fn<TaskTracker["createInitiative"]>(),
-    getInitiative: vi.fn<TaskTracker["getInitiative"]>(),
-    linkEpicToInitiative: vi.fn<TaskTracker["linkEpicToInitiative"]>(),
-    createTechnicalDesign: vi.fn<TaskTracker["createTechnicalDesign"]>(),
-    updateTechnicalDesign: vi.fn<TaskTracker["updateTechnicalDesign"]>(),
-    getTechnicalDesign: vi.fn<TaskTracker["getTechnicalDesign"]>(),
-    addComment: vi.fn<TaskTracker["addComment"]>(),
-    addTechnicalDesignComment: vi.fn<TaskTracker["addTechnicalDesignComment"]>(),
-    assertTechnicalDesignAttachments: vi.fn<TaskTracker["assertTechnicalDesignAttachments"]>(),
-    addTechnicalDesignAttachment: vi.fn<TaskTracker["addTechnicalDesignAttachment"]>(),
-    addAttachment: vi.fn<TaskTracker["addAttachment"]>(),
-    getUsers: vi.fn<TaskTracker["getUsers"]>(),
-    ping: vi.fn<TaskTracker["ping"]>().mockResolvedValue(undefined),
-  };
-  return {
-    config: () => ({ ...config, defaultLabels: [] }),
-    configPath: () => "/nonexistent/config.md",
-    tracker: () => tracker,
-    probe: { probe: vi.fn().mockResolvedValue([]) },
-    finder: new QaInstructionsFinder(),
   };
 }
 function checkout(): string {
@@ -190,10 +126,7 @@ function checkCommand(
 }
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const path of directories.splice(0)) {
-    chmodSync(path, 0o755);
-    rmSync(path, { recursive: true, force: true });
-  }
+  removeDirectories();
 });
 
 describe("probe diagnostics", () => {
@@ -635,154 +568,6 @@ describe("workflow readiness", () => {
       checks: [{ name: "config", code: "CONFIGURATION" }],
     });
     expect(JSON.stringify(report)).not.toContain("secret-token");
-  });
-});
-
-describe("Jira token file readiness", () => {
-  async function entriesFor(tracker: "jira" | "github", tokenFile: string | undefined) {
-    const report = await new NodeRepositoryReadiness({
-      cwd: directory(),
-      env: { JIRA_OAUTH_TOKEN_FILE: tokenFile },
-    }).inspect({ ...inputs(), config: () => ({ ...config, tracker, defaultLabels: [] }) });
-    return report.checks.filter((check) => check.name === "jira:token-file-mode");
-  }
-
-  function openTokenFile(): string {
-    const tokenFile = join(directory(), "token");
-    writeFileSync(tokenFile, "token\n");
-    chmodSync(tokenFile, 0o644);
-    return tokenFile;
-  }
-
-  it("adds one advisory entry for a Jira tracker with a token file", async () => {
-    expect(await entriesFor("jira", openTokenFile())).toEqual([
-      expect.objectContaining({ ok: false, required: false, code: "PERMISSION_DENIED" }),
-    ]);
-  });
-
-  it.each([
-    ["no variable", undefined],
-    ["a blank variable", "  "],
-  ])("adds no entry for %s", async (_, tokenFile) => {
-    expect(await entriesFor("jira", tokenFile)).toEqual([]);
-  });
-
-  it("adds no entry for a GitHub tracker", async () => {
-    expect(await entriesFor("github", openTokenFile())).toEqual([]);
-  });
-});
-
-describe("Jira sign-in readiness", () => {
-  const cloudId = "11111111-2222-4333-8444-555555555555";
-  const site = "acme.atlassian.net";
-  const tenantInfo = `https://${site}/_edge/tenant_info`;
-
-  function answerTenantInfo(answer: () => Promise<Response>) {
-    const fake = vi.fn((url: string) =>
-      url === tenantInfo ? answer() : Promise.reject(new Error(`unexpected request to ${url}`)),
-    );
-    vi.stubGlobal("fetch", fake);
-    return fake;
-  }
-
-  function tokenFileHolding(token: string): string {
-    const tokenFile = join(directory(), "secret-file");
-    writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 });
-    return tokenFile;
-  }
-
-  function inspect(env: Record<string, string | undefined>, request = inputs()) {
-    return new NodeRepositoryReadiness({ cwd: directory(), env }).inspect({
-      ...request,
-      config: () => ({ ...config, tracker: "jira" as const, jiraHost: site, jiraEmail: "me@example.test", defaultLabels: [] }),
-    });
-  }
-
-  function refusing(error: () => Error) {
-    const request = inputs();
-    vi.spyOn(request.tracker(), "ping").mockImplementation(() => Promise.reject(error()));
-    return request;
-  }
-
-  beforeEach(() => {
-    answerTenantInfo(() => Promise.resolve(Response.json({ cloudId })));
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it.each([
-    ["JIRA_TOKEN", "API token"],
-    ["JIRA_API_TOKEN", "API token"],
-    ["JIRA_API_KEY", "API token"],
-    ["JIRA_OAUTH_TOKEN", "OAuth token"],
-    ["JIRA_OAUTH_TOKEN_FILE", "OAuth token"],
-  ])("names the sign-in held in %s without its value", async (variable, method) => {
-    const value = variable === "JIRA_OAUTH_TOKEN_FILE" ? tokenFileHolding("made-up-value") : "made-up-value";
-    const report = await inspect({ [variable]: value, JIRA_CLOUD_ID: cloudId });
-
-    expect(report.checks.find((check) => check.name === "credentials")?.detail).toBe(
-      `present — Jira sign-in: ${method}, from ${variable}`,
-    );
-    expect(JSON.stringify(report)).not.toContain("made-up-value");
-  });
-
-  it("names the sign-in beside what it lacks", async () => {
-    const report = await inspect({ JIRA_OAUTH_TOKEN: "made-up-value" });
-
-    expect(report.checks.find((check) => check.name === "credentials")?.detail).toBe(
-      "not set: JIRA_CLOUD_ID (or jiraCloudId in the config) — Jira sign-in: OAuth token, from JIRA_OAUTH_TOKEN",
-    );
-  });
-
-  it("hides a token read from a file, before and after it is renewed, when Jira repeats it", async () => {
-    const tokenFile = tokenFileHolding("made-up,first");
-    const request = refusing(() => {
-      writeFileSync(tokenFile, "made-up-second\n");
-      return new Error("rejected made-up,first then made-up-second, sent as Bearer made-up,first");
-    });
-    const report = await inspect({ JIRA_OAUTH_TOKEN_FILE: tokenFile, JIRA_CLOUD_ID: cloudId }, request);
-
-    expect(report.checks.find((check) => check.name === "reachable")?.detail).toBe(
-      "rejected [REDACTED] then [REDACTED], sent as Bearer [REDACTED]",
-    );
-    expect(JSON.stringify(report)).not.toMatch(/made-up|first|second/);
-  });
-
-  it("advises on both an expired token and missing scopes for a 401 under OAuth", async () => {
-    const request = refusing(() => Object.assign(new Error("Unauthorized"), { status: 401 }));
-    const report = await inspect({ JIRA_OAUTH_TOKEN: "made-up-value", JIRA_CLOUD_ID: cloudId }, request);
-
-    const remedy = report.checks.find((check) => check.name === "reachable")?.remedy;
-    expect(remedy).toMatch(/expired/);
-    expect(remedy).toMatch(/scope/);
-  });
-
-  it("keeps the general advice for a 401 under an API token", async () => {
-    const request = refusing(() => Object.assign(new Error("Unauthorized"), { status: 401 }));
-    const report = await inspect({ JIRA_TOKEN: "made-up-value" }, request);
-
-    expect(report.checks.find((check) => check.name === "reachable")?.remedy).not.toMatch(/scope/);
-  });
-
-  it("warns without failing when the cloud id belongs to another site", async () => {
-    answerTenantInfo(() => Promise.resolve(Response.json({ cloudId: "99999999-2222-4333-8444-555555555555" })));
-    const report = await inspect({ JIRA_OAUTH_TOKEN: "made-up-value", JIRA_CLOUD_ID: cloudId });
-
-    expect(report.checks.find((check) => check.name === "jira:cloud-id")).toMatchObject({
-      ok: false,
-      required: false,
-      detail: `the cloud id belongs to another site than ${site}`,
-    });
-    expect(report.ok).toBe(true);
-  });
-
-  it("asks the site nothing under an API token", async () => {
-    const fake = answerTenantInfo(() => Promise.resolve(Response.json({ cloudId })));
-    const report = await inspect({ JIRA_TOKEN: "made-up-value" });
-
-    expect(fake).not.toHaveBeenCalled();
-    expect(report.checks.map((check) => check.name)).not.toContain("jira:cloud-id");
   });
 });
 

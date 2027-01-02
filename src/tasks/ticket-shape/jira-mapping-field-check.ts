@@ -71,10 +71,10 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
       return [...checks, this.skipped(`no Jira credentials: set ${names}`)];
     }
 
-    const signIn = new NodeJiraSignInDiagnostics({ connection: jira.connection });
-    const tokensBefore = await signIn.currentTokens();
-    const found = await this.queryMappings(sameSite, site, jira.connection, signIn);
-    const tokensAfter = await signIn.currentTokens();
+    const signInDiagnostics = new NodeJiraSignInDiagnostics({ connection: jira.connection });
+    const tokensBefore = await signInDiagnostics.currentTokens();
+    const found = await this.queryMappings(sameSite, site, jira.connection, signInDiagnostics);
+    const tokensAfter = await signInDiagnostics.currentTokens();
 
     const diagnostics = new RedactedProbeDiagnostics({ env: this.env, secrets: [...tokensBefore, ...tokensAfter] });
     return diagnostics.redactChecks([...checks, ...found]);
@@ -84,7 +84,7 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
     mappings: LoadedJiraMapping[],
     site: string,
     connection: JiraConnection,
-    signIn: JiraSignInDiagnostics,
+    signInDiagnostics: JiraSignInDiagnostics,
   ): Promise<ReadinessCheck[]> {
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), this.timeoutMs);
@@ -99,7 +99,7 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
         return [this.skipped(`${site} did not answer within ${this.timeoutMs} ms`)];
       }
       const reason = error instanceof Error ? error.message : String(error);
-      const remedy = error instanceof JiraApiError && error.status === 401 ? signIn.refusalRemedy() : undefined;
+      const remedy = error instanceof JiraApiError && error.status === 401 ? signInDiagnostics.refusalRemedy() : undefined;
       return [this.skipped(`${site} could not be queried: ${reason}`, remedy)];
     } finally {
       clearTimeout(timer);

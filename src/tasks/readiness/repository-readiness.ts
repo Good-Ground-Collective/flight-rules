@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getQaRecipePath, type Config } from "../../shared/config.js";
 import { EnvLoader, type Env } from "../../shared/env.js";
 import type { JiraConnectionResolution } from "../jira-task-tracker/jira-connection/jira-connection-resolution.js";
+import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import type { TaskTracker } from "../task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tool-probe/tool-probe.js";
@@ -133,52 +134,20 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
 
     const connection = jira?.kind === "connected" ? jira.connection : undefined;
-    const signIn = connection === undefined ? undefined : new NodeJiraSignInDiagnostics({ connection });
-    const tokensBefore = (await signIn?.currentTokens()) ?? [];
-    if (connection !== undefined && "accessToken" in connection) {
-      const { host, cloudId } = connection;
-      const mismatch = await new NodeJiraCloudIdCheck({ host, cloudId, timeoutMs: this.timeoutMs }).inspect();
-      if (mismatch !== undefined) checks.push(mismatch);
-    }
-
-    if (missing.length === 0) {
-      const controller = new AbortController();
-      const timer = setTimeout(
-        () =>
-          controller.abort(
-            new DOMException("Tracker reachability probe timed out", "TimeoutError"),
-          ),
-        this.timeoutMs,
-      );
-      try {
-        await Promise.race([
-          input.tracker().ping({ signal: controller.signal }),
-          new Promise<never>((_, reject) =>
-            controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
-              once: true,
-            }),
-          ),
-        ]);
-        checks.push({
-          name: "reachable",
-          ok: true,
-          detail: `${config.repo ?? config.jiraProject} responded; write operations were not tested`,
-        });
-      } catch (error) {
-        const hiding = await this.diagnosticsHiding(signIn, tokensBefore);
-        const failure = hiding.failure("reachable", error, true);
-        const remedy = failure.code === "AUTHENTICATION" ? signIn?.refusalRemedy() : undefined;
-        checks.push(remedy === undefined ? failure : { ...failure, remedy });
-      } finally {
-        clearTimeout(timer);
-      }
-    } else
-      checks.push({
-        name: "reachable",
-        ok: false,
-        detail: "skipped — credentials missing",
-        code: "AUTHENTICATION",
-      });
+    const signInDiagnostics = connection === undefined ? undefined : new NodeJiraSignInDiagnostics({ connection });
+    const tokensBefore = (await signInDiagnostics?.currentTokens()) ?? [];
+    const [cloudIdChecks, reachable] = await Promise.all([
+      this.inspectCloudId(connection),
+      missing.length === 0
+        ? this.inspectReachability(input, config, signInDiagnostics, tokensBefore)
+        : {
+            name: "reachable",
+            ok: false,
+            detail: "skipped — credentials missing",
+            code: "AUTHENTICATION" as const,
+          },
+    ]);
+    checks.push(...cloudIdChecks, reachable);
 
     const qaWorkflow = options.workflow === "reproduce-bug" || options.workflow === "verify-ticket";
     let qa: QaInstructions = { found: false, sources: [] };
@@ -242,7 +211,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         }).inspect(options.workflow, options.evidence)),
       );
 
-    const redacted = (await this.diagnosticsHiding(signIn, tokensBefore)).redactChecks(checks);
+    const redacted = (await this.buildRedactingDiagnostics(signInDiagnostics, tokensBefore)).redactChecks(checks);
     return {
       tracker: config.tracker,
       repo: config.repo,
@@ -253,12 +222,55 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     };
   }
 
+  /** Gives an entry only under an OAuth token, and only when the site says what its cloud id is. */
+  private async inspectCloudId(connection: JiraConnection | undefined): Promise<ReadinessCheck[]> {
+    if (connection === undefined || !("accessToken" in connection)) return [];
+    const { host, cloudId } = connection;
+    const check = await new NodeJiraCloudIdCheck({ host, cloudId, timeoutMs: this.timeoutMs }).inspect();
+    return check === undefined ? [] : [check];
+  }
+
+  private async inspectReachability(
+    input: ReadinessInputs,
+    config: Config,
+    signInDiagnostics: JiraSignInDiagnostics | undefined,
+    tokensBefore: string[],
+  ): Promise<ReadinessCheck> {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new DOMException("Tracker reachability probe timed out", "TimeoutError")),
+      this.timeoutMs,
+    );
+    try {
+      await Promise.race([
+        input.tracker().ping({ signal: controller.signal }),
+        new Promise<never>((_, reject) =>
+          controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
+            once: true,
+          }),
+        ),
+      ]);
+      return {
+        name: "reachable",
+        ok: true,
+        detail: `${config.repo ?? config.jiraProject} responded; write operations were not tested`,
+      };
+    } catch (error) {
+      const redacting = await this.buildRedactingDiagnostics(signInDiagnostics, tokensBefore);
+      const failure = redacting.failure("reachable", error, true);
+      const remedy = failure.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : undefined;
+      return remedy === undefined ? failure : { ...failure, remedy };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Reads the token again, because a token file may have been renewed since it was first read. */
-  private async diagnosticsHiding(
-    signIn: JiraSignInDiagnostics | undefined,
+  private async buildRedactingDiagnostics(
+    signInDiagnostics: JiraSignInDiagnostics | undefined,
     tokensBefore: string[],
   ): Promise<RedactedProbeDiagnostics> {
-    const tokensNow = (await signIn?.currentTokens()) ?? [];
+    const tokensNow = (await signInDiagnostics?.currentTokens()) ?? [];
     return new RedactedProbeDiagnostics({ env: this.env, secrets: [...tokensBefore, ...tokensNow] });
   }
 
