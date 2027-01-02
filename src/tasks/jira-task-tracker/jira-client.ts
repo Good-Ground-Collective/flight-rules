@@ -1,10 +1,9 @@
 import { z } from 'zod'
 
+import { SigningAtlassianTransport, type AtlassianTransport } from './jira-connection/atlassian-transport.js'
+import { JiraConnectionPropsSchema, type JiraConnection } from './jira-connection/jira-connection.schema.js'
 import { JiraApiError } from './jira-api-error.js'
 
-const maxRetries = 4
-const defaultRetryAfterSeconds = 2
-const maxBackoffMs = 30_000
 const attachmentXsrfHeader = 'no-check'
 const redirectStatuses = new Set([301, 302, 303, 307, 308])
 
@@ -15,19 +14,13 @@ const JiraErrorBodySchema = z.object({
   message: z.string().optional(),
 })
 
-export interface JiraClientConfig {
-  host: string
-  email: string
-  token: string
-}
-
 export class JiraClient {
+  private readonly transport: AtlassianTransport
   private readonly baseUrl: string
-  private readonly authHeader: string
 
-  constructor(config: JiraClientConfig) {
-    this.baseUrl = `https://${config.host}/rest/api/3`
-    this.authHeader = `Basic ${Buffer.from(`${config.email}:${config.token}`).toString('base64')}`
+  constructor(props: JiraConnection) {
+    this.transport = new SigningAtlassianTransport(JiraConnectionPropsSchema.parse(props))
+    this.baseUrl = `${this.transport.apiBase('jira')}/rest/api/3`
   }
 
   async request<T>(
@@ -40,9 +33,9 @@ export class JiraClient {
     const url = new URL(`${this.baseUrl}${path}`)
     if (params) Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)))
 
-    const res = await this.fetchWithRetry(url.toString(), {
+    const res = await this.transport.send(url.toString(), {
       method,
-      headers: { Authorization: this.authHeader, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       ...(signal === undefined ? {} : { signal }),
     })
@@ -64,10 +57,9 @@ export class JiraClient {
     const form = new FormData()
     files.forEach((file) => form.append('file', file, file.name))
 
-    const res = await this.fetchWithRetry(`${this.baseUrl}${path}`, {
+    const res = await this.transport.send(`${this.baseUrl}${path}`, {
       method: 'POST',
       headers: {
-        Authorization: this.authHeader,
         Accept: 'application/json',
         'X-Atlassian-Token': attachmentXsrfHeader,
       },
@@ -88,9 +80,8 @@ export class JiraClient {
    * readable; a 3xx leaves `res.ok` false, hence the explicit redirect-status allowance.
    */
   async locationFor(path: string): Promise<string> {
-    const res = await this.fetchWithRetry(`${this.baseUrl}${path}`, {
+    const res = await this.transport.send(`${this.baseUrl}${path}`, {
       method: 'GET',
-      headers: { Authorization: this.authHeader },
       redirect: 'manual',
     })
 
@@ -103,20 +94,6 @@ export class JiraClient {
       throw new JiraApiError(res.status, [`Jira returned no Location header for ${path}`], {})
     }
     return location
-  }
-
-  private async fetchWithRetry(url: string, init: RequestInit, attempt = 0): Promise<Response> {
-    const res = await fetch(url, init)
-    if (res.status === 429 && attempt < maxRetries && init.signal === undefined) {
-      const retryAfterHeader = res.headers.get('Retry-After')
-      const parsedRetryAfter = retryAfterHeader !== null ? Number(retryAfterHeader) : NaN
-      const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds
-      const jitter = 0.7 + Math.random() * 0.6
-      const delayMs = Math.min(retryAfterSeconds * 1000 * jitter, maxBackoffMs)
-      await new Promise((resolve) => setTimeout(resolve, delayMs))
-      return this.fetchWithRetry(url, init, attempt + 1)
-    }
-    return res
   }
 
   private async throwApiError(res: Response): Promise<never> {

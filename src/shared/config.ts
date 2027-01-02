@@ -18,6 +18,10 @@ export const ConfigSchema = z
       .string()
       .optional()
       .describe("Atlassian account email; needed to sign in with an API token"),
+    jiraCloudId: z
+      .guid("jiraCloudId is not a valid cloud id; https://<jiraHost>/_edge/tenant_info shows it")
+      .optional()
+      .describe("Atlassian cloud id of the site; needed to sign in with an OAuth token"),
     jiraProject: z
       .string()
       .optional()

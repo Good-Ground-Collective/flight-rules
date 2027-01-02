@@ -3,6 +3,27 @@ import { ConfluenceClient } from '../confluence-client.js'
 
 const makeClient = () => new ConfluenceClient({ host: 'acme.atlassian.net', email: 'me@acme.com', token: 'tok' })
 
+describe('ConfluenceClient with an OAuth connection', () => {
+  const connection = {
+    host: 'acme.atlassian.net',
+    cloudId: '11111111-2222-4333-8444-555555555555',
+    accessToken: () => Promise.resolve('oauth-token'),
+  }
+
+  it.each([
+    ['a request', (client: ConfluenceClient) => client.request('GET', '/pages/1')],
+    ['an upload', (client: ConfluenceClient) => client.upload('/content/1/child/attachment', [])],
+  ])('refuses %s without sending anything', async (_, call) => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(call(new ConfluenceClient(connection))).rejects.toThrow(
+      'Confluence is not supported with a Jira OAuth token yet',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
 describe('ConfluenceClient.upload', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()

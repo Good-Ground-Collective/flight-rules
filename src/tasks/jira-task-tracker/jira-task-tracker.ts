@@ -33,6 +33,7 @@ import type {
   JiraIssueTypesResponse,
   JiraProject,
   JiraSearchResponse,
+  JiraOAuthTrackerConfig,
   JiraTrackerConfig,
 } from "./jira-interfaces.js";
 import type {
@@ -149,7 +150,7 @@ export class JiraTaskTracker implements TaskTracker {
   private footerRequestsInFlight = 0;
   private readonly footerRequestWaiters: Array<() => void> = [];
 
-  constructor(config: JiraTrackerConfig) {
+  constructor(config: JiraTrackerConfig | JiraOAuthTrackerConfig) {
     const props = JiraTaskTrackerPropsSchema.parse(config);
     this.client = new JiraClient(props);
     this.confluence = new ConfluenceClient(props);

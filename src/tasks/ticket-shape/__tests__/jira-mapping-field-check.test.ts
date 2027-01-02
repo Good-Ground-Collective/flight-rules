@@ -110,6 +110,17 @@ describe("JiraMappingFieldCheck", () => {
     expect(details.join("\n")).toContain('section steps-to-reproduce: field "Retired" is missing: Jira has it but project ZZZ does not offer it');
   });
 
+  it("checks mapped fields under an OAuth sign-in, matching mappings by site", async () => {
+    const jira = new FakeJira({ fields: globalFields, onProject: { "9001": projectFields } });
+    const env = { JIRA_OAUTH_TOKEN: "made-up-token", JIRA_CLOUD_ID: "11111111-2222-4333-8444-555555555555" };
+    const checks = await checker(jira, env).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" })],
+    });
+
+    expect(checks).toMatchObject([{ ok: true, detail: "1 mapped field found in Jira" }]);
+  });
+
   it("reports a field no Jira field has, naming the label of a label-to-field entry", async () => {
     const jira = new FakeJira({ fields: globalFields, onProject: { "9001": projectFields } });
     const checks = await checker(jira).inspect({

@@ -15,6 +15,8 @@ const EnvSchema = z.object({
   jiraToken: SetVariableSchema,
   jiraEmail: SetVariableSchema,
   jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional()),
+  jiraOauthToken: SetVariableSchema,
+  jiraCloudId: SetVariableSchema,
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -41,6 +43,8 @@ export class EnvLoader {
       jiraToken: [source["JIRA_TOKEN"], source["JIRA_API_TOKEN"], source["JIRA_API_KEY"]],
       jiraEmail: source["JIRA_EMAIL"],
       jiraHost: source["JIRA_HOST"],
+      jiraOauthToken: source["JIRA_OAUTH_TOKEN"],
+      jiraCloudId: source["JIRA_CLOUD_ID"],
     });
 
     this.cachedEnv = {

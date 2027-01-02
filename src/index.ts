@@ -9,7 +9,7 @@ export type { TicketLifecycleOperations } from "./operations/ticket-lifecycle-op
 export { GitHubTaskTracker } from "./tasks/github-task-tracker/github-task-tracker.js";
 export type { GitHubTrackerConfig } from "./tasks/github-task-tracker/github-task-tracker.js";
 export { JiraTaskTracker } from "./tasks/jira-task-tracker/jira-task-tracker.js";
-export type { JiraTrackerConfig } from "./tasks/jira-task-tracker/jira-interfaces.js";
+export type { JiraOAuthTrackerConfig, JiraTrackerConfig } from "./tasks/jira-task-tracker/jira-interfaces.js";
 export { UnsupportedTrackerOperationError } from "./tasks/task-tracker/unsupported-tracker-operation-error.js";
 export {
   TrackerUserSchema,

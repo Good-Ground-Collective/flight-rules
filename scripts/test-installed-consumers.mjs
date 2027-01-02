@@ -428,7 +428,7 @@ try {
     eofResults.push({ binary: binary.split('/').slice(-3).join('/'), ...eof });
     for (const mode of ['auto', 'legacy']) {
       const childEnv = { ...process.env, FLIGHT_RULES_CONFIG: configPath, HOME: fixture };
-      for (const key of ['GITHUB_TOKEN', 'JIRA_TOKEN', 'JIRA_API_TOKEN', 'JIRA_API_KEY']) delete childEnv[key];
+      for (const key of ['GITHUB_TOKEN', 'JIRA_TOKEN', 'JIRA_API_TOKEN', 'JIRA_API_KEY', 'JIRA_OAUTH_TOKEN', 'JIRA_CLOUD_ID']) delete childEnv[key];
       const transport = new StdioClientTransport({ command: process.execPath, args: [binary, 'mcp'], cwd: fixture, env: childEnv, stderr: 'pipe' });
       const client = new Client({ name: 'installed-consumer-proof', version: '1.0.0' }, { versionNegotiation: { mode } });
       const protocolErrors = [];

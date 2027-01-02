@@ -244,6 +244,129 @@ describe('JiraClient.locationFor', () => {
   })
 })
 
+describe('JiraClient with an OAuth connection', () => {
+  const cloudId = '11111111-2222-4333-8444-555555555555'
+  const gateway = `https://api.atlassian.com/ex/jira/${cloudId}/rest/api/3`
+
+  const oauthClient = (accessToken: (refused?: string) => Promise<string> = () => Promise.resolve('first-token')) =>
+    new JiraClient({ host: 'acme.atlassian.net', cloudId, accessToken })
+
+  const authorizations = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map(([, init]) => (init as RequestInit & { headers: Record<string, string> }).headers['Authorization'])
+
+  const renewingToken = () => vi.fn(async (refused?: string) => (refused === undefined ? 'first-token' : 'second-token'))
+
+  const unauthorized = () => jsonResponse({ message: 'Unauthorized' }, { status: 401 })
+
+  beforeEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['requests', (client: JiraClient) => client.request('GET', '/issue/FOO-1'), '/issue/FOO-1'],
+    ['uploads', (client: JiraClient) => client.upload('/issue/FOO-1/attachments', []), '/issue/FOO-1/attachments'],
+    ['redirects', (client: JiraClient) => client.locationFor('/attachment/content/1'), '/attachment/content/1'],
+  ])('sends %s to the gateway with a Bearer token', async (_, call, path) => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 200, headers: { Location: 'https://media.example.test' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await call(oauthClient())
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${gateway}${path}`)
+    expect(authorizations(fetchMock)).toEqual(['Bearer first-token'])
+  })
+
+  it.each([
+    ['request', (client: JiraClient) => client.request('GET', '/issue/FOO-1')],
+    ['upload', (client: JiraClient) => client.upload('/issue/FOO-1/attachments', [])],
+    ['redirect', (client: JiraClient) => client.locationFor('/attachment/content/1')],
+  ])('sends a refused %s once more with a renewed token, naming the refused one', async (_, call) => {
+    const accessToken = renewingToken()
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(new Response('{}', { status: 200, headers: { Location: 'https://media.example.test' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await call(oauthClient(accessToken))
+
+    expect(authorizations(fetchMock)).toEqual(['Bearer first-token', 'Bearer second-token'])
+    expect(accessToken).toHaveBeenLastCalledWith('first-token')
+  })
+
+  it('does not resend a refused request when the token has not changed', async () => {
+    const accessToken = vi.fn<(refused?: string) => Promise<string>>().mockResolvedValue('first-token')
+    const fetchMock = vi.fn().mockResolvedValueOnce(unauthorized())
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(oauthClient(accessToken).request('GET', '/myself')).rejects.toMatchObject({ status: 401 })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(accessToken).toHaveBeenLastCalledWith('first-token')
+  })
+
+  it('gives up on a second 401 even if the token changed again', async () => {
+    let issued = 0
+    const fetchMock = vi.fn().mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(unauthorized())
+    vi.stubGlobal('fetch', fetchMock)
+
+    const client = oauthClient(() => Promise.resolve(`token-${++issued}`))
+
+    await expect(client.request('GET', '/myself')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps all its rate limit retries after a 401, reading the token again for each', async () => {
+    vi.useFakeTimers()
+    const accessToken = renewingToken().mockResolvedValueOnce('first-token')
+    const limited = () => jsonResponse({}, { status: 429, headers: { 'Retry-After': '0' } })
+    const fetchMock = vi.fn().mockResolvedValueOnce(unauthorized())
+    for (let attempt = 0; attempt < 4; attempt += 1) fetchMock.mockResolvedValueOnce(limited())
+    fetchMock.mockResolvedValueOnce(jsonResponse({ key: 'FOO-1' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pending = oauthClient(accessToken).request('GET', '/issue/FOO-1')
+    await vi.runAllTimersAsync()
+
+    await expect(pending).resolves.toEqual({ key: 'FOO-1' })
+    expect(fetchMock).toHaveBeenCalledTimes(6)
+    expect(accessToken).toHaveBeenCalledTimes(6)
+    vi.useRealTimers()
+  })
+
+  it('resends a 401 for a request with a signal, but not a 429', async () => {
+    const signal = new AbortController().signal
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(jsonResponse({ message: 'Limited' }, { status: 429 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      oauthClient(renewingToken()).request('GET', '/myself', undefined, undefined, signal),
+    ).rejects.toMatchObject({ status: 429 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['empty', ''],
+    ['spaced', 'secret token'],
+    ['broken over lines', 'secret\ntoken'],
+    ['non-ASCII', 'secret-tok\u00e9n'],
+  ])('refuses a token that is %s without sending or quoting it', async (_, token) => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const error = await oauthClient(() => Promise.resolve(token))
+      .request('GET', '/myself')
+      .catch((caught: unknown) => caught)
+
+    expect(error).toMatchObject({ name: 'UnusableJiraAccessTokenError' })
+    expect(String(error)).not.toContain('secret')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
 describe('AdfBuilder', () => {
   it('doc builds a doc/paragraph node from plain text', () => {
     expect(adfBuilder.doc('hello world')).toEqual({
