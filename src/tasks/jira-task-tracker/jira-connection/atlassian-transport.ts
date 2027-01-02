@@ -7,7 +7,6 @@ const defaultRetryAfterSeconds = 2;
 const maxBackoffMs = 30_000;
 const gatewayUrl = "https://api.atlassian.com/ex";
 
-
 export type AtlassianProduct = "jira" | "confluence";
 
 export type AtlassianRequest = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
@@ -47,7 +46,10 @@ export class SigningAtlassianTransport implements AtlassianTransport {
     const res = await fetch(url, { ...request, headers: { ...request.headers, Authorization: `${scheme} ${credentials}` } });
 
     if (res.status === 401 && !state.renewalTried) {
-      const renewed = await this.authorizationCredentials(credentials);
+      const renewed = await this.authorizationCredentials(credentials).catch(async (error: unknown) => {
+        await res.body?.cancel();
+        throw error;
+      });
       if (renewed === credentials) return res;
 
       await res.body?.cancel();

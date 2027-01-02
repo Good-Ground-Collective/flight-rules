@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { adfBuilder } from '../adf.js'
 import { JiraApiError } from '../jira-api-error.js'
 import { JiraClient } from '../jira-client.js'
@@ -317,6 +317,7 @@ describe('JiraClient with an OAuth connection', () => {
 
   it('retries a 401 with the token written to the file since the refused request', async () => {
     const root = mkdtempSync(join(tmpdir(), 'fr-jira-client-token-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
     const tokenFile = join(root, 'token')
     writeFileSync(tokenFile, 'first-token\n')
     const source = new FileJiraAccessTokenSource({ tokenFile })
@@ -334,7 +335,23 @@ describe('JiraClient with an OAuth connection', () => {
     })
 
     expect(authorizations(fetchMock)).toEqual(['Bearer first-token', 'Bearer second-token'])
-    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('cancels the refused response and reports why the token could not be read again', async () => {
+    const unreadable = new Error('token cannot be read')
+    const accessToken = vi
+      .fn<(refused?: string) => Promise<string>>()
+      .mockResolvedValueOnce('first-token')
+      .mockRejectedValueOnce(unreadable)
+    const refused = unauthorized()
+    const cancel = vi.spyOn(refused.body as ReadableStream, 'cancel')
+    const fetchMock = vi.fn().mockResolvedValueOnce(refused)
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(oauthClient(accessToken).request('GET', '/myself')).rejects.toBe(unreadable)
+
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not resend a refused request when the token has not changed', async () => {

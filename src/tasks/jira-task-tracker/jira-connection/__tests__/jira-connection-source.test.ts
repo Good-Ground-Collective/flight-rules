@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { EnvLoader } from "../../../../shared/env.js";
 import { ConfiguredJiraConnectionSource } from "../jira-connection-source.js";
 
@@ -95,6 +95,7 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
 
   it("reads JIRA_OAUTH_TOKEN_FILE ahead of JIRA_OAUTH_TOKEN and the API token", async () => {
     const root = mkdtempSync(join(tmpdir(), "fr-jira-token-file-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const tokenFile = join(root, "token");
     writeFileSync(tokenFile, "file-token\n");
 
@@ -102,7 +103,6 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
 
     expect(resolution).toMatchObject({ signIn: "OAuth token", connection: { cloudId } });
     await expect(accessTokenOf(resolution)).resolves.toBe("file-token");
-    rmSync(root, { recursive: true, force: true });
   });
 
   it("does not fall back to another sign-in when the token file is bad", async () => {

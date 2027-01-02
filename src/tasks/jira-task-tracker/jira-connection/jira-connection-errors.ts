@@ -15,7 +15,7 @@ export class ConfluenceSignInUnsupportedError extends Error {
 
   constructor() {
     super(
-      "Confluence is not supported with a Jira OAuth token yet; unset JIRA_OAUTH_TOKEN and sign in with an API token",
+      "Confluence is not supported with a Jira OAuth token yet; unset JIRA_OAUTH_TOKEN_FILE and JIRA_OAUTH_TOKEN, then sign in with an API token",
     );
   }
 }

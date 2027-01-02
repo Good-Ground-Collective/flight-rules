@@ -3,12 +3,9 @@ import {
   FileJiraAccessTokenSourcePropsSchema,
   type FileJiraAccessTokenSourceProps,
 } from "./file-jira-access-token-source.schema.js";
+import type { JiraAccessTokenSource } from "./jira-access-token-source.js";
 import { JiraAccessTokenSchema } from "./jira-access-token.schema.js";
 import { UnusableJiraTokenFileError } from "./jira-connection-errors.js";
-
-export interface JiraAccessTokenSource {
-  accessToken(): Promise<string>;
-}
 
 /**
  * Reads the OAuth token from a file that something outside flight-rules keeps current.

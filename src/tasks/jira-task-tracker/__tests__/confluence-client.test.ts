@@ -18,7 +18,7 @@ describe('ConfluenceClient with an OAuth connection', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(call(new ConfluenceClient(connection))).rejects.toThrow(
-      'Confluence is not supported with a Jira OAuth token yet',
+      'Confluence is not supported with a Jira OAuth token yet; unset JIRA_OAUTH_TOKEN_FILE and JIRA_OAUTH_TOKEN',
     )
     expect(fetchMock).not.toHaveBeenCalled()
   })

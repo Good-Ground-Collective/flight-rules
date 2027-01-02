@@ -1,10 +1,11 @@
 import type { Config } from "../../../shared/config.js";
 import type { Env } from "../../../shared/env.js";
 import { JiraCloudIdSchema } from "../jira-cloud-id.schema.js";
+import { EnvJiraAccessTokenSource } from "./env-jira-access-token-source.js";
 import { FileJiraAccessTokenSource } from "./file-jira-access-token-source.js";
+import type { JiraAccessTokenSource } from "./jira-access-token-source.js";
 import { UnlistedJiraCredentialError } from "./jira-connection-errors.js";
 import type { JiraConnectionResolution, MissingJiraCredential } from "./jira-connection-resolution.js";
-import type { OAuthJiraConnection } from "./jira-connection.schema.js";
 
 export type JiraConnectionConfig = Pick<Config, "jiraHost" | "jiraEmail" | "jiraCloudId">;
 export type JiraConnectionEnv = Pick<
@@ -15,7 +16,7 @@ export type JiraConnectionEnv = Pick<
 interface OAuthSignIn {
   /** The variable that chose this sign-in, as named in messages. */
   variable: "JIRA_OAUTH_TOKEN_FILE" | "JIRA_OAUTH_TOKEN";
-  accessToken: OAuthJiraConnection["accessToken"];
+  source: JiraAccessTokenSource;
 }
 
 export interface JiraConnectionSource {
@@ -66,13 +67,12 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
   private oauthSignIn(env: JiraConnectionEnv): OAuthSignIn | undefined {
     const tokenFile = this.nonBlank(env.jiraOauthTokenFile);
     if (tokenFile !== undefined) {
-      const source = new FileJiraAccessTokenSource({ tokenFile });
-      return { variable: "JIRA_OAUTH_TOKEN_FILE", accessToken: () => source.accessToken() };
+      return { variable: "JIRA_OAUTH_TOKEN_FILE", source: new FileJiraAccessTokenSource({ tokenFile }) };
     }
 
     const token = this.nonBlank(env.jiraOauthToken);
     if (token === undefined) return undefined;
-    return { variable: "JIRA_OAUTH_TOKEN", accessToken: () => Promise.resolve(token) };
+    return { variable: "JIRA_OAUTH_TOKEN", source: new EnvJiraAccessTokenSource({ token }) };
   }
 
   private resolveOAuth(
@@ -82,7 +82,8 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
   ): JiraConnectionResolution {
     const validCloudId = JiraCloudIdSchema.safeParse(cloudId);
     if (validCloudId.success && host !== undefined) {
-      const connection = { host, cloudId: validCloudId.data, accessToken: oauth.accessToken };
+      const accessToken = () => oauth.source.accessToken();
+      const connection = { host, cloudId: validCloudId.data, accessToken };
       return { kind: "connected", connection, signIn: "OAuth token" };
     }
 
