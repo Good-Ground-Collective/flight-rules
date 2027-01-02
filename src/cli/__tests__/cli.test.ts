@@ -57,7 +57,7 @@ const stubGh = (dir: string): void => {
   const fakeGh = join(binDir, "gh");
   writeFileSync(
     fakeGh,
-    '#!/bin/sh\ncase "$1" in\n  --version) echo "gh version 2.99.0" ;;\n  api) echo true ;;\nesac\n',
+    '#!/bin/sh\ncase "$1" in\n  --version) echo "gh version 2.99.0" ;;\n  auth) echo "Logged in to github.com" ;;\n  api) echo true ;;\nesac\n',
   );
   chmodSync(fakeGh, 0o755);
   vi.stubEnv("PATH", `${binDir}:${process.env["PATH"] ?? ""}`);
