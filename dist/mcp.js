@@ -11772,14 +11772,6 @@ var UnusableJiraAccessTokenError = class extends Error {
     super("The Jira OAuth token is not a single run of printable characters, so it was not sent");
   }
 };
-var ConfluenceSignInUnsupportedError = class extends Error {
-  name = "ConfluenceSignInUnsupportedError";
-  constructor() {
-    super(
-      "Confluence is not supported with a Jira OAuth token yet; unset JIRA_OAUTH_TOKEN and sign in with an API token"
-    );
-  }
-};
 var UnlistedJiraCredentialError = class extends Error {
   name = "UnlistedJiraCredentialError";
   constructor() {
@@ -12105,9 +12097,6 @@ var EpicCloseTransitionError = class extends Error {
 
 // src/tasks/jira-task-tracker/confluence-client.ts
 import { z as z131 } from "zod";
-var maxRetries2 = 4;
-var defaultRetryAfterSeconds2 = 2;
-var maxBackoffMs2 = 3e4;
 var attachmentXsrfHeader2 = "no-check";
 var ConfluenceErrorBodySchema = z131.object({
   errors: z131.array(z131.object({ title: z131.string().optional(), detail: z131.string().optional() })).optional().catch(void 0),
@@ -12115,22 +12104,23 @@ var ConfluenceErrorBodySchema = z131.object({
 });
 var ConfluenceClient = class {
   siteBaseUrl;
+  transport;
   baseUrl;
   legacyBaseUrl;
-  authHeader;
   constructor(props) {
     const connection = JiraConnectionPropsSchema.parse(props);
+    this.transport = new SigningAtlassianTransport(connection);
     this.siteBaseUrl = `https://${connection.host}/wiki`;
-    this.baseUrl = `${this.siteBaseUrl}/api/v2`;
-    this.legacyBaseUrl = `${this.siteBaseUrl}/rest/api`;
-    this.authHeader = "accessToken" in connection ? void 0 : `Basic ${Buffer.from(`${connection.email}:${connection.token}`).toString("base64")}`;
+    const apiBase = `${this.transport.apiBase("confluence")}/wiki`;
+    this.baseUrl = `${apiBase}/api/v2`;
+    this.legacyBaseUrl = `${apiBase}/rest/api`;
   }
   async request(method, path, body, params) {
     const url = new URL(`${this.baseUrl}${path}`);
     if (params) Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)));
-    const res = await this.fetchWithRetry(url.toString(), {
+    const res = await this.transport.send(url.toString(), {
       method,
-      headers: { Authorization: this.authorization(), "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
       ...body !== void 0 ? { body: JSON.stringify(body) } : {}
     });
     if (!res.ok) await this.throwApiError(res);
@@ -12146,10 +12136,9 @@ var ConfluenceClient = class {
   async upload(path, files) {
     const form = new FormData();
     files.forEach((file) => form.append("file", file, file.name));
-    const res = await this.fetchWithRetry(`${this.legacyBaseUrl}${path}`, {
+    const res = await this.transport.send(`${this.legacyBaseUrl}${path}`, {
       method: "PUT",
       headers: {
-        Authorization: this.authorization(),
         Accept: "application/json",
         "X-Atlassian-Token": attachmentXsrfHeader2
       },
@@ -12159,23 +12148,6 @@ var ConfluenceClient = class {
     const text = await res.text();
     const data = text.length > 0 ? JSON.parse(text) : void 0;
     return data;
-  }
-  authorization() {
-    if (this.authHeader === void 0) throw new ConfluenceSignInUnsupportedError();
-    return this.authHeader;
-  }
-  async fetchWithRetry(url, init, attempt = 0) {
-    const res = await fetch(url, init);
-    if (res.status === 429 && attempt < maxRetries2) {
-      const retryAfterHeader = res.headers.get("Retry-After");
-      const parsedRetryAfter = retryAfterHeader !== null ? Number(retryAfterHeader) : NaN;
-      const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds2;
-      const jitter = 0.7 + Math.random() * 0.6;
-      const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs2);
-      await new Promise((resolve18) => setTimeout(resolve18, delayMs));
-      return this.fetchWithRetry(url, init, attempt + 1);
-    }
-    return res;
   }
   async throwApiError(res) {
     const parsed = await res.json().catch(() => void 0);
