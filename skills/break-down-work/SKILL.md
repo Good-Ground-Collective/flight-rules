@@ -193,7 +193,7 @@ Run `flight-rules doc layered-body-format`, read the full output, and follow it 
 - **Tickets only:** a `<details><summary>Guided Walkthrough</summary>` plain-markdown section (never inside the YAML — a nested fence would break it).
 - The `size` of the **child** is implied by the create command you run (`epic create` → epic, `ticket create` → ticket); it is derived from the entity's kind on read, never stored in the LLM-Context block.
 
-A tool takes the body as text. For a command, write each body to a temp file and pass it with `--body-file <file>` — the deterministic way to hand large layered-body markdown (fenced YAML, nested code) to the CLI without shell-escaping it. A temp file is a transport, not a reference: never name it in any body.
+A tool takes the body as text. For a command, write each body to a temp file and pass it with `--body-file <file>` — the deterministic way to hand large layered-body markdown (fenced YAML, nested code) to the command without shell-escaping it. A temp file is a transport, not a reference: never name it in any body.
 
 ### 8. Create and link through `flight-rules`
 
@@ -201,11 +201,15 @@ Use only `flight-rules`, by tool or command — never the tracker's native API d
 
 A tool returns a new node's id as `data.id`. A `partial` create means the node exists: don't create it again, and finish what is left. A `partial` edit means some writes may have landed: read the node and redo only what is missing.
 
+A `partial` `ticket create` under an epic may leave the ticket out of that epic's `childIssues` (`epic get`). No command or tool links it there. Tell the human which ticket id to link to which epic. Don't create the ticket again, and don't link it through the tracker's native API.
+
 **When a write gives no answer, read before you try again**, by either route. The write may have happened, and a second create makes a second node.
 
-- After creating a ticket under an epic, read the parent with `epic get` and look for its title in `childIssues`.
-- After an edit, a link or a block, read the node.
-- An initiative, an unlinked epic, a standalone ticket or a technical artifact may have no parent that lists it. Don't create it again on your own: ask the human to look for it in the tracker.
+- Before the first `ticket create` under an epic, note the ids in its `childIssues` (step 1's read may give them), and add each id you create. After a create that gave no answer, read the epic again with `epic get`. A ticket with your title and an id you hadn't noted is yours: use that id. Create it again only when there is none.
+- After `epic link-initiative`, read the initiative with `initiative get` and look for the epic in its `epics`.
+- After an edit or a block, read the node you wrote.
+- After `tdd create`, read the epic with `epic get`. If `metadata.tddId` is there, use that artifact. If it isn't, the artifact may still exist, so don't create a second one without asking the human.
+- An initiative, an unlinked epic or a standalone ticket may have no parent that lists it. Don't create it again on your own: ask the human to look for it in the tracker.
 
 **When the input is a tracker node, it already exists.** Don't create it again. Link new epics to the existing initiative with `epic link-initiative`, create tickets under the existing epic with `--epic-id`, and update the parent's body with its `edit` command when this hop adds decisions. A ticket input is enriched in place: add the Guided Walkthrough and any decisions with `ticket edit`, keeping the human-written sections as they are.
 
@@ -232,7 +236,7 @@ On an initiative hop, run it after each `epic create` that needs one. On an epic
 flight-rules ticket create --title "<title>" --body-file ticket-N.md --epic-id <epicId> --repository <owner/repo>   # → { "id": <ticketId> }
 # then wire dependencies discovered during synthesis (blocker in the same epic)
 flight-rules ticket block <ticketId> --by <blockerTicketId>
-# only an edge that is absolutely necessary may leave the epic; the CLI refuses it without a reason
+# only an edge that is absolutely necessary may leave the epic; flight-rules refuses it without a reason
 flight-rules ticket block <ticketId> --by <blockerInAnotherEpic> --cross-epic-reason "<one-line justification>"
 ```
 
