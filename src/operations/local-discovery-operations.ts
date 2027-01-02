@@ -23,6 +23,7 @@ import {
 import type { ReadinessReport } from "../tasks/readiness/readiness.schema.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tasks/tool-probe/tool-probe.js";
+import type { PluginVersionCheck } from "../plugins/plugin-version/plugin-version-check.js";
 import type { CliRoute, OperationEffect } from "./operation.schema.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 
@@ -121,6 +122,10 @@ const LocalDiscoveryPropsSchema = z.object({
     .optional(),
   getTicketShapes: z.custom<() => TicketShapeStore>((value) => typeof value === "function"),
   getFieldCheck: z.custom<() => MappingFieldCheck>((value) => typeof value === "function"),
+  getPluginVersionCheck: z
+    .custom<() => PluginVersionCheck>((value) => typeof value === "function")
+    .optional()
+    .describe("`check` leaves versions out without it"),
 });
 
 export interface LocalDiscoveryOperations {
@@ -346,7 +351,13 @@ export class DefaultLocalDiscoveryOperations implements LocalDiscoveryOperations
       config === undefined
         ? []
         : await this.props.getFieldCheck().inspect({ config, mappings: shapes.mappings });
-    return { ...report, checks: [...report.checks, ...problems, ...fields] };
+    const versions = await this.pluginVersionChecks();
+    return { ...report, checks: [...report.checks, ...problems, ...fields, ...versions] };
+  }
+
+  private async pluginVersionChecks(): Promise<ReadinessReport["checks"]> {
+    const mismatch = await this.props.getPluginVersionCheck?.().mismatch();
+    return mismatch === undefined ? [] : [{ name: "plugin-version", ok: false, required: false, ...mismatch }];
   }
 
   private safeConfig(): Config | undefined {

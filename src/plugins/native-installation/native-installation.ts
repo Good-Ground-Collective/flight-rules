@@ -5,9 +5,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { AgentRegistrationSchema } from "../../agents/agent-frontmatter/agent-frontmatter.schema.js";
+import { NativeHostHomeFolder } from "../../shared/host-settings/native-host-home-folder.js";
+import { NativeHostSchema, type NativeHost } from "../../shared/host-settings/native-host.schema.js";
 
-export const NativeHostSchema = z.enum(["claude", "codex"]);
-export type NativeHost = z.infer<typeof NativeHostSchema>;
+export { NativeHostSchema, type NativeHost };
 export const AgentInstallScopeSchema = z.enum(["project", "user"]);
 export type AgentInstallScope = z.infer<typeof AgentInstallScopeSchema>;
 export const InstallationManifestSchema = z.strictObject({
@@ -66,7 +67,7 @@ export class FileNativeInstallation implements NativeInstallation {
     const manifest = this.manifest(root);
     const directory = selected === "project"
       ? resolve(this.props.cwd, ".codex", "agents")
-      : resolve(this.props.env["CODEX_HOME"] || join(this.props.home, ".codex"), "agents");
+      : resolve(new NativeHostHomeFolder({ host: "codex", env: this.props.env, home: this.props.home }).path(), "agents");
     this.assertRegularPath(directory);
     const agents: AgentInstallationReport["agents"] = manifest.agents.map((agent) => {
       const source = join(root, ".codex", "agents", `${agent.name}.toml`);

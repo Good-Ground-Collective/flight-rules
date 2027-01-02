@@ -2,10 +2,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { flightRulesPluginKey } from "./flight-rules-plugin-key.js";
 import type { HostSettingsSource, SettingsScope } from "./host-settings-source.js";
-
-const pluginId = "flight-rules@flight-rules";
-const pluginKeyPattern = /^flight-rules(@.+)?$/;
+import { NativeHostHomeFolder } from "./native-host-home-folder.js";
 
 const SettingsSchema = z.looseObject({
   pluginConfigs: z
@@ -45,7 +44,7 @@ export class ClaudeSettingsSource implements HostSettingsSource {
   pathFor(scope: SettingsScope): string {
     switch (scope) {
       case "user":
-        return join(this.env["CLAUDE_CONFIG_DIR"] ?? join(this.home, ".claude"), "settings.json");
+        return join(new NativeHostHomeFolder({ host: "claude", env: { ...this.env }, home: this.home }).path(), "settings.json");
       case "project":
         return join(this.cwd, ".claude", "settings.json");
       case "local":
@@ -64,7 +63,7 @@ export class ClaudeSettingsSource implements HostSettingsSource {
   write(scope: SettingsScope, update: (values: Record<string, unknown>) => Record<string, unknown>): void {
     const path = this.pathFor(scope);
     const settings = existsSync(path) ? this.parse(path, readFileSync(path, "utf-8")) : {};
-    const key = this.pluginKey(settings) ?? pluginId;
+    const key = this.pluginKey(settings) ?? flightRulesPluginKey.id;
     const pluginConfigs = { ...settings.pluginConfigs };
     const entry = pluginConfigs[key] ?? {};
     pluginConfigs[key] = { ...entry, options: update(entry.options ?? {}) };
@@ -73,7 +72,7 @@ export class ClaudeSettingsSource implements HostSettingsSource {
   }
 
   hint(): string {
-    return `set pluginConfigs["${pluginId}"].options in ${this.pathFor("user")}, ${this.pathFor("project")}, or ${this.pathFor("local")}`;
+    return `set pluginConfigs["${flightRulesPluginKey.id}"].options in ${this.pathFor("user")}, ${this.pathFor("project")}, or ${this.pathFor("local")}`;
   }
 
   /** settings.local.json is untracked, so a linked worktree starts without one. */
@@ -94,7 +93,6 @@ export class ClaudeSettingsSource implements HostSettingsSource {
   }
 
   private pluginKey(settings: Settings): string | undefined {
-    const keys = Object.keys(settings.pluginConfigs ?? {}).filter((k) => pluginKeyPattern.test(k));
-    return keys.includes(pluginId) ? pluginId : keys.sort()[0];
+    return flightRulesPluginKey.choose(Object.keys(settings.pluginConfigs ?? {}));
   }
 }

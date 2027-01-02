@@ -68,6 +68,7 @@ export function buildProgram(
     | "evidence"
     | "ticketShapes"
     | "mappingFieldCheck"
+    | "pluginVersionCheck"
   > &
     Partial<Pick<FlightRules, "cloneLocator" | "trackerIdentity" | "identity">> = createFlightRules(),
 ): Command {
@@ -117,6 +118,7 @@ export function buildProgram(
     getConfigPath,
     getTicketShapes: () => services.ticketShapes(),
     getFieldCheck: () => services.mappingFieldCheck(),
+    getPluginVersionCheck: () => services.pluginVersionCheck(),
   });
   let cloneLocator: CloneLocator | undefined;
   const locateClones = (): CloneLocator => (cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd, actAs }).cloneLocator());
