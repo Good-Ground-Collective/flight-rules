@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,19 +40,20 @@ describe("the plugin version warning", () => {
   };
 
   describe("hook plugin-version", () => {
+    beforeEach(() => {
+      vi.stubEnv("HOME", env["HOME"]);
+      vi.stubEnv("PATH", env["PATH"]);
+      vi.stubEnv("CLAUDE_CONFIG_DIR", undefined);
+      vi.stubEnv("CODEX_HOME", undefined);
+      vi.stubEnv("FLIGHT_RULES_HOST", undefined);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
     const run = async (args: string[] = [], stdin = JSON.stringify({ cwd: root, source: "startup" })) => {
       const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-      await createHookCommand(
-        undefined,
-        () => Promise.resolve(stdin),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        (host, cwd) => createFlightRules({ host, cwd, env }).pluginVersionCheck(),
-      )
+      await createHookCommand(undefined, () => Promise.resolve(stdin))
         .exitOverride()
         .parseAsync(["plugin-version", ...args], { from: "user" });
       return output.mock.calls.map(([chunk]) => String(chunk)).join("");
@@ -143,9 +144,9 @@ describe("the plugin version warning", () => {
   });
 
   it.each(["hooks/hooks.json", "adapters/codex/hooks.json"])(
-    "is registered for new sessions in %s with longer than the command may take",
-    async (file) => {
-      const { hooks } = (await import(`../../../${file}`, { with: { type: "json" } })).default;
+    "is registered for new sessions in %s with a timeout longer than the command may take",
+    (file) => {
+      const { hooks } = JSON.parse(readFileSync(join(import.meta.dirname, "../../..", file), "utf8"));
 
       expect(hooks.SessionStart).toMatchObject([{ matcher: "startup" }]);
       expect(hooks.SessionStart[0].hooks[0].timeout * 1000).toBeGreaterThan(commandVersionTimeoutMs);

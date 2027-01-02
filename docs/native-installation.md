@@ -55,7 +55,7 @@ When session policy or an operation failure identifies a Codex sandbox restricti
 The `flight-rules` command on PATH and the installed plugin can be different releases. Claude Code puts a plugin's commands after your own PATH, so a separately installed older copy wins. Both of these compare the two:
 
 - The start of a session. The plugin's `SessionStart` hook, on Claude Code and Codex, shows one line with both versions and how to update. It runs for a new session only, not on resume or compaction. Codex runs it once you trust the plugin's hooks in `/hooks`. It is the plugin's own file that runs, so it warns even when the command on PATH is too old to know about this.
-- `flight-rules check`. A mismatch adds a `plugin-version` check with `required: false`, so it never fails the check. The MCP server's `check` tool does not include it.
+- `flight-rules check`. A mismatch adds a `plugin-version` check with `required: false`, so it never fails the check. The MCP server's `check` tool does not include it. `check` compares with the plugin of the [selected host](#select-the-configuration-host) only: the generic npm CLI defaults to Claude Code, so a Codex user of that CLI must set `FLIGHT_RULES_HOST=codex` for `check` to compare with the Codex plugin.
 
 To update the command, upgrade whatever put it on PATH, or point PATH at the installed plugin's `bin` directory. To update the plugin, run `claude plugin update flight-rules@flight-rules` (add `--scope` for a project or local install), or `codex plugin marketplace upgrade flight-rules && codex plugin add flight-rules@flight-rules`, then start a new session.
 
