@@ -10,8 +10,9 @@ import {
   operationInputShape,
   type OperationRegistry,
 } from "../operations/operation-registry.js";
-import { CliOperationRoutes, type OperationRoute } from "../operations/operation-routes/operation-routes.js";
+import { CliOperationRoutes } from "../operations/operation-routes/operation-routes.js";
 import type { OperationRoutesPropsSchema } from "../operations/operation-routes/operation-routes.schema.js";
+import type { OperationRoute } from "../operations/operation-routes/operation-routes.types.js";
 import type { OperationEffect } from "../operations/operation.schema.js";
 import type { OrchestrationPolicy } from "../orchestration/orchestration-policy.js";
 import {

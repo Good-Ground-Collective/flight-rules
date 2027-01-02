@@ -1,19 +1,7 @@
 import type { z } from "zod";
 import { operationInputShape, type OperationSummary } from "../operation-registry.js";
 import { OperationRoutesPropsSchema } from "./operation-routes.schema.js";
-
-/** One way to write an operation as a command: its own route or one of its aliases. */
-export interface OperationRoute {
-  words: string[];
-  command: string;
-  operationId: string;
-  shape: string;
-}
-
-export interface OperationCommand {
-  operation: OperationSummary;
-  command: string;
-}
+import type { OperationCommand, OperationRoute } from "./operation-routes.types.js";
 
 export interface OperationRoutes {
   list(): OperationRoute[];

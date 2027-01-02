@@ -14,6 +14,7 @@ A tool is named as its command with hyphens: `flight-rules ticket create` is `ti
 
 - **Another checkout.** A tool works in the checkout its server was started in. For another checkout, run the command there, or give a `pr` command `--repository`. The `repository` field of a ticket tool is where the ticket's work belongs, not the checkout to work in.
 - **`--tracker` or `--as`.** A call that needs either one is a command.
+- **`mission status`.** The `mission-status` tool does not read the stored mission run, so it lacks the go-ahead and settled list that the command gives, and does not apply them.
 - **A file outside the checkout.** A tool attaches only files inside its checkout. For another file, run the command from a folder that holds it.
 - **A fixed tools list.** An agent with its own `tools` list uses the commands.
 - **A tool you can't use.** When the session lacks a tool, or the server does not allow it, run the command. When a person declines the call, that is their answer: don't do the same thing by command.
@@ -57,6 +58,10 @@ For a create of a ticket, epic, initiative or technical design, `partial` means 
 For an edit, `partial` means some of the writes may have landed. Read the node, then redo only what is missing.
 
 For any other tool, read `error` to learn what was left undone. A blocked `pr-merge` is `partial` and merged nothing.
+
+Warnings that a command writes to standard error are in `data.warnings`, or in `data.warning` or `data.ticketWarning` from a `pr` tool. For `ticket block`, they are all the command prints.
+
+A dependency cycle makes `epic plan`, `epic review-plan`, `initiative plan`, `initiative review-plan` and `mission status` exit with an error. The matching tool does not fail, so read `data.cycles`.
 
 A write that gives no answer may still have happened. Read the node, or its parent after a create, before you try again by either route.
 
