@@ -16,6 +16,7 @@ import type { OperationDescriptor } from "./operation-registry.js";
 import type { OperationEffect } from "./operation.schema.js";
 import { PullRequestAttachmentPathError, ReviewThreadNotFoundError } from "./pr-operation-errors.js";
 import { PrUpdateBranchResultSchema } from "./pr-update-branch-result.schema.js";
+import { pullRequestText } from "./pull-request-text.js";
 import { UnsentAttachmentSchema } from "./unsent-attachment.schema.js";
 import type { GitIdentity } from "../git/git-identity/git-identity.schema.js";
 
@@ -34,13 +35,22 @@ const propsSchema = z.strictObject({
     .optional()
     .describe("Moves the linked ticket when a PR opens or merges; without it the ticket stays where it is."),
 });
+const attributionStripper = new AttributionStripper();
+
+/** Text that must say something once attribution is removed; the minimum length is what the input's JSON schema publishes. */
+const requiredText = z
+  .string()
+  .refine((text) => pullRequestText.withoutAttribution(text) !== "", { abort: true, error: (issue) => pullRequestText.emptyReason(String(issue.input)) })
+  .overwrite((text) => pullRequestText.withoutAttribution(text))
+  .min(1);
+
 const createInput = z.strictObject({
   type: SemanticTypeSchema,
   scope: z.string().min(1),
-  description: z.string().min(1),
-  why: z.string().min(1),
-  what: z.array(z.string().min(1).max(256)).min(1).max(5),
-  ots: z.string().min(1).optional(),
+  description: requiredText,
+  why: requiredText,
+  what: z.array(requiredText.max(256)).min(1).max(5),
+  ots: requiredText.optional(),
   base: z.string().min(1),
   head: z.string().min(1),
   ticketId: z.string().min(1).optional(),
@@ -50,16 +60,22 @@ const createInput = z.strictObject({
   label: z.array(z.string()).default([]),
   attach: z.array(z.string()).default([]),
 });
-const commentInput = z.strictObject({
-  number: z.number().int().positive(),
-  body: z.string(),
-  attach: z.array(z.string()).default([]),
-});
+const commentInput = z
+  .strictObject({
+    number: z.number().int().positive(),
+    body: z.string(),
+    attach: z.array(z.string()).default([]),
+  })
+  .superRefine((input, context) => {
+    if (input.attach.length > 0 || pullRequestText.withoutAttribution(input.body) !== "") return;
+    context.addIssue({ code: "custom", message: pullRequestText.emptyReason(input.body), path: ["body"] });
+  })
+  .overwrite((input) => ({ ...input, body: pullRequestText.withoutAttribution(input.body) }));
 const editInput = z
   .strictObject({
     number: z.number().int().positive(),
-    title: z.string().trim().min(1).optional(),
-    body: z.string().min(1).optional(),
+    title: requiredText.trim().optional(),
+    body: requiredText.optional(),
   })
   .refine((input) => input.title !== undefined || input.body !== undefined, { message: "give a title, a body or both" });
 const editResultSchema = z.object({ number: z.number().int().positive(), url: z.string() });
@@ -74,7 +90,7 @@ const threadsInput = z.strictObject({
 });
 const threadReplyInput = z.strictObject({
   threadId: z.string().min(1),
-  body: z.string().min(1),
+  body: requiredText,
 });
 const threadReplyResultSchema = z.strictObject({ id: z.string(), url: z.string() });
 const threadResolveInput = z.strictObject({
@@ -361,12 +377,11 @@ export class DefaultPrOperations implements PrOperations {
   }
 
   private carriedCoAuthors(bodies: readonly string[], configuredEmail: string): string[] {
-    const stripper = new AttributionStripper();
     const seen = new Set([configuredEmail.toLowerCase()]);
     const carried: string[] = [];
     for (const line of bodies.flatMap((body) => body.split(/\r?\n/))) {
       const email = /^\s*co-authored-by:[^<]*<([^<>\s]+)>\s*$/i.exec(line)?.[1]?.toLowerCase();
-      if (email === undefined || seen.has(email) || stripper.isAttribution(line)) continue;
+      if (email === undefined || seen.has(email) || attributionStripper.isAttribution(line)) continue;
       seen.add(email);
       carried.push(line.trim());
     }
