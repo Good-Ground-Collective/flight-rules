@@ -440,6 +440,22 @@ describe("trackerIdentity", () => {
     expect(createFlightRules({ cwd, env: { JIRA_HOST: "https://Other.Atlassian.NET/" } }).trackerIdentity()).toBe("jira:other.atlassian.net");
   });
 
+  it("still names a Jira tracker by its site under an OAuth sign-in", () => {
+    writeConfig("jira");
+    const env = { JIRA_OAUTH_TOKEN: "oauth-token", JIRA_CLOUD_ID: "11111111-2222-4333-8444-555555555555" };
+    const core = createFlightRules({ cwd, env });
+
+    expect(core.tracker()).toBeInstanceOf(JiraTaskTracker);
+    expect(core.trackerIdentity()).toBe("jira:acme.atlassian.net");
+  });
+
+  it("builds a GitHub tracker despite a bad JIRA_CLOUD_ID", () => {
+    writeConfig();
+    const env = { GITHUB_TOKEN: "gh-token", JIRA_OAUTH_TOKEN: "oauth-token", JIRA_CLOUD_ID: "not-an-id" };
+
+    expect(createFlightRules({ cwd, env }).tracker()).toBeInstanceOf(GitHubTaskTracker);
+  });
+
   it("follows an overridden tracker", () => {
     writeConfig("github", "acme/proj");
     expect(createFlightRules({ cwd, env: {} }).trackerIdentity("jira")).toBe("jira:acme.atlassian.net");

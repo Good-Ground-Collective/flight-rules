@@ -1,5 +1,8 @@
 import { z } from 'zod'
 
+import { ConfluenceSignInUnsupportedError } from './jira-connection/jira-connection-errors.js'
+import { JiraConnectionPropsSchema, type JiraConnection } from './jira-connection/jira-connection.schema.js'
+
 const maxRetries = 4
 const defaultRetryAfterSeconds = 2
 const maxBackoffMs = 30_000
@@ -13,29 +16,28 @@ const ConfluenceErrorBodySchema = z.object({
   message: z.string().optional(),
 })
 
-export interface ConfluenceClientConfig {
-  host: string
-  email: string
-  token: string
-}
-
 /**
- * Confluence Cloud REST API v2 client. Shares the classic Atlassian API token
- * and Basic-auth scheme with {@link JiraClient}, but targets the `/wiki` host
- * and v2 base path. {@link siteBaseUrl} is exposed so callers can assemble a
+ * Confluence Cloud REST API v2 client, on the site's `/wiki` host. It signs with
+ * an API token's Basic auth only. {@link siteBaseUrl} is exposed so callers can assemble a
  * page's human URL from its relative `_links.webui`.
+ *
+ * An OAuth connection is refused: every request fails before anything is sent.
  */
 export class ConfluenceClient {
   readonly siteBaseUrl: string
   private readonly baseUrl: string
   private readonly legacyBaseUrl: string
-  private readonly authHeader: string
+  private readonly authHeader: string | undefined
 
-  constructor(config: ConfluenceClientConfig) {
-    this.siteBaseUrl = `https://${config.host}/wiki`
+  constructor(props: JiraConnection) {
+    const connection = JiraConnectionPropsSchema.parse(props)
+    this.siteBaseUrl = `https://${connection.host}/wiki`
     this.baseUrl = `${this.siteBaseUrl}/api/v2`
     this.legacyBaseUrl = `${this.siteBaseUrl}/rest/api`
-    this.authHeader = `Basic ${Buffer.from(`${config.email}:${config.token}`).toString('base64')}`
+    this.authHeader =
+      'accessToken' in connection
+        ? undefined
+        : `Basic ${Buffer.from(`${connection.email}:${connection.token}`).toString('base64')}`
   }
 
   async request<T>(
@@ -49,7 +51,7 @@ export class ConfluenceClient {
 
     const res = await this.fetchWithRetry(url.toString(), {
       method,
-      headers: { Authorization: this.authHeader, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { Authorization: this.authorization(), 'Content-Type': 'application/json', Accept: 'application/json' },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     })
 
@@ -73,7 +75,7 @@ export class ConfluenceClient {
     const res = await this.fetchWithRetry(`${this.legacyBaseUrl}${path}`, {
       method: 'PUT',
       headers: {
-        Authorization: this.authHeader,
+        Authorization: this.authorization(),
         Accept: 'application/json',
         'X-Atlassian-Token': attachmentXsrfHeader,
       },
@@ -84,6 +86,11 @@ export class ConfluenceClient {
     const text = await res.text()
     const data: T = text.length > 0 ? JSON.parse(text) : undefined
     return data
+  }
+
+  private authorization(): string {
+    if (this.authHeader === undefined) throw new ConfluenceSignInUnsupportedError()
+    return this.authHeader
   }
 
   private async fetchWithRetry(url: string, init: RequestInit, attempt = 0): Promise<Response> {

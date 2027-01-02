@@ -138,7 +138,7 @@ describe('JiraTaskTracker construction', () => {
   })
 
   it('accepts a config that carries keys of its own', () => {
-    const wider = { ...config, accessToken: 'unused', team: 'platform' }
+    const wider = { ...config, cloudId: 'unused', team: 'platform' }
 
     expect(() => new JiraTaskTracker(wider)).not.toThrow()
   })

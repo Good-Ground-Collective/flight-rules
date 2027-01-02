@@ -7,6 +7,8 @@ export interface MissingJiraCredential {
   message: string;
 }
 
+export type JiraSignIn = "API token" | "OAuth token";
+
 export type JiraConnectionResolution =
-  | { kind: "connected"; connection: JiraConnection; signIn: string }
+  | { kind: "connected"; connection: JiraConnection; signIn: JiraSignIn }
   | { kind: "missing"; missing: [MissingJiraCredential, ...MissingJiraCredential[]] };

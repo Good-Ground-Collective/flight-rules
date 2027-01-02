@@ -2,6 +2,24 @@ export class MissingJiraCredentialError extends Error {
   override name = "MissingJiraCredentialError";
 }
 
+export class UnusableJiraAccessTokenError extends Error {
+  override name = "UnusableJiraAccessTokenError";
+
+  constructor() {
+    super("The Jira OAuth token is not a single run of printable characters, so it was not sent");
+  }
+}
+
+export class ConfluenceSignInUnsupportedError extends Error {
+  override name = "ConfluenceSignInUnsupportedError";
+
+  constructor() {
+    super(
+      "Confluence is not supported with a Jira OAuth token yet; unset JIRA_OAUTH_TOKEN and sign in with an API token",
+    );
+  }
+}
+
 export class UnlistedJiraCredentialError extends Error {
   override name = "UnlistedJiraCredentialError";
 

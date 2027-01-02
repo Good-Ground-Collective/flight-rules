@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { RepositorySlugSchema } from "../git/repository/repository-slug.schema.js";
+import { JiraCloudIdSchema } from "../tasks/jira-task-tracker/jira-cloud-id.schema.js";
 import { JiraHostSchema } from "../tasks/jira-task-tracker/jira-host.js";
 
 export const ConfigSchema = z
@@ -18,6 +19,8 @@ export const ConfigSchema = z
       .string()
       .optional()
       .describe("Atlassian account email; needed to sign in with an API token"),
+    jiraCloudId: JiraCloudIdSchema.optional()
+      .describe("Atlassian cloud id of the site; needed to sign in with an OAuth token"),
     jiraProject: z
       .string()
       .optional()

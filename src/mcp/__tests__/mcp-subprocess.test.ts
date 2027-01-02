@@ -42,6 +42,8 @@ const isolatedEnvironment = (configPath: string): Record<string, string> => {
     "JIRA_TOKEN",
     "JIRA_API_TOKEN",
     "JIRA_API_KEY",
+    "JIRA_OAUTH_TOKEN",
+    "JIRA_CLOUD_ID",
   ]) {
     delete env[key];
   }

@@ -1,16 +1,24 @@
 import type { AdfDocNode } from './adf.js'
 import type { TicketShapeStore } from '../ticket-shape/ticket-shape-store.js'
+import type { OAuthJiraConnection } from './jira-connection/jira-connection.schema.js'
 
-/** Construction contract for {@link JiraTaskTracker}. */
-export interface JiraTrackerConfig {
-  token: string
-  host: string
-  email: string
+/** Which projects and space a {@link JiraTaskTracker} works in, however it signs in. */
+export interface JiraTrackerProjectConfig {
   project: string
   jpdProject?: string
   confluenceSpaceKey?: string
   ticketShapes?: TicketShapeStore
 }
+
+/** Construction contract for {@link JiraTaskTracker} with an API token. */
+export interface JiraTrackerConfig extends JiraTrackerProjectConfig {
+  token: string
+  host: string
+  email: string
+}
+
+/** Construction contract for {@link JiraTaskTracker} with an OAuth access token. */
+export interface JiraOAuthTrackerConfig extends OAuthJiraConnection, JiraTrackerProjectConfig {}
 
 export interface JiraAssignableUser {
   accountId: string
