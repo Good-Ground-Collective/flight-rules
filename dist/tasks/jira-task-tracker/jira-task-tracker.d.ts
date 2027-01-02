@@ -1,5 +1,5 @@
 import type { BodyFormat } from "../body-sections/body-sections.js";
-import type { JiraTrackerConfig } from "./jira-interfaces.js";
+import type { JiraOAuthTrackerConfig, JiraTrackerConfig } from "./jira-interfaces.js";
 import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTechnicalDesignInput, CreateTicketInput, EntityMetadata, Epic, EpicProgress, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTechnicalDesignOptions, UpdateTicketInput } from "../task-tracker/task-tracker.js";
 /**
  * The Jira / Jira Product Discovery backend. Epics map to the Epic issue type
@@ -32,7 +32,7 @@ export declare class JiraTaskTracker implements TaskTracker {
     private jpdProjectVerified;
     private footerRequestsInFlight;
     private readonly footerRequestWaiters;
-    constructor(config: JiraTrackerConfig);
+    constructor(config: JiraTrackerConfig | JiraOAuthTrackerConfig);
     createEpic(input: CreateEpicInput): Promise<Epic>;
     getEpic(id: string): Promise<Epic>;
     getEpicProgress(id: string): Promise<EpicProgress>;

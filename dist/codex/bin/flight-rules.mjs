@@ -36487,6 +36487,9 @@ import { dirname as dirname6 } from "node:path";
 import { existsSync as existsSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
 import { dirname as dirname2, isAbsolute, join as join3, resolve as resolve2 } from "node:path";
 
+// src/tasks/jira-task-tracker/jira-cloud-id.schema.ts
+var JiraCloudIdSchema = external_exports.guid("jiraCloudId is not a valid cloud id; https://<jiraHost>/_edge/tenant_info shows it");
+
 // src/tasks/jira-task-tracker/jira-host.ts
 var JiraHostSchema = external_exports.string().transform((host) => host.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, ""));
 
@@ -36498,6 +36501,7 @@ var ConfigSchema = external_exports.object({
     "Atlassian Cloud host, e.g. acme.atlassian.net"
   ),
   jiraEmail: external_exports.string().optional().describe("Atlassian account email; needed to sign in with an API token"),
+  jiraCloudId: JiraCloudIdSchema.optional().describe("Atlassian cloud id of the site; needed to sign in with an OAuth token"),
   jiraProject: external_exports.string().optional().describe("Jira project key holding epics and tickets"),
   jpdProject: external_exports.string().optional().describe("Jira Product Discovery project key holding initiatives"),
   confluenceSpaceKey: external_exports.string().optional().describe("Confluence space key holding technical design docs"),
@@ -37298,7 +37302,9 @@ var EnvSchema = external_exports.object({
   githubAppSlug: external_exports.string().optional(),
   jiraToken: SetVariableSchema,
   jiraEmail: SetVariableSchema,
-  jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional())
+  jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional()),
+  jiraOauthToken: SetVariableSchema,
+  jiraCloudId: SetVariableSchema
 });
 var EnvLoader = class {
   overrides;
@@ -37315,7 +37321,9 @@ var EnvLoader = class {
       githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
       jiraToken: [source["JIRA_TOKEN"], source["JIRA_API_TOKEN"], source["JIRA_API_KEY"]],
       jiraEmail: source["JIRA_EMAIL"],
-      jiraHost: source["JIRA_HOST"]
+      jiraHost: source["JIRA_HOST"],
+      jiraOauthToken: source["JIRA_OAUTH_TOKEN"],
+      jiraCloudId: source["JIRA_CLOUD_ID"]
     });
     this.cachedEnv = {
       ...this.cachedEnv,
@@ -42836,6 +42844,104 @@ var GitHubTaskTracker = class {
 import { readFileSync as readFileSync8 } from "node:fs";
 import { basename as basename2 } from "node:path";
 
+// src/tasks/jira-task-tracker/jira-connection/jira-connection-errors.ts
+var MissingJiraCredentialError = class extends Error {
+  name = "MissingJiraCredentialError";
+};
+var UnusableJiraAccessTokenError = class extends Error {
+  name = "UnusableJiraAccessTokenError";
+  constructor() {
+    super("The Jira OAuth token is not a single run of printable characters, so it was not sent");
+  }
+};
+var ConfluenceSignInUnsupportedError = class extends Error {
+  name = "ConfluenceSignInUnsupportedError";
+  constructor() {
+    super(
+      "Confluence is not supported with a Jira OAuth token yet; unset JIRA_OAUTH_TOKEN and sign in with an API token"
+    );
+  }
+};
+var UnlistedJiraCredentialError = class extends Error {
+  name = "UnlistedJiraCredentialError";
+  constructor() {
+    super("Jira sign-in is incomplete, but no missing setting is listed");
+  }
+};
+
+// src/tasks/jira-task-tracker/jira-connection/jira-connection.schema.ts
+var ApiTokenJiraConnectionSchema = external_exports.strictObject({
+  host: external_exports.string(),
+  email: external_exports.string(),
+  token: external_exports.string()
+});
+var OAuthJiraConnectionSchema = external_exports.strictObject({
+  host: external_exports.string(),
+  cloudId: JiraCloudIdSchema,
+  accessToken: external_exports.custom((value) => typeof value === "function").describe(
+    "Gives the current access token. It is handed the token Jira refused, so that a source which renews tokens knows it must."
+  )
+});
+var NoAccessTokenSchema = external_exports.looseObject({ accessToken: external_exports.undefined().optional() });
+var JiraConnectionPropsSchema = external_exports.union([
+  external_exports.object(OAuthJiraConnectionSchema.shape),
+  NoAccessTokenSchema.pipe(external_exports.object(ApiTokenJiraConnectionSchema.shape))
+]);
+
+// src/tasks/jira-task-tracker/jira-connection/atlassian-transport.ts
+var maxRetries = 4;
+var defaultRetryAfterSeconds = 2;
+var maxBackoffMs = 3e4;
+var gatewayUrl = "https://api.atlassian.com/ex";
+var AccessTokenSchema = external_exports.string().regex(/^[\x21-\x7e]+$/);
+var SigningAtlassianTransport = class {
+  connection;
+  constructor(props) {
+    this.connection = JiraConnectionPropsSchema.parse(props);
+  }
+  apiBase(product) {
+    return "accessToken" in this.connection ? `${gatewayUrl}/${product}/${this.connection.cloudId}` : `https://${this.connection.host}`;
+  }
+  async send(url2, request2) {
+    const credentials = await this.authorizationCredentials();
+    return this.sendSigned(url2, request2, credentials, { rateLimitAttempt: 0, renewalTried: false });
+  }
+  async sendSigned(url2, request2, credentials, state) {
+    const scheme = "accessToken" in this.connection ? "Bearer" : "Basic";
+    const res = await fetch(url2, { ...request2, headers: { ...request2.headers, Authorization: `${scheme} ${credentials}` } });
+    if (res.status === 401 && !state.renewalTried) {
+      const renewed = await this.authorizationCredentials(credentials);
+      if (renewed === credentials) return res;
+      await res.body?.cancel();
+      return this.sendSigned(url2, request2, renewed, { ...state, renewalTried: true });
+    }
+    if (res.status === 429 && state.rateLimitAttempt < maxRetries && request2.signal === void 0) {
+      await this.backOff(res);
+      await res.body?.cancel();
+      const current = await this.authorizationCredentials();
+      return this.sendSigned(url2, request2, current, { ...state, rateLimitAttempt: state.rateLimitAttempt + 1 });
+    }
+    return res;
+  }
+  /** What follows the scheme in the Authorization header. */
+  async authorizationCredentials(refused) {
+    if (!("accessToken" in this.connection)) {
+      return Buffer.from(`${this.connection.email}:${this.connection.token}`).toString("base64");
+    }
+    const token = AccessTokenSchema.safeParse(await this.connection.accessToken(refused));
+    if (!token.success) throw new UnusableJiraAccessTokenError();
+    return token.data;
+  }
+  async backOff(res) {
+    const retryAfterHeader = res.headers.get("Retry-After");
+    const parsedRetryAfter = retryAfterHeader !== null ? Number(retryAfterHeader) : NaN;
+    const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds;
+    const jitter = 0.7 + Math.random() * 0.6;
+    const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs);
+    await new Promise((resolve27) => setTimeout(resolve27, delayMs));
+  }
+};
+
 // src/tasks/jira-task-tracker/jira-api-error.ts
 var JiraApiError = class extends Error {
   status;
@@ -42852,9 +42958,6 @@ var JiraApiError = class extends Error {
 };
 
 // src/tasks/jira-task-tracker/jira-client.ts
-var maxRetries = 4;
-var defaultRetryAfterSeconds = 2;
-var maxBackoffMs = 3e4;
 var attachmentXsrfHeader = "no-check";
 var redirectStatuses = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
 var JiraErrorBodySchema = external_exports.object({
@@ -42864,18 +42967,18 @@ var JiraErrorBodySchema = external_exports.object({
   message: external_exports.string().optional()
 });
 var JiraClient = class {
+  transport;
   baseUrl;
-  authHeader;
-  constructor(config2) {
-    this.baseUrl = `https://${config2.host}/rest/api/3`;
-    this.authHeader = `Basic ${Buffer.from(`${config2.email}:${config2.token}`).toString("base64")}`;
+  constructor(props) {
+    this.transport = new SigningAtlassianTransport(JiraConnectionPropsSchema.parse(props));
+    this.baseUrl = `${this.transport.apiBase("jira")}/rest/api/3`;
   }
   async request(method, path5, body, params, signal) {
     const url2 = new URL(`${this.baseUrl}${path5}`);
     if (params) Object.entries(params).forEach(([k, v]) => url2.searchParams.set(k, String(v)));
-    const res = await this.fetchWithRetry(url2.toString(), {
+    const res = await this.transport.send(url2.toString(), {
       method,
-      headers: { Authorization: this.authHeader, "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
       ...body !== void 0 ? { body: JSON.stringify(body) } : {},
       ...signal === void 0 ? {} : { signal }
     });
@@ -42892,10 +42995,9 @@ var JiraClient = class {
   async upload(path5, files) {
     const form = new FormData();
     files.forEach((file2) => form.append("file", file2, file2.name));
-    const res = await this.fetchWithRetry(`${this.baseUrl}${path5}`, {
+    const res = await this.transport.send(`${this.baseUrl}${path5}`, {
       method: "POST",
       headers: {
-        Authorization: this.authHeader,
         Accept: "application/json",
         "X-Atlassian-Token": attachmentXsrfHeader
       },
@@ -42912,9 +43014,8 @@ var JiraClient = class {
    * readable; a 3xx leaves `res.ok` false, hence the explicit redirect-status allowance.
    */
   async locationFor(path5) {
-    const res = await this.fetchWithRetry(`${this.baseUrl}${path5}`, {
+    const res = await this.transport.send(`${this.baseUrl}${path5}`, {
       method: "GET",
-      headers: { Authorization: this.authHeader },
       redirect: "manual"
     });
     if (!res.ok && !redirectStatuses.has(res.status)) await this.throwApiError(res);
@@ -42925,19 +43026,6 @@ var JiraClient = class {
     }
     return location;
   }
-  async fetchWithRetry(url2, init, attempt = 0) {
-    const res = await fetch(url2, init);
-    if (res.status === 429 && attempt < maxRetries && init.signal === void 0) {
-      const retryAfterHeader = res.headers.get("Retry-After");
-      const parsedRetryAfter = retryAfterHeader !== null ? Number(retryAfterHeader) : NaN;
-      const retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : defaultRetryAfterSeconds;
-      const jitter = 0.7 + Math.random() * 0.6;
-      const delayMs = Math.min(retryAfterSeconds * 1e3 * jitter, maxBackoffMs);
-      await new Promise((resolve27) => setTimeout(resolve27, delayMs));
-      return this.fetchWithRetry(url2, init, attempt + 1);
-    }
-    return res;
-  }
   async throwApiError(res) {
     const parsed = await res.json().catch(() => void 0);
     const body = JiraErrorBodySchema.catch({}).parse(parsed);
@@ -42947,21 +43035,25 @@ var JiraClient = class {
   }
 };
 
-// src/tasks/jira-task-tracker/jira-connection/jira-connection.schema.ts
-var ApiTokenJiraConnectionSchema = external_exports.strictObject({
-  host: external_exports.string(),
-  email: external_exports.string(),
-  token: external_exports.string()
-});
-
 // src/tasks/jira-task-tracker/jira-task-tracker-props.schema.ts
-var JiraTaskTrackerPropsSchema = external_exports.object({
-  ...ApiTokenJiraConnectionSchema.shape,
+var projectShape = {
   project: external_exports.string(),
   jpdProject: external_exports.string().optional(),
   confluenceSpaceKey: external_exports.string().optional(),
   ticketShapes: external_exports.custom((value) => typeof value === "object" && value !== null).optional()
+};
+var ApiTokenJiraTaskTrackerPropsSchema = external_exports.object({
+  ...ApiTokenJiraConnectionSchema.shape,
+  ...projectShape
 });
+var OAuthJiraTaskTrackerPropsSchema = external_exports.object({
+  ...OAuthJiraConnectionSchema.shape,
+  ...projectShape
+});
+var JiraTaskTrackerPropsSchema = external_exports.union([
+  OAuthJiraTaskTrackerPropsSchema,
+  NoAccessTokenSchema.pipe(ApiTokenJiraTaskTrackerPropsSchema)
+]);
 
 // src/tasks/jira-task-tracker/jira-issue-media-resolver.ts
 var JiraIssueMediaResolverPropsSchema = external_exports.object({
@@ -43102,18 +43194,19 @@ var ConfluenceClient = class {
   baseUrl;
   legacyBaseUrl;
   authHeader;
-  constructor(config2) {
-    this.siteBaseUrl = `https://${config2.host}/wiki`;
+  constructor(props) {
+    const connection = JiraConnectionPropsSchema.parse(props);
+    this.siteBaseUrl = `https://${connection.host}/wiki`;
     this.baseUrl = `${this.siteBaseUrl}/api/v2`;
     this.legacyBaseUrl = `${this.siteBaseUrl}/rest/api`;
-    this.authHeader = `Basic ${Buffer.from(`${config2.email}:${config2.token}`).toString("base64")}`;
+    this.authHeader = "accessToken" in connection ? void 0 : `Basic ${Buffer.from(`${connection.email}:${connection.token}`).toString("base64")}`;
   }
   async request(method, path5, body, params) {
     const url2 = new URL(`${this.baseUrl}${path5}`);
     if (params) Object.entries(params).forEach(([k, v]) => url2.searchParams.set(k, String(v)));
     const res = await this.fetchWithRetry(url2.toString(), {
       method,
-      headers: { Authorization: this.authHeader, "Content-Type": "application/json", Accept: "application/json" },
+      headers: { Authorization: this.authorization(), "Content-Type": "application/json", Accept: "application/json" },
       ...body !== void 0 ? { body: JSON.stringify(body) } : {}
     });
     if (!res.ok) await this.throwApiError(res);
@@ -43132,7 +43225,7 @@ var ConfluenceClient = class {
     const res = await this.fetchWithRetry(`${this.legacyBaseUrl}${path5}`, {
       method: "PUT",
       headers: {
-        Authorization: this.authHeader,
+        Authorization: this.authorization(),
         Accept: "application/json",
         "X-Atlassian-Token": attachmentXsrfHeader2
       },
@@ -43142,6 +43235,10 @@ var ConfluenceClient = class {
     const text6 = await res.text();
     const data = text6.length > 0 ? JSON.parse(text6) : void 0;
     return data;
+  }
+  authorization() {
+    if (this.authHeader === void 0) throw new ConfluenceSignInUnsupportedError();
+    return this.authHeader;
   }
   async fetchWithRetry(url2, init, attempt = 0) {
     const res = await fetch(url2, init);
@@ -55375,23 +55472,17 @@ var NodeToolProbe = class {
 };
 var nodeToolProbe = new NodeToolProbe();
 
-// src/tasks/jira-task-tracker/jira-connection/jira-connection-errors.ts
-var MissingJiraCredentialError = class extends Error {
-  name = "MissingJiraCredentialError";
-};
-var UnlistedJiraCredentialError = class extends Error {
-  name = "UnlistedJiraCredentialError";
-  constructor() {
-    super("Jira sign-in is incomplete, but no missing setting is listed");
-  }
-};
-
 // src/tasks/jira-task-tracker/jira-connection/jira-connection-source.ts
 var ConfiguredJiraConnectionSource = class {
   resolve(config2, env) {
+    const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config2.jiraHost);
+    const oauthToken = this.nonBlank(env.jiraOauthToken);
+    if (oauthToken !== void 0) {
+      const cloudId = this.nonBlank(env.jiraCloudId)?.trim() ?? this.nonBlank(config2.jiraCloudId);
+      return this.resolveOAuth(oauthToken, cloudId, host);
+    }
     const token = this.nonBlank(env.jiraToken);
     const email3 = this.nonBlank(env.jiraEmail) ?? this.nonBlank(config2.jiraEmail);
-    const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config2.jiraHost);
     if (token !== void 0 && email3 !== void 0 && host !== void 0) {
       return { kind: "connected", connection: { host, email: email3, token }, signIn: "API token" };
     }
@@ -55408,12 +55499,38 @@ var ConfiguredJiraConnectionSource = class {
         message: "JIRA_EMAIL environment variable or jiraEmail config is required"
       });
     }
-    if (host === void 0) {
+    if (host === void 0) absent.push(this.missingHost());
+    return this.missing(absent);
+  }
+  resolveOAuth(oauthToken, cloudId, host) {
+    const validCloudId = JiraCloudIdSchema.safeParse(cloudId);
+    if (validCloudId.success && host !== void 0) {
+      const connection = { host, cloudId: validCloudId.data, accessToken: () => Promise.resolve(oauthToken) };
+      return { kind: "connected", connection, signIn: "OAuth token" };
+    }
+    const lookup = `https://${host ?? "<host>"}/_edge/tenant_info shows the id`;
+    const absent = [];
+    if (cloudId === void 0) {
       absent.push({
-        name: "JIRA_HOST (or jiraHost in the config)",
-        message: "JIRA_HOST environment variable or jiraHost config is required"
+        name: "JIRA_CLOUD_ID (or jiraCloudId in the config)",
+        message: `JIRA_CLOUD_ID environment variable or jiraCloudId config is required with JIRA_OAUTH_TOKEN; ${lookup}`
+      });
+    } else if (!validCloudId.success) {
+      absent.push({
+        name: "a valid JIRA_CLOUD_ID (or jiraCloudId in the config)",
+        message: `JIRA_CLOUD_ID (or jiraCloudId in the config) is not a valid cloud id; ${lookup}`
       });
     }
+    if (host === void 0) absent.push(this.missingHost());
+    return this.missing(absent);
+  }
+  missingHost() {
+    return {
+      name: "JIRA_HOST (or jiraHost in the config)",
+      message: "JIRA_HOST environment variable or jiraHost config is required"
+    };
+  }
+  missing(absent) {
     const [first, ...rest] = absent;
     if (first === void 0) throw new UnlistedJiraCredentialError();
     return { kind: "missing", missing: [first, ...rest] };
@@ -57681,7 +57798,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.73.0";
+var appVersion = false ? devAppVersion : "3.74.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {

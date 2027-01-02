@@ -1,12 +1,8 @@
-export interface JiraClientConfig {
-    host: string;
-    email: string;
-    token: string;
-}
+import { type JiraConnection } from './jira-connection/jira-connection.schema.js';
 export declare class JiraClient {
+    private readonly transport;
     private readonly baseUrl;
-    private readonly authHeader;
-    constructor(config: JiraClientConfig);
+    constructor(props: JiraConnection);
     request<T>(method: string, path: string, body?: unknown, params?: Record<string, string | number>, signal?: AbortSignal): Promise<T>;
     /**
      * Uploads files as a multipart attachment. Jira's attachment endpoint demands the
@@ -20,6 +16,5 @@ export declare class JiraClient {
      * readable; a 3xx leaves `res.ok` false, hence the explicit redirect-status allowance.
      */
     locationFor(path: string): Promise<string>;
-    private fetchWithRetry;
     private throwApiError;
 }
