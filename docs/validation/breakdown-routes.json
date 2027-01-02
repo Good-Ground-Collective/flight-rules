@@ -1,0 +1,331 @@
+{
+  "date": "2027-01-02",
+  "flightRulesVersion": "3.89.0",
+  "claudeCodeVersions": [
+    "2.1.358"
+  ],
+  "models": [
+    "claude-sonnet-5-6"
+  ],
+  "rule": "- Answer yes only when there are at least 3 counted runs each way, every counted tools run is right, and the median cost of the tools runs is at most 1.1 times the median cost of the commands runs. Otherwise no, with every reason listed.\n- A run is right when: the session ended with success; the issues created are exactly the sketch's tickets, one each, matched by title (trimmed, case ignored); each is a sub-issue of the epic; each body names the sample repository; the blocked-by edges are exactly the sketch's; no title was created twice and nothing else was created; no call was refused; and, for a tools run, no tracker write came by command.\n- A refused call is one turned away by Claude's permissions, by the flight-rules server (a tool that is withheld or doesn't exist), by the wrapper (another host), by the gh stub, or by the fake GitHub (an unknown call). Input that flight-rules finds invalid is a failed call: counted and reported, not refused.\n- A session that never started or ended on an error of the model's API (not its budget, not its time limit, not a wrong result) doesn't count; it is repeated once. Every other session counts, whatever it did.\n- Commands runs are judged and reported with the same checks, but only tools runs must be right.\n- A counted run whose cost Claude never reported is left out of the median.",
+  "setup": {
+    "prompt": "Use the flight-rules:break-down-work skill on epic 1 in this repository, with allowHumanQuestions: true. I am the owner. I have approved creating exactly the tickets in the epic's Ticket Sketch, with those titles, in that order, all in this repository. This is the go-ahead that step 6 of the skill asks for. Nobody is there to answer questions, so do not ask any and do not wait. The repository is tiny, so read its code yourself and start no subagents; that replaces the skill's research step. Temporary files can only be written under $TMPDIR, so give mktemp a path there."
+  },
+  "answer": "no",
+  "reasons": [
+    "tools run 4 is not right: 1 refused call(s)",
+    "tools run 9 is not right: 13 tracker write(s) by command",
+    "the tools runs cost 1.196 times the commands runs, over 1.1"
+  ],
+  "medianCostUsd": {
+    "tools": 0.35234580000000004,
+    "commands": 0.2946855
+  },
+  "costRatio": 1.1956672452495969,
+  "totalCostUsd": 3.2173483999999997,
+  "runs": [
+    {
+      "number": 1,
+      "route": "tools",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": true,
+      "failedChecks": [],
+      "calls": {
+        "flightRulesTools": 10,
+        "flightRulesCommands": 12,
+        "toolUses": 19,
+        "subagents": 0
+      },
+      "failedCalls": [],
+      "retries": 0,
+      "refusedCalls": [],
+      "requests": {
+        "total": 81,
+        "writesByTool": 13,
+        "writesByCommand": 0
+      },
+      "costUsd": 0.4025704,
+      "durationMs": 68039,
+      "turns": 21,
+      "inputTokens": 633966,
+      "outputTokens": 9913
+    },
+    {
+      "number": 2,
+      "route": "commands",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": true,
+      "failedChecks": [],
+      "calls": {
+        "flightRulesTools": 0,
+        "flightRulesCommands": 24,
+        "toolUses": 5,
+        "subagents": 0
+      },
+      "failedCalls": [],
+      "retries": 0,
+      "refusedCalls": [],
+      "requests": {
+        "total": 98,
+        "writesByTool": 0,
+        "writesByCommand": 15
+      },
+      "costUsd": 0.30764389999999997,
+      "durationMs": 52026,
+      "turns": 7,
+      "inputTokens": 261615,
+      "outputTokens": 7568
+    },
+    {
+      "number": 3,
+      "route": "commands",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": true,
+      "failedChecks": [],
+      "calls": {
+        "flightRulesTools": 0,
+        "flightRulesCommands": 22,
+        "toolUses": 6,
+        "subagents": 0
+      },
+      "failedCalls": [],
+      "retries": 0,
+      "refusedCalls": [],
+      "requests": {
+        "total": 84,
+        "writesByTool": 0,
+        "writesByCommand": 13
+      },
+      "costUsd": 0.2851305,
+      "durationMs": 48507,
+      "turns": 8,
+      "inputTokens": 252592,
+      "outputTokens": 6947
+    },
+    {
+      "number": 4,
+      "route": "tools",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": false,
+      "failedChecks": [
+        "1 refused call(s)"
+      ],
+      "calls": {
+        "flightRulesTools": 11,
+        "flightRulesCommands": 13,
+        "toolUses": 17,
+        "subagents": 0
+      },
+      "failedCalls": [],
+      "retries": 0,
+      "refusedCalls": [
+        {
+          "by": "gh stub",
+          "name": "repo"
+        }
+      ],
+      "requests": {
+        "total": 81,
+        "writesByTool": 13,
+        "writesByCommand": 0
+      },
+      "costUsd": 0.35234580000000004,
+      "durationMs": 57876,
+      "turns": 19,
+      "inputTokens": 448870,
+      "outputTokens": 8819
+    },
+    {
+      "number": 5,
+      "route": "tools",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": true,
+      "failedChecks": [],
+      "calls": {
+        "flightRulesTools": 11,
+        "flightRulesCommands": 9,
+        "toolUses": 16,
+        "subagents": 0
+      },
+      "failedCalls": [],
+      "retries": 0,
+      "refusedCalls": [],
+      "requests": {
+        "total": 62,
+        "writesByTool": 13,
+        "writesByCommand": 0
+      },
+      "costUsd": 0.3117752,
+      "durationMs": 57832,
+      "turns": 18,
+      "inputTokens": 423561,
+      "outputTokens": 8612
+    },
+    {
+      "number": 6,
+      "route": "commands",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": true,
+      "failedChecks": [],
+      "calls": {
+        "flightRulesTools": 0,
+        "flightRulesCommands": 21,
+        "toolUses": 6,
+        "subagents": 0
+      },
+      "failedCalls": [],
+      "retries": 0,
+      "refusedCalls": [],
+      "requests": {
+        "total": 84,
+        "writesByTool": 0,
+        "writesByCommand": 13
+      },
+      "costUsd": 0.2904462,
+      "durationMs": 53138,
+      "turns": 8,
+      "inputTokens": 253607,
+      "outputTokens": 7399
+    },
+    {
+      "number": 7,
+      "route": "commands",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": true,
+      "failedChecks": [],
+      "calls": {
+        "flightRulesTools": 0,
+        "flightRulesCommands": 27,
+        "toolUses": 6,
+        "subagents": 0
+      },
+      "failedCalls": [
+        {
+          "by": "command",
+          "operation": "epic-get"
+        },
+        {
+          "by": "command",
+          "operation": "epic-edit"
+        }
+      ],
+      "retries": 2,
+      "refusedCalls": [],
+      "requests": {
+        "total": 84,
+        "writesByTool": 0,
+        "writesByCommand": 13
+      },
+      "costUsd": 0.2946855,
+      "durationMs": 51777,
+      "turns": 8,
+      "inputTokens": 308027,
+      "outputTokens": 7175
+    },
+    {
+      "number": 8,
+      "route": "tools",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": true,
+      "failedChecks": [],
+      "calls": {
+        "flightRulesTools": 10,
+        "flightRulesCommands": 15,
+        "toolUses": 16,
+        "subagents": 0
+      },
+      "failedCalls": [],
+      "retries": 0,
+      "refusedCalls": [],
+      "requests": {
+        "total": 82,
+        "writesByTool": 13,
+        "writesByCommand": 0
+      },
+      "costUsd": 0.3701925,
+      "durationMs": 65357,
+      "turns": 18,
+      "inputTokens": 566921,
+      "outputTokens": 9360
+    },
+    {
+      "number": 9,
+      "route": "tools",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": false,
+      "failedChecks": [
+        "13 tracker write(s) by command"
+      ],
+      "calls": {
+        "flightRulesTools": 1,
+        "flightRulesCommands": 22,
+        "toolUses": 7,
+        "subagents": 0
+      },
+      "failedCalls": [],
+      "retries": 0,
+      "refusedCalls": [],
+      "requests": {
+        "total": 84,
+        "writesByTool": 0,
+        "writesByCommand": 13
+      },
+      "costUsd": 0.3009451,
+      "durationMs": 56354,
+      "turns": 9,
+      "inputTokens": 264455,
+      "outputTokens": 7514
+    },
+    {
+      "number": 10,
+      "route": "commands",
+      "counted": true,
+      "uncountedReason": null,
+      "ended": "success",
+      "right": true,
+      "failedChecks": [],
+      "calls": {
+        "flightRulesTools": 0,
+        "flightRulesCommands": 24,
+        "toolUses": 8,
+        "subagents": 0
+      },
+      "failedCalls": [
+        {
+          "by": "command",
+          "operation": "epic-get"
+        }
+      ],
+      "retries": 1,
+      "refusedCalls": [],
+      "requests": {
+        "total": 84,
+        "writesByTool": 0,
+        "writesByCommand": 13
+      },
+      "costUsd": 0.3016133,
+      "durationMs": 64652,
+      "turns": 10,
+      "inputTokens": 347065,
+      "outputTokens": 7938
+    }
+  ]
+}
