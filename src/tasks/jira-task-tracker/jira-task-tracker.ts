@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { JiraClient } from "./jira-client.js";
+import { JiraTaskTrackerPropsSchema } from "./jira-task-tracker-props.schema.js";
 import { JiraIssueMediaResolver, type IssueMediaResolver } from "./jira-issue-media-resolver.js";
 import { AmbiguousBugIssueTypeError } from "./ambiguous-bug-issue-type-error.js";
 import { EpicCloseTransitionError } from "./epic-close-transition-error.js";
@@ -149,26 +150,23 @@ export class JiraTaskTracker implements TaskTracker {
   private readonly footerRequestWaiters: Array<() => void> = [];
 
   constructor(config: JiraTrackerConfig) {
-    this.client = new JiraClient({ host: config.host, email: config.email, token: config.token });
-    this.confluence = new ConfluenceClient({
-      host: config.host,
-      email: config.email,
-      token: config.token,
-    });
+    const props = JiraTaskTrackerPropsSchema.parse(config);
+    this.client = new JiraClient(props);
+    this.confluence = new ConfluenceClient(props);
     this.media = new JiraIssueMediaResolver({ client: this.client });
     this.mappedLoader = new FieldMappedTicketLoader({
       client: this.client,
-      site: config.host,
-      store: config.ticketShapes ?? new FileTicketShapeStore(),
+      site: props.host,
+      store: props.ticketShapes ?? new FileTicketShapeStore(),
     });
     this.mappedTickets = new FieldMappedTicketReader({ loader: this.mappedLoader });
     this.mappedWriter = new FieldMappedTicketWriter({
       loader: this.mappedLoader,
       client: this.client,
     });
-    this.project = config.project;
-    this.jpdProject = config.jpdProject;
-    this.confluenceSpaceKey = config.confluenceSpaceKey;
+    this.project = props.project;
+    this.jpdProject = props.jpdProject;
+    this.confluenceSpaceKey = props.confluenceSpaceKey;
   }
 
   async createEpic(input: CreateEpicInput): Promise<Epic> {

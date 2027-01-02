@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCheckCommand } from "../command.js";
-import type { Config } from "../../../../shared/config.js";
+import { ConfigSchema, type Config } from "../../../../shared/config.js";
 import type { TaskTracker } from "../../../task-tracker/task-tracker.js";
 import { NodeToolProbe } from "../../../tool-probe/tool-probe.js";
 import type { ToolCheck, ToolProbe } from "../../../tool-probe/tool-probe.js";
@@ -311,7 +311,7 @@ describe("check command (jira)", () => {
     output.mockRestore();
   });
 
-  it("fails credentials when neither JIRA_EMAIL nor jiraEmail is set", async () => {
+  it("passes config and fails credentials when neither JIRA_EMAIL nor jiraEmail is set", async () => {
     vi.stubEnv("JIRA_TOKEN", "tok");
     vi.stubEnv("JIRA_EMAIL", undefined);
     const withoutEmail: Config = { ...jiraConfig };
@@ -319,12 +319,12 @@ describe("check command (jira)", () => {
     const output = vi
       .spyOn(process.stdout, "write")
       .mockImplementation(() => true);
-    await expect(run(() => withoutEmail, makeTracker())).rejects.toThrow(
+    await expect(run(() => ConfigSchema.parse(withoutEmail), makeTracker())).rejects.toThrow(
       "check failed",
     );
-    const credentials = lastJson(output).checks.find(
-      (c) => c.name === "credentials",
-    );
+    const { checks } = lastJson(output);
+    expect(checks.find((c) => c.name === "config")?.ok).toBe(true);
+    const credentials = checks.find((c) => c.name === "credentials");
     expect(credentials?.ok).toBe(false);
     expect(credentials?.detail).toContain("JIRA_EMAIL");
     expect(credentials?.detail).not.toContain("JIRA_TOKEN");

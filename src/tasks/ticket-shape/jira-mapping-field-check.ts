@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { JiraApiError } from "../jira-task-tracker/jira-api-error.js";
 import { JiraClient } from "../jira-task-tracker/jira-client.js";
+import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
+import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import { EnvLoader } from "../../shared/env.js";
 import type { ReadinessCheck } from "../readiness/readiness.schema.js";
-import type { JiraCredentials } from "./jira-credentials.js";
 import type { JiraFieldType } from "./jira-field.js";
 import { SiteJiraFieldResolver } from "./jira-field-resolver.js";
 import { JiraProjectFieldScope } from "./jira-project-field-scope.js";
@@ -19,8 +20,8 @@ const JiraMappingFieldCheckPropsSchema = z.object({
   env: z.record(z.string(), z.string().optional()),
   timeoutMs: z.int().positive().max(60_000).default(10_000),
   connect: z
-    .custom<(credentials: JiraCredentials) => JiraRequester>((value) => typeof value === "function")
-    .default(() => (credentials: JiraCredentials) => new JiraClient(credentials)),
+    .custom<(connection: JiraConnection) => JiraRequester>((value) => typeof value === "function")
+    .default(() => (connection: JiraConnection) => new JiraClient(connection)),
 });
 export type JiraMappingFieldCheckProps = z.input<typeof JiraMappingFieldCheckPropsSchema>;
 
@@ -37,7 +38,7 @@ type FieldReference = { section: string; label: string | undefined; reference: s
 export class JiraMappingFieldCheck implements MappingFieldCheck {
   private readonly env: Record<string, string | undefined>;
   private readonly timeoutMs: number;
-  private readonly connect: (credentials: JiraCredentials) => JiraRequester;
+  private readonly connect: (connection: JiraConnection) => JiraRequester;
 
   constructor(props: JiraMappingFieldCheckProps) {
     const parsed = JiraMappingFieldCheckPropsSchema.parse(props);
@@ -61,19 +62,16 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
     const checks = otherSites.map((mapping) => this.notChecked(mapping, site));
     if (sameSite.length === 0) return checks;
 
-    const email = env.jiraEmail ?? input.config.jiraEmail;
-    const missing = [
-      ...(env.jiraToken?.trim() ? [] : ["JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)"]),
-      ...(email?.trim() ? [] : ["JIRA_EMAIL (or jiraEmail in the config)"]),
-    ];
-    if (missing.length > 0 || email === undefined || env.jiraToken === undefined) {
-      return [...checks, this.skipped(`no Jira credentials: set ${missing.join(" and ")}`)];
+    const jira = jiraConnectionSource.resolve(input.config, env);
+    if (jira.kind === "missing") {
+      const names = jira.missing.map((item) => item.name).join(" and ");
+      return [...checks, this.skipped(`no Jira credentials: set ${names}`)];
     }
 
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), this.timeoutMs);
     try {
-      const requester = this.connect({ host, email, token: env.jiraToken });
+      const requester = this.connect(jira.connection);
       const expired = new Promise<never>((_, reject) =>
         deadline.signal.addEventListener("abort", () => reject(new Error("deadline passed")), { once: true }),
       );

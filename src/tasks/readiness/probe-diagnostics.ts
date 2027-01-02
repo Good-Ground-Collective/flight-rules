@@ -29,7 +29,7 @@ export class RedactedProbeDiagnostics implements ProbeDiagnostics {
     this.secrets = Object.entries(env)
       .filter(
         ([key, value]) =>
-          /token|secret|password|api[_-]?key|credential/i.test(key) && Boolean(value),
+          /token|secret|password|api[_-]?key|credential/i.test(key) && Boolean(value?.trim()),
       )
       .flatMap(([, value]) => (value === undefined ? [] : [value, encodeURIComponent(value)]))
       .sort((a, b) => b.length - a.length);

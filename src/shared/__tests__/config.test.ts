@@ -243,6 +243,18 @@ describe("getQaRecipePath", () => {
   });
 });
 
+describe("readConfig jira sign-in", () => {
+  it("accepts a Jira tracker without jiraEmail", () => {
+    const filePath = setupFixture(`---
+tracker: jira
+jiraHost: acme.atlassian.net
+jiraProject: KAN
+---
+`);
+    expect(readConfig(filePath).jiraEmail).toBeUndefined();
+  });
+});
+
 describe("readConfig status names", () => {
   it("parses optional status names when present", () => {
     const filePath = setupFixture(`---

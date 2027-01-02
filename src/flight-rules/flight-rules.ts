@@ -41,6 +41,8 @@ import {
 } from "../operations/local-discovery-operations.js";
 import { FlightRulesHome } from "../shared/flight-rules-home/flight-rules-home.js";
 import { FileTicketShapeStore } from "../tasks/ticket-shape/file-ticket-shape-store.js";
+import { MissingJiraCredentialError } from "../tasks/jira-task-tracker/jira-connection/jira-connection-errors.js";
+import { jiraConnectionSource } from "../tasks/jira-task-tracker/jira-connection/jira-connection-source.js";
 import { JiraMappingFieldCheck } from "../tasks/ticket-shape/jira-mapping-field-check.js";
 import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-check.js";
 import type { TicketShapeStore } from "../tasks/ticket-shape/ticket-shape-store.js";
@@ -239,25 +241,13 @@ export class DefaultFlightRules implements FlightRules {
       return new GitHubTaskTracker({ token: env.githubToken, owner, repo });
     }
 
-    if (env.jiraToken === undefined) {
-      throw new Error(
-        "JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY) environment variable is required",
-      );
-    }
-    const email = env.jiraEmail ?? config.jiraEmail;
-    if (email === undefined)
-      throw new Error("JIRA_EMAIL environment variable or jiraEmail config is required");
-
-    const host = env.jiraHost ?? config.jiraHost;
-    if (host === undefined)
-      throw new Error("JIRA_HOST environment variable or jiraHost config is required");
+    const jira = jiraConnectionSource.resolve(config, env);
+    if (jira.kind === "missing") throw new MissingJiraCredentialError(jira.missing[0].message);
     if (config.jiraProject === undefined)
       throw new Error("jiraProject is required when tracker is jira");
 
     return new JiraTaskTracker({
-      token: env.jiraToken,
-      host,
-      email,
+      ...jira.connection,
       project: config.jiraProject,
       ...(config.jpdProject !== undefined ? { jpdProject: config.jpdProject } : {}),
       ...(config.confluenceSpaceKey !== undefined

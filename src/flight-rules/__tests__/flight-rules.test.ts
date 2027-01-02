@@ -267,6 +267,13 @@ describe("createFlightRules", () => {
     expect(() => createFlightRules({ cwd, env: { GITHUB_TOKEN: "t" } }).tracker("jira")).toThrow(
       "JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY) environment variable is required",
     );
+    writeFileSync(
+      join(cwd, ".claude", "flight-rules.local.md"),
+      "---\ntracker: jira\njiraHost: acme.atlassian.net\njiraProject: PROJ\n---\n",
+    );
+    expect(() => createFlightRules({ cwd, env: { JIRA_TOKEN: "t" } }).tracker()).toThrow(
+      "JIRA_EMAIL environment variable or jiraEmail config is required",
+    );
     writeConfig("jira");
     expect(() =>
       createFlightRules({ cwd, env: { JIRA_TOKEN: "t", JIRA_EMAIL: "me@acme.com" } }).tracker(
