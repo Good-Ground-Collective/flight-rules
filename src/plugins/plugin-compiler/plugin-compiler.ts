@@ -38,7 +38,7 @@ const pluginToolGroups: readonly ToolGroup[] = ["tracker", "pr"];
  * starts, a merge or an epic close can't be undone, and `pr-thread-resolve`
  * has an input that skips its own rules.
  */
-const pluginWithheldWrites = ["pr-merge", "pr-thread-resolve", "epic-close"] as const;
+export const pluginWithheldWrites = ["pr-merge", "pr-thread-resolve", "epic-close"] as const;
 
 export interface CompiledPlugin {
   directory: string;
