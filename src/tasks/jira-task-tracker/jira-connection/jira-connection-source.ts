@@ -7,6 +7,7 @@ import { JiraCloudIdSchema, jiraTenantInfoPath } from "../jira-cloud-id.schema.j
 import { EnvJiraAccessTokenSource } from "./access-token-source/env-jira-access-token-source.js";
 import { FileJiraAccessTokenSource } from "./access-token-source/file-jira-access-token-source.js";
 import type { JiraAccessTokenSource } from "./access-token-source/jira-access-token-source.js";
+import { ConfluenceScopeSchema } from "./confluence-scope.schema.js";
 import { JiraSiteNotInLoginError, UnlistedJiraCredentialError } from "./jira-connection-errors.js";
 import type {
   JiraConnectionResolution,
@@ -153,7 +154,7 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
       host,
       cloudId: site.cloudId,
       accessToken: (refused?: string) => source.accessToken(refused),
-      confluenceApproved: login.accessToken.scope.split(" ").some((scope) => scope.includes("confluence")),
+      confluenceApproved: login.accessToken.scope.split(" ").some((scope) => ConfluenceScopeSchema.safeParse(scope).success),
     };
     return { kind: "connected", connection, signIn };
   }

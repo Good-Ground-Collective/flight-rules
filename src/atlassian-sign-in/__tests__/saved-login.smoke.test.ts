@@ -154,6 +154,13 @@ globalThis.fetch = (input, init) => real(String(input).replace("https://api.atla
   const stop = (deadlineMs: number) =>
     run(["hook", "mission-stop", "--deadline-ms", String(deadlineMs)], JSON.stringify({ session_id: "s1", hook_event_name: "Stop" }));
 
+  /** Reading a named pipe that nothing writes to never returns, so a hook that reads the login cannot exit. */
+  function putNamedPipeInPlaceOfLogin(): void {
+    const login = join(home, "auth", "jira.json");
+    mkdirSync(dirname(login), { recursive: true });
+    expect(spawnSync("/usr/bin/mkfifo", [login]).status).toBe(0);
+  }
+
   async function mcpCall(args: string[], tool: string): Promise<unknown> {
     const transport = new StdioClientTransport({ command: process.execPath, args, cwd, env, stderr: "ignore" });
     const client = new Client({ name: "saved-login-test", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
@@ -248,7 +255,6 @@ await new StdioFlightRulesMcpTransport({ cwd: ${JSON.stringify(cwd)}, env: { ...
     expect(received).toEqual([]);
   }, 30_000);
 
-  /** Reading a named pipe that nothing writes to never returns, so a hook that reads the login cannot exit. */
   it.each([
     ["subagent-status", { hook_event_name: "SubagentStart", session_id: "s1", agent_id: "a1", agent_type: "worker" }],
     [
@@ -262,9 +268,7 @@ await new StdioFlightRulesMcpTransport({ cwd: ${JSON.stringify(cwd)}, env: { ...
       },
     ],
   ])("never opens the login file in the %s hook", async (hook, payload) => {
-    const login = join(home, "auth", "jira.json");
-    mkdirSync(dirname(login), { recursive: true });
-    expect(spawnSync("/usr/bin/mkfifo", [login]).status).toBe(0);
+    putNamedPipeInPlaceOfLogin();
 
     const result = await run(["hook", hook], JSON.stringify({ ...payload, cwd }));
 

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  ChangedJiraLoginError,
+  UnavailableJiraSignInServiceError,
+} from "../../atlassian-sign-in/renewal/renewal-errors.js";
 import { getQaRecipePath, type Config } from "../../shared/config.js";
 import { EnvLoader, type Env } from "../../shared/env.js";
 import { AbortableTimeLimit } from "../../shared/time-limit/abortable-time-limit.js";
@@ -327,7 +331,8 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
   ): Promise<{ check: ReadinessCheck; ping: TrackerPing | undefined }> {
     const unusable = signInDiagnostics?.savedLoginFailure();
     if (unusable !== undefined) {
-      return { check: this.diagnostics().failure("reachable", unusable, true, "AUTHENTICATION"), ping: undefined };
+      const code = this.savedLoginFailureCode(unusable);
+      return { check: this.diagnostics().failure("reachable", unusable, true, code), ping: undefined };
     }
 
     const limit = new AbortableTimeLimit({
@@ -350,6 +355,13 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       const remedy = failure.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : undefined;
       return { check: remedy === undefined ? failure : { ...failure, remedy }, ping: undefined };
     }
+  }
+
+  /** An outage of the sign-in service, or a login replaced during a renewal, is no fault of the credentials. */
+  private savedLoginFailureCode(error: Error): string {
+    if (error instanceof UnavailableJiraSignInServiceError) return "NETWORK";
+    if (error instanceof ChangedJiraLoginError) return "UNKNOWN";
+    return "AUTHENTICATION";
   }
 
   private diagnostics(): RedactedProbeDiagnostics {

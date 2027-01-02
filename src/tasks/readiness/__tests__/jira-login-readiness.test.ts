@@ -108,6 +108,16 @@ describe("Jira readiness with the saved login", () => {
     expect(toAtlassian).toEqual([]);
   });
 
+  it("reports a sign-in service outage as a network failure, without asking the tracker", async () => {
+    await saveFileLogin(home, { service: service.address, minutesLeft: -1 });
+    service.answer((response) => send(response, 503, {}));
+
+    const report = await inspect();
+
+    expect(named(report, "reachable")).toMatchObject({ ok: false, code: "NETWORK" });
+    expect(toAtlassian).toEqual([]);
+  });
+
   it("gives the site that the login does not cover as the credentials problem", async () => {
     await saveFileLogin(home, { host: "other.atlassian.net" });
 

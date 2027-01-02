@@ -99,8 +99,9 @@ describe("ConfiguredJiraConnectionSource with a saved login", () => {
   });
 
   it.each([
-    ["Confluence scopes", "read:jira-work read:confluence-content.all", true],
+    ["a listed Confluence scope", "read:jira-work write:comment:confluence", true],
     ["Jira scopes alone", "read:jira-work offline_access", false],
+    ["an unrelated Confluence scope", "read:jira-work read:confluence-user", false],
   ])("says whether Confluence was approved for a login with %s", async (_, scope, confluenceApproved) => {
     await saveFileLogin(home, { scope });
 
