@@ -9,3 +9,13 @@ export declare class UnlistedJiraCredentialError extends Error {
     name: string;
     constructor();
 }
+export type JiraTokenFileProblem = "is missing or cannot be read" | "is empty" | "does not hold a single value of printable characters";
+/** No message may carry the file's path or content. */
+export declare class UnusableJiraTokenFileError extends Error {
+    name: string;
+    constructor(problem: JiraTokenFileProblem);
+}
+export declare class JiraTokenFileModeError extends Error {
+    name: string;
+    constructor(mode: number);
+}

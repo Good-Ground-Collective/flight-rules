@@ -37303,6 +37303,7 @@ var EnvSchema = external_exports.object({
   jiraToken: SetVariableSchema,
   jiraEmail: SetVariableSchema,
   jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional()),
+  jiraOauthTokenFile: SetVariableSchema,
   jiraOauthToken: SetVariableSchema,
   jiraCloudId: SetVariableSchema
 });
@@ -37322,6 +37323,7 @@ var EnvLoader = class {
       jiraToken: [source["JIRA_TOKEN"], source["JIRA_API_TOKEN"], source["JIRA_API_KEY"]],
       jiraEmail: source["JIRA_EMAIL"],
       jiraHost: source["JIRA_HOST"],
+      jiraOauthTokenFile: source["JIRA_OAUTH_TOKEN_FILE"],
       jiraOauthToken: source["JIRA_OAUTH_TOKEN"],
       jiraCloudId: source["JIRA_CLOUD_ID"]
     });
@@ -42844,6 +42846,9 @@ var GitHubTaskTracker = class {
 import { readFileSync as readFileSync8 } from "node:fs";
 import { basename as basename2 } from "node:path";
 
+// src/tasks/jira-task-tracker/jira-connection/access-token-source/jira-access-token.schema.ts
+var JiraAccessTokenSchema = external_exports.string().regex(/^[\x21-\x7e]+$/);
+
 // src/tasks/jira-task-tracker/jira-connection/jira-connection-errors.ts
 var MissingJiraCredentialError = class extends Error {
   name = "MissingJiraCredentialError";
@@ -42858,6 +42863,20 @@ var UnlistedJiraCredentialError = class extends Error {
   name = "UnlistedJiraCredentialError";
   constructor() {
     super("Jira sign-in is incomplete, but no missing setting is listed");
+  }
+};
+var UnusableJiraTokenFileError = class extends Error {
+  name = "UnusableJiraTokenFileError";
+  constructor(problem) {
+    super(`The Jira OAuth token file named by JIRA_OAUTH_TOKEN_FILE ${problem}`);
+  }
+};
+var JiraTokenFileModeError = class extends Error {
+  name = "JiraTokenFileModeError";
+  constructor(mode) {
+    super(
+      `The Jira OAuth token file named by JIRA_OAUTH_TOKEN_FILE has mode ${mode.toString(8).padStart(3, "0")}, which lets other users access it`
+    );
   }
 };
 
@@ -42885,7 +42904,6 @@ var maxRetries = 4;
 var defaultRetryAfterSeconds = 2;
 var maxBackoffMs = 3e4;
 var gatewayUrl = "https://api.atlassian.com/ex";
-var AccessTokenSchema = external_exports.string().regex(/^[\x21-\x7e]+$/);
 var SigningAtlassianTransport = class {
   connection;
   constructor(props) {
@@ -42902,7 +42920,10 @@ var SigningAtlassianTransport = class {
     const scheme = "accessToken" in this.connection ? "Bearer" : "Basic";
     const res = await fetch(url2, { ...request2, headers: { ...request2.headers, Authorization: `${scheme} ${credentials}` } });
     if (res.status === 401 && !state.renewalTried) {
-      const renewed = await this.authorizationCredentials(credentials);
+      const renewed = await this.authorizationCredentials(credentials).catch(async (error62) => {
+        await res.body?.cancel();
+        throw error62;
+      });
       if (renewed === credentials) return res;
       await res.body?.cancel();
       return this.sendSigned(url2, request2, renewed, { ...state, renewalTried: true });
@@ -42920,7 +42941,7 @@ var SigningAtlassianTransport = class {
     if (!("accessToken" in this.connection)) {
       return Buffer.from(`${this.connection.email}:${this.connection.token}`).toString("base64");
     }
-    const token = AccessTokenSchema.safeParse(await this.connection.accessToken(refused));
+    const token = JiraAccessTokenSchema.safeParse(await this.connection.accessToken(refused));
     if (!token.success) throw new UnusableJiraAccessTokenError();
     return token.data;
   }
@@ -55444,14 +55465,89 @@ var NodeToolProbe = class {
 };
 var nodeToolProbe = new NodeToolProbe();
 
+// src/tasks/jira-task-tracker/jira-connection/access-token-source/env-jira-access-token-source.schema.ts
+var EnvJiraAccessTokenSourcePropsSchema = external_exports.object({
+  token: external_exports.string().min(1)
+});
+
+// src/tasks/jira-task-tracker/jira-connection/access-token-source/env-jira-access-token-source.ts
+var EnvJiraAccessTokenSource = class {
+  token;
+  constructor(props) {
+    this.token = EnvJiraAccessTokenSourcePropsSchema.parse(props).token;
+  }
+  accessToken() {
+    return Promise.resolve(this.token);
+  }
+};
+
+// src/shared/token-file/token-file.ts
+import { readFile as readFile2, stat } from "node:fs/promises";
+
+// src/shared/token-file/token-file.schema.ts
+var TokenFilePropsSchema = external_exports.object({
+  path: external_exports.string().min(1)
+});
+
+// src/shared/token-file/token-file.ts
+var TokenFile = class {
+  path;
+  constructor(props) {
+    this.path = TokenFilePropsSchema.parse(props).path;
+  }
+  /** The trimmed content, or `undefined` when the file is missing or cannot be read. */
+  async content() {
+    try {
+      return (await readFile2(this.path, "utf8")).trim();
+    } catch {
+      return void 0;
+    }
+  }
+  async permissions() {
+    try {
+      const mode = (await stat(this.path)).mode & 511;
+      return (mode & 63) === 0 ? { access: "owner-only" } : { access: "shared", mode };
+    } catch {
+      return { access: "unknown" };
+    }
+  }
+};
+
+// src/tasks/jira-task-tracker/jira-connection/access-token-source/file-jira-access-token-source.schema.ts
+var FileJiraAccessTokenSourcePropsSchema = external_exports.object({
+  tokenFile: external_exports.string().min(1)
+});
+
+// src/tasks/jira-task-tracker/jira-connection/access-token-source/file-jira-access-token-source.ts
+var unreadable = "is missing or cannot be read";
+var FileJiraAccessTokenSource = class {
+  tokenFile;
+  constructor(props) {
+    this.tokenFile = new TokenFile({ path: FileJiraAccessTokenSourcePropsSchema.parse(props).tokenFile });
+  }
+  async accessToken() {
+    const content3 = await this.tokenFile.content();
+    if (content3 === void 0) throw new UnusableJiraTokenFileError(unreadable);
+    if (content3 === "") throw new UnusableJiraTokenFileError("is empty");
+    const token = JiraAccessTokenSchema.safeParse(content3);
+    if (!token.success) throw new UnusableJiraTokenFileError("does not hold a single value of printable characters");
+    return token.data;
+  }
+  async verifyTokenFileMode() {
+    const permissions = await this.tokenFile.permissions();
+    if (permissions.access === "unknown") throw new UnusableJiraTokenFileError(unreadable);
+    if (permissions.access === "shared") throw new JiraTokenFileModeError(permissions.mode);
+  }
+};
+
 // src/tasks/jira-task-tracker/jira-connection/jira-connection-source.ts
 var ConfiguredJiraConnectionSource = class {
   resolve(config2, env) {
     const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config2.jiraHost);
-    const oauthToken = this.nonBlank(env.jiraOauthToken);
-    if (oauthToken !== void 0) {
+    const oauth = this.oauthSignIn(env);
+    if (oauth !== void 0) {
       const cloudId = this.nonBlank(env.jiraCloudId)?.trim() ?? this.nonBlank(config2.jiraCloudId);
-      return this.resolveOAuth(oauthToken, cloudId, host);
+      return this.resolveOAuth(oauth, cloudId, host);
     }
     const token = this.nonBlank(env.jiraToken);
     const email3 = this.nonBlank(env.jiraEmail) ?? this.nonBlank(config2.jiraEmail);
@@ -55474,10 +55570,20 @@ var ConfiguredJiraConnectionSource = class {
     if (host === void 0) absent.push(this.missingHost());
     return this.missing(absent);
   }
-  resolveOAuth(oauthToken, cloudId, host) {
+  oauthSignIn(env) {
+    const tokenFile = this.nonBlank(env.jiraOauthTokenFile);
+    if (tokenFile !== void 0) {
+      return { variable: "JIRA_OAUTH_TOKEN_FILE", source: new FileJiraAccessTokenSource({ tokenFile }) };
+    }
+    const token = this.nonBlank(env.jiraOauthToken);
+    if (token === void 0) return void 0;
+    return { variable: "JIRA_OAUTH_TOKEN", source: new EnvJiraAccessTokenSource({ token }) };
+  }
+  resolveOAuth(oauth, cloudId, host) {
     const validCloudId = JiraCloudIdSchema.safeParse(cloudId);
     if (validCloudId.success && host !== void 0) {
-      const connection = { host, cloudId: validCloudId.data, accessToken: () => Promise.resolve(oauthToken) };
+      const accessToken = () => oauth.source.accessToken();
+      const connection = { host, cloudId: validCloudId.data, accessToken };
       return { kind: "connected", connection, signIn: "OAuth token" };
     }
     const lookup = `https://${host ?? "<host>"}/_edge/tenant_info shows the id`;
@@ -55485,7 +55591,7 @@ var ConfiguredJiraConnectionSource = class {
     if (cloudId === void 0) {
       absent.push({
         name: "JIRA_CLOUD_ID (or jiraCloudId in the config)",
-        message: `JIRA_CLOUD_ID environment variable or jiraCloudId config is required with JIRA_OAUTH_TOKEN; ${lookup}`
+        message: `JIRA_CLOUD_ID environment variable or jiraCloudId config is required with ${oauth.variable}; ${lookup}`
       });
     } else if (!validCloudId.success) {
       absent.push({
@@ -55796,7 +55902,7 @@ var RegistryOrchestrationPolicy = class {
 
 // src/tasks/readiness/pnpm-store-filesystem-check.ts
 import { execFile as execFile4 } from "node:child_process";
-import { readFile as readFile2, stat } from "node:fs/promises";
+import { readFile as readFile3, stat as stat2 } from "node:fs/promises";
 import { dirname as dirname9, join as join10, resolve as resolve5 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 var defaultWorktreeRoot = ".claude/worktrees";
@@ -55860,7 +55966,7 @@ var NodePnpmStoreFilesystemCheck = class {
   async usesPnpm() {
     if (await this.exists(join10(this.cwd, "pnpm-lock.yaml"))) return true;
     try {
-      const manifest = JSON.parse(await readFile2(join10(this.cwd, "package.json"), "utf8"));
+      const manifest = JSON.parse(await readFile3(join10(this.cwd, "package.json"), "utf8"));
       const parsed = external_exports.object({ packageManager: external_exports.string().startsWith("pnpm@") }).safeParse(manifest);
       return parsed.success;
     } catch {
@@ -55884,7 +55990,7 @@ var NodePnpmStoreFilesystemCheck = class {
     }
   }
   async exists(path5) {
-    return stat(path5).then(
+    return stat2(path5).then(
       () => true,
       () => false
     );
@@ -55893,7 +55999,7 @@ var NodePnpmStoreFilesystemCheck = class {
     let current = path5;
     for (; ; ) {
       try {
-        return (await stat(current, { bigint: true })).dev;
+        return (await stat2(current, { bigint: true })).dev;
       } catch {
         const parent = dirname9(current);
         if (parent === current) throw new Error(`No existing ancestor of ${path5}`);
@@ -56163,6 +56269,44 @@ var NodeWorkflowPreflight = class {
   }
 };
 
+// src/tasks/readiness/jira-token-file-check/jira-token-file-check.schema.ts
+var JiraTokenFileCheckPropsSchema = external_exports.object({
+  tokenFile: external_exports.string().min(1).describe("The file JIRA_OAUTH_TOKEN_FILE names.")
+});
+
+// src/tasks/readiness/jira-token-file-check/node-jira-token-file-check.ts
+var NodeJiraTokenFileCheck = class {
+  source;
+  diagnostics = new RedactedProbeDiagnostics({ env: {} });
+  constructor(props) {
+    this.source = new FileJiraAccessTokenSource(JiraTokenFileCheckPropsSchema.parse(props));
+  }
+  async inspect() {
+    const name = "jira:token-file-mode";
+    try {
+      await this.source.verifyTokenFileMode();
+      return {
+        name,
+        ok: true,
+        required: false,
+        detail: "the file named by JIRA_OAUTH_TOKEN_FILE is accessible only to its owner"
+      };
+    } catch (error62) {
+      if (error62 instanceof JiraTokenFileModeError) {
+        return {
+          name,
+          ok: false,
+          required: false,
+          code: "PERMISSION_DENIED",
+          detail: error62.message,
+          remedy: "Run chmod 600 on the file named by JIRA_OAUTH_TOKEN_FILE."
+        };
+      }
+      return this.diagnostics.failure(name, error62, false, "CONFIGURATION");
+    }
+  }
+};
+
 // src/tasks/readiness/repository-readiness.ts
 var RepositoryReadinessPropsSchema = external_exports.object({
   cwd: external_exports.string().optional(),
@@ -56227,11 +56371,13 @@ var NodeRepositoryReadiness = class {
       ok: true,
       detail: `tracker=${config2.tracker} repo=${config2.repo}`
     });
+    let env;
     let missing;
     let identityCheck;
     try {
       identityCheck = this.getIdentityCheck?.();
-      missing = this.missingCredentials(config2, identityCheck?.actingAsApp() === true);
+      env = new EnvLoader().load(this.env);
+      missing = this.missingCredentials(config2, env, identityCheck?.actingAsApp() === true);
     } catch (error62) {
       checks.push(diagnostics.failure("credentials", error62, true, "CONFIGURATION"));
       return {
@@ -56249,6 +56395,8 @@ var NodeRepositoryReadiness = class {
       detail: missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`,
       ...missing.length ? { code: "AUTHENTICATION" } : {}
     });
+    if (config2.tracker === "jira" && env.jiraOauthTokenFile !== void 0)
+      checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
     if (missing.length === 0) {
       const controller = new AbortController();
       const timer = setTimeout(
@@ -56346,8 +56494,7 @@ var NodeRepositoryReadiness = class {
       ...options.workflow === void 0 ? {} : { workflow: options.workflow }
     };
   }
-  missingCredentials(config2, actingAsApp) {
-    const env = new EnvLoader().load(this.env);
+  missingCredentials(config2, env, actingAsApp) {
     if (config2.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
     const jira = jiraConnectionSource.resolve(config2, env);
     return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];
@@ -57050,7 +57197,6 @@ var EnvTokenGitHubAppIdentity = class {
 };
 
 // src/github-app/github-app-identity/file-token-github-app-identity.ts
-import { readFile as readFile3, stat as stat2 } from "node:fs/promises";
 var FileTokenPropsSchema = external_exports.object({
   tokenFile: external_exports.string().min(1),
   slug: external_exports.string().min(1),
@@ -57059,21 +57205,25 @@ var FileTokenPropsSchema = external_exports.object({
 var FileTokenGitHubAppIdentity = class {
   login;
   props;
+  tokenFile;
   knownBot;
   constructor(props) {
     this.props = FileTokenPropsSchema.parse(props);
     this.login = new GitHubBotProfile({ slug: this.props.slug }).login();
+    this.tokenFile = new TokenFile({ path: this.props.tokenFile });
   }
   async installationToken() {
-    const token = (await this.readTokenFile()).trim();
+    const token = await this.tokenFile.content();
+    if (token === void 0) throw new UnusableTokenFileError("is missing or cannot be read");
     if (token === "") throw new UnusableTokenFileError("is empty");
     return token;
   }
   evict() {
   }
   async verifyTokenFileMode() {
-    const mode = (await this.tokenFileStats()).mode & 511;
-    if ((mode & 63) !== 0) throw new TokenFileModeError(mode);
+    const permissions = await this.tokenFile.permissions();
+    if (permissions.access === "unknown") throw new UnusableTokenFileError("is missing or cannot be read");
+    if (permissions.access === "shared") throw new TokenFileModeError(permissions.mode);
   }
   /** As {@link EnvTokenGitHubAppIdentity.verifyRepositoryAccess}, with the token the file holds now. */
   async verifyRepositoryAccess(repo, signal) {
@@ -57096,22 +57246,6 @@ var FileTokenGitHubAppIdentity = class {
     await bot.userId();
     this.knownBot = bot;
     return bot;
-  }
-  /** Drops the underlying error for the same reason as {@link FileTokenGitHubAppIdentity.readTokenFile}. */
-  async tokenFileStats() {
-    try {
-      return await stat2(this.props.tokenFile);
-    } catch {
-      throw new UnusableTokenFileError("is missing or cannot be read");
-    }
-  }
-  /** The underlying error is dropped because it quotes the variable's value, which may be a misplaced token. */
-  async readTokenFile() {
-    try {
-      return await readFile3(this.props.tokenFile, "utf8");
-    } catch {
-      throw new UnusableTokenFileError("is missing or cannot be read");
-    }
   }
 };
 
@@ -57770,7 +57904,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.75.0";
+var appVersion = false ? devAppVersion : "3.76.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {

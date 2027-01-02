@@ -12,11 +12,12 @@ declare const FileTokenPropsSchema: z.ZodObject<{
 export type FileTokenGitHubAppIdentityProps = z.input<typeof FileTokenPropsSchema>;
 /**
  * Acts as the app with an installation token that whoever started the session keeps current in a file.
- * The file is read on every use and nothing is held in memory, so a rewritten token takes effect at once.
+ * The {@link TokenFile} is read on every use, so a rewritten token takes effect at once.
  */
 export declare class FileTokenGitHubAppIdentity implements GitHubAppIdentity {
     readonly login: string;
     private readonly props;
+    private readonly tokenFile;
     private knownBot;
     constructor(props: FileTokenGitHubAppIdentityProps);
     installationToken(): Promise<string>;
@@ -29,9 +30,5 @@ export declare class FileTokenGitHubAppIdentity implements GitHubAppIdentity {
     coAuthor(): GitIdentity | undefined;
     /** Keeps a profile only once its lookup succeeds, so a retry after a failed one uses the current token. */
     private bot;
-    /** Drops the underlying error for the same reason as {@link FileTokenGitHubAppIdentity.readTokenFile}. */
-    private tokenFileStats;
-    /** The underlying error is dropped because it quotes the variable's value, which may be a misplaced token. */
-    private readTokenFile;
 }
 export {};
