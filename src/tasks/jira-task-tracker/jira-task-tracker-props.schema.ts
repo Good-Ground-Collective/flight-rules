@@ -5,6 +5,7 @@ import {
   OAuthJiraConnectionSchema,
 } from "./jira-connection/jira-connection.schema.js";
 import type { TicketShapeStore } from "../ticket-shape/ticket-shape-store.js";
+import { ReporterAccountIdSchema } from "../task-tracker/reporter-account-id.schema.js";
 
 const projectShape = {
   project: z.string(),
@@ -13,7 +14,7 @@ const projectShape = {
   ticketShapes: z
     .custom<TicketShapeStore>((value) => typeof value === "object" && value !== null)
     .optional(),
-  defaultReporter: z.string().optional(),
+  defaultReporter: ReporterAccountIdSchema.optional(),
 };
 
 export const ApiTokenJiraTaskTrackerPropsSchema = z.object({

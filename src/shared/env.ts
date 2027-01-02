@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { JiraHostSchema } from "../tasks/jira-task-tracker/jira-host.js";
+import { ReporterAccountIdSchema } from "../tasks/task-tracker/reporter-account-id.schema.js";
 
 /** A variable exported with no value, or only spaces, counts as unset; a list yields its first set variable. */
 const SetVariableSchema = z.preprocess(
@@ -18,7 +19,7 @@ const EnvSchema = z.object({
   jiraOauthTokenFile: SetVariableSchema,
   jiraOauthToken: SetVariableSchema,
   jiraCloudId: SetVariableSchema,
-  jiraReporterAccountId: SetVariableSchema.pipe(z.string().trim().optional()),
+  jiraReporterAccountId: SetVariableSchema.pipe(ReporterAccountIdSchema.optional()),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

@@ -3,6 +3,7 @@ import type { BodyFormat } from "../body-sections/body-sections.js";
 import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
 import { SandboxSchema } from "./sandbox.schema.js";
 import { StoredSandboxSchema } from "./stored-sandbox.schema.js";
+import { ReporterAccountIdSchema } from "./reporter-account-id.schema.js";
 
 export const entitySizes = ["ticket", "epic", "initiative"] as const;
 export type EntitySize = (typeof entitySizes)[number];
@@ -39,15 +40,10 @@ export type EntityMetadata = z.infer<typeof EntityMetadataSchema>;
 /** Metadata a create may store: unlike a read, it refuses a `sandbox` it does not know. */
 const createEntityMetadata = EntityMetadataSchema.extend({ sandbox: SandboxSchema.optional() }).partial().optional();
 
-const createReporter = z
-  .string()
-  .trim()
-  .min(1)
-  .optional()
-  .describe(
-    "Account id of the person who asked for the work, set as its reporter. When Jira refuses it, the work is created " +
-      "without one and says who asked; GitHub cannot set a reporter. Either case returns a warning.",
-  );
+const createReporter = ReporterAccountIdSchema.optional().describe(
+  "Account id of the person who asked for the work, set as its reporter. When Jira refuses it, the work is created " +
+    "without one and says who asked; GitHub cannot set a reporter. Either case returns a warning.",
+);
 
 export const CreateWarningsSchema = z
   .array(z.string())
@@ -254,6 +250,7 @@ const partialWriteErrorSchema = z.object({
   name: z.literal("TaskTrackerPartialWriteError"),
   id: z.string().min(1),
   message: z.string(),
+  warnings: CreateWarningsSchema,
 });
 
 /**

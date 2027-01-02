@@ -470,6 +470,22 @@ describe("trackerIdentity", () => {
     expect(sent).toMatchObject([{ fields: { reporter: { id: "acct-7" } } }]);
   });
 
+  it("ignores JIRA_REPORTER_ACCOUNT_ID on a GitHub create", async () => {
+    writeConfig();
+    const env = { GITHUB_TOKEN: "made-up-token", JIRA_REPORTER_ACCOUNT_ID: "acct-7" };
+    const tracker = createFlightRules({ cwd, env }).tracker();
+    const create = vi.fn().mockResolvedValue({
+      data: { number: 1, state: "open", labels: [], title: "E", body: "b", updated_at: "2026-01-01T00:00:00Z" },
+    });
+    const octokit: unknown = Reflect.get(tracker, "octokit");
+    Object.assign(octokit as object, { rest: { issues: { create } } });
+
+    const epic = await tracker.createEpic({ title: "E", body: "b", labels: [] });
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(epic.warnings).toBeUndefined();
+  });
+
   it("builds a GitHub tracker despite a bad JIRA_CLOUD_ID", () => {
     writeConfig();
     const env = { GITHUB_TOKEN: "gh-token", JIRA_OAUTH_TOKEN: "oauth-token", JIRA_CLOUD_ID: "not-an-id" };

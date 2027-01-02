@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { z } from "zod";
+import { ZodError, type z } from "zod";
 import type { JiraOAuthTrackerConfig, JiraTrackerConfig } from "../jira-interfaces.js";
 import {
   JiraTaskTrackerPropsSchema,
@@ -56,6 +56,13 @@ describe("JiraTaskTracker construction", () => {
     const config = { ...site, ...apiToken, accessToken: oauth.accessToken, ...cloud };
 
     expect(() => JiraTaskTrackerPropsSchema.parse(config)).toThrow();
+  });
+
+  it.each([
+    ["an empty default reporter", ""],
+    ["a whitespace-only default reporter", "  "],
+  ])("refuses %s", (_, defaultReporter) => {
+    expect(() => new JiraTaskTracker({ ...site, ...apiToken, defaultReporter })).toThrow(ZodError);
   });
 
   it("reads an API token out of a wider object", () => {
