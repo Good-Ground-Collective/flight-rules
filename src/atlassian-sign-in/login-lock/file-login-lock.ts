@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { utimesSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { mailboxFiles } from "../../session-mailbox/mailbox-files/mailbox-files.js";
+import { atomicFiles } from "../../shared/atomic-files/local-atomic-files.js";
 import { SystemErrorCodeSchema } from "../system-error-code.schema.js";
 import { FileLoginLockPropsSchema, type FileLoginLockProps } from "./file-login-lock.schema.js";
 import { LoginLockBusyError, LoginLockUnavailableError } from "./login-lock-errors.js";
@@ -61,10 +61,10 @@ export class FileLoginLock implements LoginLock {
   /** One try at the lock, clearing away what dead processes left. */
   private claim(token: string, lock: WatchedLockFile, guards: Map<string, WatchedLockFile>): boolean {
     try {
-      if (mailboxFiles.createExclusive(this.path, token)) return true;
+      if (atomicFiles.createExclusive(this.path, token)) return true;
 
       this.breakIfAbandoned(token, lock, guards);
-      return mailboxFiles.createExclusive(this.path, token);
+      return atomicFiles.createExclusive(this.path, token);
     } catch (error) {
       throw new LoginLockUnavailableError({ path: this.path, code: SystemErrorCodeSchema.parse(error) });
     }
@@ -96,10 +96,10 @@ export class FileLoginLock implements LoginLock {
       guardPath = lock.breakGuardPath(seen.mark, deadGuards.length);
     }
 
-    if (!seen.abandoned || !mailboxFiles.createExclusive(guardPath, token)) return;
+    if (!seen.abandoned || !atomicFiles.createExclusive(guardPath, token)) return;
     try {
       if (lock.removeIfStill(seen.mark)) {
-        for (const dead of deadGuards) mailboxFiles.remove(dead);
+        for (const dead of deadGuards) atomicFiles.remove(dead);
       }
     } finally {
       this.release(guardPath, token);
@@ -108,7 +108,7 @@ export class FileLoginLock implements LoginLock {
 
   private holds(path: string, token: string): boolean {
     try {
-      return mailboxFiles.read(path) === token;
+      return atomicFiles.read(path) === token;
     } catch {
       return false;
     }
@@ -129,7 +129,7 @@ export class FileLoginLock implements LoginLock {
   private release(path: string, token: string): void {
     if (!this.holds(path, token)) return;
     try {
-      mailboxFiles.remove(path);
+      atomicFiles.remove(path);
     } catch {
       return;
     }

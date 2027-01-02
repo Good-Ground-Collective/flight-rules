@@ -1,29 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { AtomicFiles } from "./atomic-files.js";
 
 const temporaryNameBytes = 6;
 const temporaryName = new RegExp(`^\\.[0-9a-f]{${temporaryNameBytes * 2}}\\.tmp$`);
 
-export interface MailboxFiles {
-  write(path: string, contents: string | Uint8Array): void;
-  exists(path: string): boolean;
-  read(path: string): string | undefined;
-  remove(path: string): void;
-  /** Removes the temporary files that writes cut short left in a folder. Only for a folder nothing is writing to. */
-  removeUnfinishedWrites(folder: string): void;
-  /** Creates the file (empty unless contents are given) only when none exists; false when someone else holds it. */
-  createExclusive(path: string, contents?: string): boolean;
-  /** Milliseconds since the file was last modified, or undefined when it does not exist. */
-  ageMs(path: string): number | undefined;
-}
-
 /**
- * Follows the mailbox writing rule: folders at mode 0700, a dot-prefixed
- * temporary file at 0600 in the same folder, then a rename, so a reader never
- * sees half a message.
+ * Makes folders at mode 0700 and files at 0600. A write goes to a dot-prefixed
+ * temporary file in the same folder and is then renamed, so a reader never sees
+ * half a file.
  */
-export class AtomicMailboxFiles implements MailboxFiles {
+export class LocalAtomicFiles implements AtomicFiles {
   write(path: string, contents: string | Uint8Array): void {
     const folder = dirname(path);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -87,4 +75,4 @@ export class AtomicMailboxFiles implements MailboxFiles {
   }
 }
 
-export const mailboxFiles: MailboxFiles = new AtomicMailboxFiles();
+export const atomicFiles: AtomicFiles = new LocalAtomicFiles();

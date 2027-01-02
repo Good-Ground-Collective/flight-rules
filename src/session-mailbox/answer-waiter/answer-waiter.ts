@@ -2,7 +2,8 @@ import { agentAnswer, type AgentAnswer } from "@good-ground-collective/agentic-c
 import { SessionMailbox } from "@good-ground-collective/agentic-communication-standards/mailbox";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { AtomicMailboxFiles, type MailboxFiles } from "../mailbox-files/mailbox-files.js";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
+import { LocalAtomicFiles } from "../../shared/atomic-files/local-atomic-files.js";
 
 const WaitPropsSchema = z.object({
   root: z.string().min(1).describe("The mailbox root"),
@@ -27,11 +28,11 @@ export interface AnswerWaiter {
  * deletes nothing, so a later wait still collects the answer.
  */
 export class PollingAnswerWaiter implements AnswerWaiter {
-  private readonly files: MailboxFiles;
+  private readonly files: AtomicFiles;
   private readonly intervalMs: number;
 
-  constructor(props: { files?: MailboxFiles; intervalMs?: number } = {}) {
-    this.files = props.files ?? new AtomicMailboxFiles();
+  constructor(props: { files?: AtomicFiles; intervalMs?: number } = {}) {
+    this.files = props.files ?? new LocalAtomicFiles();
     this.intervalMs = props.intervalMs ?? 1000;
   }
 
