@@ -5,8 +5,13 @@ import type { QaFileSystem } from "../../tasks/qa-instructions/qa-instructions.j
 import { UnsafeQaInstructionsPathError } from "./checkout-services-errors.js";
 import { LaunchBoundQaFileSystemPropsSchema } from "./launch-bound-qa-file-system.schema.js";
 
+export interface LaunchScopedQaFileSystem extends QaFileSystem {
+  /** Throws, naming `requestedPath`, when `path` resolves outside the launch checkout. */
+  requireInside(path: string, requestedPath?: string): void;
+}
+
 /** Restricts QA instruction reads to files whose resolved path stays in the launch checkout. */
-export class LaunchBoundQaFileSystem implements QaFileSystem {
+export class LaunchBoundQaFileSystem implements LaunchScopedQaFileSystem {
   private readonly root: string;
 
   constructor(props: z.input<typeof LaunchBoundQaFileSystemPropsSchema>) {
@@ -20,13 +25,21 @@ export class LaunchBoundQaFileSystem implements QaFileSystem {
   }
 
   isFile(path: string): boolean {
-    this.requireInsideLaunch(path);
+    this.requireInside(path);
     return existsSync(path) && statSync(path).isFile();
   }
 
   readFile(path: string): string {
-    this.requireInsideLaunch(path);
+    this.requireInside(path);
     return readFileSync(path, "utf8");
+  }
+
+  requireInside(path: string, requestedPath: string = path): void {
+    if (!this.isInsideLaunch(path)) {
+      throw new UnsafeQaInstructionsPathError(
+        `QA instructions path escapes the launch checkout: ${requestedPath}`,
+      );
+    }
   }
 
   private isInsideLaunch(path: string): boolean {
@@ -44,13 +57,5 @@ export class LaunchBoundQaFileSystem implements QaFileSystem {
       relativePath === "" ||
       (relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath))
     );
-  }
-
-  private requireInsideLaunch(path: string): void {
-    if (!this.isInsideLaunch(path)) {
-      throw new UnsafeQaInstructionsPathError(
-        `QA instructions path escapes the launch checkout: ${path}`,
-      );
-    }
   }
 }

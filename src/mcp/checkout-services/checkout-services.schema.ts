@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OperationEffectSchema } from "../../operations/operation.schema.js";
 import { ReviewOperationsLaunchPropsSchema } from "../../operations/review-operations.js";
 import { configScopes } from "../../shared/config-store.js";
 
@@ -7,9 +8,7 @@ export const CheckoutServicesPropsSchema = z.strictObject({
   cwd: z.string().min(1),
   env: z.record(z.string(), z.string().optional()),
   allowedOperationIds: z.array(z.string()).default([]),
-  allowedEffects: z
-    .array(z.enum(["read", "write", "network", "process"]))
-    .default(["read", "process", "network"]),
+  allowedEffects: z.array(OperationEffectSchema).default(["read", "process", "network"]),
   allowedConfigScopes: z.array(z.enum(configScopes)).default([]),
   ...ReviewOperationsLaunchPropsSchema.pick({
     trustedRef: true,

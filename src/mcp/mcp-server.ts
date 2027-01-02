@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { OperationSummary } from "../operations/operation-registry.js";
-import { ToolGroupSchema, type ToolGroup } from "../operations/operation.schema.js";
+import { ToolGroupSchema } from "../operations/operation.schema.js";
 import { toolGroupCatalog } from "../operations/tool-group-catalog.js";
 import { appVersion } from "../version.js";
 import { serverInstructions } from "./server-instructions.js";
@@ -33,9 +33,10 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
 
   constructor(props: McpLaunchProps) {
     this.props = McpLaunchPropsSchema.parse(props);
-    const { toolGroups, ...launch } = this.props;
-    this.requireGrantsWithinToolGroups(toolGroups);
-    this.launchCheckout = new LaunchBoundCheckoutServices(launch);
+    this.requireGrantsWithinToolGroups();
+    this.launchCheckout = new LaunchBoundCheckoutServices(
+      CheckoutServicesPropsSchema.strip().parse(this.props),
+    );
   }
 
   createProtocolServer(): McpServer {
@@ -50,15 +51,15 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
     );
 
     for (const operation of this.offeredOperations()) {
-      const descriptor = this.launchCheckout.descriptor(operation.id);
-      if (!(descriptor.inputSchema instanceof z.ZodObject)) {
+      const inputSchema = this.launchCheckout.inputSchema(operation.id);
+      if (!(inputSchema instanceof z.ZodObject)) {
         throw new Error(`MCP operation input must be an object schema: ${operation.id}`);
       }
       server.registerTool(
         operation.id,
         {
           description: operation.description,
-          inputSchema: descriptor.inputSchema,
+          inputSchema,
           annotations: {
             readOnlyHint: !operation.effects.includes("write"),
             destructiveHint: this.isDestructive(operation),
@@ -106,8 +107,8 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
     return toolGroupCatalog.isDestructive(operation.id);
   }
 
-  private requireGrantsWithinToolGroups(toolGroups: readonly ToolGroup[] | undefined): void {
-    const { allowedEffects, allowedOperationIds } = this.props;
+  private requireGrantsWithinToolGroups(): void {
+    const { allowedEffects, allowedOperationIds, toolGroups } = this.props;
     if (toolGroups === undefined) return;
     if (allowedEffects.includes("write")) throw new BlanketWriteGrantError();
 

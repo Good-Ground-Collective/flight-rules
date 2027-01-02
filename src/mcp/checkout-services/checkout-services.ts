@@ -1,5 +1,5 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import { DocCharterCatalog } from "../../bundled-docs/charter-catalog/charter-catalog.js";
 import { GitRepositoryPaths } from "../../bundled-docs/charter-catalog/repository-paths.js";
@@ -16,18 +16,25 @@ import {
 } from "../../operations/operation-registry.js";
 import { DefaultPrOperations } from "../../operations/pr-operations.js";
 import { DefaultRepositoryOperations } from "../../operations/repository-operations.js";
-import { QaInstructionsFinder, type QaFileSystem } from "../../tasks/qa-instructions/qa-instructions.js";
+import { QaInstructionsFinder } from "../../tasks/qa-instructions/qa-instructions.js";
 import { TrackerTicketLifecycleAdvancer } from "../../tasks/ticket-lifecycle/ticket-lifecycle-advancer.js";
-import { LaunchCheckoutChangedError, UnsafeQaInstructionsPathError } from "./checkout-services-errors.js";
+import {
+  LaunchCheckoutChangedError,
+  QaInstructionsPathNotFoundError,
+  UnknownOperationError,
+} from "./checkout-services-errors.js";
 import { CheckoutServicesPropsSchema } from "./checkout-services.schema.js";
-import { LaunchBoundQaFileSystem } from "./launch-bound-qa-file-system.js";
+import {
+  LaunchBoundQaFileSystem,
+  type LaunchScopedQaFileSystem,
+} from "./launch-bound-qa-file-system.js";
 
 export interface CheckoutServices {
   /** Every operation the checkout has, whether or not launch allows it. */
   list(): OperationSummary[];
   /** The operations launch allows. */
   admitted(): OperationSummary[];
-  descriptor(id: string): OperationDescriptor;
+  inputSchema(id: string): OperationDescriptor["inputSchema"];
   /** Rejects when the checkout's folder was moved or replaced, or the input reads outside it. */
   invoke(id: string, input: unknown): ReturnType<OperationRegistry["invoke"]>;
 }
@@ -46,7 +53,7 @@ export class LaunchBoundCheckoutServices implements CheckoutServices {
   private readonly cwd: string;
   private readonly device: number;
   private readonly inode: number;
-  private readonly qaFileSystem: QaFileSystem;
+  private readonly qaFileSystem: LaunchScopedQaFileSystem;
   private built: BuiltServices | undefined;
 
   constructor(props: z.input<typeof CheckoutServicesPropsSchema>) {
@@ -66,10 +73,11 @@ export class LaunchBoundCheckoutServices implements CheckoutServices {
     return this.services().registry.admitted();
   }
 
-  descriptor(id: string): OperationDescriptor {
+  inputSchema(id: string): OperationDescriptor["inputSchema"] {
     const descriptor = this.services().descriptors.find((operation) => operation.id === id);
-    if (descriptor === undefined) throw new Error(`Operation descriptor disappeared: ${id}`);
-    return descriptor;
+    if (descriptor === undefined)
+      throw new UnknownOperationError(`Operation descriptor disappeared: ${id}`);
+    return descriptor.inputSchema;
   }
 
   async invoke(id: string, input: unknown): ReturnType<OperationRegistry["invoke"]> {
@@ -171,13 +179,8 @@ export class LaunchBoundCheckoutServices implements CheckoutServices {
     if (typeof from !== "string") return;
 
     const candidate = isAbsolute(from) ? from : resolve(this.cwd, from);
-    if (!existsSync(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
-    const realPath = realpathSync(candidate);
-    const relativePath = relative(this.cwd, realPath);
-    if (relativePath === ".." || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
-      throw new UnsafeQaInstructionsPathError(
-        `QA instructions path escapes the launch checkout: ${from}`,
-      );
-    }
+    if (!existsSync(candidate))
+      throw new QaInstructionsPathNotFoundError(`QA instructions path does not exist: ${from}`);
+    this.qaFileSystem.requireInside(candidate, from);
   }
 }
