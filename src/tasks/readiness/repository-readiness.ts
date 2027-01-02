@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getQaRecipePath, type Config } from "../../shared/config.js";
-import { EnvLoader } from "../../shared/env.js";
+import { EnvLoader, type Env } from "../../shared/env.js";
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import type { TaskTracker } from "../task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tool-probe/tool-probe.js";
@@ -8,6 +8,7 @@ import type { QaDiscoverInput, QaInstructions } from "../qa-instructions/qa-inst
 import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
 import type { GitHubAppIdentityCheck } from "./app-identity-check/github-app-identity-check.js";
 import { NodeWorkflowPreflight } from "./workflow-preflight.js";
+import { NodeJiraTokenFileCheck } from "./jira-token-file-check/node-jira-token-file-check.js";
 import {
   CodeWorkflows,
   ReadinessOptionsSchema,
@@ -98,11 +99,13 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       ok: true,
       detail: `tracker=${config.tracker} repo=${config.repo}`,
     });
+    let env: Env;
     let missing: string[];
     let identityCheck: GitHubAppIdentityCheck | undefined;
     try {
       identityCheck = this.getIdentityCheck?.();
-      missing = this.missingCredentials(config, identityCheck?.actingAsApp() === true);
+      env = new EnvLoader().load(this.env);
+      missing = this.missingCredentials(config, env, identityCheck?.actingAsApp() === true);
     } catch (error) {
       checks.push(diagnostics.failure("credentials", error, true, "CONFIGURATION"));
       return {
@@ -120,6 +123,8 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       detail: missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`,
       ...(missing.length ? { code: "AUTHENTICATION" } : {}),
     });
+    if (config.tracker === "jira" && env.jiraOauthTokenFile !== undefined)
+      checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
     if (missing.length === 0) {
       const controller = new AbortController();
       const timer = setTimeout(
@@ -233,8 +238,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     };
   }
 
-  private missingCredentials(config: Config, actingAsApp: boolean): string[] {
-    const env = new EnvLoader().load(this.env);
+  private missingCredentials(config: Config, env: Env, actingAsApp: boolean): string[] {
     if (config.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
     const jira = jiraConnectionSource.resolve(config, env);
     return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];

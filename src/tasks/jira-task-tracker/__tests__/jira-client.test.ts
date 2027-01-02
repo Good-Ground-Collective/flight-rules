@@ -1,7 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { adfBuilder } from '../adf.js'
 import { JiraApiError } from '../jira-api-error.js'
 import { JiraClient } from '../jira-client.js'
+import { FileJiraAccessTokenSource } from '../jira-connection/access-token-source/file-jira-access-token-source.js'
 
 const makeClient = () => new JiraClient({ host: 'acme.atlassian.net', email: 'me@acme.com', token: 'tok' })
 
@@ -309,6 +313,45 @@ describe('JiraClient with an OAuth connection', () => {
 
     expect(authorizations(fetchMock)).toEqual(['Bearer first-token', 'Bearer second-token'])
     expect(accessToken).toHaveBeenLastCalledWith('first-token')
+  })
+
+  it('retries a 401 with the token written to the file since the refused request', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'fr-jira-client-token-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    const tokenFile = join(root, 'token')
+    writeFileSync(tokenFile, 'first-token\n')
+    const source = new FileJiraAccessTokenSource({ tokenFile })
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        writeFileSync(tokenFile, 'second-token\n')
+        return unauthorized()
+      })
+      .mockResolvedValueOnce(jsonResponse({ key: 'FOO-1' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(oauthClient(() => source.accessToken()).request('GET', '/issue/FOO-1')).resolves.toEqual({
+      key: 'FOO-1',
+    })
+
+    expect(authorizations(fetchMock)).toEqual(['Bearer first-token', 'Bearer second-token'])
+  })
+
+  it('cancels the refused response and reports why the token could not be read again', async () => {
+    const unreadable = new Error('token cannot be read')
+    const accessToken = vi
+      .fn<(refused?: string) => Promise<string>>()
+      .mockResolvedValueOnce('first-token')
+      .mockRejectedValueOnce(unreadable)
+    const refused = unauthorized()
+    const cancel = vi.spyOn(refused.body as ReadableStream, 'cancel')
+    const fetchMock = vi.fn().mockResolvedValueOnce(refused)
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(oauthClient(accessToken).request('GET', '/myself')).rejects.toBe(unreadable)
+
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not resend a refused request when the token has not changed', async () => {

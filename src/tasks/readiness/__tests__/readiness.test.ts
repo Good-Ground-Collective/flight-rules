@@ -638,6 +638,40 @@ describe("workflow readiness", () => {
   });
 });
 
+describe("Jira token file readiness", () => {
+  async function entriesFor(tracker: "jira" | "github", tokenFile: string | undefined) {
+    const report = await new NodeRepositoryReadiness({
+      cwd: directory(),
+      env: { JIRA_OAUTH_TOKEN_FILE: tokenFile },
+    }).inspect({ ...inputs(), config: () => ({ ...config, tracker, defaultLabels: [] }) });
+    return report.checks.filter((check) => check.name === "jira:token-file-mode");
+  }
+
+  function openTokenFile(): string {
+    const tokenFile = join(directory(), "token");
+    writeFileSync(tokenFile, "token\n");
+    chmodSync(tokenFile, 0o644);
+    return tokenFile;
+  }
+
+  it("adds one advisory entry for a Jira tracker with a token file", async () => {
+    expect(await entriesFor("jira", openTokenFile())).toEqual([
+      expect.objectContaining({ ok: false, required: false, code: "PERMISSION_DENIED" }),
+    ]);
+  });
+
+  it.each([
+    ["no variable", undefined],
+    ["a blank variable", "  "],
+  ])("adds no entry for %s", async (_, tokenFile) => {
+    expect(await entriesFor("jira", tokenFile)).toEqual([]);
+  });
+
+  it("adds no entry for a GitHub tracker", async () => {
+    expect(await entriesFor("github", openTokenFile())).toEqual([]);
+  });
+});
+
 describe("read-only workflow probes", () => {
   it("checks a linked worktree without supplied repository context", async () => {
     const main = checkout();
