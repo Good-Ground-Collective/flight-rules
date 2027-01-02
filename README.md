@@ -40,6 +40,8 @@ Or, inside a session, `/plugin marketplace add Good-Ground-Collective/flight-rul
 
 Start a new session. The skills show up as `/flight-rules:<skill>`, and the plugin's `flight-rules` CLI is on the session's PATH. To use the CLI from your own terminal, add the plugin's `bin` directory (shown by `claude plugin list`) to your PATH.
 
+The plugin also registers the `flight-rules` [MCP server](docs/mcp.md#the-claude-code-plugin), which gives the session tracker and pull request tools for the project it was opened in. Export your tokens in the environment Claude Code starts with. If the server fails to start, fix the cause and choose Reconnect in `/mcp`.
+
 Update with `claude plugin update flight-rules@flight-rules`.
 
 ### Codex

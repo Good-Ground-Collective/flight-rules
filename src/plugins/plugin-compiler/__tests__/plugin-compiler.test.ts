@@ -78,6 +78,25 @@ describe("NativePluginCompiler", () => {
     }
   });
 
+  it("registers the MCP server in the Claude manifest with every tracker and pull request write but the withheld ones", () => {
+    const result = new NativePluginCompiler({ sourceDir: fixture() }).compile();
+    const { mcpServers } = JSON.parse(readFileSync(join(result.directory, ".claude-plugin/plugin.json"), "utf8"));
+    const writes = [
+      "ticket-create", "ticket-block", "ticket-comment", "tdd-create", "tdd-comment", "epic-create", "epic-link-initiative", "initiative-create",
+      "ticket-edit", "ticket-unblock", "ticket-status", "ticket-advance", "ticket-label", "tdd-edit", "epic-edit", "initiative-edit",
+      "pr-create", "pr-comment", "pr-thread-reply", "pr-request-review", "pr-rerun-review", "pr-edit", "pr-update-branch",
+    ];
+
+    expect(mcpServers).toEqual({
+      "flight-rules": {
+        command: "node",
+        args: ["${CLAUDE_PLUGIN_ROOT}/bin/flight-rules.mjs", "mcp", "--cwd", "${CLAUDE_PROJECT_DIR}", "--tools", "tracker", "pr", "--allow-operation", ...writes],
+      },
+    });
+    const entry: string = mcpServers["flight-rules"].args[0];
+    expect(existsSync(entry.replace("${CLAUDE_PLUGIN_ROOT}", result.directory))).toBe(true);
+  });
+
   it.each(["claude", "codex"] as const)("ships an executable %s CLI whose document paths stay local after relocation", (host) => {
     const result = new NativePluginCompiler({ sourceDir: fixture() }).compile(host);
     const parent = temporary();

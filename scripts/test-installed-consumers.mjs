@@ -527,6 +527,10 @@ console.log(JSON.stringify({ routeContractCalls, eofResults }));
   const mcpOutput = run(process.execPath, [mcpProof, ...relocatedArgs], full);
   const mcpMetrics = JSON.parse(mcpOutput);
 
+  const pluginProof = join(full, "plugin-mcp-proof.mjs");
+  cpSync(join(repository, "scripts/installed-consumers/plugin-mcp-proof.mjs"), pluginProof);
+  const pluginMcp = JSON.parse(run(process.execPath, [pluginProof, join(relocated, "claude")], full));
+
   const report = {
     packageVersion,
     archive,
@@ -547,6 +551,7 @@ console.log(JSON.stringify({ routeContractCalls, eofResults }));
       result: JSON.parse(exampleResult),
     },
     claudeAgentWorker: JSON.parse(claudeAgentProof),
+    claudePluginMcpServer: pluginMcp,
     mcpClients: {
       toolsPerBinary: 67,
       packedAndRelocatedClis: relocatedArgs.length,

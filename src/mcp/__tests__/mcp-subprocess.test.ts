@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -84,6 +85,20 @@ afterEach(() => {
 });
 
 describe("MCP stdio subprocess", () => {
+  it("serves the checkout named by --cwd when started from another folder", async () => {
+    const checkout = fixture();
+    const elsewhere = fixture();
+    const { client, transport } = await connect(elsewhere, "flight-rules.yml", ["--cwd", checkout]);
+
+    try {
+      const result = await client.callTool({ name: "config-path", arguments: {} });
+      expect(result.structuredContent).toEqual({ status: "success", data: { path: realpathSync(checkout) + "/flight-rules.yml" } });
+    } finally {
+      await client.close();
+      await transport.close();
+    }
+  });
+
   it("serves modern discovery, validated operations and canonical resources without tracker credentials", async () => {
     const cwd = fixture();
     const configPath = join(cwd, "flight-rules.yml");
