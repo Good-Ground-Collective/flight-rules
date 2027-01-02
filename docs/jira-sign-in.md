@@ -83,11 +83,13 @@ Linux keeps the secret in a keychain, such as GNOME Keyring, when both of these 
 
 Otherwise the secret goes in the login file, and the sign-in says so. It also goes there when the keychain cannot keep it. Examples are a locked keyring, no secret service, and no answer within 2.5 seconds. Other systems use the login file.
 
-A session without those two conditions, such as cron or SSH, cannot read a secret that is in the keychain. It can use the access token until it expires, but it cannot renew the login.
+On a Linux desktop, a locked keyring can show an unlock prompt. flight-rules waits only 2.5 seconds for it, and the prompt can stay on screen. A sign-in then puts the secret in the login file. To move it to the keychain, unlock the keyring and sign in again. For a secret that is already in the keychain, unlock the keyring, at that prompt or elsewhere, and run the command again.
+
+A session without those two conditions, such as cron, cannot read a secret that is in the keychain. No session can read it while the keychain is locked. A session that cannot read it can use the access token until it expires, but it cannot renew the login.
 
 ## Renewal
 
-When a request needs the token and it has less than 10 minutes left, flight-rules renews the login. One process renews at a time, and the others use its result. If a renewal fails while the access token still works, flight-rules uses that token.
+When a request needs the token and it has less than 10 minutes left, flight-rules renews the login. One process renews at a time, and the others use its result. If a renewal fails while the access token still works, flight-rules uses that token, unless the login has ended.
 
 When Atlassian or the sign-in service no longer accepts the login, it has ended. Sign in again:
 
@@ -128,7 +130,7 @@ Atlassian still lists the app you approved. To remove its access, which covers e
 | `… was not approved in this sign-in, so nothing was saved. …` | Pass `--site` one of the listed sites, or approve the site you want. |
 | `The sign-in was not approved in time. Run the command again.` | Approve within 10 minutes. |
 | `Port … is already in use. Pick another with --port.` | Pass another port. |
-| `The keychain did not answer within 2500 ms. …` | Unlock the keychain and try again. |
+| `The keychain did not answer within 2500 ms. …` | Unlock the keychain, at its prompt if one is on screen, and run the command again. |
 | `The Jira login in … keeps its secret in a keychain, and none can be reached from here. …` | Run the command in a desktop session, or sign in again. On Linux, signing in there puts the secret in the file and leaves the earlier keychain entry. |
 | `The keychain has no secret for the Jira login in …` | Sign in again. |
 | `The Jira login was removed from this computer, but its keychain entry was not …` | Delete the entry the message names. |
@@ -139,4 +141,4 @@ Atlassian still lists the app you approved. To remove its access, which covers e
 - **The macOS keychain.** The code has only run against a stand-in for its `security` tool.
 - **A live Atlassian sign-in.** The sign-in, renewal and requests have only run against stand-ins.
 
-The Linux keychain code was run by hand against GNOME Keyring in a container: unlocked, locked, and without a session bus. Its automated tests use a stand-in for `secret-tool`.
+The Linux keychain code was run by hand against GNOME Keyring in a container: unlocked, locked, and without a session bus. The unlock prompt was seen by running `secret-tool` itself by hand in a container. The automated tests use a stand-in for `secret-tool`.

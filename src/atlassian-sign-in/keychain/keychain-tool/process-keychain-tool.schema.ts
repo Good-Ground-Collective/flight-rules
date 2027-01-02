@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { keychainToolNames } from "./keychain-tool.js";
 
 export const ProcessKeychainToolPropsSchema = z.object({
   env: z.record(z.string(), z.string().optional()).describe("The environment the keychain's tool is run with"),
   path: z.string().min(1).describe("The tool to run"),
-  name: z.enum(["the security tool", "secret-tool"]).describe("What messages call the tool"),
+  name: z.enum(keychainToolNames).describe("What messages call the tool"),
   timeoutMs: z
     .int()
     .positive()

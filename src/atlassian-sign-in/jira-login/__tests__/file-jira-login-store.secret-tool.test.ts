@@ -78,8 +78,7 @@ describe("FileJiraLoginStore on Linux", () => {
 
   it.each([
     { title: "without secret-tool on PATH", env: (empty: string) => ({ PATH: empty, DBUS_SESSION_BUS_ADDRESS: "x" }) },
-    { title: "without a session bus address", env: () => ({ PATH: "" }) },
-    { title: "without a session bus address, with secret-tool on PATH", env: (_empty: string, fake: string) => ({ PATH: fake }) },
+    { title: "without a session bus address", env: (_empty: string, fake: string) => ({ PATH: fake }) },
     {
       title: "with a blank session bus address",
       env: (_empty: string, fake: string) => ({ PATH: fake, DBUS_SESSION_BUS_ADDRESS: "  " }),

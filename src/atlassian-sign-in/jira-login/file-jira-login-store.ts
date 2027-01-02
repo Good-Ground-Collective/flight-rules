@@ -47,7 +47,7 @@ const discardDeadlineMs = 2750;
 export class FileJiraLoginStore implements JiraLoginStore {
   private readonly file: string;
   private readonly keychain: Keychain | undefined;
-  private readonly fileStandsIn: boolean;
+  private readonly fallsBackToFile: boolean;
 
   constructor(props: FileJiraLoginStoreProps) {
     const parsed = FileJiraLoginStorePropsSchema.parse({ ...props, env: { ...props.env } });
@@ -55,7 +55,7 @@ export class FileJiraLoginStore implements JiraLoginStore {
 
     this.file = new FlightRulesHome({ env: parsed.env, ...home }).path("auth", "jira.json");
     this.keychain = this.systemKeychain(parsed);
-    this.fileStandsIn = parsed.platform === "linux";
+    this.fallsBackToFile = parsed.platform === "linux";
   }
 
   path(): string {
@@ -164,7 +164,7 @@ export class FileJiraLoginStore implements JiraLoginStore {
       return { keptIn: "keychain" };
     } catch (error) {
       await this.discardEntryBy(id, startedAt + discardDeadlineMs);
-      if (!this.fileStandsIn) throw error;
+      if (!this.fallsBackToFile) throw error;
       return inFile;
     }
   }

@@ -56,7 +56,6 @@ export class SecretToolKeychain implements Keychain {
     });
   }
 
-  /** The attributes an entry is found by. */
   private attributes(id: string): string[] {
     return ["service", keychainServiceName, "account", keychainValues.account(id)];
   }

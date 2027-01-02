@@ -60,7 +60,6 @@ export class MacSecurityKeychain implements Keychain {
     });
   }
 
-  /** Which entry a call is about. */
   private entryArguments(id: string): string[] {
     return ["-s", keychainServiceName, "-a", keychainValues.account(id)];
   }

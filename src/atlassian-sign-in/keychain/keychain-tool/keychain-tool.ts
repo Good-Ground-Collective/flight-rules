@@ -1,5 +1,7 @@
-/** The program a keychain is reached through, as named in messages. */
-export type KeychainToolName = "the security tool" | "secret-tool";
+/** The programs a keychain is reached through, as named in messages. */
+export const keychainToolNames = ["the security tool", "secret-tool"] as const;
+
+export type KeychainToolName = (typeof keychainToolNames)[number];
 
 export interface KeychainToolAnswer {
   status: number | null;

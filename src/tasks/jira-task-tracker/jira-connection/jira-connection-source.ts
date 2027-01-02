@@ -162,7 +162,7 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     return { kind: "connected", connection, signIn };
   }
 
-  /** That signing in would do, where the saved login can be used. */
+  /** Says that signing in would do instead, where the saved login can be used. */
   private loginInstead(): { insteadOfToken?: string } {
     if (this.loginStore === undefined) return {};
     return { insteadOfToken: `${loginCommand} can be used in place of the token and the email` };
