@@ -35715,6 +35715,12 @@ var GhCommandFailure = class {
   get stderr() {
     return this.readString("stderr");
   }
+  /** The exit status, or the system's error code when the command did not run. */
+  get status() {
+    if (typeof this.error !== "object" || this.error === null || !("code" in this.error)) return void 0;
+    const { code: code2 } = this.error;
+    return typeof code2 === "number" || typeof code2 === "string" ? code2 : void 0;
+  }
   /** The first non-empty line of stderr, or of the error's own message when stderr is missing or blank. */
   describe() {
     const stderr = this.stderr?.trim();
@@ -37241,6 +37247,244 @@ var DirectoryScanCloneLocator = class {
   }
 };
 
+// src/github-login/gh-cli-github-login.ts
+import { execFile as execFile3 } from "node:child_process";
+import { promisify as promisify3 } from "node:util";
+
+// src/tasks/task-tracker/reporter-account-id.schema.ts
+var ReporterAccountIdSchema = external_exports.string().trim().min(1);
+
+// src/shared/env.ts
+var jiraApiTokenVariables = ["JIRA_TOKEN", "JIRA_API_TOKEN", "JIRA_API_KEY"];
+var SetVariableSchema = external_exports.preprocess(
+  (value) => typeof value === "string" && value.trim() === "" ? void 0 : value,
+  external_exports.string().optional()
+);
+var EnvSchema = external_exports.object({
+  githubToken: external_exports.string().optional(),
+  ghToken: external_exports.string().optional(),
+  ghLoginSetting: external_exports.string().optional().describe('The value of FLIGHT_RULES_GH_LOGIN; "off" keeps the gh login unused.'),
+  githubAppToken: external_exports.string().optional(),
+  githubAppTokenFile: external_exports.string().optional(),
+  githubAppSlug: external_exports.string().optional(),
+  jiraToken: SetVariableSchema,
+  jiraTokenVariable: external_exports.enum(jiraApiTokenVariables).optional().describe("The variable jiraToken was read from."),
+  jiraEmail: SetVariableSchema,
+  jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional()),
+  jiraOauthTokenFile: SetVariableSchema,
+  jiraOauthToken: SetVariableSchema,
+  jiraCloudId: SetVariableSchema,
+  jiraReporterAccountId: SetVariableSchema.pipe(ReporterAccountIdSchema.optional())
+});
+var EnvLoader = class {
+  overrides;
+  cachedEnv = null;
+  constructor(overrides = {}) {
+    this.overrides = overrides;
+  }
+  load(source = process.env, forceRefresh = false) {
+    if (!forceRefresh && this.cachedEnv) return this.cachedEnv;
+    const jiraTokenVariable = jiraApiTokenVariables.find((name) => SetVariableSchema.safeParse(source[name]).data !== void 0);
+    this.cachedEnv = EnvSchema.parse({
+      githubToken: source["GITHUB_TOKEN"],
+      ghToken: source["GH_TOKEN"],
+      ghLoginSetting: source["FLIGHT_RULES_GH_LOGIN"],
+      githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
+      githubAppTokenFile: source["FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"],
+      githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
+      jiraToken: jiraTokenVariable === void 0 ? void 0 : source[jiraTokenVariable],
+      jiraTokenVariable,
+      jiraEmail: source["JIRA_EMAIL"],
+      jiraHost: source["JIRA_HOST"],
+      jiraOauthTokenFile: source["JIRA_OAUTH_TOKEN_FILE"],
+      jiraOauthToken: source["JIRA_OAUTH_TOKEN"],
+      jiraCloudId: source["JIRA_CLOUD_ID"],
+      jiraReporterAccountId: source["JIRA_REPORTER_ACCOUNT_ID"]
+    });
+    this.cachedEnv = {
+      ...this.cachedEnv,
+      ...this.overrides
+    };
+    return this.cachedEnv;
+  }
+};
+
+// src/tasks/readiness/probe-diagnostics.ts
+var ProbeDiagnosticsPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()),
+  secrets: external_exports.array(external_exports.string()).default([]).describe("Credentials to hide that no environment variable holds.")
+});
+var ErrorFactsSchema = external_exports.object({
+  code: external_exports.union([external_exports.string(), external_exports.number()]).nullable().optional(),
+  status: external_exports.number().optional(),
+  statusCode: external_exports.number().optional(),
+  killed: external_exports.boolean().optional(),
+  name: external_exports.string().optional(),
+  message: external_exports.string().optional(),
+  stderr: external_exports.string().optional(),
+  cause: external_exports.unknown().optional()
+});
+var RedactedProbeDiagnostics = class {
+  secrets;
+  constructor(props) {
+    const { env, secrets } = ProbeDiagnosticsPropsSchema.parse({
+      ...props,
+      env: props.env === void 0 ? void 0 : { ...props.env }
+    });
+    const named = Object.entries(env).filter(([key]) => /token|secret|password|api[_-]?key|credential/i.test(key)).map(([, value]) => value);
+    this.secrets = [...named, ...secrets].flatMap((value) => value?.trim() ? [value, encodeURIComponent(value)] : []).sort((a, b) => b.length - a.length);
+  }
+  /** Known secrets go first, so that a pattern can't cut one in two and leave its tail readable. */
+  redact(text6) {
+    const withoutSecrets = this.secrets.reduce((result, secret) => result.replaceAll(secret, "[REDACTED]"), text6);
+    return withoutSecrets.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[REDACTED]@").replace(/\b(Bearer|Basic)\s+[^\s,'";]+/gi, "$1 [REDACTED]").replace(/([?&](?:token|access_token|api_key|key|signature)=)[^&#\s]+/gi, "$1[REDACTED]").replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED]").replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]").replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, "[REDACTED]");
+  }
+  redactChecks(checks) {
+    return checks.map((check2) => ({
+      ...check2,
+      detail: this.redact(check2.detail),
+      ...check2.remedy === void 0 ? {} : { remedy: this.redact(check2.remedy) }
+    }));
+  }
+  failure(name, error62, required2, fallback = "UNKNOWN") {
+    const parsed = ErrorFactsSchema.safeParse(error62);
+    const facts = parsed.success ? parsed.data : {};
+    const cause = ErrorFactsSchema.safeParse(facts.cause);
+    const code2 = facts.code ?? (cause.success ? cause.data.code : void 0);
+    const status = facts.status ?? facts.statusCode;
+    const raw = facts.stderr?.trim() || facts.message || String(error62);
+    let category = fallback;
+    if (code2 === "ENOENT")
+      category = name.startsWith("local:") ? "PATH_UNAVAILABLE" : "MISSING_TOOL";
+    else if (facts.killed || facts.name === "TimeoutError" || code2 === "ETIMEDOUT" || /timed? out/i.test(raw))
+      category = "TIMEOUT";
+    else if (status === 401 || /HTTP 401|bad credentials|authentication failed|not logged in|could not read Username|Permission denied \(publickey\)/i.test(
+      raw
+    ))
+      category = "AUTHENTICATION";
+    else if (code2 === "EACCES" || code2 === "EPERM" || status === 403 || /HTTP 403|operation not permitted|permission denied|sandbox.*denied/i.test(raw))
+      category = "PERMISSION_DENIED";
+    else if (["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ECONNRESET"].includes(String(code2)) || status !== void 0 && status >= 500 || /connection refused|could not resolve|network is unreachable|failed to connect|fetch failed|HTTP 5\d\d/i.test(
+      raw
+    ))
+      category = "NETWORK";
+    const remedies = {
+      MISSING_TOOL: "Install the missing executable and make it available on this invocation PATH.",
+      PATH_UNAVAILABLE: "Resolve the intended existing filesystem path before relying on write access.",
+      TIMEOUT: "Check service connectivity or a stalled credential helper, then rerun the bounded probe.",
+      AUTHENTICATION: "Authenticate the relevant account through its supported login or credential setup, then rerun.",
+      PERMISSION_DENIED: "Inspect the named account or host policy denial and use its normal scoped approval/setup path.",
+      NETWORK: "Check DNS, routing and service availability. A connection failure alone does not establish sandbox denial.",
+      UNKNOWN: "Inspect the operation and establish the missing capability before relying on it."
+    };
+    return {
+      name,
+      ok: false,
+      required: required2,
+      code: category,
+      detail: category === "MISSING_TOOL" ? "not installed" : this.redact(raw),
+      remedy: remedies[category] ?? remedies.UNKNOWN
+    };
+  }
+};
+
+// src/github-login/gh-cli-github-login-props.schema.ts
+var GhCliGitHubLoginPropsSchema = external_exports.object({
+  cwd: external_exports.string().min(1).optional().describe("Directory gh runs in; defaults to process.cwd()"),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).describe("The live environment record the caller supplies"),
+  execFileFn: external_exports.custom((value) => typeof value === "function").optional().describe("Runs gh; the default gives it the environment without GH_TOKEN and GITHUB_TOKEN")
+});
+
+// src/shared/header-safe-token/header-safe-token.schema.ts
+var HeaderSafeTokenSchema = external_exports.string().regex(/^[\x21-\x7e]+$/);
+
+// src/github-login/gh-token-output.schema.ts
+var GhTokenOutputSchema = external_exports.string().trim().pipe(HeaderSafeTokenSchema);
+
+// src/github-login/github-login-unavailable-error.ts
+var GitHubLoginUnavailableError = class extends Error {
+  name = "GitHubLoginUnavailableError";
+  constructor(props) {
+    super(`No GitHub token: ${props.reason}. Set GITHUB_TOKEN, or sign in with "gh auth login".`);
+  }
+};
+
+// src/github-login/gh-cli-github-login.ts
+var GhCliGitHubLogin = class {
+  env;
+  execFile;
+  secrets = /* @__PURE__ */ new Set();
+  held;
+  pending;
+  constructor(props) {
+    const parsed = GhCliGitHubLoginPropsSchema.parse({
+      ...props,
+      env: { ...props.env }
+    });
+    const env = props.env;
+    const cwd = parsed.cwd ?? process.cwd();
+    const promisified = promisify3(execFile3);
+    this.env = env;
+    this.execFile = parsed.execFileFn ?? ((file2, args) => {
+      const childEnv = { ...env, GH_PROMPT_DISABLED: "1" };
+      delete childEnv["GH_TOKEN"];
+      delete childEnv["GITHUB_TOKEN"];
+      return promisified(file2, [...args], { cwd, env: childEnv });
+    });
+  }
+  async token() {
+    const refusal = this.refusal();
+    if (refusal !== void 0) {
+      throw new GitHubLoginUnavailableError({ reason: `the gh login was not used because ${refusal}` });
+    }
+    if (this.held !== void 0) return this.held;
+    this.pending ??= this.askGh().finally(() => {
+      this.pending = void 0;
+    });
+    return this.pending;
+  }
+  dropToken() {
+    this.held = void 0;
+  }
+  seenSecrets() {
+    return [...this.secrets];
+  }
+  refusal() {
+    const env = new EnvLoader().load(this.env);
+    if (env.ghToken !== void 0) return "GH_TOKEN is set";
+    if (env.githubToken?.trim() === "") return "GITHUB_TOKEN is set but blank";
+    if (env.ghLoginSetting === "off") return "FLIGHT_RULES_GH_LOGIN is off";
+    return void 0;
+  }
+  async askGh() {
+    let stdout;
+    try {
+      ({ stdout } = await this.execFile("gh", ["auth", "token", "--hostname", "github.com"]));
+    } catch (error62) {
+      throw new GitHubLoginUnavailableError({ reason: this.failureReason(error62) });
+    }
+    this.remember(stdout);
+    const token = GhTokenOutputSchema.safeParse(stdout);
+    if (!token.success) throw new GitHubLoginUnavailableError({ reason: '"gh auth token" did not print a single token' });
+    this.held = token.data;
+    return token.data;
+  }
+  /** Each run of characters counts on its own, because any one of them may be a token repeated elsewhere. */
+  remember(stdout) {
+    for (const run4 of stdout.split(/\s+/)) {
+      if (run4 !== "") this.secrets.add(run4);
+    }
+  }
+  /** The original error is left behind because it carries stdout, which may hold a token. */
+  failureReason(error62) {
+    const failure3 = new GhCommandFailure({ error: error62 });
+    this.remember(failure3.stdout ?? "");
+    const diagnostics = new RedactedProbeDiagnostics({ env: this.env, secrets: this.seenSecrets() });
+    const stderr = diagnostics.redact(failure3.stderr?.trim() ?? "");
+    return `"gh auth token" failed with status ${failure3.status ?? "unknown"}${stderr === "" ? "" : `: ${stderr}`}`;
+  }
+};
+
 // src/git/worktree-locator/worktree-locator.ts
 import { execFileSync } from "node:child_process";
 import { basename, dirname as dirname7 } from "node:path";
@@ -37288,60 +37532,6 @@ var EvidenceLocation = class {
     } catch (err) {
       return typeof err === "object" && err !== null && "status" in err && err.status === 1 ? false : null;
     }
-  }
-};
-
-// src/tasks/task-tracker/reporter-account-id.schema.ts
-var ReporterAccountIdSchema = external_exports.string().trim().min(1);
-
-// src/shared/env.ts
-var jiraApiTokenVariables = ["JIRA_TOKEN", "JIRA_API_TOKEN", "JIRA_API_KEY"];
-var SetVariableSchema = external_exports.preprocess(
-  (value) => typeof value === "string" && value.trim() === "" ? void 0 : value,
-  external_exports.string().optional()
-);
-var EnvSchema = external_exports.object({
-  githubToken: external_exports.string().optional(),
-  githubAppToken: external_exports.string().optional(),
-  githubAppTokenFile: external_exports.string().optional(),
-  githubAppSlug: external_exports.string().optional(),
-  jiraToken: SetVariableSchema,
-  jiraTokenVariable: external_exports.enum(jiraApiTokenVariables).optional().describe("The variable jiraToken was read from."),
-  jiraEmail: SetVariableSchema,
-  jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional()),
-  jiraOauthTokenFile: SetVariableSchema,
-  jiraOauthToken: SetVariableSchema,
-  jiraCloudId: SetVariableSchema,
-  jiraReporterAccountId: SetVariableSchema.pipe(ReporterAccountIdSchema.optional())
-});
-var EnvLoader = class {
-  overrides;
-  cachedEnv = null;
-  constructor(overrides = {}) {
-    this.overrides = overrides;
-  }
-  load(source = process.env, forceRefresh = false) {
-    if (!forceRefresh && this.cachedEnv) return this.cachedEnv;
-    const jiraTokenVariable = jiraApiTokenVariables.find((name) => SetVariableSchema.safeParse(source[name]).data !== void 0);
-    this.cachedEnv = EnvSchema.parse({
-      githubToken: source["GITHUB_TOKEN"],
-      githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
-      githubAppTokenFile: source["FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"],
-      githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
-      jiraToken: jiraTokenVariable === void 0 ? void 0 : source[jiraTokenVariable],
-      jiraTokenVariable,
-      jiraEmail: source["JIRA_EMAIL"],
-      jiraHost: source["JIRA_HOST"],
-      jiraOauthTokenFile: source["JIRA_OAUTH_TOKEN_FILE"],
-      jiraOauthToken: source["JIRA_OAUTH_TOKEN"],
-      jiraCloudId: source["JIRA_CLOUD_ID"],
-      jiraReporterAccountId: source["JIRA_REPORTER_ACCOUNT_ID"]
-    });
-    this.cachedEnv = {
-      ...this.cachedEnv,
-      ...this.overrides
-    };
-    return this.cachedEnv;
   }
 };
 
@@ -41647,8 +41837,9 @@ var GitHubTrackerConfigSchema = external_exports.object({
   token: external_exports.union([
     external_exports.string(),
     external_exports.custom((value) => typeof value === "function")
-  ]).describe("A personal access token, or a callback returning the acting app's installation token each time a request is made"),
-  evictToken: external_exports.custom((value) => typeof value === "function").optional().describe("Drops the cached installation token after the tracker answers 401, so the retry asks for a fresh one"),
+  ]).describe("A token, or a callback returning the token to use, called each time a request is made"),
+  evictToken: external_exports.custom((value) => typeof value === "function").optional().describe("Drops the token held by the callback after the tracker answers 401, before the retry calls it again"),
+  signIn: external_exports.enum(["token", "gh-login"]).default("token").describe("Where the token comes from, which decides how a missing scope is to be added"),
   owner: external_exports.string().min(1).describe("Account or organization that owns the tracker repository"),
   repo: external_exports.string().min(1).describe("Name of the tracker repository"),
   baseUrl: external_exports.url({ protocol: /^https?$/ }).optional().describe("GitHub API root; defaults to api.github.com")
@@ -41663,6 +41854,30 @@ var ParentNotFoundSchema = external_exports.object({
 var UnprocessableSchema = external_exports.object({
   status: external_exports.literal(422).describe("GitHub answers 422 when it refuses a request it understood")
 });
+
+// src/tasks/github-task-tracker/missing-scope/missing-scope.schema.ts
+var missingScope = /has not been granted the required scopes[\s\S]*?requires one of the following scopes: \['([^']+)'/;
+var MissingScopeSchema = external_exports.object({
+  errors: external_exports.array(external_exports.object({ message: external_exports.string().describe("GitHub's wording of one refusal") })).describe("Errors GitHub returned for the request")
+}).transform(({ errors }, context) => {
+  const [scope] = errors.flatMap(({ message }) => missingScope.exec(message)?.[1] ?? []);
+  if (scope === void 0) {
+    context.addIssue("no missing scope is named");
+    return external_exports.NEVER;
+  }
+  return scope === "read:project" ? "project" : scope;
+}).describe("A token that may only read projects gets the scope that also writes them");
+
+// src/tasks/github-task-tracker/missing-scope/missing-scope-error.ts
+var GitHubMissingScopeError = class extends Error {
+  name = "GitHubMissingScopeError";
+  constructor(props) {
+    super(
+      props.signIn === "gh-login" ? `The gh login lacks the "${props.scope}" scope. Add it with: gh auth refresh --hostname github.com --scopes ${props.scope}` : `The GitHub token lacks the "${props.scope}" scope. Add the scope to that token (GITHUB_TOKEN on the command line).`,
+      { cause: props.cause }
+    );
+  }
+};
 
 // src/tasks/github-task-tracker/project-not-found.schema.ts
 var ProjectNotFoundSchema = external_exports.object({
@@ -41750,18 +41965,18 @@ var IssueRefSchema = external_exports.object({
 var IssueRefListSchema = external_exports.array(IssueRefSchema);
 var issueListPageSize = 100;
 
-// src/tasks/github-task-tracker/installation-token-request-hook-props.schema.ts
-var InstallationTokenRequestHookPropsSchema = external_exports.object({
-  token: external_exports.custom((value) => typeof value === "function").describe("Returns the installation token, called each time a request is signed"),
-  evictToken: external_exports.custom((value) => typeof value === "function").optional().describe("Drops the cached installation token after a 401 so the retry asks for a fresh one")
+// src/tasks/github-task-tracker/token-request-hook/token-request-hook-props.schema.ts
+var TokenRequestHookPropsSchema = external_exports.object({
+  token: external_exports.custom((value) => typeof value === "function").describe("Returns the token, called each time a request is signed"),
+  evictToken: external_exports.custom((value) => typeof value === "function").optional().describe("Drops the held token after a 401, before the retry asks for one again")
 });
 
-// src/tasks/github-task-tracker/installation-token-request-hook.ts
-var InstallationTokenRequestHook = class {
+// src/tasks/github-task-tracker/token-request-hook/token-request-hook.ts
+var TokenRequestHook = class {
   token;
   evictToken;
   constructor(props) {
-    const parsed = InstallationTokenRequestHookPropsSchema.parse(props);
+    const parsed = TokenRequestHookPropsSchema.parse(props);
     this.token = parsed.token;
     this.evictToken = parsed.evictToken;
   }
@@ -41958,6 +42173,7 @@ var projectReadmeLimit = 65536;
 var GitHubTaskTracker = class {
   octokit;
   gql;
+  signIn;
   owner;
   repo;
   bodyMetadata = new BodyMetadataService();
@@ -41972,7 +42188,7 @@ var GitHubTaskTracker = class {
       this.octokit = new Octokit2({ auth: config2.token, ...baseUrl });
       this.gql = graphql2.defaults({ ...baseUrl, headers: { authorization: `token ${config2.token}` } });
     } else {
-      const signer = new InstallationTokenRequestHook({
+      const signer = new TokenRequestHook({
         token: config2.token,
         ...config2.evictToken === void 0 ? {} : { evictToken: config2.evictToken }
       });
@@ -41980,11 +42196,12 @@ var GitHubTaskTracker = class {
       this.octokit.hook.wrap("request", (request2, options) => signer.send(request2, options));
       this.gql = graphql2.defaults({ ...baseUrl, request: { hook: signer.send.bind(signer) } });
     }
+    this.signIn = config2.signIn;
     this.owner = config2.owner;
     this.repo = config2.repo;
     this.refs = new GitHubIssueRefCodec({ owner: config2.owner, repo: config2.repo });
     this.epicProgress = new GraphqlEpicProgressReader({
-      gql: this.gql,
+      gql: (query, variables) => this.query(query, variables),
       refs: this.refs,
       isDone: (issue2) => new TicketStatusClassifier().isDone(this.ticketStatus(issue2.state, issue2.labels))
     });
@@ -42020,13 +42237,13 @@ var GitHubTaskTracker = class {
    */
   async createInitiative(input2) {
     const readme = this.composeReadme(input2.body, input2.metadata ?? {});
-    const { repository } = await this.gql(
+    const { repository } = await this.query(
       `query InitiativeOwner($owner: String!, $repo: String!) {
         repository(owner: $owner, name: $repo) { id owner { id } }
       }`,
       { owner: this.owner, repo: this.repo }
     );
-    const { createProjectV2 } = await this.gql(
+    const { createProjectV2 } = await this.query(
       `mutation CreateInitiative($ownerId: ID!, $repositoryId: ID!, $title: String!) {
         createProjectV2(input: { ownerId: $ownerId, repositoryId: $repositoryId, title: $title }) {
           projectV2 { id number title }
@@ -42136,7 +42353,7 @@ var GitHubTaskTracker = class {
     if (!projectId) throw this.initiativeNotFound(initiativeId);
     if (!repository.issue)
       throw new Error(`epic ${epicId} not found in ${epicRef.owner}/${epicRef.repo}`);
-    await this.gql(
+    await this.query(
       `mutation LinkEpicToInitiative($projectId: ID!, $contentId: ID!) {
         addProjectV2ItemById(input: { projectId: $projectId, contentId: $contentId }) { item { id } }
       }`,
@@ -42410,7 +42627,7 @@ var GitHubTaskTracker = class {
     }
   }
   async updateTddMetadata(tddId, patch) {
-    const fetchData = await this.gql(
+    const fetchData = await this.query(
       `query GetDiscussionForUpdate($owner: String!, $repo: String!, $number: Int!) {
         repository(owner: $owner, name: $repo) {
           discussion(number: $number) { id body }
@@ -42420,7 +42637,7 @@ var GitHubTaskTracker = class {
     );
     const discussion = fetchData.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${tddId} not found`);
-    await this.gql(
+    await this.query(
       `mutation UpdateDiscussion($discussionId: ID!, $body: String!) {
         updateDiscussion(input: { discussionId: $discussionId, body: $body }) {
           discussion { number }
@@ -42434,7 +42651,7 @@ var GitHubTaskTracker = class {
   }
   async createTechnicalDesign(input2) {
     const epicRef = this.refs.parse(input2.epicId);
-    const repoData = await this.gql(
+    const repoData = await this.query(
       `query GetRepoAndCategory($owner: String!, $repo: String!, $slug: String!) {
         repository(owner: $owner, name: $repo) {
           id
@@ -42453,7 +42670,7 @@ var GitHubTaskTracker = class {
       epicId: epicRef.number,
       ...input2.metadata
     });
-    const createData = await this.gql(
+    const createData = await this.query(
       `mutation CreateDiscussion($repositoryId: ID!, $categoryId: ID!, $title: String!, $body: String!) {
         createDiscussion(input: { repositoryId: $repositoryId, categoryId: $categoryId, title: $title, body: $body }) {
           discussion { number body updatedAt url }
@@ -42480,7 +42697,7 @@ var GitHubTaskTracker = class {
     };
   }
   async updateTechnicalDesign(id, input2) {
-    const fetched = await this.gql(
+    const fetched = await this.query(
       `query GetDiscussionForEdit($owner: String!, $repo: String!, $number: Int!) {
         repository(owner: $owner, name: $repo) {
           discussion(number: $number) { id body }
@@ -42494,7 +42711,7 @@ var GitHubTaskTracker = class {
       ...input2.title === void 0 ? {} : { title: input2.title },
       ...input2.body === void 0 ? {} : { body: this.bodyMetadata.splice(input2.body, this.bodyMetadata.parse(discussion.body)) }
     };
-    await this.gql(
+    await this.query(
       `mutation UpdateDiscussion($discussionId: ID!, $title: String, $body: String) {
         updateDiscussion(input: { discussionId: $discussionId, title: $title, body: $body }) {
           discussion { number }
@@ -42510,7 +42727,7 @@ var GitHubTaskTracker = class {
   }
   async getTechnicalDesign(id) {
     const designRef = this.refs.parse(id);
-    const data = await this.gql(
+    const data = await this.query(
       `query GetDiscussion($owner: String!, $repo: String!, $number: Int!) {
         repository(owner: $owner, name: $repo) {
           discussion(number: $number) {
@@ -42558,7 +42775,7 @@ var GitHubTaskTracker = class {
     return this.assertTechnicalDesignAttachments();
   }
   async addTechnicalDesignComment(id, body) {
-    const fetchData = await this.gql(
+    const fetchData = await this.query(
       `query GetDiscussionForComment($owner: String!, $repo: String!, $number: Int!) {
         repository(owner: $owner, name: $repo) {
           discussion(number: $number) { id }
@@ -42568,7 +42785,7 @@ var GitHubTaskTracker = class {
     );
     const discussion = fetchData.repository.discussion;
     if (discussion === null) throw new Error(`Discussion #${id} not found`);
-    const data = await this.gql(
+    const data = await this.query(
       `mutation AddDiscussionComment($discussionId: ID!, $body: String!) {
         addDiscussionComment(input: { discussionId: $discussionId, body: $body }) {
           comment { id body author { login } createdAt updatedAt }
@@ -42649,7 +42866,7 @@ var GitHubTaskTracker = class {
   async projectListsItem(projectId, contentId) {
     let after = null;
     do {
-      const response = await this.gql(
+      const response = await this.query(
         `query InitiativeItemIds($projectId: ID!, $after: String) {
           node(id: $projectId) {
             ... on ProjectV2 {
@@ -42669,6 +42886,16 @@ var GitHubTaskTracker = class {
     } while (after);
     return false;
   }
+  /** Every GraphQL request goes through here, so a token without a needed scope is reported the same way everywhere. */
+  async query(query, variables) {
+    try {
+      return await this.gql(query, variables);
+    } catch (error62) {
+      const missing = MissingScopeSchema.safeParse(error62);
+      if (!missing.success) throw error62;
+      throw new GitHubMissingScopeError({ scope: missing.data, signIn: this.signIn, cause: error62 });
+    }
+  }
   projectNumber(initiativeId) {
     const number4 = Number(initiativeId);
     if (!Number.isInteger(number4) || number4 <= 0) {
@@ -42679,7 +42906,7 @@ var GitHubTaskTracker = class {
   /** Runs a project lookup, mapping GitHub's NOT_FOUND on `projectV2` to a readable error. */
   async projectQuery(initiativeId, query, variables) {
     try {
-      return await this.gql(query, variables);
+      return await this.query(query, variables);
     } catch (error62) {
       const parsed = ProjectNotFoundSchema.safeParse(error62);
       if (parsed.success && parsed.data.errors.some((e) => e.type === "NOT_FOUND" && e.path?.includes("projectV2"))) {
@@ -42720,7 +42947,7 @@ var GitHubTaskTracker = class {
     return readme;
   }
   async updateProjectReadme(projectId, readme, title) {
-    await this.gql(
+    await this.query(
       `mutation UpdateInitiative($input: UpdateProjectV2Input!) {
         updateProjectV2(input: $input) { projectV2 { id } }
       }`,
@@ -42880,7 +43107,7 @@ import { readFileSync as readFileSync8 } from "node:fs";
 import { basename as basename2 } from "node:path";
 
 // src/tasks/jira-task-tracker/jira-connection/access-token-source/jira-access-token.schema.ts
-var JiraAccessTokenSchema = external_exports.string().regex(/^[\x21-\x7e]+$/);
+var JiraAccessTokenSchema = HeaderSafeTokenSchema;
 
 // src/tasks/jira-task-tracker/jira-connection/jira-connection-errors.ts
 var MissingJiraCredentialError = class extends Error {
@@ -55384,89 +55611,8 @@ var JiraTaskTracker = class {
 };
 
 // src/tasks/tool-probe/tool-probe.ts
-import { execFile as execFile3 } from "node:child_process";
-import { promisify as promisify3 } from "node:util";
-
-// src/tasks/readiness/probe-diagnostics.ts
-var ProbeDiagnosticsPropsSchema = external_exports.object({
-  env: external_exports.record(external_exports.string(), external_exports.string().optional()),
-  secrets: external_exports.array(external_exports.string()).default([]).describe("Credentials to hide that no environment variable holds.")
-});
-var ErrorFactsSchema = external_exports.object({
-  code: external_exports.union([external_exports.string(), external_exports.number()]).nullable().optional(),
-  status: external_exports.number().optional(),
-  statusCode: external_exports.number().optional(),
-  killed: external_exports.boolean().optional(),
-  name: external_exports.string().optional(),
-  message: external_exports.string().optional(),
-  stderr: external_exports.string().optional(),
-  cause: external_exports.unknown().optional()
-});
-var RedactedProbeDiagnostics = class {
-  secrets;
-  constructor(props) {
-    const { env, secrets } = ProbeDiagnosticsPropsSchema.parse({
-      ...props,
-      env: props.env === void 0 ? void 0 : { ...props.env }
-    });
-    const named = Object.entries(env).filter(([key]) => /token|secret|password|api[_-]?key|credential/i.test(key)).map(([, value]) => value);
-    this.secrets = [...named, ...secrets].flatMap((value) => value?.trim() ? [value, encodeURIComponent(value)] : []).sort((a, b) => b.length - a.length);
-  }
-  /** Known secrets go first, so that a pattern can't cut one in two and leave its tail readable. */
-  redact(text6) {
-    const withoutSecrets = this.secrets.reduce((result, secret) => result.replaceAll(secret, "[REDACTED]"), text6);
-    return withoutSecrets.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[REDACTED]@").replace(/\b(Bearer|Basic)\s+[^\s,'";]+/gi, "$1 [REDACTED]").replace(/([?&](?:token|access_token|api_key|key|signature)=)[^&#\s]+/gi, "$1[REDACTED]").replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED]").replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]").replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, "[REDACTED]");
-  }
-  redactChecks(checks) {
-    return checks.map((check2) => ({
-      ...check2,
-      detail: this.redact(check2.detail),
-      ...check2.remedy === void 0 ? {} : { remedy: this.redact(check2.remedy) }
-    }));
-  }
-  failure(name, error62, required2, fallback = "UNKNOWN") {
-    const parsed = ErrorFactsSchema.safeParse(error62);
-    const facts = parsed.success ? parsed.data : {};
-    const cause = ErrorFactsSchema.safeParse(facts.cause);
-    const code2 = facts.code ?? (cause.success ? cause.data.code : void 0);
-    const status = facts.status ?? facts.statusCode;
-    const raw = facts.stderr?.trim() || facts.message || String(error62);
-    let category = fallback;
-    if (code2 === "ENOENT")
-      category = name.startsWith("local:") ? "PATH_UNAVAILABLE" : "MISSING_TOOL";
-    else if (facts.killed || facts.name === "TimeoutError" || code2 === "ETIMEDOUT" || /timed? out/i.test(raw))
-      category = "TIMEOUT";
-    else if (status === 401 || /HTTP 401|bad credentials|authentication failed|not logged in|could not read Username|Permission denied \(publickey\)/i.test(
-      raw
-    ))
-      category = "AUTHENTICATION";
-    else if (code2 === "EACCES" || code2 === "EPERM" || status === 403 || /HTTP 403|operation not permitted|permission denied|sandbox.*denied/i.test(raw))
-      category = "PERMISSION_DENIED";
-    else if (["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ECONNRESET"].includes(String(code2)) || status !== void 0 && status >= 500 || /connection refused|could not resolve|network is unreachable|failed to connect|fetch failed|HTTP 5\d\d/i.test(
-      raw
-    ))
-      category = "NETWORK";
-    const remedies = {
-      MISSING_TOOL: "Install the missing executable and make it available on this invocation PATH.",
-      PATH_UNAVAILABLE: "Resolve the intended existing filesystem path before relying on write access.",
-      TIMEOUT: "Check service connectivity or a stalled credential helper, then rerun the bounded probe.",
-      AUTHENTICATION: "Authenticate the relevant account through its supported login or credential setup, then rerun.",
-      PERMISSION_DENIED: "Inspect the named account or host policy denial and use its normal scoped approval/setup path.",
-      NETWORK: "Check DNS, routing and service availability. A connection failure alone does not establish sandbox denial.",
-      UNKNOWN: "Inspect the operation and establish the missing capability before relying on it."
-    };
-    return {
-      name,
-      ok: false,
-      required: required2,
-      code: category,
-      detail: category === "MISSING_TOOL" ? "not installed" : this.redact(raw),
-      remedy: remedies[category] ?? remedies.UNKNOWN
-    };
-  }
-};
-
-// src/tasks/tool-probe/tool-probe.ts
+import { execFile as execFile4 } from "node:child_process";
+import { promisify as promisify4 } from "node:util";
 var minimumGhVersion = [2, 99, 0];
 var ghVersionLine = /gh version (\d+)\.(\d+)\.(\d+)/;
 var NodeToolProbePropsSchema = external_exports.object({ cwd: external_exports.string().optional(), env: external_exports.record(external_exports.string(), external_exports.string().optional()).optional(), timeoutMs: external_exports.int().positive().max(6e4).default(1e4) });
@@ -55475,7 +55621,7 @@ var NodeToolProbe = class {
   env;
   constructor(props = {}) {
     const input2 = NodeToolProbePropsSchema.parse({ ...props, env: props.env === void 0 ? void 0 : { ...props.env } });
-    const promisified = promisify3(execFile3);
+    const promisified = promisify4(execFile4);
     const cwd = input2.cwd ?? process.cwd();
     const env = props.env ?? process.env;
     this.env = env;
@@ -55727,11 +55873,11 @@ var ConfiguredJiraConnectionSource = class {
 var jiraConnectionSource = new ConfiguredJiraConnectionSource();
 
 // src/tasks/readiness/workflow-preflight.ts
-import { execFile as execFile5 } from "node:child_process";
+import { execFile as execFile6 } from "node:child_process";
 import { access, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
 import { resolve as resolve6 } from "node:path";
-import { promisify as promisify5 } from "node:util";
+import { promisify as promisify6 } from "node:util";
 
 // src/orchestration/orchestration-policy.ts
 import { isDeepStrictEqual } from "node:util";
@@ -56008,10 +56154,10 @@ var RegistryOrchestrationPolicy = class {
 };
 
 // src/tasks/readiness/pnpm-store-filesystem-check.ts
-import { execFile as execFile4 } from "node:child_process";
+import { execFile as execFile5 } from "node:child_process";
 import { readFile as readFile3, stat as stat2 } from "node:fs/promises";
 import { dirname as dirname9, join as join10, resolve as resolve5 } from "node:path";
-import { promisify as promisify4 } from "node:util";
+import { promisify as promisify5 } from "node:util";
 var defaultWorktreeRoot = ".claude/worktrees";
 var checkName = "local:pnpm-store-filesystem";
 var PnpmStoreFilesystemCheckPropsSchema = external_exports.object({
@@ -56082,7 +56228,7 @@ var NodePnpmStoreFilesystemCheck = class {
   }
   async storePath() {
     try {
-      const run4 = promisify4(execFile4);
+      const run4 = promisify5(execFile5);
       const { stdout } = await run4("pnpm", ["store", "path"], {
         cwd: this.cwd,
         env: { ...this.env },
@@ -56280,7 +56426,7 @@ var NodeWorkflowPreflight = class {
     }).inspect();
   }
   async command(args) {
-    const run4 = promisify5(execFile5);
+    const run4 = promisify6(execFile6);
     const { stdout } = await run4("git", args, {
       cwd: this.cwd,
       env: { ...this.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" },
@@ -56965,8 +57111,8 @@ var OctokitGitDataApi = class {
 };
 
 // src/git/signed-push/commit-reader/process-git-commit-reader.ts
-import { execFile as execFile6 } from "node:child_process";
-import { promisify as promisify6 } from "node:util";
+import { execFile as execFile7 } from "node:child_process";
+import { promisify as promisify7 } from "node:util";
 
 // src/git/signed-push/commit-reader/process-git-commit-reader.schema.ts
 var ProcessGitCommitReaderPropsSchema = external_exports.object({
@@ -57001,7 +57147,7 @@ var RangeCommitLineSchema = external_exports.string().transform((line) => line.s
 // src/git/signed-push/commit-reader/process-git-commit-reader.ts
 var ProcessGitCommitReader = class {
   props;
-  execFile = promisify6(execFile6);
+  execFile = promisify7(execFile7);
   maxBufferBytes = 256 * 1024 * 1024;
   constructor(props) {
     this.props = ProcessGitCommitReaderPropsSchema.parse(props);
@@ -58108,7 +58254,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.78.0";
+var appVersion = false ? devAppVersion : "3.79.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -58527,6 +58673,7 @@ var FlightRulesPropsSchema = external_exports.object({
     "Explicit configuration host; otherwise FLIGHT_RULES_HOST, the native package host, or Claude for compatibility"
   ),
   actAs: external_exports.literal("me").optional().describe("Act as the owner instead of the configured identity; the default for identity() when it is given no argument"),
+  ghLogin: external_exports.boolean().default(false).describe("Lets a GitHub tracker use the gh CLI's login when there is no GitHub App and no GITHUB_TOKEN"),
   configWritePolicy: external_exports.object({
     scopes: external_exports.array(ConfigScopeSchema).optional(),
     roots: external_exports.array(external_exports.string().min(1)).optional()
@@ -59260,9 +59407,9 @@ var CharterFormatError = class extends Error {
 };
 
 // src/bundled-docs/charter-catalog/repository-paths.ts
-import { execFile as execFile7 } from "node:child_process";
-import { promisify as promisify7 } from "node:util";
-var run = promisify7(execFile7);
+import { execFile as execFile8 } from "node:child_process";
+import { promisify as promisify8 } from "node:util";
+var run = promisify8(execFile8);
 var BaseRefSchema = external_exports.string().regex(/^[^\s-]\S*$/, 'base must be a git ref or commit, and cannot start with "-"');
 var GitRepositoryPathsPropsSchema = external_exports.object({ cwd: external_exports.string().min(1) });
 var GitRepositoryPaths = class {
@@ -59401,8 +59548,8 @@ var ReviewPolicyError = class extends Error {
 };
 
 // src/code-review/github-review-verifier.ts
-import { execFile as execFile8 } from "node:child_process";
-import { promisify as promisify8 } from "node:util";
+import { execFile as execFile9 } from "node:child_process";
+import { promisify as promisify9 } from "node:util";
 var GhReviewGitHubApiPropsSchema = external_exports.strictObject({
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.custom(
@@ -59433,7 +59580,7 @@ var GhReviewGitHubApi = class {
     ]);
   }
   async run(args) {
-    const { stdout } = await promisify8(execFile8)("gh", args, {
+    const { stdout } = await promisify9(execFile9)("gh", args, {
       maxBuffer: 2e7,
       cwd: this.cwd,
       env: this.env
@@ -60924,8 +61071,8 @@ var TrackerDependencyPlanSchema = dependencyPlan.extend({
 });
 
 // src/pr/merge-policy/repository-merge-policy-source.ts
-import { execFile as execFile9 } from "node:child_process";
-import { promisify as promisify9 } from "node:util";
+import { execFile as execFile10 } from "node:child_process";
+import { promisify as promisify10 } from "node:util";
 
 // src/pr/merge-policy/merge-policy.schema.ts
 var MergePolicySchema = external_exports.strictObject({
@@ -60977,7 +61124,7 @@ var MergeDecisionSchema = external_exports.discriminatedUnion("status", [
 ]);
 
 // src/pr/merge-policy/repository-merge-policy-source.ts
-var run2 = promisify9(execFile9);
+var run2 = promisify10(execFile10);
 var mergePolicyPath = ".github/agent-merge-policy.json";
 var ExecMergePolicyGit = class {
   async lsTree({ cwd, ref, path: path5 }) {
@@ -64007,6 +64154,7 @@ var DefaultFlightRules = class {
   explicitHost;
   actAs;
   configWritePolicy;
+  githubLogin;
   locator;
   untrackedRoot;
   constructor(props = {}) {
@@ -64023,6 +64171,7 @@ var DefaultFlightRules = class {
     this.explicitHost = parsed.host;
     this.actAs = parsed.actAs;
     this.configWritePolicy = parsed.configWritePolicy;
+    this.githubLogin = parsed.ghLogin ? new GhCliGitHubLogin({ cwd: this.cwd, env: this.env }) : void 0;
   }
   configPath() {
     return this.configStore().filePath();
@@ -64095,6 +64244,16 @@ var DefaultFlightRules = class {
         return new GitHubTaskTracker({
           token: () => app.installationToken(slug),
           evictToken: () => app.evict(slug),
+          owner,
+          repo
+        });
+      }
+      const login = this.githubLogin;
+      if (login !== void 0 && !env.githubToken?.trim()) {
+        return new GitHubTaskTracker({
+          token: () => login.token(),
+          evictToken: () => login.dropToken(),
+          signIn: "gh-login",
           owner,
           repo
         });
@@ -68768,7 +68927,7 @@ ${lines}${tail}`;
 // src/hooks/mission-stop/operation-mission-status-reader.ts
 var OperationMissionStatusReader = class {
   async read(scope, id, cwd) {
-    const flightRules = createFlightRules({ cwd });
+    const flightRules = createFlightRules({ cwd, ghLogin: true });
     const operations = new DefaultTrackerReadOperations({
       getTracker: () => flightRules.tracker(),
       getPrHost: () => flightRules.prHost(),
@@ -68896,10 +69055,10 @@ import { existsSync as existsSync15 } from "node:fs";
 import { join as join33, resolve as resolve23 } from "node:path";
 
 // src/git/package-installer/lockfile-package-installer.ts
-import { execFile as execFile10 } from "node:child_process";
+import { execFile as execFile11 } from "node:child_process";
 import { existsSync as existsSync14, readFileSync as readFileSync32 } from "node:fs";
 import { join as join32 } from "node:path";
-import { promisify as promisify10 } from "node:util";
+import { promisify as promisify11 } from "node:util";
 
 // src/git/package-installer/package-installer-errors.ts
 var PackageInstallError = class extends Error {
@@ -68917,7 +69076,7 @@ var PackageInstallError = class extends Error {
 // src/git/package-installer/lockfile-package-installer.ts
 var LockfilePackageInstallerPropsSchema = external_exports.object({
   execFile: external_exports.custom((value) => typeof value === "function").default(() => {
-    const run4 = promisify10(execFile10);
+    const run4 = promisify11(execFile11);
     const execute = (file2, args, options) => run4(file2, [...args], options);
     return execute;
   }),
@@ -68975,9 +69134,9 @@ var LockfilePackageInstaller = class {
 };
 
 // src/git/commands/worktree/mission-repository-recorder.ts
-import { execFile as execFile11 } from "node:child_process";
-import { promisify as promisify11 } from "node:util";
-var execFileAsync = promisify11(execFile11);
+import { execFile as execFile12 } from "node:child_process";
+import { promisify as promisify12 } from "node:util";
+var execFileAsync = promisify12(execFile12);
 var MissionRepositoryRecorderPropsSchema = external_exports.object({
   runs: external_exports.instanceof(MissionRunStore).default(() => new MissionRunStore()),
   markers: external_exports.instanceof(MissionMarkerStore).default(() => new MissionMarkerStore()),
@@ -70251,8 +70410,8 @@ var cliRouteCoverage = new ManifestCliRouteCoverage({
 });
 
 // src/operations/identity-operations.ts
-import { execFile as execFile12 } from "node:child_process";
-import { promisify as promisify12 } from "node:util";
+import { execFile as execFile13 } from "node:child_process";
+import { promisify as promisify13 } from "node:util";
 
 // src/operations/identity-errors.ts
 var WhoamiLoginUnreadableError = class extends Error {
@@ -70278,7 +70437,7 @@ var propsSchema7 = external_exports.strictObject({
 });
 var whoamiInput = external_exports.strictObject({});
 var ownerUserSchema = external_exports.object({ login: external_exports.string().min(1), id: external_exports.number().int().positive() });
-var runExecFile = promisify12(execFile12);
+var runExecFile = promisify13(execFile13);
 var DefaultIdentityOperations = class {
   getIdentity;
   execFileFn;
@@ -86267,7 +86426,7 @@ async function run3(argv, flightRules = createFlightRules()) {
 }
 
 // src/main.ts
-run3(process.argv.slice(2)).catch((err) => {
+run3(process.argv.slice(2), createFlightRules({ ghLogin: true })).catch((err) => {
   if (err instanceof CommanderError) {
     process.exit(err.exitCode);
   }

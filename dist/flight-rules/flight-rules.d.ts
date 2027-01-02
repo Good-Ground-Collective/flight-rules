@@ -36,7 +36,8 @@ export interface FlightRules {
     config(overrideTracker?: string): Config;
     /**
      * A GitHub tracker sends the app's installation token with its requests unless `actAs` is "me" or no app is
-     * configured; in those two cases GITHUB_TOKEN is required.
+     * configured; in those two cases it uses GITHUB_TOKEN. Without that, it is an error, unless the `ghLogin` prop is
+     * on: then the first request asks `gh` for its login, and fails when that is missing or must not be used.
      */
     tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
     /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
@@ -75,6 +76,7 @@ export declare class DefaultFlightRules implements FlightRules {
     private readonly explicitHost;
     private readonly actAs;
     private readonly configWritePolicy;
+    private readonly githubLogin;
     private locator;
     private untrackedRoot;
     constructor(props?: FlightRulesProps);

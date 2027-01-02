@@ -3,6 +3,8 @@ import { z } from "zod";
 declare const jiraApiTokenVariables: readonly ["JIRA_TOKEN", "JIRA_API_TOKEN", "JIRA_API_KEY"];
 declare const EnvSchema: z.ZodObject<{
     githubToken: z.ZodOptional<z.ZodString>;
+    ghToken: z.ZodOptional<z.ZodString>;
+    ghLoginSetting: z.ZodOptional<z.ZodString>;
     githubAppToken: z.ZodOptional<z.ZodString>;
     githubAppTokenFile: z.ZodOptional<z.ZodString>;
     githubAppSlug: z.ZodOptional<z.ZodString>;

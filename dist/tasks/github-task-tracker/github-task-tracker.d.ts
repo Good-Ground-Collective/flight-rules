@@ -5,6 +5,7 @@ export type GitHubTrackerConfig = z.input<typeof GitHubTrackerConfigSchema>;
 export declare class GitHubTaskTracker implements TaskTracker {
     private octokit;
     private gql;
+    private readonly signIn;
     private owner;
     private repo;
     private readonly bodyMetadata;
@@ -90,6 +91,8 @@ export declare class GitHubTaskTracker implements TaskTracker {
      */
     private waitForProjectItem;
     private projectListsItem;
+    /** Every GraphQL request goes through here, so a token without a needed scope is reported the same way everywhere. */
+    private query;
     private projectNumber;
     /** Runs a project lookup, mapping GitHub's NOT_FOUND on `projectV2` to a readable error. */
     private projectQuery;

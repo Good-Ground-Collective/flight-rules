@@ -129,7 +129,7 @@ Delete the scratch branch and pull request when you are done.
 
 ## Act as yourself
 
-Add `--as me` before the command to act as yourself for that one command. It uses your own `GITHUB_TOKEN` and git identity, so it is also how you force-push, which the app identity refuses:
+Add `--as me` before the command to act as yourself for that one command. It uses your own `GITHUB_TOKEN`, or the `gh` login when that is unset, and your git identity, so it is also how you force-push, which the app identity refuses:
 
 ```bash
 flight-rules --as me git push --force

@@ -38,6 +38,8 @@ const registry = new MapOperationRegistry({
 const report = await registry.invoke("check", { workflow: "verify-ticket" });
 ```
 
+A GitHub tracker built by `createFlightRules` needs the GitHub App or `GITHUB_TOKEN`. Pass `ghLogin: true` to also let it use the login `gh` has for github.com when neither is there. Even then, `gh` is not asked when `GH_TOKEN` is set, `GITHUB_TOKEN` is blank or `FLIGHT_RULES_GH_LOGIN` is `off`. The option is off by default, so a program does not pick up a person's login unasked.
+
 Readiness runs environment probes without a runtime manifest. Programmatic callers may still pass a typed `WorkflowEvidence` object in `evidence` to opt into the existing caller/worker diagnostics; supplied evidence is validated and denied, unknown or mismatched observations still fail those checks. The exported schemas, types and service signatures remain available. Omitting evidence does not assert host permission or dispatch availability.
 
 The CLI no longer accepts `--runtime-file`; use `flight-rules check --workflow <name>`. SDK callers that need explicit host diagnostics pass evidence in memory. Failed readiness checks remain in the successful structured report with `ok: false`, allowing a host to explain each unmet requirement.

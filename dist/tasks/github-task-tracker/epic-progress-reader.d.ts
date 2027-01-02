@@ -1,10 +1,9 @@
-import type { graphql } from "@octokit/graphql";
 import { z } from "zod";
 import type { IssueRefCodec } from "../../git/issue-ref/github-issue-ref-codec.js";
 import type { GitHubIssueRef } from "../../git/issue-ref/github-issue-ref.schema.js";
-export type GraphqlClient = ReturnType<typeof graphql.defaults>;
+export type GraphqlClient = (query: string, variables: Record<string, unknown>) => Promise<unknown>;
 declare const ReaderPropsSchema: z.ZodObject<{
-    gql: z.ZodCustom<import("@octokit/graphql/types").graphql, import("@octokit/graphql/types").graphql>;
+    gql: z.ZodCustom<GraphqlClient, GraphqlClient>;
     refs: z.ZodCustom<IssueRefCodec, IssueRefCodec>;
     isDone: z.ZodCustom<(issue: DoneCandidate) => boolean, (issue: DoneCandidate) => boolean>;
 }, z.core.$strip>;
