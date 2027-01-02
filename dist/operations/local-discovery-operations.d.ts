@@ -11,6 +11,7 @@ import type { RepositoryReadiness } from "../tasks/readiness/repository-readines
 import { type WorkflowEvidenceSchema } from "../tasks/readiness/readiness.schema.js";
 import type { TaskTracker } from "../tasks/task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tasks/tool-probe/tool-probe.js";
+import type { PluginVersionCheck } from "../plugins/plugin-version/plugin-version-check.js";
 import type { OperationDescriptor } from "./operation-registry.js";
 declare const LocalDiscoveryPropsSchema: z.ZodObject<{
     cwd: z.ZodString;
@@ -26,6 +27,7 @@ declare const LocalDiscoveryPropsSchema: z.ZodObject<{
     getQaFinder: z.ZodOptional<z.ZodCustom<() => QaInstructionsFinder, () => QaInstructionsFinder>>;
     getTicketShapes: z.ZodCustom<() => TicketShapeStore, () => TicketShapeStore>;
     getFieldCheck: z.ZodCustom<() => MappingFieldCheck, () => MappingFieldCheck>;
+    getPluginVersionCheck: z.ZodOptional<z.ZodCustom<() => PluginVersionCheck, () => PluginVersionCheck>>;
 }, z.core.$strip>;
 export interface LocalDiscoveryOperations {
     operations(): OperationDescriptor[];
@@ -44,6 +46,7 @@ export declare class DefaultLocalDiscoveryOperations implements LocalDiscoveryOp
     private validateEvidence;
     private qaRecipe;
     private check;
+    private pluginVersionChecks;
     private safeConfig;
 }
 export declare class QaInstructionsNotFoundError extends Error {

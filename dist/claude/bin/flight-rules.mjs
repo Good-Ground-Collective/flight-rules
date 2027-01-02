@@ -4003,10 +4003,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep: sep7, value } = collItem;
+        const { start, key, sep: sep8, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep7?.[0],
+          next: key ?? sep8?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -4020,7 +4020,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key && key.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep7) {
+          if (!keyProps.anchor && !keyProps.tag && !sep8) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map2.comment)
@@ -4044,7 +4044,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map2.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep7 ?? [], {
+        const valueProps = resolveProps.resolveProps(sep8 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -4060,7 +4060,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep7, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep8, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -4151,7 +4151,7 @@ var require_resolve_end = __commonJS({
       let comment = "";
       if (end) {
         let hasSpace = false;
-        let sep7 = "";
+        let sep8 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -4165,13 +4165,13 @@ var require_resolve_end = __commonJS({
               if (!comment)
                 comment = cb;
               else
-                comment += sep7 + cb;
-              sep7 = "";
+                comment += sep8 + cb;
+              sep8 = "";
               break;
             }
             case "newline":
               if (comment)
-                sep7 += source;
+                sep8 += source;
               hasSpace = true;
               break;
             default:
@@ -4214,18 +4214,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep: sep7, value } = collItem;
+        const { start, key, sep: sep8, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep7?.[0],
+          next: key ?? sep8?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep7 && !value) {
+          if (!props.anchor && !props.tag && !sep8 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -4279,8 +4279,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap && !sep7 && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep7, null, props, onError);
+        if (!isMap && !sep8 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep8, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -4292,7 +4292,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep7 ?? [], {
+          const valueProps = resolveProps.resolveProps(sep8 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -4303,8 +4303,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap && !props.found && ctx.options.strict) {
-              if (sep7)
-                for (const st of sep7) {
+              if (sep8)
+                for (const st of sep8) {
                   if (st === valueProps.found)
                     break;
                   if (st.type === "newline") {
@@ -4321,7 +4321,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep7, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep8, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -4501,7 +4501,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep7 = "";
+      let sep8 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -4518,24 +4518,24 @@ var require_resolve_block_scalar = __commonJS({
           indent2 = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep7 + indent2.slice(trimIndent) + content3;
-          sep7 = "\n";
+          value += sep8 + indent2.slice(trimIndent) + content3;
+          sep8 = "\n";
         } else if (indent2.length > trimIndent || content3[0] === "	") {
-          if (sep7 === " ")
-            sep7 = "\n";
-          else if (!prevMoreIndented && sep7 === "\n")
-            sep7 = "\n\n";
-          value += sep7 + indent2.slice(trimIndent) + content3;
-          sep7 = "\n";
+          if (sep8 === " ")
+            sep8 = "\n";
+          else if (!prevMoreIndented && sep8 === "\n")
+            sep8 = "\n\n";
+          value += sep8 + indent2.slice(trimIndent) + content3;
+          sep8 = "\n";
           prevMoreIndented = true;
         } else if (content3 === "") {
-          if (sep7 === "\n")
+          if (sep8 === "\n")
             value += "\n";
           else
-            sep7 = "\n";
+            sep8 = "\n";
         } else {
-          value += sep7 + content3;
-          sep7 = " ";
+          value += sep8 + content3;
+          sep8 = " ";
           prevMoreIndented = false;
         }
       }
@@ -4718,25 +4718,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match[1].replace(trimEnd, "");
-      let sep7 = " ";
+      let sep8 = " ";
       let pos = line.lastIndex;
       while (match = line.exec(source)) {
         const lm = match[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep7 === "\n")
-            res += sep7;
+          if (sep8 === "\n")
+            res += sep8;
           else
-            sep7 = "\n";
+            sep8 = "\n";
         } else {
-          res += sep7 + lm;
-          sep7 = " ";
+          res += sep8 + lm;
+          sep8 = " ";
         }
         pos = line.lastIndex;
       }
       const last = /[ \t]*(.*)/sy;
       last.lastIndex = pos;
       match = last.exec(source);
-      return res + sep7 + (match?.[1] ?? "");
+      return res + sep8 + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -5546,14 +5546,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep: sep7, value }) {
+    function stringifyItem({ start, key, sep: sep8, value }) {
       let res = "";
       for (const st of start)
         res += st.source;
       if (key)
         res += stringifyToken(key);
-      if (sep7)
-        for (const st of sep7)
+      if (sep8)
+        for (const st of sep8)
           res += st.source;
       if (value)
         res += stringifyToken(value);
@@ -6720,18 +6720,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep7;
+          let sep8;
           if (scalar.end) {
-            sep7 = scalar.end;
-            sep7.push(this.sourceToken);
+            sep8 = scalar.end;
+            sep8.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep7 = [this.sourceToken];
+            sep8 = [this.sourceToken];
           const map2 = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep: sep7 }]
+            items: [{ start, key: scalar, sep: sep8 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map2;
@@ -6884,15 +6884,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it.start);
                   const key = it.key;
-                  const sep7 = it.sep;
-                  sep7.push(this.sourceToken);
+                  const sep8 = it.sep;
+                  sep8.push(this.sourceToken);
                   delete it.key;
                   delete it.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep: sep7 }]
+                    items: [{ start: start2, key, sep: sep8 }]
                   });
                 } else if (start.length > 0) {
                   it.sep = it.sep.concat(start, this.sourceToken);
@@ -7086,13 +7086,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep7 = fc.end.splice(1, fc.end.length);
-            sep7.push(this.sourceToken);
+            const sep8 = fc.end.splice(1, fc.end.length);
+            sep8.push(this.sourceToken);
             const map2 = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep: sep7 }]
+              items: [{ start, key: fc, sep: sep8 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map2;
@@ -36698,10 +36698,51 @@ var PrivateKeyPathInProjectScopeError = class extends Error {
 
 // src/shared/host-settings/claude-settings-source.ts
 import { existsSync as existsSync3, mkdirSync, readFileSync as readFileSync3, writeFileSync } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { dirname as dirname3, join as join5 } from "node:path";
+
+// src/shared/host-settings/flight-rules-plugin-key.ts
+var FlightRulesPluginKey = class {
+  id = "flight-rules@flight-rules";
+  pattern = /^flight-rules(@.+)?$/;
+  choose(keys) {
+    const own4 = keys.filter((key) => this.pattern.test(key));
+    return own4.includes(this.id) ? this.id : own4.sort()[0];
+  }
+};
+var flightRulesPluginKey = new FlightRulesPluginKey();
+
+// src/shared/host-settings/native-host-home-folder.ts
 import { homedir } from "node:os";
-import { dirname as dirname3, join as join4 } from "node:path";
-var pluginId = "flight-rules@flight-rules";
-var pluginKeyPattern = /^flight-rules(@.+)?$/;
+import { join as join4 } from "node:path";
+
+// src/shared/host-settings/native-host.schema.ts
+var NativeHostSchema = external_exports.enum(["claude", "codex"]);
+
+// src/shared/host-settings/native-host-home-folder.schema.ts
+var NativeHostHomeFolderPropsSchema = external_exports.object({
+  host: NativeHostSchema,
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()),
+  home: external_exports.string().optional().describe("The user's home directory; `HOME` from env, then the account's, when absent")
+});
+
+// src/shared/host-settings/native-host-home-folder.ts
+var folders = {
+  claude: { override: "CLAUDE_CONFIG_DIR", name: ".claude" },
+  codex: { override: "CODEX_HOME", name: ".codex" }
+};
+var NativeHostHomeFolder = class {
+  props;
+  constructor(props) {
+    this.props = NativeHostHomeFolderPropsSchema.parse(props);
+  }
+  path() {
+    const { override, name } = folders[this.props.host];
+    return this.props.env[override] || join4(this.props.home ?? (this.props.env["HOME"] || homedir()), name);
+  }
+};
+
+// src/shared/host-settings/claude-settings-source.ts
 var SettingsSchema = external_exports.looseObject({
   pluginConfigs: external_exports.record(external_exports.string(), external_exports.looseObject({ options: external_exports.record(external_exports.string(), external_exports.unknown()).optional() })).optional()
 });
@@ -36714,15 +36755,15 @@ var ClaudeSettingsSource = class {
   constructor(props) {
     this.cwd = props.cwd;
     this.env = props.env ?? process.env;
-    this.home = props.home ?? homedir();
+    this.home = props.home ?? homedir2();
     this.untrackedCwd = props.untrackedCwd;
   }
   pathFor(scope) {
     switch (scope) {
       case "user":
-        return join4(this.env["CLAUDE_CONFIG_DIR"] ?? join4(this.home, ".claude"), "settings.json");
+        return join5(new NativeHostHomeFolder({ host: "claude", env: { ...this.env }, home: this.home }).path(), "settings.json");
       case "project":
-        return join4(this.cwd, ".claude", "settings.json");
+        return join5(this.cwd, ".claude", "settings.json");
       case "local":
         return this.localPath();
     }
@@ -36737,7 +36778,7 @@ var ClaudeSettingsSource = class {
   write(scope, update) {
     const path5 = this.pathFor(scope);
     const settings = existsSync3(path5) ? this.parse(path5, readFileSync3(path5, "utf-8")) : {};
-    const key = this.pluginKey(settings) ?? pluginId;
+    const key = this.pluginKey(settings) ?? flightRulesPluginKey.id;
     const pluginConfigs = { ...settings.pluginConfigs };
     const entry = pluginConfigs[key] ?? {};
     pluginConfigs[key] = { ...entry, options: update(entry.options ?? {}) };
@@ -36746,13 +36787,13 @@ var ClaudeSettingsSource = class {
 `);
   }
   hint() {
-    return `set pluginConfigs["${pluginId}"].options in ${this.pathFor("user")}, ${this.pathFor("project")}, or ${this.pathFor("local")}`;
+    return `set pluginConfigs["${flightRulesPluginKey.id}"].options in ${this.pathFor("user")}, ${this.pathFor("project")}, or ${this.pathFor("local")}`;
   }
   /** settings.local.json is untracked, so a linked worktree starts without one. */
   localPath() {
-    const here = join4(this.cwd, ".claude", "settings.local.json");
+    const here = join5(this.cwd, ".claude", "settings.local.json");
     if (this.untrackedCwd === void 0 || existsSync3(here)) return here;
-    return join4(this.untrackedCwd, ".claude", "settings.local.json");
+    return join5(this.untrackedCwd, ".claude", "settings.local.json");
   }
   parse(path5, contents) {
     let json2;
@@ -36764,18 +36805,17 @@ var ClaudeSettingsSource = class {
     return SettingsSchema.parse(json2);
   }
   pluginKey(settings) {
-    const keys = Object.keys(settings.pluginConfigs ?? {}).filter((k) => pluginKeyPattern.test(k));
-    return keys.includes(pluginId) ? pluginId : keys.sort()[0];
+    return flightRulesPluginKey.choose(Object.keys(settings.pluginConfigs ?? {}));
   }
 };
 
 // src/shared/host-settings/neutral-settings-source.ts
 import { existsSync as existsSync4, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { dirname as dirname4, join as join5 } from "node:path";
+import { homedir as homedir3 } from "node:os";
+import { dirname as dirname4, join as join6 } from "node:path";
 var PropsSchema = external_exports.object({
   cwd: external_exports.string().min(1),
-  home: external_exports.string().min(1).default(homedir2),
+  home: external_exports.string().min(1).default(homedir3),
   untrackedCwd: external_exports.string().min(1).optional()
 });
 var SettingsSchema2 = external_exports.record(external_exports.string(), external_exports.unknown());
@@ -36789,10 +36829,10 @@ var NeutralSettingsSource = class {
     this.props = PropsSchema.parse(props);
   }
   pathFor(scope) {
-    if (scope === "user") return join5(this.props.home, ".agents", "flight-rules.settings.json");
-    if (scope === "project") return join5(this.props.cwd, ".agents", "flight-rules.settings.json");
-    const path5 = join5(this.props.cwd, ".agents", "flight-rules.settings.local.json");
-    return this.props.untrackedCwd === void 0 || existsSync4(path5) ? path5 : join5(this.props.untrackedCwd, ".agents", "flight-rules.settings.local.json");
+    if (scope === "user") return join6(this.props.home, ".agents", "flight-rules.settings.json");
+    if (scope === "project") return join6(this.props.cwd, ".agents", "flight-rules.settings.json");
+    const path5 = join6(this.props.cwd, ".agents", "flight-rules.settings.local.json");
+    return this.props.untrackedCwd === void 0 || existsSync4(path5) ? path5 : join6(this.props.untrackedCwd, ".agents", "flight-rules.settings.local.json");
   }
   read(scope) {
     const path5 = this.pathFor(scope);
@@ -36818,8 +36858,8 @@ var NeutralSettingsSource = class {
 // src/plugins/native-installation/native-installation.ts
 import { createHash as createHash2 } from "node:crypto";
 import { existsSync as existsSync5, lstatSync, mkdirSync as mkdirSync3, readFileSync as readFileSync5, realpathSync as realpathSync2, writeFileSync as writeFileSync3 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
-import { dirname as dirname5, join as join6, resolve as resolve3 } from "node:path";
+import { homedir as homedir4 } from "node:os";
+import { dirname as dirname5, join as join7, resolve as resolve3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/agents/agent-frontmatter/agent-frontmatter.schema.ts
@@ -36855,7 +36895,6 @@ var AgentRegistrationSchema = AgentFrontmatterSchema.refine(
 );
 
 // src/plugins/native-installation/native-installation.ts
-var NativeHostSchema = external_exports.enum(["claude", "codex"]);
 var AgentInstallScopeSchema = external_exports.enum(["project", "user"]);
 var InstallationManifestSchema = external_exports.strictObject({
   host: NativeHostSchema,
@@ -36868,7 +36907,7 @@ var InstallationManifestSchema = external_exports.strictObject({
 var PropsSchema2 = external_exports.object({
   root: external_exports.string().min(1),
   cwd: external_exports.string().min(1),
-  home: external_exports.string().min(1).default(homedir3),
+  home: external_exports.string().min(1).default(homedir4),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default({})
 });
 var NativeInstallationError = class extends Error {
@@ -36880,22 +36919,22 @@ var FileNativeInstallation = class _FileNativeInstallation {
     this.props = PropsSchema2.parse({ ...props, env: props.env === void 0 ? void 0 : { ...props.env } });
   }
   host() {
-    const path5 = join6(this.props.root, "flight-rules-install.json");
+    const path5 = join7(this.props.root, "flight-rules-install.json");
     return existsSync5(path5) ? this.manifest(this.props.root).host : void 0;
   }
   status(scope) {
     const selected = AgentInstallScopeSchema.parse(scope);
     const root = this.codexRoot();
     const manifest = this.manifest(root);
-    const directory = selected === "project" ? resolve3(this.props.cwd, ".codex", "agents") : resolve3(this.props.env["CODEX_HOME"] || join6(this.props.home, ".codex"), "agents");
+    const directory = selected === "project" ? resolve3(this.props.cwd, ".codex", "agents") : resolve3(new NativeHostHomeFolder({ host: "codex", env: this.props.env, home: this.props.home }).path(), "agents");
     this.assertRegularPath(directory);
     const agents = manifest.agents.map((agent) => {
-      const source = join6(root, ".codex", "agents", `${agent.name}.toml`);
+      const source = join7(root, ".codex", "agents", `${agent.name}.toml`);
       this.assertRegularPath(source);
       if (!existsSync5(source) || !lstatSync(source).isFile() || this.hash(readFileSync5(source)) !== agent.sha256) {
         throw new NativeInstallationError(`Bundled registration is missing or changed: ${source}. Rebuild or reinstall the Codex plugin.`);
       }
-      const path5 = join6(directory, `${agent.name}.toml`);
+      const path5 = join7(directory, `${agent.name}.toml`);
       this.assertRegularPath(path5);
       const status = !existsSync5(path5) ? "missing" : lstatSync(path5).isFile() && this.hash(readFileSync5(path5)) === agent.sha256 ? "present" : "conflict";
       return { name: agent.name, path: path5, status };
@@ -36920,20 +36959,20 @@ var FileNativeInstallation = class _FileNativeInstallation {
     for (const agent of report.agents.filter((agent2) => agent2.status === "missing")) {
       this.assertRegularPath(report.directory);
       mkdirSync3(report.directory, { recursive: true });
-      writeFileSync3(agent.path, readFileSync5(join6(root, ".codex", "agents", `${agent.name}.toml`)), { flag: "wx" });
+      writeFileSync3(agent.path, readFileSync5(join7(root, ".codex", "agents", `${agent.name}.toml`)), { flag: "wx" });
     }
     return this.status(scope);
   }
   codexRoot() {
     const root = resolve3(this.props.root);
     if (this.host() === "codex") return root;
-    const target = join6(root, "dist", "codex");
-    if (existsSync5(join6(target, "flight-rules-install.json")) && this.manifest(target).host === "codex") return target;
+    const target = join7(root, "dist", "codex");
+    if (existsSync5(join7(target, "flight-rules-install.json")) && this.manifest(target).host === "codex") return target;
     throw new NativeInstallationError("Codex registrations are unavailable in this installation. Run agents install from the Codex plugin or the complete npm package. Claude discovers agents through its native plugin installation.");
   }
   manifest(root) {
     try {
-      return InstallationManifestSchema.parse(JSON.parse(readFileSync5(join6(root, "flight-rules-install.json"), "utf8")));
+      return InstallationManifestSchema.parse(JSON.parse(readFileSync5(join7(root, "flight-rules-install.json"), "utf8")));
     } catch (cause) {
       throw new NativeInstallationError(`Invalid installation manifest at ${root}; rebuild or reinstall flight-rules`, { cause });
     }
@@ -36956,7 +36995,7 @@ var FileNativeInstallation = class _FileNativeInstallation {
   }
   static fromInstall(props) {
     return new _FileNativeInstallation({
-      root: props.env["FLIGHT_RULES_HOME"]?.trim() || join6(dirname5(fileURLToPath2(props.moduleUrl)), ".."),
+      root: props.env["FLIGHT_RULES_HOME"]?.trim() || join7(dirname5(fileURLToPath2(props.moduleUrl)), ".."),
       cwd: props.cwd,
       env: props.env
     });
@@ -37150,8 +37189,8 @@ ${lines.join("\n")}
 
 // src/git/clone-locator/directory-scan-clone-locator.ts
 import { readFile, readdir } from "node:fs/promises";
-import { homedir as homedir4 } from "node:os";
-import { join as join7, resolve as resolve4 } from "node:path";
+import { homedir as homedir5 } from "node:os";
+import { join as join8, resolve as resolve4 } from "node:path";
 
 // src/git/remote-url/git-remote-url.schema.ts
 var urlForm = /^(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/;
@@ -37175,7 +37214,7 @@ var urlLine = /^\s*url\s*=\s*(.+?)\s*$/;
 var PropsSchema3 = external_exports.object({
   roots: external_exports.array(external_exports.string().min(1)).default(["Developer"]).describe("Directories scanned for clones; a leading tilde and relative paths resolve against home"),
   repositories: external_exports.record(RepositorySlugSchema, external_exports.string().min(1)).default({}).describe("Explicit owner/repo to clone path entries; they win over the scan"),
-  home: external_exports.string().min(1).default(homedir4).describe("The developer's home directory")
+  home: external_exports.string().min(1).default(homedir5).describe("The developer's home directory")
 });
 var DirectoryScanCloneLocator = class {
   props;
@@ -37223,11 +37262,11 @@ var DirectoryScanCloneLocator = class {
     if (marker !== void 0 || depth >= maxDepth) return;
     for (const entry of entries) {
       const descend = entry.isDirectory() && !entry.name.startsWith(".") && !skippedDirectories.has(entry.name);
-      if (descend) await this.scan(join7(directory, entry.name), depth + 1, index2);
+      if (descend) await this.scan(join8(directory, entry.name), depth + 1, index2);
     }
   }
   async originOf(directory) {
-    const contents = await readFile(join7(directory, ".git", "config"), "utf8").catch(() => "");
+    const contents = await readFile(join8(directory, ".git", "config"), "utf8").catch(() => "");
     const remote = GitRemoteUrlSchema.safeParse(this.originUrl(contents));
     return remote.success ? `${remote.data.owner}/${remote.data.name}` : void 0;
   }
@@ -37245,7 +37284,7 @@ var DirectoryScanCloneLocator = class {
   }
   resolveHomePath(path5) {
     if (path5 === "~") return this.props.home;
-    if (path5.startsWith("~/")) return join7(this.props.home, path5.slice(2));
+    if (path5.startsWith("~/")) return join8(this.props.home, path5.slice(2));
     return resolve4(this.props.home, path5);
   }
 };
@@ -37526,7 +37565,7 @@ var WorktreeLocator = class {
 
 // src/tasks/evidence/evidence-location.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { dirname as dirname8, join as join8 } from "node:path";
+import { dirname as dirname8, join as join9 } from "node:path";
 var EvidenceLocation = class {
   root;
   execFileSync;
@@ -37538,7 +37577,7 @@ var EvidenceLocation = class {
     if (ticket.trim() === "" || /[/\\]|\.\./.test(ticket)) {
       throw new Error(`invalid ticket id "${ticket}" for an evidence directory`);
     }
-    const path5 = join8(dirname8(resolveConfigPath(this.root, void 0)), "evidence", ticket);
+    const path5 = join9(dirname8(resolveConfigPath(this.root, void 0)), "evidence", ticket);
     return { path: path5, gitignored: this.isIgnored(path5) };
   }
   isIgnored(path5) {
@@ -53478,11 +53517,11 @@ var jiraAdfMetadataService = new JiraAdfMetadataService();
 import { readdirSync as readdirSync2, readFileSync as readFileSync7, statSync as statSync3 } from "node:fs";
 
 // src/shared/flight-rules-home/flight-rules-home.ts
-import { homedir as homedir5 } from "node:os";
-import { join as join9 } from "node:path";
+import { homedir as homedir6 } from "node:os";
+import { join as join10 } from "node:path";
 var FlightRulesHomePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir5())
+  home: external_exports.string().default(() => homedir6())
 });
 var FlightRulesHome = class {
   env;
@@ -53494,10 +53533,10 @@ var FlightRulesHome = class {
   }
   root() {
     const override = this.env["FLIGHT_RULES_HOME"];
-    return override !== void 0 && override !== "" ? override : join9(this.home, ".flight-rules");
+    return override !== void 0 && override !== "" ? override : join10(this.home, ".flight-rules");
   }
   path(...parts) {
-    return join9(this.root(), ...parts);
+    return join10(this.root(), ...parts);
   }
 };
 
@@ -56280,7 +56319,7 @@ var RegistryOrchestrationPolicy = class {
 // src/tasks/readiness/pnpm-store-filesystem-check.ts
 import { execFile as execFile5 } from "node:child_process";
 import { readFile as readFile3, stat as stat2 } from "node:fs/promises";
-import { dirname as dirname9, join as join10, resolve as resolve5 } from "node:path";
+import { dirname as dirname9, join as join11, resolve as resolve5 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 var defaultWorktreeRoot = ".claude/worktrees";
 var checkName = "local:pnpm-store-filesystem";
@@ -56341,9 +56380,9 @@ var NodePnpmStoreFilesystemCheck = class {
     };
   }
   async usesPnpm() {
-    if (await this.exists(join10(this.cwd, "pnpm-lock.yaml"))) return true;
+    if (await this.exists(join11(this.cwd, "pnpm-lock.yaml"))) return true;
     try {
-      const manifest = JSON.parse(await readFile3(join10(this.cwd, "package.json"), "utf8"));
+      const manifest = JSON.parse(await readFile3(join11(this.cwd, "package.json"), "utf8"));
       const parsed = external_exports.object({ packageManager: external_exports.string().startsWith("pnpm@") }).safeParse(manifest);
       return parsed.success;
     } catch {
@@ -57801,7 +57840,7 @@ var MintResponseSchema = external_exports.object({
 // src/github-app/installation-token-cache.ts
 import { randomBytes } from "node:crypto";
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync9, renameSync, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 
 // src/github-app/installation-ids.schema.ts
 var InstallationIdsSchema = external_exports.record(external_exports.string(), external_exports.number());
@@ -57859,13 +57898,13 @@ var FileInstallationTokenCache = class {
     return this.flightRulesHome.path("github-app", String(appId));
   }
   tokenFile(appId, installationId) {
-    return join11(this.folder(appId), `${installationId}.json`);
+    return join12(this.folder(appId), `${installationId}.json`);
   }
   botUserFile(appId, slug) {
-    return join11(this.folder(appId), `bot-user-${slug}.json`);
+    return join12(this.folder(appId), `bot-user-${slug}.json`);
   }
   idsFile(appId) {
-    return join11(this.folder(appId), "installations.json");
+    return join12(this.folder(appId), "installations.json");
   }
   readJson(path5) {
     try {
@@ -57875,9 +57914,9 @@ var FileInstallationTokenCache = class {
     }
   }
   writeJson(path5, value) {
-    const folder = join11(path5, "..");
+    const folder = join12(path5, "..");
     mkdirSync5(folder, { recursive: true, mode: 448 });
-    const temp = join11(folder, `.${randomBytes(6).toString("hex")}.tmp`);
+    const temp = join12(folder, `.${randomBytes(6).toString("hex")}.tmp`);
     try {
       writeFileSync5(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
       renameSync(temp, path5);
@@ -57890,10 +57929,10 @@ var FileInstallationTokenCache = class {
 
 // src/github-app/key-file-guard.ts
 import { readFileSync as readFileSync10, statSync as statSync4 } from "node:fs";
-import { homedir as homedir6 } from "node:os";
-import { join as join12, resolve as resolve7 } from "node:path";
+import { homedir as homedir7 } from "node:os";
+import { join as join13, resolve as resolve7 } from "node:path";
 var KeyFileGuardPropsSchema = external_exports.object({
-  home: external_exports.string().default(() => homedir6())
+  home: external_exports.string().default(() => homedir7())
 });
 var KeyFileGuard = class {
   home;
@@ -57924,7 +57963,7 @@ var KeyFileGuard = class {
   }
   resolveHomePath(path5) {
     if (path5 === "~") return this.home;
-    if (path5.startsWith("~/")) return join12(this.home, path5.slice(2));
+    if (path5.startsWith("~/")) return join13(this.home, path5.slice(2));
     return resolve7(this.home, path5);
   }
 };
@@ -58408,15 +58447,15 @@ var ConfiguredGitHubAppIdentitySource = class {
 
 // src/operations/git-config-operations.ts
 import { existsSync as existsSync7, lstatSync as lstatSync2, realpathSync as realpathSync3 } from "node:fs";
-import { dirname as dirname11, isAbsolute as isAbsolute3, join as join14, parse as parse6, relative as relative2, resolve as resolve8, sep as sep4 } from "node:path";
+import { dirname as dirname11, isAbsolute as isAbsolute3, join as join15, parse as parse6, relative as relative2, resolve as resolve8, sep as sep4 } from "node:path";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 import { readFileSync as readFileSync11 } from "node:fs";
-import { dirname as dirname10, join as join13 } from "node:path";
+import { dirname as dirname10, join as join14 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.81.0";
+var appVersion = false ? devAppVersion : "3.82.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -58458,7 +58497,7 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
   static readPluginVersion(binPath, builtVersion) {
     if (builtVersion !== devAppVersion) return builtVersion;
     try {
-      const pkgPath = join13(dirname10(binPath), "..", "package.json");
+      const pkgPath = join14(dirname10(binPath), "..", "package.json");
       const parsed = JSON.parse(readFileSync11(pkgPath, "utf-8"));
       if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") {
         return parsed.version;
@@ -58731,7 +58770,7 @@ var DefaultGitConfigOperations = class {
     const root = parse6(path5).root;
     let current = root;
     for (const part of path5.slice(root.length).split(sep4).filter(Boolean)) {
-      current = join14(current, part);
+      current = join15(current, part);
       try {
         if (!lstatSync2(current).isSymbolicLink()) continue;
       } catch {
@@ -58848,7 +58887,7 @@ import { resolve as resolve10 } from "node:path";
 
 // src/tasks/evidence/evidence-manifest-validator.ts
 import { readFileSync as readFileSync12, statSync as statSync5 } from "node:fs";
-import { join as join15 } from "node:path";
+import { join as join16 } from "node:path";
 
 // src/tasks/evidence/evidence-manifest-invalid-error.ts
 var EvidenceManifestInvalidError = class extends Error {
@@ -58868,7 +58907,7 @@ var FileEvidenceManifestValidator = class {
   }
   manifestPath(location) {
     try {
-      return statSync5(location).isDirectory() ? join15(location, "manifest.json") : location;
+      return statSync5(location).isDirectory() ? join16(location, "manifest.json") : location;
     } catch (error62) {
       throw new EvidenceManifestInvalidError(`${location} ${this.isMissing(error62) ? "does not exist" : "cannot be accessed"}`, {
         cause: error62
@@ -58897,7 +58936,7 @@ var FileEvidenceManifestValidator = class {
 
 // src/tasks/qa-instructions/qa-instructions.ts
 import { existsSync as existsSync8, readFileSync as readFileSync13, statSync as statSync6 } from "node:fs";
-import { dirname as dirname12, join as join16, resolve as resolve9 } from "node:path";
+import { dirname as dirname12, join as join17, resolve as resolve9 } from "node:path";
 var atxHeading = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 var fenceRun = /^ {0,3}(`{3,}|~{3,})/;
 var legacyHint = 'Legacy QA recipe in use. Move its content into a QA.md at the repo root (or a "QA" section of AGENTS.md); see docs/qa-instructions.md.';
@@ -58959,20 +58998,20 @@ var QaInstructionsFinder = class {
     let current = start;
     for (; ; ) {
       levels.push(current);
-      if (this.fs.exists(join16(current, ".git"))) return levels;
+      if (this.fs.exists(join17(current, ".git"))) return levels;
       const parent = dirname12(current);
       if (parent === current) return [start];
       current = parent;
     }
   }
   sourceAt(dir) {
-    const agentsMd = join16(dir, "AGENTS.md");
+    const agentsMd = join17(dir, "AGENTS.md");
     if (this.fs.isFile(agentsMd)) {
       const section3 = this.extractQaSection(this.fs.readFile(agentsMd));
       if (section3 !== void 0)
         return { path: agentsMd, kind: "agents-md-section", dir, content: section3 };
     }
-    return this.fileSource(join16(dir, "QA.md"), "qa-md", dir) ?? this.fileSource(join16(dir, ".agents", "QA.md"), "agents-dir-qa-md", dir);
+    return this.fileSource(join17(dir, "QA.md"), "qa-md", dir) ?? this.fileSource(join17(dir, ".agents", "QA.md"), "agents-dir-qa-md", dir);
   }
   fileSource(path5, kind, dir) {
     if (!this.fs.isFile(path5)) return void 0;
@@ -59068,7 +59107,8 @@ var LocalDiscoveryPropsSchema = external_exports.object({
   getConfigPath: external_exports.custom((value) => typeof value === "function"),
   getQaFinder: external_exports.custom((value) => typeof value === "function").optional(),
   getTicketShapes: external_exports.custom((value) => typeof value === "function"),
-  getFieldCheck: external_exports.custom((value) => typeof value === "function")
+  getFieldCheck: external_exports.custom((value) => typeof value === "function"),
+  getPluginVersionCheck: external_exports.custom((value) => typeof value === "function").optional().describe("`check` leaves versions out without it")
 });
 var DefaultLocalDiscoveryOperations = class {
   props;
@@ -59257,7 +59297,12 @@ var DefaultLocalDiscoveryOperations = class {
     }));
     const config2 = this.safeConfig();
     const fields2 = config2 === void 0 ? [] : await this.props.getFieldCheck().inspect({ config: config2, mappings: shapes.mappings });
-    return { ...report, checks: [...report.checks, ...problems, ...fields2] };
+    const versions = await this.pluginVersionChecks();
+    return { ...report, checks: [...report.checks, ...problems, ...fields2, ...versions] };
+  }
+  async pluginVersionChecks() {
+    const mismatch = await this.props.getPluginVersionCheck?.().mismatch();
+    return mismatch === void 0 ? [] : [{ name: "plugin-version", ok: false, required: false, ...mismatch }];
   }
   safeConfig() {
     try {
@@ -59616,7 +59661,7 @@ var RepositoryPathsError = class extends Error {
 // src/code-review/review-policy.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
 import { readFileSync as readFileSync14, realpathSync as realpathSync4 } from "node:fs";
-import { dirname as dirname13, join as join17, relative as relative3 } from "node:path";
+import { dirname as dirname13, join as join18, relative as relative3 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var ReviewPolicyPropsSchema = external_exports.strictObject({
   home: external_exports.string().min(1).optional(),
@@ -59635,14 +59680,14 @@ var FileReviewPolicy = class {
   env;
   constructor(props = {}) {
     const parsed = ReviewPolicyPropsSchema.parse(props);
-    this.home = parsed.home ?? join17(dirname13(fileURLToPath3(import.meta.url)), "..");
+    this.home = parsed.home ?? join18(dirname13(fileURLToPath3(import.meta.url)), "..");
     this.env = props.env ?? process.env;
   }
   load(input2 = {}) {
     const { paths } = LoadPolicyPropsSchema.parse(input2);
-    const docs = realpathSync4(join17(this.home, "docs"));
+    const docs = realpathSync4(join18(this.home, "docs"));
     const read = (id) => {
-      const path5 = realpathSync4(join17(docs, `${id}.md`));
+      const path5 = realpathSync4(join18(docs, `${id}.md`));
       if (relative3(docs, path5).startsWith(".."))
         throw new ReviewPolicyError("review policy path leaves the installed docs directory");
       return readFileSync14(path5, "utf8");
@@ -62034,13 +62079,13 @@ var LaunchTrackerIdentity = class {
 
 // src/tasks/mission-run/mission-run-store.ts
 import { readdirSync as readdirSync5, readFileSync as readFileSync16, rmSync as rmSync4 } from "node:fs";
-import { homedir as homedir8 } from "node:os";
-import { join as join20 } from "node:path";
+import { homedir as homedir9 } from "node:os";
+import { join as join21 } from "node:path";
 
 // src/tasks/mission-run/mission-state-file.ts
 import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
 import { mkdirSync as mkdirSync6, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 var MissionStateFile = class {
   /** The file name for the key parts, `<digest>.json`. */
   fileName(parts) {
@@ -62050,7 +62095,7 @@ var MissionStateFile = class {
   /** Writes `value` as JSON to `file` in `folder` through a temporary file, so a reader never sees half a file. */
   write(folder, file2, value) {
     mkdirSync6(folder, { recursive: true, mode: 448 });
-    const temp = join18(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
+    const temp = join19(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
     try {
       writeFileSync6(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
       renameSync2(temp, file2);
@@ -62069,8 +62114,8 @@ var MissionRunError = class extends Error {
 // src/hooks/subagent-status/subagent-status.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { closeSync, mkdirSync as mkdirSync7, openSync, readFileSync as readFileSync15, readSync, readdirSync as readdirSync4, renameSync as renameSync3, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync7 } from "node:fs";
-import { homedir as homedir7 } from "node:os";
-import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join19, resolve as resolve11 } from "node:path";
+import { homedir as homedir8 } from "node:os";
+import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join20, resolve as resolve11 } from "node:path";
 
 // src/shared/ticket-key-extractor.ts
 var TicketKeySchema = external_exports.string().transform((value) => value.trim().toUpperCase()).pipe(external_exports.string().regex(/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$/));
@@ -62193,15 +62238,15 @@ var SubagentStatusRecorder = class {
   readBranch;
   constructor(props = {}) {
     this.env = props.env ?? process.env;
-    this.home = props.home ?? homedir7();
+    this.home = props.home ?? homedir8();
     this.now = props.now ?? Date.now;
     this.extractor = props.extractor ?? new TicketKeyExtractor();
     this.readBranch = props.readBranch ?? ((cwd) => new GitHeadReader().branch(cwd));
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join19(this.home, ".local", "state");
-    return join19(base, "flight-rules", "agents");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join20(this.home, ".local", "state");
+    return join20(base, "flight-rules", "agents");
   }
   /** Routes a hook payload by its `hook_event_name`. */
   handle(harness, payload) {
@@ -62215,7 +62260,7 @@ var SubagentStatusRecorder = class {
     const records = [];
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const record2 = this.readPath(join19(this.folder(), name));
+      const record2 = this.readPath(join20(this.folder(), name));
       if (record2 !== void 0) records.push(record2);
     }
     return records;
@@ -62223,7 +62268,7 @@ var SubagentStatusRecorder = class {
   prune() {
     const cutoff = this.now() - subagentStatusMaxAgeMs;
     for (const name of this.entries()) {
-      const path5 = join19(this.folder(), name);
+      const path5 = join20(this.folder(), name);
       if (this.isRecordName(name)) {
         if (!this.expired(path5, cutoff)) continue;
         for (const marker of this.markers(path5)) rmSync3(marker, { force: true });
@@ -62299,7 +62344,7 @@ var SubagentStatusRecorder = class {
     const at = this.timestamp();
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const path5 = join19(this.folder(), name);
+      const path5 = join20(this.folder(), name);
       const record2 = this.readPath(path5);
       if (record2 === void 0 || record2.harness !== harness || record2.sessionId !== session || record2.status !== "working") continue;
       this.commit(path5, { ...record2, ...this.end(path5, "done", at), updatedAt: at });
@@ -62344,7 +62389,7 @@ var SubagentStatusRecorder = class {
     }
   }
   markerPath(path5, status) {
-    return join19(dirname14(path5), `.${basename4(path5)}.${status}`);
+    return join20(dirname14(path5), `.${basename4(path5)}.${status}`);
   }
   markers(path5) {
     return [this.markerPath(path5, "done"), this.markerPath(path5, "error")];
@@ -62418,7 +62463,7 @@ var SubagentStatusRecorder = class {
     const dir = this.claudeSubagentsDir(input2);
     if (dir === void 0) return void 0;
     try {
-      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync15(join19(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
+      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync15(join20(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -62426,7 +62471,7 @@ var SubagentStatusRecorder = class {
   }
   firstPrompt(input2, agent) {
     const dir = this.claudeSubagentsDir(input2);
-    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join19(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
+    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join20(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
     if (path5 === void 0 || path5 === null) return void 0;
     const head = this.readHead(path5);
     if (head === void 0) return void 0;
@@ -62446,10 +62491,10 @@ var SubagentStatusRecorder = class {
     if (input2.agent_transcript_path !== void 0 && input2.agent_transcript_path !== null) return dirname14(input2.agent_transcript_path);
     const transcript = input2.transcript_path;
     if (transcript === void 0 || transcript === null || !transcript.endsWith(".jsonl")) return void 0;
-    return join19(transcript.slice(0, -".jsonl".length), "subagents");
+    return join20(transcript.slice(0, -".jsonl".length), "subagents");
   }
   pathFor(harness, session, agent) {
-    return join19(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
+    return join20(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
   }
   readPath(path5) {
     try {
@@ -62466,7 +62511,7 @@ var SubagentStatusRecorder = class {
     if (!this.followsStandards(wire)) return false;
     const folder = this.folder();
     mkdirSync7(folder, { recursive: true, mode: 448 });
-    const temp = join19(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
+    const temp = join20(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
     try {
       writeFileSync7(temp, JSON.stringify(wire, null, 2) + "\n", { mode: 384 });
       renameSync3(temp, path5);
@@ -62530,7 +62575,7 @@ var GitHeadReader = class {
   branch(cwd) {
     let dir = resolve11(cwd);
     for (; ; ) {
-      const dotGit = join19(dir, ".git");
+      const dotGit = join20(dir, ".git");
       const isDirectory = this.isDirectory(dotGit);
       if (isDirectory !== void 0) return this.headBranch(dir, dotGit, isDirectory);
       const parent = dirname14(dir);
@@ -62550,7 +62595,7 @@ var GitHeadReader = class {
       const pointer = isDirectory ? void 0 : /^gitdir:\s*(.+)$/m.exec(readFileSync15(dotGit, "utf-8"))?.[1]?.trim();
       const gitDir = isDirectory ? dotGit : pointer !== void 0 ? resolve11(dir, pointer) : void 0;
       if (gitDir === void 0) return void 0;
-      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync15(join19(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
+      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync15(join20(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
     } catch {
       return void 0;
     }
@@ -62606,7 +62651,7 @@ var LegacyMissionRunSchema = external_exports.object({
 // src/tasks/mission-run/mission-run-store.ts
 var MissionRunStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir8()),
+  home: external_exports.string().default(() => homedir9()),
   flightRulesHome: external_exports.instanceof(FlightRulesHome).optional(),
   trackerIdentity: external_exports.custom((value) => typeof value === "function").default(() => () => void 0)
 });
@@ -62649,15 +62694,15 @@ var MissionRunStore = class {
   remove(key, legacyRoot) {
     rmSync4(this.pathFor(key), { force: true });
     if (legacyRoot === void 0) return;
-    for (const folder of this.folders()) rmSync4(join20(folder, this.legacyFileName(legacyRoot, key)), { force: true });
+    for (const folder of this.folders()) rmSync4(join21(folder, this.legacyFileName(legacyRoot, key)), { force: true });
   }
   folders() {
     return [this.folder(), this.legacyFolder()];
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join20(this.home, ".local", "state");
-    return join20(base, "flight-rules", "missions", "runs");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join21(this.home, ".local", "state");
+    return join21(base, "flight-rules", "missions", "runs");
   }
   adoptLegacy(key, legacyRoot) {
     const matches = this.legacyMatches(key, legacyRoot);
@@ -62676,7 +62721,7 @@ var MissionRunStore = class {
     return adopted;
   }
   legacyMatches(key, legacyRoot) {
-    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join20(folder, this.legacyFileName(legacyRoot, key)));
+    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join21(folder, this.legacyFileName(legacyRoot, key)));
     const hintedMatches = this.matching(hinted, key);
     if (hintedMatches.length > 0) return hintedMatches;
     return this.matching(this.folders().flatMap((folder) => this.filesIn(folder)), key);
@@ -62693,7 +62738,7 @@ var MissionRunStore = class {
   }
   filesIn(folder) {
     try {
-      return readdirSync5(folder).filter((name) => name.endsWith(".json")).map((name) => join20(folder, name));
+      return readdirSync5(folder).filter((name) => name.endsWith(".json")).map((name) => join21(folder, name));
     } catch {
       return [];
     }
@@ -62715,7 +62760,7 @@ var MissionRunStore = class {
     }
   }
   pathFor(key) {
-    return join20(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
+    return join21(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
   }
   legacyFileName(repositoryRoot, key) {
     return this.fileName([repositoryRoot, key.scope, key.id]);
@@ -64305,6 +64350,207 @@ var DefaultTrackerEntityOperations = class {
   }
 };
 
+// src/plugins/plugin-version/claude-installed-plugin.ts
+import { readFileSync as readFileSync17 } from "node:fs";
+import { isAbsolute as isAbsolute8, join as join22, relative as relative6, sep as sep5 } from "node:path";
+
+// src/plugins/plugin-version/claude-installed-plugin.schema.ts
+var ClaudeInstalledPluginPropsSchema = external_exports.object({
+  cwd: external_exports.string().min(1),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional())
+});
+var ClaudeInstallScopeSchema = external_exports.enum(["user", "project", "local", "managed"]);
+var ClaudeInstallSchema = external_exports.object({
+  scope: ClaudeInstallScopeSchema,
+  projectPath: external_exports.string().optional(),
+  version: external_exports.string()
+});
+var ClaudeInstalledPluginsRecordSchema = external_exports.object({
+  plugins: external_exports.record(external_exports.string(), external_exports.array(ClaudeInstallSchema).catch([]))
+});
+
+// src/plugins/plugin-version/plain-version.schema.ts
+var PlainVersionSchema = external_exports.string().trim().max(32).regex(/^\d+\.\d+\.\d+$/);
+
+// src/plugins/plugin-version/claude-installed-plugin.ts
+var ClaudeInstalledPlugin = class {
+  cwd;
+  env;
+  constructor(props) {
+    const parsed = ClaudeInstalledPluginPropsSchema.parse(props);
+    this.cwd = parsed.cwd;
+    this.env = parsed.env;
+  }
+  find() {
+    try {
+      const applying = new Map(
+        Object.entries(this.recordedPlugins()).flatMap(([key2, installs]) => {
+          const install2 = this.applyingInstall(installs);
+          return install2 === void 0 ? [] : [[key2, install2]];
+        })
+      );
+      const key = flightRulesPluginKey.choose([...applying.keys()]);
+      const install = key === void 0 ? void 0 : applying.get(key);
+      if (install === void 0) return void 0;
+      const version2 = PlainVersionSchema.safeParse(install.version);
+      if (!version2.success) return void 0;
+      const scope = install.scope === "user" ? "" : ` --scope ${install.scope}`;
+      return { version: version2.data, updateCommand: `claude plugin update ${key}${scope}` };
+    } catch {
+      return void 0;
+    }
+  }
+  recordedPlugins() {
+    const home = new NativeHostHomeFolder({ host: "claude", env: this.env }).path();
+    const contents = readFileSync17(join22(home, "plugins", "installed_plugins.json"), "utf8");
+    return ClaudeInstalledPluginsRecordSchema.parse(JSON.parse(contents)).plugins;
+  }
+  applyingInstall(installs) {
+    const rank2 = (install) => ClaudeInstallScopeSchema.options.indexOf(install.scope);
+    return installs.filter((install) => this.appliesHere(install)).sort((a, b) => rank2(b) - rank2(a) || (b.projectPath?.length ?? 0) - (a.projectPath?.length ?? 0))[0];
+  }
+  appliesHere(install) {
+    if (install.scope === "user" || install.scope === "managed") return true;
+    if (install.projectPath === void 0) return false;
+    const path5 = relative6(install.projectPath, this.cwd);
+    return path5 !== ".." && !path5.startsWith(`..${sep5}`) && !isAbsolute8(path5);
+  }
+};
+
+// src/plugins/plugin-version/codex-installed-plugin.ts
+import { existsSync as existsSync11, readdirSync as readdirSync6 } from "node:fs";
+import { join as join23 } from "node:path";
+
+// src/plugins/plugin-version/codex-installed-plugin.schema.ts
+var CodexInstalledPluginPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional())
+});
+
+// src/plugins/plugin-version/codex-installed-plugin.ts
+var CodexInstalledPlugin = class {
+  env;
+  constructor(props) {
+    this.env = CodexInstalledPluginPropsSchema.parse(props).env;
+  }
+  find() {
+    try {
+      const installs = this.installs();
+      const key = flightRulesPluginKey.choose([...installs.keys()]);
+      const install = key === void 0 ? void 0 : installs.get(key);
+      if (install === void 0 || install.folders.includes("local")) return void 0;
+      const version2 = install.folders.filter((folder) => PlainVersionSchema.safeParse(folder).success).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
+      if (version2 === void 0) return void 0;
+      const updateCommand = `codex plugin marketplace upgrade ${install.marketplace} && codex plugin add ${key}`;
+      return { version: version2, updateCommand };
+    } catch {
+      return void 0;
+    }
+  }
+  installs() {
+    const cache = join23(new NativeHostHomeFolder({ host: "codex", env: this.env }).path(), "plugins", "cache");
+    return new Map(
+      this.foldersIn(cache).flatMap((marketplace) => {
+        const folders2 = this.foldersIn(join23(cache, marketplace, "flight-rules"));
+        return folders2.length === 0 ? [] : [[`flight-rules@${marketplace}`, { marketplace, folders: folders2 }]];
+      })
+    );
+  }
+  foldersIn(path5) {
+    if (!existsSync11(path5)) return [];
+    return readdirSync6(path5, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  }
+};
+
+// src/plugins/plugin-version/default-plugin-version-check.schema.ts
+var DefaultPluginVersionCheckPropsSchema = external_exports.object({
+  plugin: external_exports.custom((value) => typeof value === "object" && value !== null),
+  command: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+
+// src/plugins/plugin-version/default-plugin-version-check.ts
+var DefaultPluginVersionCheck = class {
+  plugin;
+  command;
+  constructor(props) {
+    const parsed = DefaultPluginVersionCheckPropsSchema.parse(props);
+    this.plugin = parsed.plugin;
+    this.command = parsed.command;
+  }
+  /** The command is only run when there is a plugin to compare it with. */
+  async mismatch() {
+    const installed = this.plugin.find();
+    if (installed === void 0) return void 0;
+    const command = await this.command.read();
+    if (command === void 0 || command === installed.version) return void 0;
+    const commandIsOlder = command.localeCompare(installed.version, "en", { numeric: true }) < 0;
+    return {
+      detail: `the flight-rules command on PATH is ${command}, the installed plugin is ${installed.version}`,
+      remedy: commandIsOlder ? `Update the flight-rules command on PATH to ${installed.version}, or point PATH at the installed plugin's bin directory.` : `Update the plugin with \`${installed.updateCommand}\`, then start a new session.`
+    };
+  }
+};
+
+// src/plugins/plugin-version/path-command-version.ts
+import { spawn } from "node:child_process";
+
+// src/plugins/plugin-version/path-command-version.schema.ts
+var PathCommandVersionPropsSchema = external_exports.object({
+  cwd: external_exports.string().min(1),
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).describe("The environment the command runs in, PATH included")
+});
+
+// src/plugins/plugin-version/path-command-version.ts
+var commandVersionTimeoutMs = 2e3;
+var outputLimit = 1024;
+var PathCommandVersion = class {
+  cwd;
+  env;
+  limit = new AbortableTimeLimit({
+    timeoutMs: commandVersionTimeoutMs,
+    expiryMessage: "flight-rules --version did not answer in time"
+  });
+  constructor(props) {
+    const parsed = PathCommandVersionPropsSchema.parse(props);
+    this.cwd = parsed.cwd;
+    this.env = parsed.env;
+  }
+  async read() {
+    try {
+      const output2 = await this.limit.run((signal) => this.output(signal));
+      return PlainVersionSchema.safeParse(output2).data;
+    } catch {
+      return void 0;
+    }
+  }
+  output(signal) {
+    return new Promise((resolve27, reject) => {
+      const child = spawn("flight-rules", ["--version"], {
+        cwd: this.cwd,
+        env: this.env,
+        detached: true,
+        stdio: ["ignore", "pipe", "ignore"]
+      });
+      let output2 = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk) => {
+        output2 = (output2 + chunk).slice(0, outputLimit);
+      });
+      child.on("error", reject);
+      child.on("close", (code2) => resolve27(code2 === 0 ? output2 : void 0));
+      signal.addEventListener("abort", () => this.abandon(child), { once: true });
+    });
+  }
+  abandon(child) {
+    child.stdout?.destroy();
+    child.unref();
+    if (child.pid === void 0) return;
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      return;
+    }
+  }
+};
+
 // src/flight-rules/flight-rules.ts
 var DefaultFlightRules = class {
   cwd;
@@ -64537,7 +64783,15 @@ var DefaultFlightRules = class {
       getTracker: () => this.tracker(),
       getConfigPath: () => this.configPath(),
       getTicketShapes: () => this.ticketShapes(),
-      getFieldCheck: () => this.mappingFieldCheck()
+      getFieldCheck: () => this.mappingFieldCheck(),
+      getPluginVersionCheck: () => this.pluginVersionCheck()
+    });
+  }
+  pluginVersionCheck() {
+    const env = { ...this.env };
+    return new DefaultPluginVersionCheck({
+      plugin: this.host() === "codex" ? new CodexInstalledPlugin({ env }) : new ClaudeInstalledPlugin({ cwd: this.cwd, env }),
+      command: new PathCommandVersion({ cwd: this.cwd, env })
     });
   }
   reviewOperations(props = {}) {
@@ -64828,7 +65082,7 @@ var CharterSelectionError = class extends Error {
 };
 
 // src/code-review/commands/command.ts
-import { readFileSync as readFileSync17 } from "node:fs";
+import { readFileSync as readFileSync18 } from "node:fs";
 var ReviewCommandPropsSchema = external_exports.object({
   registry: external_exports.custom(
     (value) => Boolean(value && typeof value === "object" && "invoke" in value)
@@ -64858,7 +65112,7 @@ var CommanderReviewCommand = class {
     });
     review.command("validate").argument("<file>", "structured reviewer result").action(async (file2) => {
       const result = await this.invoke("review-validate", {
-        review: JSON.parse(readFileSync17(file2, "utf8"))
+        review: JSON.parse(readFileSync18(file2, "utf8"))
       });
       process.stdout.write(JSON.stringify(result) + "\n");
     });
@@ -64869,7 +65123,7 @@ var CommanderReviewCommand = class {
         outcome: external_exports.string(),
         problems: external_exports.array(external_exports.string()),
         notes: external_exports.array(external_exports.string()).default([])
-      }).parse(JSON.parse(readFileSync17(file2, "utf8")));
+      }).parse(JSON.parse(readFileSync18(file2, "utf8")));
       const result = await this.invoke("review-render", {
         review: plan.review,
         records: plan.records,
@@ -64881,7 +65135,7 @@ var CommanderReviewCommand = class {
     });
     review.command("state").argument("<file>", "index with actual persisted artifact IDs").action(async (file2) => {
       const result = await this.invoke("review-state", {
-        state: JSON.parse(readFileSync17(file2, "utf8"))
+        state: JSON.parse(readFileSync18(file2, "utf8"))
       });
       process.stdout.write(`${external_exports.string().parse(result)}
 `);
@@ -64901,10 +65155,10 @@ var CommanderReviewCommand = class {
         const input2 = {
           number: external_exports.coerce.number().int().positive().parse(number4),
           repo: opts.repo,
-          review: JSON.parse(readFileSync17(opts.file, "utf8")),
-          records: JSON.parse(readFileSync17(opts.recordsFile, "utf8"))
+          review: JSON.parse(readFileSync18(opts.file, "utf8")),
+          records: JSON.parse(readFileSync18(opts.recordsFile, "utf8"))
         };
-        const owners = opts.ownersFile === void 0 ? {} : external_exports.record(external_exports.string(), external_exports.array(external_exports.string().min(1))).parse(JSON.parse(readFileSync17(opts.ownersFile, "utf8")));
+        const owners = opts.ownersFile === void 0 ? {} : external_exports.record(external_exports.string(), external_exports.array(external_exports.string().min(1))).parse(JSON.parse(readFileSync18(opts.ownersFile, "utf8")));
         const registry2 = this.createTrustedRegistry({
           owners,
           requireMapping: opts.requireMapping ?? false
@@ -64966,12 +65220,12 @@ var RegistryCommandOperationClient = class {
 
 // src/hooks/mission-marker/mission-marker-store.ts
 import { randomBytes as randomBytes5 } from "node:crypto";
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync18, renameSync as renameSync4, rmSync as rmSync5, writeFileSync as writeFileSync8 } from "node:fs";
-import { homedir as homedir9 } from "node:os";
-import { join as join21 } from "node:path";
+import { mkdirSync as mkdirSync8, readFileSync as readFileSync19, renameSync as renameSync4, rmSync as rmSync5, writeFileSync as writeFileSync8 } from "node:fs";
+import { homedir as homedir10 } from "node:os";
+import { join as join24 } from "node:path";
 var MissionMarkerStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir9()),
+  home: external_exports.string().default(() => homedir10()),
   flightRulesHome: external_exports.instanceof(FlightRulesHome).optional()
 });
 var MissionMarkerStore = class {
@@ -64994,7 +65248,7 @@ var MissionMarkerStore = class {
     const valid = MissionMarkerSchema.parse(marker);
     const folder = this.folder();
     mkdirSync8(folder, { recursive: true, mode: 448 });
-    const temp = join21(folder, `.${randomBytes5(6).toString("hex")}.tmp`);
+    const temp = join24(folder, `.${randomBytes5(6).toString("hex")}.tmp`);
     try {
       writeFileSync8(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
       renameSync4(temp, this.pathFor(valid.harness, valid.sessionId));
@@ -65023,22 +65277,22 @@ var MissionMarkerStore = class {
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join21(this.home, ".local", "state");
-    return join21(base, "flight-rules", "missions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join24(this.home, ".local", "state");
+    return join24(base, "flight-rules", "missions");
   }
   readFile(file2) {
     try {
-      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync18(file2, "utf-8")));
+      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync19(file2, "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
     }
   }
   pathFor(harness, sessionId) {
-    return join21(this.folder(), this.fileName(harness, sessionId));
+    return join24(this.folder(), this.fileName(harness, sessionId));
   }
   legacyPathFor(harness, sessionId) {
-    return join21(this.legacyFolder(), this.fileName(harness, sessionId));
+    return join24(this.legacyFolder(), this.fileName(harness, sessionId));
   }
   fileName(harness, sessionId) {
     return `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`;
@@ -65082,8 +65336,8 @@ var MissionSweepTargets = class {
 };
 
 // src/tasks/mission-question/mission-question-store.ts
-import { readFileSync as readFileSync19, rmSync as rmSync6 } from "node:fs";
-import { join as join22 } from "node:path";
+import { readFileSync as readFileSync20, rmSync as rmSync6 } from "node:fs";
+import { join as join25 } from "node:path";
 
 // src/tasks/mission-question/mission-question-error.ts
 var MissionQuestionError = class extends Error {
@@ -65149,7 +65403,7 @@ var MissionQuestionStore = class {
     const file2 = this.pathFor(key);
     let text6;
     try {
-      text6 = readFileSync19(file2, "utf-8");
+      text6 = readFileSync20(file2, "utf-8");
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw new MissionQuestionError(`cannot read the open questions in ${file2}: ${error62 instanceof Error ? error62.message : String(error62)}`);
@@ -65169,7 +65423,7 @@ var MissionQuestionStore = class {
     this.stateFile.write(this.folder(), this.pathFor(key), valid);
   }
   pathFor(key) {
-    return join22(this.folder(), this.stateFile.fileName([key.trackerIdentity, key.scope, key.id]));
+    return join25(this.folder(), this.stateFile.fileName([key.trackerIdentity, key.scope, key.id]));
   }
 };
 
@@ -65273,18 +65527,18 @@ var MissionHoldCommand = class {
 
 // src/git/repository-lease/repository-lease-store.ts
 import { createHash as createHash4, randomBytes as randomBytes6 } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync9, readdirSync as readdirSync6, readFileSync as readFileSync21, renameSync as renameSync5, rmSync as rmSync7, statSync as statSync11, writeFileSync as writeFileSync9 } from "node:fs";
-import { join as join24 } from "node:path";
+import { linkSync, mkdirSync as mkdirSync9, readdirSync as readdirSync7, readFileSync as readFileSync22, renameSync as renameSync5, rmSync as rmSync7, statSync as statSync11, writeFileSync as writeFileSync9 } from "node:fs";
+import { join as join27 } from "node:path";
 
 // src/git/common-dir-reader/git-common-dir-reader.ts
-import { readFileSync as readFileSync20, statSync as statSync10 } from "node:fs";
-import { dirname as dirname15, isAbsolute as isAbsolute8, join as join23, resolve as resolve15 } from "node:path";
+import { readFileSync as readFileSync21, statSync as statSync10 } from "node:fs";
+import { dirname as dirname15, isAbsolute as isAbsolute9, join as join26, resolve as resolve15 } from "node:path";
 var GitCommonDirReader = class {
   find(cwd) {
-    if (!isAbsolute8(cwd)) return void 0;
+    if (!isAbsolute9(cwd)) return void 0;
     let directory = resolve15(cwd);
     for (; ; ) {
-      const dotGit = join23(directory, ".git");
+      const dotGit = join26(directory, ".git");
       const kind = this.kindOf(dotGit);
       if (kind !== void 0) return kind === "directory" ? dotGit : this.fromPointer(directory, dotGit);
       const parent = dirname15(directory);
@@ -65301,7 +65555,7 @@ var GitCommonDirReader = class {
   }
   fromPointer(directory, dotGit) {
     try {
-      const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync20(dotGit, "utf-8"))?.[1]?.trim();
+      const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync21(dotGit, "utf-8"))?.[1]?.trim();
       if (pointer === void 0) return void 0;
       const gitDir = resolve15(directory, pointer);
       const common = this.readCommonDir(gitDir);
@@ -65312,7 +65566,7 @@ var GitCommonDirReader = class {
   }
   readCommonDir(gitDir) {
     try {
-      const text6 = readFileSync20(join23(gitDir, "commondir"), "utf-8").trim();
+      const text6 = readFileSync21(join26(gitDir, "commondir"), "utf-8").trim();
       return text6 === "" ? void 0 : text6;
     } catch {
       return void 0;
@@ -65436,10 +65690,10 @@ var RepositoryLeaseStore = class {
   /** Every scope lease in the flight-rules home and in the repository `cwd` is in, without creating a folder; none costs two failed directory reads. */
   listScopes(cwd) {
     const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
-    const folders = [this.homeFolder(), ...commonDir === void 0 ? [] : [join24(commonDir, "flight-rules", "leases")]];
-    return folders.flatMap(
+    const folders2 = [this.homeFolder(), ...commonDir === void 0 ? [] : [join27(commonDir, "flight-rules", "leases")]];
+    return folders2.flatMap(
       (folder) => this.scopeFileNames(folder).flatMap((name) => {
-        const lease = this.parse(this.readText(join24(folder, name)));
+        const lease = this.parse(this.readText(join27(folder, name)));
         return lease === void 0 || lease.kind !== "scope" ? [] : [lease];
       })
     );
@@ -65453,7 +65707,7 @@ var RepositoryLeaseStore = class {
   }
   scopeFileNames(folder) {
     try {
-      return readdirSync6(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
+      return readdirSync7(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
     } catch {
       return [];
     }
@@ -65546,7 +65800,7 @@ var RepositoryLeaseStore = class {
   }
   readText(file2) {
     try {
-      return readFileSync21(file2, "utf-8");
+      return readFileSync22(file2, "utf-8");
     } catch {
       return void 0;
     }
@@ -65583,16 +65837,16 @@ var RepositoryLeaseStore = class {
     const valid = LeaseKeySchema.parse(key);
     if (valid.kind === "scope" && valid.trackerIdentity !== void 0) {
       mkdirSync9(this.homeFolder(), { recursive: true });
-      return join24(this.homeFolder(), this.homeNameFor(valid.trackerIdentity, valid.scope, valid.id));
+      return join27(this.homeFolder(), this.homeNameFor(valid.trackerIdentity, valid.scope, valid.id));
     }
     const folder = this.commonDirFolder(cwd);
     if (folder === void 0) throw new RepositoryLeaseLocationError(`${cwd ?? "no directory"} is not inside a git repository, so there is nowhere to keep a lease`);
     mkdirSync9(folder, { recursive: true });
-    return join24(folder, this.nameFor(valid));
+    return join27(folder, this.nameFor(valid));
   }
   commonDirFolder(cwd) {
     const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
-    return commonDir === void 0 ? void 0 : join24(commonDir, "flight-rules", "leases");
+    return commonDir === void 0 ? void 0 : join27(commonDir, "flight-rules", "leases");
   }
   earlierLease(cwd, key) {
     const file2 = this.earlierFile(cwd, key);
@@ -65602,7 +65856,7 @@ var RepositoryLeaseStore = class {
   earlierFile(cwd, key) {
     if (key.kind !== "scope" || key.trackerIdentity === void 0) return void 0;
     const folder = this.commonDirFolder(cwd);
-    return folder === void 0 ? void 0 : join24(folder, this.nameFor({ kind: "scope", scope: key.scope, id: key.id }));
+    return folder === void 0 ? void 0 : join27(folder, this.nameFor({ kind: "scope", scope: key.scope, id: key.id }));
   }
   filesFor(cwd, key) {
     const earlier = this.earlierFile(cwd, key);
@@ -65649,8 +65903,8 @@ var SessionLeaseHolders = class {
 // src/git/worktree-registry/git-dir-worktree-registry.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync as existsSync11, mkdirSync as mkdirSync10, readFileSync as readFileSync22, renameSync as renameSync6, rmSync as rmSync8, statSync as statSync12, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname16, join as join25, relative as relative6, resolve as resolve16 } from "node:path";
+import { existsSync as existsSync12, mkdirSync as mkdirSync10, readFileSync as readFileSync23, renameSync as renameSync6, rmSync as rmSync8, statSync as statSync12, writeFileSync as writeFileSync10 } from "node:fs";
+import { dirname as dirname16, join as join28, relative as relative7, resolve as resolve16 } from "node:path";
 
 // src/git/worktree-registry/worktree-registry.schema.ts
 var maxRegisteredWorktrees = 200;
@@ -65731,7 +65985,7 @@ var GitDirWorktreeRegistry = class {
   }
   record(record2) {
     const valid = WorktreeRecordSchema.parse(record2);
-    const stored = { ...valid, path: relative6(this.mainCheckout(), valid.path) };
+    const stored = { ...valid, path: relative7(this.mainCheckout(), valid.path) };
     this.exclusive(() => {
       const others = this.readStored().filter((existing) => existing.ticket !== valid.ticket);
       if (others.length >= maxRegisteredWorktrees) throw new WorktreeRegistryFullError(maxRegisteredWorktrees);
@@ -65755,7 +66009,7 @@ var GitDirWorktreeRegistry = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join25(commonDir, "flight-rules", "worktrees.json");
+      return join28(commonDir, "flight-rules", "worktrees.json");
     } catch (cause) {
       throw new WorktreeRegistryRepositoryError({ cwd: this.cwd, cause });
     }
@@ -65810,7 +66064,7 @@ var GitDirWorktreeRegistry = class {
   }
   readLock(path5) {
     try {
-      return readFileSync22(path5, "utf8");
+      return readFileSync23(path5, "utf8");
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
       throw error62;
@@ -65831,9 +66085,9 @@ var GitDirWorktreeRegistry = class {
   }
   readStored() {
     const file2 = this.path();
-    if (!existsSync11(file2)) return [];
+    if (!existsSync12(file2)) return [];
     try {
-      return StoredWorktreesSchema.parse(JSON.parse(readFileSync22(file2, "utf8"))).worktrees;
+      return StoredWorktreesSchema.parse(JSON.parse(readFileSync23(file2, "utf8"))).worktrees;
     } catch (cause) {
       throw new WorktreeRegistryCorruptError({ file: file2, cause });
     }
@@ -65848,14 +66102,14 @@ var GitDirWorktreeRegistry = class {
 };
 
 // src/git/worktree-sweeper/registry-worktree-sweeper.ts
-import { existsSync as existsSync12, realpathSync as realpathSync8 } from "node:fs";
-import { relative as relative7, resolve as resolve17, isAbsolute as isAbsolute10 } from "node:path";
+import { existsSync as existsSync13, realpathSync as realpathSync8 } from "node:fs";
+import { relative as relative8, resolve as resolve17, isAbsolute as isAbsolute11 } from "node:path";
 
 // src/hooks/session-presence/session-presence-store.ts
 import { randomBytes as randomBytes7 } from "node:crypto";
-import { mkdirSync as mkdirSync11, readFileSync as readFileSync23, readdirSync as readdirSync7, renameSync as renameSync7, rmSync as rmSync9, writeFileSync as writeFileSync11 } from "node:fs";
-import { homedir as homedir10 } from "node:os";
-import { isAbsolute as isAbsolute9, join as join26 } from "node:path";
+import { mkdirSync as mkdirSync11, readFileSync as readFileSync24, readdirSync as readdirSync8, renameSync as renameSync7, rmSync as rmSync9, writeFileSync as writeFileSync11 } from "node:fs";
+import { homedir as homedir11 } from "node:os";
+import { isAbsolute as isAbsolute10, join as join29 } from "node:path";
 var sessionPresenceWindowMs = 30 * 6e4;
 var sessionPresenceTouchIntervalMs = 3e4;
 var maxAgeMs = 24 * 60 * 6e4;
@@ -65875,7 +66129,7 @@ var ToolCallPayloadSchema = external_exports.looseObject({
 });
 var SessionPresenceStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir10()),
+  home: external_exports.string().default(() => homedir11()),
   now: external_exports.custom((value) => typeof value === "function").default(() => Date.now)
 });
 var SessionPresenceStore = class {
@@ -65890,8 +66144,8 @@ var SessionPresenceStore = class {
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join26(this.home, ".local", "state");
-    return join26(base, "flight-rules", "sessions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join29(this.home, ".local", "state");
+    return join29(base, "flight-rules", "sessions");
   }
   handle(harness, payload) {
     try {
@@ -65906,7 +66160,7 @@ var SessionPresenceStore = class {
         if (input2.agent_id !== void 0) rmSync9(this.pathFor(harness, input2.session_id, input2.agent_id), { force: true });
         return;
       }
-      if (input2.cwd === void 0 || !isAbsolute9(input2.cwd)) return;
+      if (input2.cwd === void 0 || !isAbsolute10(input2.cwd)) return;
       this.touch({ harness, sessionId: input2.session_id, agentId: input2.agent_id ?? null, cwd: input2.cwd });
       this.prune();
     } catch {
@@ -65925,7 +66179,7 @@ var SessionPresenceStore = class {
     const record2 = { v: 1, ...entry, updatedAt: new Date(this.now()).toISOString() };
     const folder = this.folder();
     mkdirSync11(folder, { recursive: true, mode: 448 });
-    const temp = join26(folder, `.${randomBytes7(6).toString("hex")}.tmp`);
+    const temp = join29(folder, `.${randomBytes7(6).toString("hex")}.tmp`);
     try {
       writeFileSync11(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
       renameSync7(temp, path5);
@@ -65936,7 +66190,7 @@ var SessionPresenceStore = class {
   }
   forget(harness, sessionId) {
     for (const name of this.names()) {
-      const path5 = join26(this.folder(), name);
+      const path5 = join29(this.folder(), name);
       const record2 = this.readPath(path5);
       if (record2 !== void 0 && record2.harness === harness && record2.sessionId === sessionId) rmSync9(path5, { force: true });
     }
@@ -65944,30 +66198,30 @@ var SessionPresenceStore = class {
   prune() {
     const cutoff = this.now() - maxAgeMs;
     for (const name of this.names()) {
-      const path5 = join26(this.folder(), name);
+      const path5 = join29(this.folder(), name);
       const record2 = this.readPath(path5);
       if (record2 === void 0 || Date.parse(record2.updatedAt) < cutoff) rmSync9(path5, { force: true });
     }
   }
   records() {
     return this.names().flatMap((name) => {
-      const record2 = this.readPath(join26(this.folder(), name));
+      const record2 = this.readPath(join29(this.folder(), name));
       return record2 === void 0 ? [] : [record2];
     });
   }
   names() {
     try {
-      return readdirSync7(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
+      return readdirSync8(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
     } catch {
       return [];
     }
   }
   pathFor(harness, sessionId, agentId) {
-    return join26(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}-${agentId ?? "main"}`)}.json`);
+    return join29(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}-${agentId ?? "main"}`)}.json`);
   }
   readPath(path5) {
     try {
-      const parsed = SessionPresenceSchema.safeParse(JSON.parse(readFileSync23(path5, "utf-8")));
+      const parsed = SessionPresenceSchema.safeParse(JSON.parse(readFileSync24(path5, "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -66021,10 +66275,10 @@ var RegistryWorktreeSweeper = class {
   }
   async prune(caller) {
     const records = this.registry.list();
-    const gone = records.filter((record2) => !existsSync12(record2.path));
+    const gone = records.filter((record2) => !existsSync13(record2.path));
     for (const record2 of gone) this.registry.forget(record2.ticket);
     if (gone.length > 0) await this.main.worktreePrune();
-    const abandoned = records.filter((record2) => existsSync12(record2.path) && this.hasMission(record2) && this.liveLease(record2) === void 0);
+    const abandoned = records.filter((record2) => existsSync13(record2.path) && this.hasMission(record2) && this.liveLease(record2) === void 0);
     return { forgotten: gone.map((record2) => ({ ticket: record2.ticket, path: record2.path })), sweep: await this.sweepRecords(abandoned, caller) };
   }
   async sweepRecords(records, caller) {
@@ -66041,7 +66295,7 @@ var RegistryWorktreeSweeper = class {
     return result;
   }
   async sweepOne(record2, result) {
-    if (!existsSync12(record2.path)) {
+    if (!existsSync13(record2.path)) {
       await this.main.worktreePrune();
       this.registry.forget(record2.ticket);
       result.removed.push({ ticket: record2.ticket, path: record2.path, branch: record2.branch });
@@ -66108,9 +66362,9 @@ var RegistryWorktreeSweeper = class {
     return this.leases.listScopes(this.repositoryRoot).find((lease) => lease.scope === scope.data && lease.id === record2.missionId && this.leases.isLive(lease));
   }
   isInside(worktree, directory) {
-    const real = (path5) => existsSync12(path5) ? realpathSync8(path5) : resolve17(path5);
-    const offset = relative7(real(worktree), real(directory));
-    return offset === "" || !offset.startsWith("..") && !isAbsolute10(offset);
+    const real = (path5) => existsSync13(path5) ? realpathSync8(path5) : resolve17(path5);
+    const offset = relative8(real(worktree), real(directory));
+    return offset === "" || !offset.startsWith("..") && !isAbsolute11(offset);
   }
 };
 
@@ -66355,8 +66609,8 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
 }
 
 // src/session-mailbox/commands/ask/command.ts
-import { readFileSync as readFileSync26 } from "node:fs";
-import { homedir as homedir11 } from "node:os";
+import { readFileSync as readFileSync27 } from "node:fs";
+import { homedir as homedir12 } from "node:os";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/mailbox-errors.js
 var MailboxPathError = class extends Error {
@@ -66372,7 +66626,7 @@ var readerLeaseSchema = external_exports.object({
 });
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
-import { readdirSync as readdirSync8, readFileSync as readFileSync24 } from "node:fs";
+import { readdirSync as readdirSync9, readFileSync as readFileSync25 } from "node:fs";
 import path4 from "node:path";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
@@ -66503,7 +66757,7 @@ var ReaderLeases = class _ReaderLeases {
     const directory = SessionMailbox.readersDirectory(root);
     let names;
     try {
-      names = readdirSync8(directory);
+      names = readdirSync9(directory);
     } catch {
       return false;
     }
@@ -66511,7 +66765,7 @@ var ReaderLeases = class _ReaderLeases {
   }
   static isFresh(file2, now) {
     try {
-      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync24(file2, "utf8")));
+      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync25(file2, "utf8")));
       return lease.success && Date.parse(lease.data.expiresAt) > now.getTime();
     } catch {
       return false;
@@ -66529,13 +66783,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 // src/session-mailbox/mailbox-files/mailbox-files.ts
 import { randomBytes as randomBytes8 } from "node:crypto";
-import { existsSync as existsSync13, mkdirSync as mkdirSync12, readFileSync as readFileSync25, renameSync as renameSync8, rmSync as rmSync10, statSync as statSync13, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname17, join as join27 } from "node:path";
+import { existsSync as existsSync14, mkdirSync as mkdirSync12, readFileSync as readFileSync26, renameSync as renameSync8, rmSync as rmSync10, statSync as statSync13, writeFileSync as writeFileSync12 } from "node:fs";
+import { dirname as dirname17, join as join30 } from "node:path";
 var AtomicMailboxFiles = class {
   write(path5, contents) {
     const folder = dirname17(path5);
     mkdirSync12(folder, { recursive: true, mode: 448 });
-    const temp = join27(folder, `.${randomBytes8(6).toString("hex")}.tmp`);
+    const temp = join30(folder, `.${randomBytes8(6).toString("hex")}.tmp`);
     try {
       writeFileSync12(temp, contents, { mode: 384 });
       renameSync8(temp, path5);
@@ -66546,14 +66800,14 @@ var AtomicMailboxFiles = class {
   }
   read(path5) {
     try {
-      return readFileSync25(path5, "utf-8");
+      return readFileSync26(path5, "utf-8");
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
       throw error62;
     }
   }
   exists(path5) {
-    return existsSync13(path5);
+    return existsSync14(path5);
   }
   remove(path5) {
     rmSync10(path5, { force: true });
@@ -66624,7 +66878,7 @@ var answerWaiter = new PollingAnswerWaiter();
 
 // src/session-mailbox/artifact-index/artifact-index.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { join as join28 } from "node:path";
+import { join as join31 } from "node:path";
 
 // src/session-mailbox/errors.ts
 var ExitCodeError = class extends Error {
@@ -66747,7 +67001,7 @@ var FileArtifactIndex = class {
     }
   }
   file(target) {
-    return join28(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
+    return join31(new SessionMailbox(target).sessionDirectory, ".flight-rules-artifacts.json");
   }
   read(target) {
     const file2 = this.file(target);
@@ -66856,7 +67110,7 @@ var AskOptionsSchema = external_exports.object({
 var AskCommandPropsSchema = external_exports.object({
   getHost: external_exports.custom((value) => typeof value === "function").describe("The services' host resolver, which names the harness on the envelope"),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir11()),
+  home: external_exports.string().default(() => homedir12()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   route: external_exports.custom().default(() => new LeaseMailboxRoute()),
   sender: external_exports.custom().default(() => new MailboxQuestionSender()),
@@ -66934,7 +67188,7 @@ var AskCommandFile = class {
   static read(path5) {
     let json2;
     try {
-      json2 = JSON.parse(readFileSync26(path5, "utf-8"));
+      json2 = JSON.parse(readFileSync27(path5, "utf-8"));
     } catch (error62) {
       throw new AskUsageError(`Cannot read question file ${path5}: ${error62 instanceof Error ? error62.message : String(error62)}`);
     }
@@ -66946,7 +67200,7 @@ var AskCommandFile = class {
 
 // src/session-mailbox/commands/show/command.ts
 import { resolve as resolve18 } from "node:path";
-import { homedir as homedir12 } from "node:os";
+import { homedir as homedir13 } from "node:os";
 
 // src/session-mailbox/artifact-file-kinds/artifact-file-kinds.ts
 import { extname as extname2 } from "node:path";
@@ -66973,7 +67227,7 @@ var artifactFileKinds = new ExtensionArtifactFileKinds();
 
 // src/session-mailbox/artifact-publisher/artifact-publisher.ts
 import { createHash as createHash5, randomUUID as randomUUID4 } from "node:crypto";
-import { readFileSync as readFileSync27 } from "node:fs";
+import { readFileSync as readFileSync28 } from "node:fs";
 var PublishPropsSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1),
@@ -67009,7 +67263,7 @@ var MailboxArtifactPublisher = class {
     if (title === void 0) throw new ShowUsageError("--title is required for the first version of an artifact");
     let content3;
     try {
-      content3 = readFileSync27(parsed.path);
+      content3 = readFileSync28(parsed.path);
     } catch (error62) {
       throw new ShowUsageError(`Cannot read ${parsed.path}: ${error62 instanceof Error ? error62.message : String(error62)}`);
     }
@@ -67051,7 +67305,7 @@ var ShowOptionsSchema = external_exports.object({
 });
 var ShowCommandPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir12()),
+  home: external_exports.string().default(() => homedir13()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   route: external_exports.custom().default(() => new LeaseMailboxRoute()),
   publisher: external_exports.custom().default(() => new MailboxArtifactPublisher()),
@@ -67087,11 +67341,11 @@ function createShowCommand(props = {}) {
 }
 
 // src/session-mailbox/commands/comments/command.ts
-import { homedir as homedir13 } from "node:os";
+import { homedir as homedir14 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
-import { readdirSync as readdirSync9 } from "node:fs";
-import { basename as basename5, join as join29 } from "node:path";
+import { readdirSync as readdirSync10 } from "node:fs";
+import { basename as basename5, join as join32 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1)
@@ -67119,7 +67373,7 @@ var MailboxCommentInbox = class {
     const comments = [];
     const skipped = [];
     for (const name of this.commentFileNames(mailbox.inboxDirectory)) {
-      const path5 = join29(mailbox.inboxDirectory, name);
+      const path5 = join32(mailbox.inboxDirectory, name);
       const raw = this.files.read(path5);
       if (raw === void 0) continue;
       const envelope = CommentFileSchema.safeParse(raw);
@@ -67141,7 +67395,7 @@ var MailboxCommentInbox = class {
   }
   commentFileNames(inboxDirectory) {
     try {
-      return readdirSync9(inboxDirectory).filter((name) => commentFileName.test(name));
+      return readdirSync10(inboxDirectory).filter((name) => commentFileName.test(name));
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw error62;
@@ -67156,7 +67410,7 @@ var CommentsOptionsSchema = external_exports.object({
 });
 var CommentsCommandPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
-  home: external_exports.string().default(() => homedir13()),
+  home: external_exports.string().default(() => homedir14()),
   hostSession: external_exports.custom().default(() => new EnvHostSession()),
   inbox: external_exports.custom().default(() => new MailboxCommentInbox())
 });
@@ -67198,9 +67452,9 @@ function createCommentsCommand(props = {}) {
 }
 
 // src/tasks/commands/resolve-body.ts
-import { readFileSync as readFileSync28 } from "node:fs";
+import { readFileSync as readFileSync29 } from "node:fs";
 function resolveBody(opts) {
-  if (opts.bodyFile !== void 0) return readFileSync28(opts.bodyFile, "utf8");
+  if (opts.bodyFile !== void 0) return readFileSync29(opts.bodyFile, "utf8");
   if (opts.body !== void 0) return opts.body;
   throw new Error("one of --body or --body-file is required");
 }
@@ -67686,10 +67940,10 @@ function createUsersCommand(getTracker, registry2) {
 import { text as text5 } from "node:stream/consumers";
 
 // src/hooks/commit-guard/commit-guard.ts
-import { readFileSync as readFileSync29 } from "node:fs";
+import { readFileSync as readFileSync30 } from "node:fs";
 
 // src/shared/shell-git-argv/git-argv.ts
-import { isAbsolute as isAbsolute11, resolve as resolve19 } from "node:path";
+import { isAbsolute as isAbsolute12, resolve as resolve19 } from "node:path";
 var optionsWithValue = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
 var assignmentToken = /^[A-Za-z_][A-Za-z0-9_]*=/;
 var gitProgram = /(^|\/)git$/;
@@ -67735,7 +67989,7 @@ var GitArgv = class _GitArgv {
   }
   /** The absolute location of a message file named relative to the effective directory, or undefined when it cannot be known. */
   resolveMessagePath(value) {
-    if (isAbsolute11(value)) return value;
+    if (isAbsolute12(value)) return value;
     if (this.dir === void 0) return void 0;
     return resolve19(this.dir, value);
   }
@@ -67788,7 +68042,7 @@ var GitArgv = class _GitArgv {
   }
   static applyDirectory(base, value, unresolved) {
     if (value === void 0 || unresolved) return void 0;
-    if (isAbsolute11(value)) return value;
+    if (isAbsolute12(value)) return value;
     return base === void 0 ? void 0 : resolve19(base, value);
   }
 };
@@ -68041,7 +68295,7 @@ var ShellCommandParser = class _ShellCommandParser {
 };
 
 // src/shared/shell-git-argv/shell-directory.ts
-import { isAbsolute as isAbsolute12, resolve as resolve20 } from "node:path";
+import { isAbsolute as isAbsolute13, resolve as resolve20 } from "node:path";
 var ShellDirectory = class {
   /**
    * The directory after `segment` when it is a `cd` or `pushd`, wrapped so an
@@ -68053,7 +68307,7 @@ var ShellDirectory = class {
     const [program2, target] = segment.tokens;
     if (program2 !== "cd" && program2 !== "pushd") return void 0;
     if (target === void 0 || segment.unresolved[1] === true || target === "-" || target.startsWith("~")) return { dir: void 0 };
-    if (isAbsolute12(target)) return { dir: target };
+    if (isAbsolute13(target)) return { dir: target };
     return { dir: dir === void 0 ? void 0 : resolve20(dir, target) };
   }
 };
@@ -68155,7 +68409,7 @@ var CommitGuard = class {
   isCliMessage(file2) {
     if (!file2.resolved) return false;
     try {
-      return /^Flight-Rules-Version: /m.test(readFileSync29(file2.path, "utf8"));
+      return /^Flight-Rules-Version: /m.test(readFileSync30(file2.path, "utf8"));
     } catch {
       return false;
     }
@@ -68168,8 +68422,8 @@ import { resolve as resolve22 } from "node:path";
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { mkdirSync as mkdirSync13, readFileSync as readFileSync30, rmSync as rmSync11, writeFileSync as writeFileSync13 } from "node:fs";
-import { dirname as dirname18, join as join30 } from "node:path";
+import { mkdirSync as mkdirSync13, readFileSync as readFileSync31, rmSync as rmSync11, writeFileSync as writeFileSync13 } from "node:fs";
+import { dirname as dirname18, join as join33 } from "node:path";
 
 // src/git/force-grant/force-grant-errors.ts
 var ForceGrantRepositoryError = class extends Error {
@@ -68207,7 +68461,7 @@ var GitDirForceGrantStore = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join30(commonDir, "flight-rules", "force-grant.json");
+      return join33(commonDir, "flight-rules", "force-grant.json");
     } catch (cause) {
       throw new ForceGrantRepositoryError({ cwd: this.cwd, cause });
     }
@@ -68228,7 +68482,7 @@ var GitDirForceGrantStore = class {
   }
   isLive() {
     try {
-      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync30(this.path(), "utf8")));
+      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync31(this.path(), "utf8")));
       const now = Date.now();
       return stored.expiresAt > now && stored.expiresAt - now <= maxGrantLifetimeMs;
     } catch {
@@ -68394,13 +68648,13 @@ var ForceGate = class {
 };
 
 // src/hooks/main-checkout-guard/dot-git-main-checkout-detector.ts
-import { readFileSync as readFileSync31, statSync as statSync14 } from "node:fs";
-import { dirname as dirname19, join as join31, resolve as resolve21 } from "node:path";
+import { readFileSync as readFileSync32, statSync as statSync14 } from "node:fs";
+import { dirname as dirname19, join as join34, resolve as resolve21 } from "node:path";
 var DotGitMainCheckoutDetector = class {
   mainCheckoutOf(dir) {
     let current = resolve21(dir);
     for (; ; ) {
-      const kind = this.kindOf(join31(current, ".git"));
+      const kind = this.kindOf(join34(current, ".git"));
       if (kind === "directory") return current;
       if (kind === "file") return void 0;
       const parent = dirname19(current);
@@ -68412,7 +68666,7 @@ var DotGitMainCheckoutDetector = class {
     try {
       const stat3 = statSync14(path5);
       if (stat3.isDirectory()) return "directory";
-      return /^gitdir:/.test(readFileSync31(path5, "utf-8")) ? "file" : void 0;
+      return /^gitdir:/.test(readFileSync32(path5, "utf-8")) ? "file" : void 0;
     } catch {
       return void 0;
     }
@@ -68590,7 +68844,7 @@ var PreBashHook = class {
 };
 
 // src/hooks/mission-marker/mission-marker-hook.ts
-import { isAbsolute as isAbsolute13 } from "node:path";
+import { isAbsolute as isAbsolute14 } from "node:path";
 
 // src/hooks/mission-marker/mission-command-detector.ts
 var commandName = /(^|\/)flight-rules$/;
@@ -68842,7 +69096,7 @@ var MissionMarkerHook = class {
     for (const command of commands) this.applyCommand(harness, input2.session_id, input2.cwd, command);
   }
   applyCommand(harness, sessionId, cwd, command) {
-    const launchDir = cwd === void 0 || !isAbsolute13(cwd) ? void 0 : cwd;
+    const launchDir = cwd === void 0 || !isAbsolute14(cwd) ? void 0 : cwd;
     if (command.kind === "stop") {
       this.applyStop(harness, sessionId, launchDir, command);
       return;
@@ -68929,7 +69183,7 @@ var MissionMarkerHook = class {
 import { createHash as createHash6 } from "node:crypto";
 
 // src/hooks/mission-stop/detached-worktree-sweep-starter.ts
-import { spawn } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 var DetachedWorktreeSweepStarterPropsSchema = external_exports.object({
   executable: external_exports.string().min(1).default(() => process.execPath),
   binPath: external_exports.string().min(1).default(() => process.argv[1] ?? "flight-rules")
@@ -68943,7 +69197,7 @@ var DetachedWorktreeSweepStarter = class {
     this.binPath = parsed.binPath;
   }
   start(scope, id, repositoryRoot) {
-    const child = spawn(this.executable, [this.binPath, "worktree", "sweep", "--mission", scope, id], {
+    const child = spawn2(this.executable, [this.binPath, "worktree", "sweep", "--mission", scope, id], {
       cwd: repositoryRoot,
       detached: true,
       stdio: "ignore"
@@ -69152,6 +69406,9 @@ var MissionLeaseHeartbeat = class {
   }
 };
 
+// src/hooks/commands/hook/session-start-payload.schema.ts
+var SessionStartPayloadSchema = external_exports.looseObject({ cwd: external_exports.string().min(1) });
+
 // src/hooks/commands/hook/command.ts
 var DeadlineMsSchema = external_exports.string().regex(/^[1-9]\d*$/).transform(Number).pipe(external_exports.number().int().positive());
 function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () => text5(process.stdin), getStatusRecorder = () => new SubagentStatusRecorder(), getMarkerHook = () => new MissionMarkerHook(), getStopHook = (deadlineMs) => {
@@ -69214,17 +69471,33 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
     }
     process.stdout.write(answer2, () => endProcess(0));
   });
+  hook2.command("plugin-version").description(
+    "SessionStart: show one line when the flight-rules command on PATH and the installed plugin are different versions; Claude Code and Codex; local only, prints nothing otherwise, never blocks"
+  ).option("--harness <harness>", "the host running the hook: claude-code or codex", "claude-code").exitOverride().action(async (opts) => {
+    try {
+      const harness = SubagentHarnessSchema.safeParse(opts.harness);
+      if (!harness.success) return;
+      const { cwd } = SessionStartPayloadSchema.parse(JSON.parse(await readStdin()));
+      const host = harness.data === "codex" ? "codex" : "claude";
+      const mismatch = await createFlightRules({ host, cwd }).pluginVersionCheck().mismatch();
+      if (mismatch === void 0) return;
+      const systemMessage = `flight-rules versions differ: ${mismatch.detail}. ${mismatch.remedy}`;
+      process.stdout.write(JSON.stringify({ systemMessage }) + "\n");
+    } catch {
+      return;
+    }
+  });
   return hook2;
 }
 
 // src/git/commands/worktree/command.ts
-import { existsSync as existsSync15 } from "node:fs";
-import { join as join33, resolve as resolve23 } from "node:path";
+import { existsSync as existsSync16 } from "node:fs";
+import { join as join36, resolve as resolve23 } from "node:path";
 
 // src/git/package-installer/lockfile-package-installer.ts
 import { execFile as execFile11 } from "node:child_process";
-import { existsSync as existsSync14, readFileSync as readFileSync32 } from "node:fs";
-import { join as join32 } from "node:path";
+import { existsSync as existsSync15, readFileSync as readFileSync33 } from "node:fs";
+import { join as join35 } from "node:path";
 import { promisify as promisify11 } from "node:util";
 
 // src/git/package-installer/package-installer-errors.ts
@@ -69265,7 +69538,7 @@ var LockfilePackageInstaller = class {
     this.timeoutMs = parsed.timeoutMs;
   }
   async install(directory) {
-    const present = lockfiles.filter((lockfile) => existsSync14(join32(directory, lockfile.file)));
+    const present = lockfiles.filter((lockfile) => existsSync15(join35(directory, lockfile.file)));
     if (present.length === 0) return "skipped";
     const declared = this.declaredManager(directory);
     const chosen = present.find((lockfile) => lockfile.manager === declared?.manager) ?? present[0];
@@ -69280,7 +69553,7 @@ var LockfilePackageInstaller = class {
   }
   declaredManager(directory) {
     try {
-      const { packageManager } = PackageJsonSchema.parse(JSON.parse(readFileSync32(join32(directory, "package.json"), "utf8")));
+      const { packageManager } = PackageJsonSchema.parse(JSON.parse(readFileSync33(join35(directory, "package.json"), "utf8")));
       const [name, version2] = (packageManager ?? "").split("@");
       const manager = ManagerSchema.safeParse(name);
       if (!manager.success || version2 === void 0 || version2 === "") return void 0;
@@ -69296,7 +69569,7 @@ var LockfilePackageInstaller = class {
   }
   isYarnBerry(directory, declaredVersion) {
     if (declaredVersion !== void 0) return !declaredVersion.startsWith("1.");
-    return readFileSync32(join32(directory, "yarn.lock"), "utf8").includes("__metadata:");
+    return readFileSync33(join35(directory, "yarn.lock"), "utf8").includes("__metadata:");
   }
 };
 
@@ -69502,7 +69775,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     const main = mainCheckout();
     const registry2 = registryIn(main);
     const existing = registry2.find(ticket);
-    if (existing !== void 0 && existsSync15(existing.path)) {
+    if (existing !== void 0 && existsSync16(existing.path)) {
       const existingMission = parseMission(opts.mission);
       if (existingMission !== void 0) await recorder.record(existingMission, main);
       const advanced2 = await startTicket(ticket, opts.advance);
@@ -69510,7 +69783,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
       return;
     }
     const root = resolve23(main, getConfig().worktreeRoot ?? defaultWorktreeRoot2);
-    const path5 = join33(root, ticket);
+    const path5 = join36(root, ticket);
     const git = gitIn(main);
     let branch;
     let createWorktree;
@@ -69542,7 +69815,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     process.stdout.write(JSON.stringify({ worktree: "added", ticket, path: path5, branch, base: opts.base, install, ...advanced }) + "\n");
   });
   worktree.command("list").description("print the worktrees recorded for this repository, and whether each directory still exists, as one JSON line").action(() => {
-    const worktrees = registryIn(mainCheckout()).list().map((record2) => ({ ...record2, exists: existsSync15(record2.path) }));
+    const worktrees = registryIn(mainCheckout()).list().map((record2) => ({ ...record2, exists: existsSync16(record2.path) }));
     process.stdout.write(JSON.stringify({ worktrees }) + "\n");
   });
   worktree.command("remove").description("remove a clean worktree whose branch has no unpushed commits, and forget it; never forces").argument("<ticket>", "ticket id the worktree was added for").action(async (ticketArgument) => {
@@ -69552,7 +69825,7 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
     const git = gitIn(main);
     const record2 = registry2.find(ticket);
     if (record2 === void 0) throw new UnknownWorktreeError(ticket);
-    if (!existsSync15(record2.path)) {
+    if (!existsSync16(record2.path)) {
       await git.worktreePrune();
     } else {
       if (!await git.isClean(record2.path)) {
@@ -69584,15 +69857,15 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
 }
 
 // src/git/commands/commit/command.ts
-import { readFileSync as readFileSync34 } from "node:fs";
+import { readFileSync as readFileSync35 } from "node:fs";
 
 // src/git/git-passthrough/git-passthrough.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 var NodeGitPassthroughPropsSchema = external_exports.object({
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => ({ ...process.env })),
   extraEnv: external_exports.record(external_exports.string(), external_exports.string()).default({}),
-  spawn: external_exports.custom((value) => typeof value === "function").default(() => spawn2)
+  spawn: external_exports.custom((value) => typeof value === "function").default(() => spawn3)
 });
 var NodeGitPassthrough = class {
   cwd;
@@ -69622,9 +69895,9 @@ var NodeGitPassthrough = class {
 };
 
 // src/git/raw-git-invocation/raw-git-invocation.ts
-import { mkdtempSync, readFileSync as readFileSync33, rmSync as rmSync12, writeFileSync as writeFileSync14 } from "node:fs";
+import { mkdtempSync, readFileSync as readFileSync34, rmSync as rmSync12, writeFileSync as writeFileSync14 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join34 } from "node:path";
+import { join as join37 } from "node:path";
 
 // src/git/raw-git-invocation/raw-git-errors.ts
 var RawGitMessageFileError = class extends Error {
@@ -69657,7 +69930,7 @@ var RawGitInvocationPropsSchema = external_exports.object({
   reason: RawGitReasonSchema,
   coAuthor: CoAuthorSchema.optional().describe('A "Name <email>" credited with a Co-authored-by trailer on the commit or merge'),
   cwd: external_exports.string().min(1).default(() => process.cwd()),
-  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync33(0, "utf8"))
+  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync34(0, "utf8"))
 });
 var trailerKey = "Flight-Rules-Raw";
 var messageRewritingSubcommands = ["commit", "merge"];
@@ -69745,8 +70018,8 @@ var RawGitInvocation = class {
 ${this.trailers().join("\n")}
 ` : `${stripped}
 `;
-    this.tempDirectory ??= mkdtempSync(join34(tmpdir2(), "flight-rules-raw-"));
-    const target = join34(this.tempDirectory, `message-${this.copyCount++}.txt`);
+    this.tempDirectory ??= mkdtempSync(join37(tmpdir2(), "flight-rules-raw-"));
+    const target = join37(this.tempDirectory, `message-${this.copyCount++}.txt`);
     writeFileSync14(target, text6);
     return target;
   }
@@ -69762,7 +70035,7 @@ ${this.trailers().join("\n")}
   readMessageFile(argv, value) {
     const path5 = argv.resolveMessagePath(value) ?? value;
     try {
-      return readFileSync33(path5, "utf8");
+      return readFileSync34(path5, "utf8");
     } catch (cause) {
       throw new RawGitMessageFileError({ messageFile: path5, cause });
     }
@@ -69888,7 +70161,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
             type: opts.type,
             scope: opts.scope,
             description: opts.description,
-            body: opts.bodyFile !== void 0 ? readFileSync34(opts.bodyFile, "utf8") : opts.body,
+            body: opts.bodyFile !== void 0 ? readFileSync35(opts.bodyFile, "utf8") : opts.body,
             footers: opts.footer,
             coAuthors: [...opts.coAuthor, ...coAuthor === void 0 ? [] : [coAuthor]],
             model: opts.model
@@ -69912,7 +70185,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
         ...opts.type === void 0 ? {} : { type: opts.type },
         ...opts.scope === void 0 ? {} : { scope: opts.scope },
         ...opts.description === void 0 ? {} : { description: opts.description },
-        body: opts.bodyFile !== void 0 ? readFileSync34(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync35(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         coAuthors: opts.coAuthor,
         model: opts.model,
@@ -70033,9 +70306,9 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
 }
 
 // src/git/commands/message/command.ts
-import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync35, writeFileSync as writeFileSync15 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync36, writeFileSync as writeFileSync15 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join35 } from "node:path";
+import { join as join38 } from "node:path";
 function createCommitMessageCommand(registry2) {
   const operations = new RegistryCommandOperationClient({ registry: registry2 });
   return new Command("commit-message").description(
@@ -70055,13 +70328,13 @@ function createCommitMessageCommand(registry2) {
         type: opts.type,
         scope: opts.scope,
         description: opts.description,
-        body: opts.bodyFile !== void 0 ? readFileSync35(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync36(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model
       },
       external_exports.object({ message: external_exports.string() })
     );
-    const path5 = opts.out ?? join35(mkdtempSync2(join35(tmpdir3(), "flight-rules-commit-")), "message.txt");
+    const path5 = opts.out ?? join38(mkdtempSync2(join38(tmpdir3(), "flight-rules-commit-")), "message.txt");
     writeFileSync15(path5, `${message}
 `);
     process.stdout.write(JSON.stringify({ path: path5, message }) + "\n");
@@ -70418,6 +70691,11 @@ var excludedRoutes = [
     reason: "Consumes Claude Code and Codex Stop payloads and answers the host with a block decision; it is the host's lifecycle hook, not a capability an MCP client calls."
   },
   {
+    path: ["hook", "plugin-version"],
+    aliases: [],
+    reason: "Consumes a SessionStart payload and answers the host with a line to show the person; it is a lifecycle hook, not a capability an MCP client calls."
+  },
+  {
     path: ["ask"],
     aliases: [],
     reason: "Uses the calling shell's host session and the local session mailbox; an MCP or SDK call has no host session."
@@ -70667,7 +70945,7 @@ function createWhoamiCommand(registry2) {
 }
 
 // src/mcp/command.ts
-import { readFileSync as readFileSync39 } from "node:fs";
+import { readFileSync as readFileSync40 } from "node:fs";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create2 = Object.create;
@@ -79381,41 +79659,41 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     schemelessOptions.skipEscape = true;
     return serialize(resolved, schemelessOptions);
   }
-  function resolveComponent(base, relative11, options, skipNormalization) {
+  function resolveComponent(base, relative12, options, skipNormalization) {
     const target = {};
     if (!skipNormalization) {
       base = parse8(serialize(base, options), options);
-      relative11 = parse8(serialize(relative11, options), options);
+      relative12 = parse8(serialize(relative12, options), options);
     }
     options = options || {};
-    if (!options.tolerant && relative11.scheme) {
-      target.scheme = relative11.scheme;
-      target.userinfo = relative11.userinfo;
-      target.host = relative11.host;
-      target.port = relative11.port;
-      target.path = removeDotSegments(relative11.path || "");
-      target.query = relative11.query;
+    if (!options.tolerant && relative12.scheme) {
+      target.scheme = relative12.scheme;
+      target.userinfo = relative12.userinfo;
+      target.host = relative12.host;
+      target.port = relative12.port;
+      target.path = removeDotSegments(relative12.path || "");
+      target.query = relative12.query;
     } else {
-      if (relative11.userinfo !== void 0 || relative11.host !== void 0 || relative11.port !== void 0) {
-        target.userinfo = relative11.userinfo;
-        target.host = relative11.host;
-        target.port = relative11.port;
-        target.path = removeDotSegments(relative11.path || "");
-        target.query = relative11.query;
+      if (relative12.userinfo !== void 0 || relative12.host !== void 0 || relative12.port !== void 0) {
+        target.userinfo = relative12.userinfo;
+        target.host = relative12.host;
+        target.port = relative12.port;
+        target.path = removeDotSegments(relative12.path || "");
+        target.query = relative12.query;
       } else {
-        if (!relative11.path) {
+        if (!relative12.path) {
           target.path = base.path;
-          if (relative11.query !== void 0) target.query = relative11.query;
+          if (relative12.query !== void 0) target.query = relative12.query;
           else target.query = base.query;
         } else {
-          if (relative11.path[0] === "/") target.path = removeDotSegments(relative11.path);
+          if (relative12.path[0] === "/") target.path = removeDotSegments(relative12.path);
           else {
-            if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) target.path = "/" + relative11.path;
-            else if (!base.path) target.path = relative11.path;
-            else target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative11.path;
+            if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) target.path = "/" + relative12.path;
+            else if (!base.path) target.path = relative12.path;
+            else target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative12.path;
             target.path = removeDotSegments(target.path);
           }
-          target.query = relative11.query;
+          target.query = relative12.query;
         }
         target.userinfo = base.userinfo;
         target.host = base.host;
@@ -79423,7 +79701,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       }
       target.scheme = base.scheme;
     }
-    target.fragment = relative11.fragment;
+    target.fragment = relative12.fragment;
     return target;
   }
   function equal(uriA, uriB, options) {
@@ -85436,8 +85714,8 @@ function toError(value) {
 }
 
 // src/mcp/mcp-server.ts
-import { existsSync as existsSync17, readFileSync as readFileSync38, realpathSync as realpathSync12, statSync as statSync17 } from "node:fs";
-import { dirname as dirname21, isAbsolute as isAbsolute16, relative as relative10, resolve as resolve26, sep as sep6 } from "node:path";
+import { existsSync as existsSync18, readFileSync as readFileSync39, realpathSync as realpathSync12, statSync as statSync17 } from "node:fs";
+import { dirname as dirname21, isAbsolute as isAbsolute17, relative as relative11, resolve as resolve26, sep as sep7 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
@@ -85476,7 +85754,7 @@ var DefaultRepositoryOperations = class {
 
 // src/operations/pr-operations.ts
 import { realpathSync as realpathSync10, statSync as statSync15 } from "node:fs";
-import { isAbsolute as isAbsolute14, relative as relative8, resolve as resolve24 } from "node:path";
+import { isAbsolute as isAbsolute15, relative as relative9, resolve as resolve24 } from "node:path";
 
 // src/pr/thread-resolution/thread-resolution-policy.ts
 var ThreadResolutionPolicy = class {
@@ -85902,7 +86180,7 @@ var DefaultPrOperations = class {
       if (pathname.length === 0 || split >= 0 && spec.slice(split + 1).length === 0) {
         throw new PullRequestAttachmentPathError(`Invalid attachment spec: ${spec}`);
       }
-      const candidate = isAbsolute14(pathname) ? pathname : resolve24(this.cwd, pathname);
+      const candidate = isAbsolute15(pathname) ? pathname : resolve24(this.cwd, pathname);
       let canonical;
       try {
         canonical = realpathSync10(candidate);
@@ -85910,8 +86188,8 @@ var DefaultPrOperations = class {
       } catch {
         throw new PullRequestAttachmentPathError(`Attachment is not a readable file: ${pathname}`);
       }
-      const fromRoot = relative8(this.launchRoot, canonical);
-      if (fromRoot === ".." || fromRoot.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) || isAbsolute14(fromRoot)) {
+      const fromRoot = relative9(this.launchRoot, canonical);
+      if (fromRoot === ".." || fromRoot.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) || isAbsolute15(fromRoot)) {
         throw new PullRequestAttachmentPathError(`Attachment must be inside the launch checkout: ${pathname}`);
       }
     }
@@ -85931,13 +86209,13 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync16, readFileSync as readFileSync37, readdirSync as readdirSync11, realpathSync as realpathSync11, statSync as statSync16 } from "node:fs";
-import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute15, join as join37, relative as relative9, resolve as resolve25, sep as sep5 } from "node:path";
+import { existsSync as existsSync17, readFileSync as readFileSync38, readdirSync as readdirSync12, realpathSync as realpathSync11, statSync as statSync16 } from "node:fs";
+import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute16, join as join40, relative as relative10, resolve as resolve25, sep as sep6 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync36, readdirSync as readdirSync10 } from "node:fs";
-import { basename as basename6, join as join36 } from "node:path";
+import { readFileSync as readFileSync37, readdirSync as readdirSync11 } from "node:fs";
+import { basename as basename6, join as join39 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
 var import_yaml6 = __toESM(require_dist(), 1);
@@ -85974,8 +86252,8 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync10(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync36(join36(directory, entry.name), "utf8");
+    const agents = readdirSync11(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+      const markdown = readFileSync37(join39(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename6(entry.name, ".md") || body.trim() === "") {
@@ -85985,7 +86263,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync36(join36(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync37(join39(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -86049,22 +86327,22 @@ var FileInstructionCatalog = class {
       "agents",
       "resources/agents"
     ]);
-    this.safePath(join37(this.agentDir, "variants.json"), this.agentDir);
+    this.safePath(join40(this.agentDir, "variants.json"), this.agentDir);
     this.agents = new Map(
       new FileAgentRegistry().load(this.agentDir).map((agent) => [agent.frontmatter.name, agent])
     );
   }
   listSkills() {
-    return readdirSync11(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative9(this.skillDir, join37(entry.parentPath, entry.name)).split(sep5)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync12(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative10(this.skillDir, join40(entry.parentPath, entry.name)).split(sep6)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
     if (!parsed.success) throw new UnsafeInstructionPathError(`Invalid skill name: ${name}`);
-    const path5 = join37(this.skillDir, parsed.data, "SKILL.md");
+    const path5 = join40(this.skillDir, parsed.data, "SKILL.md");
     return {
       name: parsed.data,
       path: this.safePath(path5, this.skillDir),
-      contents: readFileSync37(this.safePath(path5, this.skillDir), "utf8")
+      contents: readFileSync38(this.safePath(path5, this.skillDir), "utf8")
     };
   }
   listAgents() {
@@ -86078,7 +86356,7 @@ var FileInstructionCatalog = class {
     return agent;
   }
   findResourceDirectory(home, candidates) {
-    if (!existsSync16(home) || !statSync16(home).isDirectory()) {
+    if (!existsSync17(home) || !statSync16(home).isDirectory()) {
       throw new InstructionsUnavailableError(
         `The flight-rules installation directory is unavailable: ${home}`
       );
@@ -86086,10 +86364,10 @@ var FileInstructionCatalog = class {
     const installationRoot = realpathSync11(home);
     for (const candidate of candidates) {
       const path5 = resolve25(installationRoot, candidate);
-      if (!existsSync16(path5) || !statSync16(path5).isDirectory()) continue;
+      if (!existsSync17(path5) || !statSync16(path5).isDirectory()) continue;
       const realPath = realpathSync11(path5);
-      const relativePath = relative9(installationRoot, realPath);
-      if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute15(relativePath)) {
+      const relativePath = relative10(installationRoot, realPath);
+      if (relativePath === ".." || relativePath.startsWith(`..${sep6}`) || isAbsolute16(relativePath)) {
         throw new UnsafeInstructionPathError(
           `Instruction directory escapes its installation home: ${path5}`
         );
@@ -86099,11 +86377,11 @@ var FileInstructionCatalog = class {
     throw new InstructionsUnavailableError(`Canonical resources are unavailable under ${home}`);
   }
   safePath(path5, root) {
-    if (!isAbsolute15(path5) || !existsSync16(path5) || !statSync16(path5).isFile())
+    if (!isAbsolute16(path5) || !existsSync17(path5) || !statSync16(path5).isFile())
       throw new UnknownInstructionError(`Unknown instruction resource: ${path5}`);
     const realPath = realpathSync11(path5);
-    const relativePath = relative9(root, realPath);
-    if (relativePath === ".." || relativePath.startsWith(`..${sep5}`) || isAbsolute15(relativePath)) {
+    const relativePath = relative10(root, realPath);
+    if (relativePath === ".." || relativePath.startsWith(`..${sep6}`) || isAbsolute16(relativePath)) {
       throw new UnsafeInstructionPathError(
         `Instruction resource escapes its installation directory: ${path5}`
       );
@@ -86141,27 +86419,27 @@ var LaunchBoundQaFileSystem = class {
   }
   exists(path5) {
     if (!this.isInsideLaunch(path5)) return false;
-    return existsSync17(path5);
+    return existsSync18(path5);
   }
   isFile(path5) {
     this.requireInsideLaunch(path5);
-    return existsSync17(path5) && statSync17(path5).isFile();
+    return existsSync18(path5) && statSync17(path5).isFile();
   }
   readFile(path5) {
     this.requireInsideLaunch(path5);
-    return readFileSync38(path5, "utf8");
+    return readFileSync39(path5, "utf8");
   }
   isInsideLaunch(path5) {
     const absolute = resolve26(path5);
     let existing = absolute;
-    while (!existsSync17(existing)) {
+    while (!existsSync18(existing)) {
       const parent = dirname21(existing);
       if (parent === existing) return false;
       existing = parent;
     }
     const realPath = realpathSync12(existing);
-    const relativePath = relative10(this.root, realPath);
-    return relativePath === "" || relativePath !== ".." && !relativePath.startsWith(`..${sep6}`) && !isAbsolute16(relativePath);
+    const relativePath = relative11(this.root, realPath);
+    return relativePath === "" || relativePath !== ".." && !relativePath.startsWith(`..${sep7}`) && !isAbsolute17(relativePath);
   }
   requireInsideLaunch(path5) {
     if (!this.isInsideLaunch(path5)) {
@@ -86360,7 +86638,7 @@ var FlightRulesMcpServer = class {
   }
   /** Pathnames can be reused after a rename; the launch grant belongs to the original directory. */
   requireOriginalLaunchCheckout() {
-    const directory = existsSync17(this.cwd) ? statSync17(this.cwd) : void 0;
+    const directory = existsSync18(this.cwd) ? statSync17(this.cwd) : void 0;
     if (directory === void 0 || realpathSync12(this.cwd) !== this.cwd || directory.dev !== this.launchDevice || directory.ino !== this.launchInode) {
       throw new LaunchCheckoutChangedError(
         `The launch checkout was moved or replaced: ${this.cwd}`
@@ -86373,11 +86651,11 @@ var FlightRulesMcpServer = class {
     if (!parsedInput.success) return;
     const from = parsedInput.data.from;
     if (typeof from !== "string") return;
-    const candidate = isAbsolute16(from) ? from : resolve26(this.cwd, from);
-    if (!existsSync17(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
+    const candidate = isAbsolute17(from) ? from : resolve26(this.cwd, from);
+    if (!existsSync18(candidate)) throw new Error(`QA instructions path does not exist: ${from}`);
     const realPath = realpathSync12(candidate);
-    const relativePath = relative10(this.cwd, realPath);
-    if (relativePath === ".." || relativePath.startsWith(`..${sep6}`) || isAbsolute16(relativePath)) {
+    const relativePath = relative11(this.cwd, realPath);
+    if (relativePath === ".." || relativePath.startsWith(`..${sep7}`) || isAbsolute17(relativePath)) {
       throw new UnsafeQaInstructionsPathError(
         `QA instructions path escapes the launch checkout: ${from}`
       );
@@ -86421,7 +86699,7 @@ function createMcpCommand() {
   ).action(async (options) => {
     const parsed = CommandOptionsSchema.parse(options);
     const owners = parsed.reviewOwnersFile === void 0 ? {} : ReviewOperationsLaunchPropsSchema.shape.owners.parse(
-      JSON.parse(readFileSync39(parsed.reviewOwnersFile, "utf8"))
+      JSON.parse(readFileSync40(parsed.reviewOwnersFile, "utf8"))
     );
     await new StdioFlightRulesMcpTransport({
       cwd: process.cwd(),
@@ -86494,7 +86772,8 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
     getTracker: tracker,
     getConfigPath,
     getTicketShapes: () => services.ticketShapes(),
-    getFieldCheck: () => services.mappingFieldCheck()
+    getFieldCheck: () => services.mappingFieldCheck(),
+    getPluginVersionCheck: () => services.pluginVersionCheck()
   });
   let cloneLocator;
   const locateClones = () => cloneLocator ??= services.cloneLocator?.() ?? createFlightRules({ cwd: launchCwd, actAs }).cloneLocator();

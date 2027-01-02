@@ -1,9 +1,6 @@
 import { z } from "zod";
-export declare const NativeHostSchema: z.ZodEnum<{
-    claude: "claude";
-    codex: "codex";
-}>;
-export type NativeHost = z.infer<typeof NativeHostSchema>;
+import { NativeHostSchema, type NativeHost } from "../../shared/host-settings/native-host.schema.js";
+export { NativeHostSchema, type NativeHost };
 export declare const AgentInstallScopeSchema: z.ZodEnum<{
     user: "user";
     project: "project";
@@ -112,4 +109,3 @@ export declare class FileNativeInstallation implements NativeInstallation {
         env: NodeJS.ProcessEnv;
     }): FileNativeInstallation;
 }
-export {};

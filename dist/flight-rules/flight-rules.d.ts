@@ -17,6 +17,7 @@ import type { MappingFieldCheck } from "../tasks/ticket-shape/mapping-field-chec
 import type { TicketShapeStore } from "../tasks/ticket-shape/ticket-shape-store.js";
 import { type ConfigOperationPolicy, type GitConfigOperations } from "../operations/git-config-operations.js";
 import { type ReviewOperations, type ReviewOperationsLaunchProps } from "../operations/review-operations.js";
+import type { PluginVersionCheck } from "../plugins/plugin-version/plugin-version-check.js";
 import type { TrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 export interface HostResolution {
     /** The host whose environment supplied the session id; ranks below an explicit host. */
@@ -61,6 +62,8 @@ export interface FlightRules {
     /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
     mappingFieldCheck(): MappingFieldCheck;
     localOperations(): LocalDiscoveryOperations;
+    /** Compares the command on this instance's PATH with the plugin its host has installed. */
+    pluginVersionCheck(): PluginVersionCheck;
     /** `getActAs` selects the acting identity: the configured GitHub App commits as the bot with the owner as co-author, and `me` commits as the owner. */
     gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
     reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
@@ -103,6 +106,7 @@ export declare class DefaultFlightRules implements FlightRules {
     ticketShapes(): TicketShapeStore;
     mappingFieldCheck(): MappingFieldCheck;
     localOperations(): LocalDiscoveryOperations;
+    pluginVersionCheck(): PluginVersionCheck;
     reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
     trackerEntityOperations(): TrackerEntityOperations;
 }
