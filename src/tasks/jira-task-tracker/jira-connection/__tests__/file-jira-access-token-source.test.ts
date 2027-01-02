@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -36,6 +36,12 @@ describe("FileJiraAccessTokenSource", () => {
     writeFileSync(tokenFile, "second-token\n");
 
     expect(await source.accessToken()).toBe("second-token");
+  });
+
+  it("reads the token from a file that others can read", async () => {
+    chmodSync(tokenFile, 0o644);
+
+    expect(await new FileJiraAccessTokenSource({ tokenFile }).accessToken()).toBe("first-token");
   });
 
   it.each([
