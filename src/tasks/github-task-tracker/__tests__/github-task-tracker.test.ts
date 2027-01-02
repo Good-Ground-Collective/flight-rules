@@ -3050,3 +3050,40 @@ describe("GitHubTracker sandbox reads", () => {
     expect(entity.metadata).toEqual({ sandbox: "host" });
   });
 });
+
+describe("GitHubTaskTracker with a token that lacks a scope", () => {
+  const refusal = (scope: string): Error =>
+    Object.assign(new Error("Request failed due to following response errors"), {
+      errors: [
+        {
+          type: "INSUFFICIENT_SCOPES",
+          message: `Your token has not been granted the required scopes to execute this query. The 'projectV2' field requires one of the following scopes: ['${scope}'], but your token has only been granted the: ['repo'] scopes.`,
+        },
+      ],
+    });
+
+  it.each([
+    ["gh-login", "read:project", 'The gh login lacks the "project" scope. Add it with: gh auth refresh --hostname github.com --scopes project'],
+    ["token", "read:project", 'The GitHub token lacks the "project" scope. Add the scope to that token (GITHUB_TOKEN on the command line).'],
+    ["gh-login", "read:org", "gh auth refresh --hostname github.com --scopes read:org"],
+  ] as const)("names the scope for a %s refused %s", async (signIn, scope, message) => {
+    const tracker = new GitHubTaskTracker({ token: "tok", signIn, owner: "acme", repo: "proj" });
+    clients(tracker).gql.mockRejectedValue(refusal(scope));
+
+    await expect(tracker.getEpicProgress("1")).rejects.toThrow(message);
+  });
+
+  it("keeps the partial write as the outer error", async () => {
+    const tracker = new GitHubTaskTracker({ token: "tok", signIn: "gh-login", owner: "acme", repo: "proj" });
+    clients(tracker)
+      .gql.mockResolvedValueOnce({ repository: { id: "R", owner: { id: "O" } } })
+      .mockResolvedValueOnce({ createProjectV2: { projectV2: { id: "P", number: 3, title: "t" } } })
+      .mockRejectedValueOnce(refusal("project"));
+
+    await expect(tracker.createInitiative({ title: "t", body: "b" })).rejects.toMatchObject({
+      name: "TaskTrackerPartialWriteError",
+      id: "3",
+      cause: { name: "GitHubMissingScopeError" },
+    });
+  });
+});

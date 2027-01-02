@@ -1,22 +1,22 @@
 import type { z } from "zod";
-import { InstallationTokenRequestHookPropsSchema } from "./installation-token-request-hook-props.schema.js";
+import { TokenRequestHookPropsSchema } from "./token-request-hook-props.schema.js";
 import type { TokenizedRequestOptions } from "./tokenized-request-options.js";
 
-export type InstallationTokenRequestHookProps = z.input<typeof InstallationTokenRequestHookPropsSchema>;
+export type TokenRequestHookProps = z.input<typeof TokenRequestHookPropsSchema>;
 
 /**
- * Signs each tracker request with the acting app's installation token, asking
- * for the token only when a request is made. A 401 drops the cached token and
- * the request is repeated once with a fresh one. The header is written onto
- * the options object the HTTP client passed in, because the client ignores a
- * copy handed on to the next request step.
+ * Signs each tracker request with a token that can change between requests,
+ * asking for it only when a request is made. A 401 drops the token, where the
+ * caller gave a way to, and the request is repeated once. The header is written
+ * onto the options object the HTTP client passed in, because the client ignores
+ * a copy handed on to the next request step.
  */
-export class InstallationTokenRequestHook {
+export class TokenRequestHook {
   private readonly token: () => Promise<string>;
   private readonly evictToken: (() => void) | undefined;
 
-  constructor(props: InstallationTokenRequestHookProps) {
-    const parsed = InstallationTokenRequestHookPropsSchema.parse(props);
+  constructor(props: TokenRequestHookProps) {
+    const parsed = TokenRequestHookPropsSchema.parse(props);
     this.token = parsed.token;
     this.evictToken = parsed.evictToken;
   }

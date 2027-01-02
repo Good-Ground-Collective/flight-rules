@@ -23,6 +23,10 @@ export const FlightRulesPropsSchema = z.object({
     .literal("me")
     .optional()
     .describe("Act as the owner instead of the configured identity; the default for identity() when it is given no argument"),
+  ghLogin: z
+    .boolean()
+    .default(false)
+    .describe("Lets a GitHub tracker use the gh CLI's login when there is no GitHub App and no GITHUB_TOKEN"),
   configWritePolicy: z
     .object({
       scopes: z.array(ConfigScopeSchema).optional(),

@@ -68,23 +68,30 @@ The rest of setup branches on this answer. Follow **Step 3–6 (GitHub)** or **S
 
 ---
 
-## Step 3 (GitHub): Check GITHUB_TOKEN
+## Step 3 (GitHub): Check the GitHub sign-in
 
-Run:
+The tracker uses `GITHUB_TOKEN` when it is set, and otherwise the `gh` login. Run:
 
 ```bash
 echo "${GITHUB_TOKEN:+set}"
+gh auth status --hostname github.com
 ```
 
-If the output is empty, tell the user:
+If the first line prints nothing and `gh` is not signed in, tell the user:
 
-> "GITHUB_TOKEN is not set. Export it before continuing:
+> "There is no GitHub sign-in. Sign in to `gh` before continuing:
 > ```bash
-> export GITHUB_TOKEN=ghp_your_token_here
+> gh auth login
 > ```
-> The token needs `repo` scope for task tracker operations and `read:org` scope for `flight-rules users get`."
+> Or export `GITHUB_TOKEN`."
 
-Stop if the token is not present.
+The `gh` login is not used when `GH_TOKEN` is set, `GITHUB_TOKEN` is blank or `FLIGHT_RULES_GH_LOGIN` is `off`; then `GITHUB_TOKEN` is required.
+
+The login or token needs `repo` scope for task tracker operations, `project` for initiatives and `read:org` for `flight-rules users get`.
+
+Stop if there is no sign-in. `flight-rules check` does not count the `gh` login yet, so its report of `GITHUB_TOKEN` as not set is expected when `gh` is the sign-in.
+
+---
 
 ## Step 4 (GitHub): Collect configuration
 
@@ -142,7 +149,7 @@ The command prints a JSON array of `{ accountId, displayName }` pairs — the `a
 - If it returns a JSON array (even empty): setup is complete. Tell the user:
   > "Setup complete. `flight-rules` is configured for `<repo>`. Try `/new` to start your first piece of work."
 - If it returns an error: show the error and explain likely causes:
-  - 401/403 — token lacks `read:org` scope or doesn't have access to the org
+  - 401/403 — the token or `gh` login lacks `read:org` scope or doesn't have access to the org
   - 404 — the org in the repo field doesn't exist or the token can't see it
   - Parse error — the config file was written incorrectly; show the file and offer to fix it
   - `identity:key-mode`, `identity:token`, `identity:installation`, `identity:permissions` — `flight-rules check` reports these when a GitHub App identity is configured, in which case it needs no `GITHUB_TOKEN`; `tools:gh-auth` still needs an owner `gh` login (or `GH_TOKEN`/`GITHUB_TOKEN`) because raw `gh` runs as the owner. They report the key file's mode, a failed token mint, an app not installed on the repository, and missing app permissions; each names its cause and remedy, and `flight-rules doc github-app-identity` has the fix.

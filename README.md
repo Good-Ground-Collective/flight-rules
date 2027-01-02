@@ -72,8 +72,9 @@ Credentials live in your environment, never in flight-rules config files. The on
 
 | Variable | When you need it |
 | --- | --- |
-| `GITHUB_TOKEN` | GitHub tracker. Needs `repo` scope, `project` for initiatives (GitHub Projects), and `read:org` for listing reviewers. `gh` also uses it when set, ahead of its own login, so PRs are opened as the token's account. |
-| `GH_TOKEN` | Optional. Takes precedence over `GITHUB_TOKEN` for `gh` (PRs and reviews) only. Set it when PRs should come from a different account than tracker writes. |
+| `GITHUB_TOKEN` | GitHub tracker. Optional on the command line when you are signed in to `gh` ([below](#signing-in-to-github-with-gh)). Needs `repo` scope, `project` for initiatives (GitHub Projects), and `read:org` for listing reviewers. `gh` also uses it when set, ahead of its own login, so PRs are opened as the token's account. |
+| `GH_TOKEN` | Optional. Takes precedence over `GITHUB_TOKEN` for `gh` (PRs and reviews) only. Set it when PRs should come from a different account than tracker writes. Setting it also keeps the GitHub tracker from using the `gh` login. |
+| `FLIGHT_RULES_GH_LOGIN` | Optional. Set to `off` to stop the GitHub tracker using the `gh` login. |
 | `FLIGHT_RULES_GITHUB_APP_TOKEN` | Optional. A ready-made installation token for the GitHub App identity. When set, the app's key is never read. See [docs/github-app-identity.md](docs/github-app-identity.md). |
 | `FLIGHT_RULES_GITHUB_APP_TOKEN_FILE` | Optional. Path of a file holding an installation token, re-read on each use so it can be refreshed mid-session. Takes precedence over `FLIGHT_RULES_GITHUB_APP_TOKEN` and the app's key. See [docs/github-app-identity.md](docs/github-app-identity.md). |
 | `FLIGHT_RULES_GITHUB_APP_SLUG` | Optional. The app's slug, for the token above when `githubAppSlug` is not configured. |
@@ -88,6 +89,12 @@ Credentials live in your environment, never in flight-rules config files. The on
 | `FLIGHT_RULES_CONFIG` | Optional. Points the CLI at one specific config file, for example to use a different tracker for a single repository. |
 
 Put the token exports in your shell profile so every session sees them. If you use 1Password, `op run` works.
+
+### Signing in to GitHub with gh
+
+On the command line, and in the mission Stop hook, the GitHub tracker signs in with the first of these: the GitHub App, `GITHUB_TOKEN`, then the login `gh` has for github.com (`gh auth login`). flight-rules asks `gh` for the token only when it makes a request, and asks again if GitHub rejects it.
+
+The `gh` login is not used when `GH_TOKEN` is set to anything, when `GITHUB_TOKEN` is set but blank, or when `FLIGHT_RULES_GH_LOGIN` is `off`. The MCP server doesn't use it. `flight-rules check` does not count it yet: without `GITHUB_TOKEN` or an app it reports the credential as not set. If the `gh` login lacks the scope for initiatives, add it with `gh auth refresh --hostname github.com --scopes project`.
 
 ### Signing in with OAuth
 
