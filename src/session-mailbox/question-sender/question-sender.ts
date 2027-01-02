@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { agentAnswer, agentQuestion } from "@good-ground-collective/agentic-communication-standards";
 import { SessionMailbox } from "@good-ground-collective/agentic-communication-standards/mailbox";
 import { z } from "zod";
-import { AtomicMailboxFiles, type MailboxFiles } from "../mailbox-files/mailbox-files.js";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
+import { LocalAtomicFiles } from "../../shared/atomic-files/local-atomic-files.js";
 
 /** The question file a skill writes: the question payload minus what `ask` fills in, plus the terminal hint. */
 export const QuestionFileSchema = agentQuestion.payload
@@ -36,11 +37,12 @@ export interface QuestionSender {
   withdraw(props: WithdrawQuestionProps): void;
 }
 
+/** Each outbox file appears whole, so a reader never sees half a message. */
 export class MailboxQuestionSender implements QuestionSender {
-  private readonly files: MailboxFiles;
+  private readonly files: AtomicFiles;
 
-  constructor(props: { files?: MailboxFiles } = {}) {
-    this.files = props.files ?? new AtomicMailboxFiles();
+  constructor(props: { files?: AtomicFiles } = {}) {
+    this.files = props.files ?? new LocalAtomicFiles();
   }
 
   send(props: SendQuestionProps): string {

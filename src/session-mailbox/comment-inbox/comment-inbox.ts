@@ -3,7 +3,8 @@ import { basename, join } from "node:path";
 import { artifactComment, type ArtifactComment } from "@good-ground-collective/agentic-communication-standards";
 import { SessionMailbox } from "@good-ground-collective/agentic-communication-standards/mailbox";
 import { z } from "zod";
-import { AtomicMailboxFiles, type MailboxFiles } from "../mailbox-files/mailbox-files.js";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
+import { LocalAtomicFiles } from "../../shared/atomic-files/local-atomic-files.js";
 
 const CommentTargetSchema = z.object({
   root: z.string().min(1).describe("The mailbox root"),
@@ -54,10 +55,10 @@ export interface CommentInbox {
  * listed until a skill has republished the artifact and says so.
  */
 export class MailboxCommentInbox implements CommentInbox {
-  private readonly files: MailboxFiles;
+  private readonly files: AtomicFiles;
 
-  constructor(props: { files?: MailboxFiles } = {}) {
-    this.files = props.files ?? new AtomicMailboxFiles();
+  constructor(props: { files?: AtomicFiles } = {}) {
+    this.files = props.files ?? new LocalAtomicFiles();
   }
 
   list(props: ListCommentsProps): CommentListing {
