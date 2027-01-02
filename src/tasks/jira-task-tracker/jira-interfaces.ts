@@ -1,4 +1,5 @@
 import type { AdfDocNode } from './adf.js'
+import type { ApiTokenJiraConnection, OAuthJiraConnection } from './jira-connection/jira-connection.schema.js'
 import type { TicketShapeStore } from '../ticket-shape/ticket-shape-store.js'
 
 /** Construction contract for {@link JiraTaskTracker}. */
@@ -11,6 +12,9 @@ export interface JiraTrackerConfig {
   confluenceSpaceKey?: string
   ticketShapes?: TicketShapeStore
 }
+
+/** {@link JiraTrackerConfig} with an OAuth access token in place of the email and API token. */
+export type JiraOAuthTrackerConfig = OAuthJiraConnection & Omit<JiraTrackerConfig, keyof ApiTokenJiraConnection>
 
 export interface JiraAssignableUser {
   accountId: string

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getQaRecipePath, type Config } from "../../shared/config.js";
 import { EnvLoader } from "../../shared/env.js";
+import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import type { TaskTracker } from "../task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tool-probe/tool-probe.js";
 import type { QaDiscoverInput, QaInstructions } from "../qa-instructions/qa-instructions.js";
@@ -235,11 +236,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
   private missingCredentials(config: Config, actingAsApp: boolean): string[] {
     const env = new EnvLoader().load(this.env);
     if (config.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
-    return [
-      ...(env.jiraToken?.trim() ? [] : ["JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)"]),
-      ...((env.jiraEmail ?? config.jiraEmail)?.trim()
-        ? []
-        : ["JIRA_EMAIL (or jiraEmail in the config)"]),
-    ];
+    const jira = jiraConnectionSource.resolve(config, env);
+    return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];
   }
 }

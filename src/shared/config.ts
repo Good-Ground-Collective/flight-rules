@@ -17,7 +17,7 @@ export const ConfigSchema = z
     jiraEmail: z
       .string()
       .optional()
-      .describe("Atlassian account email for Basic auth"),
+      .describe("Atlassian account email; needed to sign in with an API token"),
     jiraProject: z
       .string()
       .optional()
@@ -126,7 +126,7 @@ export const ConfigSchema = z
       });
     }
     if (cfg.tracker === "jira") {
-      (["jiraHost", "jiraEmail", "jiraProject"] as const).forEach((field) => {
+      (["jiraHost", "jiraProject"] as const).forEach((field) => {
         if (cfg[field] === undefined) {
           ctx.addIssue({
             code: "custom",

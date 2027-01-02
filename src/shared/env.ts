@@ -1,14 +1,20 @@
 import { z } from "zod";
 import { JiraHostSchema } from "../tasks/jira-task-tracker/jira-host.js";
 
+/** A variable exported with no value, or only spaces, counts as unset; a list yields its first set variable. */
+const SetVariableSchema = z.preprocess(
+  (value) => [value].flat().find((candidate) => candidate !== undefined && (typeof candidate !== "string" || candidate.trim() !== "")),
+  z.string().optional(),
+);
+
 const EnvSchema = z.object({
   githubToken: z.string().optional(),
   githubAppToken: z.string().optional(),
   githubAppTokenFile: z.string().optional(),
   githubAppSlug: z.string().optional(),
-  jiraToken: z.string().optional(),
-  jiraEmail: z.string().optional(),
-  jiraHost: JiraHostSchema.optional(),
+  jiraToken: SetVariableSchema,
+  jiraEmail: SetVariableSchema,
+  jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional()),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -32,10 +38,7 @@ export class EnvLoader {
       githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
       githubAppTokenFile: source["FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"],
       githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
-      jiraToken:
-        source["JIRA_TOKEN"] ??
-        source["JIRA_API_TOKEN"] ??
-        source["JIRA_API_KEY"],
+      jiraToken: [source["JIRA_TOKEN"], source["JIRA_API_TOKEN"], source["JIRA_API_KEY"]],
       jiraEmail: source["JIRA_EMAIL"],
       jiraHost: source["JIRA_HOST"],
     });
