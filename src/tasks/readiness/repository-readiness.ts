@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getQaRecipePath, type Config } from "../../shared/config.js";
 import { EnvLoader, type Env } from "../../shared/env.js";
+import type { JiraConnectionResolution } from "../jira-task-tracker/jira-connection/jira-connection-resolution.js";
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import type { TaskTracker } from "../task-tracker/task-tracker.js";
 import type { ToolProbe } from "../tool-probe/tool-probe.js";
@@ -9,6 +10,9 @@ import { RedactedProbeDiagnostics } from "./probe-diagnostics.js";
 import type { GitHubAppIdentityCheck } from "./app-identity-check/github-app-identity-check.js";
 import { NodeWorkflowPreflight } from "./workflow-preflight.js";
 import { NodeJiraTokenFileCheck } from "./jira-token-file-check/node-jira-token-file-check.js";
+import { NodeJiraCloudIdCheck } from "./jira-cloud-id-check/node-jira-cloud-id-check.js";
+import type { JiraSignInDiagnostics } from "./jira-sign-in-diagnostics/jira-sign-in-diagnostics.js";
+import { NodeJiraSignInDiagnostics } from "./jira-sign-in-diagnostics/node-jira-sign-in-diagnostics.js";
 import {
   CodeWorkflows,
   ReadinessOptionsSchema,
@@ -100,12 +104,14 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       detail: `tracker=${config.tracker} repo=${config.repo}`,
     });
     let env: Env;
+    let jira: JiraConnectionResolution | undefined;
     let missing: string[];
     let identityCheck: GitHubAppIdentityCheck | undefined;
     try {
       identityCheck = this.getIdentityCheck?.();
       env = new EnvLoader().load(this.env);
-      missing = this.missingCredentials(config, env, identityCheck?.actingAsApp() === true);
+      jira = config.tracker === "jira" ? jiraConnectionSource.resolve(config, env) : undefined;
+      missing = this.missingCredentials(jira, env, identityCheck?.actingAsApp() === true);
     } catch (error) {
       checks.push(diagnostics.failure("credentials", error, true, "CONFIGURATION"));
       return {
@@ -120,11 +126,21 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     checks.push({
       name: "credentials",
       ok: missing.length === 0,
-      detail: missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`,
+      detail: this.credentialsDetail(missing, jira),
       ...(missing.length ? { code: "AUTHENTICATION" } : {}),
     });
     if (config.tracker === "jira" && env.jiraOauthTokenFile !== undefined)
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
+
+    const connection = jira?.kind === "connected" ? jira.connection : undefined;
+    const signIn = connection === undefined ? undefined : new NodeJiraSignInDiagnostics({ connection });
+    const tokensBefore = (await signIn?.currentTokens()) ?? [];
+    if (connection !== undefined && "accessToken" in connection) {
+      const { host, cloudId } = connection;
+      const mismatch = await new NodeJiraCloudIdCheck({ host, cloudId, timeoutMs: this.timeoutMs }).inspect();
+      if (mismatch !== undefined) checks.push(mismatch);
+    }
+
     if (missing.length === 0) {
       const controller = new AbortController();
       const timer = setTimeout(
@@ -149,7 +165,10 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
           detail: `${config.repo ?? config.jiraProject} responded; write operations were not tested`,
         });
       } catch (error) {
-        checks.push(diagnostics.failure("reachable", error, true));
+        const hiding = await this.diagnosticsHiding(signIn, tokensBefore);
+        const failure = hiding.failure("reachable", error, true);
+        const remedy = failure.code === "AUTHENTICATION" ? signIn?.refusalRemedy() : undefined;
+        checks.push(remedy === undefined ? failure : { ...failure, remedy });
       } finally {
         clearTimeout(timer);
       }
@@ -223,11 +242,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         }).inspect(options.workflow, options.evidence)),
       );
 
-    const redacted = checks.map((check) => ({
-      ...check,
-      detail: diagnostics.redact(check.detail),
-      ...(check.remedy === undefined ? {} : { remedy: diagnostics.redact(check.remedy) }),
-    }));
+    const redacted = (await this.diagnosticsHiding(signIn, tokensBefore)).redactChecks(checks);
     return {
       tracker: config.tracker,
       repo: config.repo,
@@ -238,9 +253,23 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     };
   }
 
-  private missingCredentials(config: Config, env: Env, actingAsApp: boolean): string[] {
-    if (config.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
-    const jira = jiraConnectionSource.resolve(config, env);
+  /** Reads the token again, because a token file may have been renewed since it was first read. */
+  private async diagnosticsHiding(
+    signIn: JiraSignInDiagnostics | undefined,
+    tokensBefore: string[],
+  ): Promise<RedactedProbeDiagnostics> {
+    const tokensNow = (await signIn?.currentTokens()) ?? [];
+    return new RedactedProbeDiagnostics({ env: this.env, secrets: [...tokensBefore, ...tokensNow] });
+  }
+
+  private missingCredentials(jira: JiraConnectionResolution | undefined, env: Env, actingAsApp: boolean): string[] {
+    if (jira === undefined) return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
     return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];
+  }
+
+  private credentialsDetail(missing: string[], jira: JiraConnectionResolution | undefined): string {
+    const state = missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`;
+    if (jira?.signIn === undefined) return state;
+    return `${state} — Jira sign-in: ${jira.signIn.method}, from ${jira.signIn.variable}`;
   }
 }

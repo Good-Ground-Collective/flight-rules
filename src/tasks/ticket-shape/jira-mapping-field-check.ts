@@ -4,7 +4,10 @@ import { JiraClient } from "../jira-task-tracker/jira-client.js";
 import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
 import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
 import { EnvLoader } from "../../shared/env.js";
+import { NodeJiraSignInDiagnostics } from "../readiness/jira-sign-in-diagnostics/node-jira-sign-in-diagnostics.js";
+import { RedactedProbeDiagnostics } from "../readiness/probe-diagnostics.js";
 import type { ReadinessCheck } from "../readiness/readiness.schema.js";
+import type { JiraSignInDiagnostics } from "../readiness/jira-sign-in-diagnostics/jira-sign-in-diagnostics.js";
 import type { JiraFieldType } from "./jira-field.js";
 import { SiteJiraFieldResolver } from "./jira-field-resolver.js";
 import { JiraProjectFieldScope } from "./jira-project-field-scope.js";
@@ -68,21 +71,36 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
       return [...checks, this.skipped(`no Jira credentials: set ${names}`)];
     }
 
+    const signIn = new NodeJiraSignInDiagnostics({ connection: jira.connection });
+    const tokensBefore = await signIn.currentTokens();
+    const found = await this.queryMappings(sameSite, site, jira.connection, signIn);
+    const tokensAfter = await signIn.currentTokens();
+
+    const diagnostics = new RedactedProbeDiagnostics({ env: this.env, secrets: [...tokensBefore, ...tokensAfter] });
+    return diagnostics.redactChecks([...checks, ...found]);
+  }
+
+  private async queryMappings(
+    mappings: LoadedJiraMapping[],
+    site: string,
+    connection: JiraConnection,
+    signIn: JiraSignInDiagnostics,
+  ): Promise<ReadinessCheck[]> {
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), this.timeoutMs);
     try {
-      const requester = this.connect(jira.connection);
+      const requester = this.connect(connection);
       const expired = new Promise<never>((_, reject) =>
         deadline.signal.addEventListener("abort", () => reject(new Error("deadline passed")), { once: true }),
       );
-      const found = await Promise.race([this.checkMappings(sameSite, requester, deadline.signal), expired]);
-      return [...checks, ...found];
+      return await Promise.race([this.checkMappings(mappings, requester, deadline.signal), expired]);
     } catch (error) {
       if (deadline.signal.aborted) {
-        return [...checks, this.skipped(`${site} did not answer within ${this.timeoutMs} ms`)];
+        return [this.skipped(`${site} did not answer within ${this.timeoutMs} ms`)];
       }
       const reason = error instanceof Error ? error.message : String(error);
-      return [...checks, this.skipped(`${site} could not be queried: ${reason}`)];
+      const remedy = error instanceof JiraApiError && error.status === 401 ? signIn.refusalRemedy() : undefined;
+      return [this.skipped(`${site} could not be queried: ${reason}`, remedy)];
     } finally {
       clearTimeout(timer);
     }
@@ -218,13 +236,16 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
     };
   }
 
-  private skipped(reason: string): ReadinessCheck {
+  private skipped(
+    reason: string,
+    remedy = "Set the Jira credentials and make the site reachable to verify mapped fields.",
+  ): ReadinessCheck {
     return {
       name: checkName,
       ok: false,
       required: false,
       detail: `Mapping field check skipped: ${reason}`,
-      remedy: "Set the Jira credentials and make the site reachable to verify mapped fields.",
+      remedy,
     };
   }
 

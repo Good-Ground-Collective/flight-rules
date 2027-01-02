@@ -16,7 +16,7 @@ describe("ConfiguredJiraConnectionSource", () => {
     expect(resolve({ JIRA_TOKEN: "tok" })).toEqual({
       kind: "connected",
       connection: { host: "acme.atlassian.net", email: "config@acme.com", token: "tok" },
-      signIn: "API token",
+      signIn: { method: "API token", variable: "JIRA_TOKEN" },
     });
   });
 
@@ -69,6 +69,19 @@ describe("ConfiguredJiraConnectionSource", () => {
   ])("reads %s", (_, variables: Record<string, string>, token) => {
     expect(resolve(variables)).toMatchObject({ connection: { token } });
   });
+
+  it.each(["JIRA_TOKEN", "JIRA_API_TOKEN", "JIRA_API_KEY"])("names %s as the variable in use", (variable) => {
+    expect(resolve({ [variable]: "tok" })).toMatchObject({ signIn: { method: "API token", variable } });
+  });
+
+  it("names the sign-in of an incomplete setup once a token is set, and none before", () => {
+    expect(resolve({ JIRA_API_KEY: "tok" }, {})).toMatchObject({ kind: "missing", signIn: { variable: "JIRA_API_KEY" } });
+    expect(resolve({ JIRA_OAUTH_TOKEN: "tok" }, {})).toMatchObject({
+      kind: "missing",
+      signIn: { method: "OAuth token", variable: "JIRA_OAUTH_TOKEN" },
+    });
+    expect(resolve({}, {})).not.toHaveProperty("signIn");
+  });
 });
 
 describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
@@ -88,7 +101,7 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
   it("wins over the API token, and gives the token on request", async () => {
     const resolution = resolve({ ...apiToken, ...oauth, JIRA_CLOUD_ID: cloudId });
 
-    expect(resolution).toMatchObject({ signIn: "OAuth token", connection: { host: config.jiraHost, cloudId } });
+    expect(resolution).toMatchObject({ signIn: { method: "OAuth token" }, connection: { host: config.jiraHost, cloudId } });
     expect(resolution.kind === "connected" ? resolution.connection : {}).not.toHaveProperty("token");
     await expect(accessTokenOf(resolution)).resolves.toBe("oauth-token");
   });
@@ -101,7 +114,7 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
 
     const resolution = resolve({ ...apiToken, ...oauth, JIRA_OAUTH_TOKEN_FILE: tokenFile, JIRA_CLOUD_ID: cloudId });
 
-    expect(resolution).toMatchObject({ signIn: "OAuth token", connection: { cloudId } });
+    expect(resolution).toMatchObject({ signIn: { method: "OAuth token" }, connection: { cloudId } });
     await expect(accessTokenOf(resolution)).resolves.toBe("file-token");
   });
 
@@ -113,7 +126,7 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
       JIRA_CLOUD_ID: cloudId,
     });
 
-    expect(resolution).toMatchObject({ signIn: "OAuth token" });
+    expect(resolution).toMatchObject({ signIn: { method: "OAuth token" } });
     expect(resolution.kind === "connected" ? resolution.connection : {}).not.toHaveProperty("token");
     await expect(accessTokenOf(resolution)).rejects.toThrow("JIRA_OAUTH_TOKEN_FILE is missing or cannot be read");
   });
@@ -166,6 +179,6 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
   });
 
   it("treats a blank JIRA_OAUTH_TOKEN as unset", () => {
-    expect(resolve({ ...apiToken, JIRA_OAUTH_TOKEN: " " })).toMatchObject({ signIn: "API token" });
+    expect(resolve({ ...apiToken, JIRA_OAUTH_TOKEN: " " })).toMatchObject({ signIn: { method: "API token" } });
   });
 });

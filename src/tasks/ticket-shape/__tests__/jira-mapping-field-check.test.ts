@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { JiraApiError } from "../../jira-task-tracker/jira-api-error.js";
 import type { Config } from "../../../shared/config.js";
 import { JiraMappingFieldCheck } from "../jira-mapping-field-check.js";
@@ -311,6 +314,38 @@ describe("JiraMappingFieldCheck", () => {
 
     expect(checks).toHaveLength(1);
     expect(checks[0]?.detail).toContain("skipped: tracker.example.test could not be queried: Unauthorized");
+  });
+
+  it("hides a token read from a file, before and after it is renewed, when Jira repeats it", async () => {
+    const tokenFile = join(mkdtempSync(join(tmpdir(), "fr-mapping-token-")), "token");
+    onTestFinished(() => rmSync(dirname(tokenFile), { recursive: true, force: true }));
+    writeFileSync(tokenFile, "made-up-first\n");
+    const echoing: JiraRequester = {
+      request: () => {
+        writeFileSync(tokenFile, "made-up-second\n");
+        return Promise.reject(new JiraApiError(400, ["refused made-up-first and made-up-second"], {}));
+      },
+    };
+    const env = { JIRA_OAUTH_TOKEN_FILE: tokenFile, JIRA_CLOUD_ID: "11111111-2222-4333-8444-555555555555" };
+    const checks = await checker(echoing, env).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" })],
+    });
+
+    expect(checks[0]?.detail).toContain("could not be queried: refused [REDACTED] and [REDACTED]");
+  });
+
+  it.each([
+    ["an OAuth sign-in", { JIRA_OAUTH_TOKEN: "made-up-token", JIRA_CLOUD_ID: "11111111-2222-4333-8444-555555555555" }, /expired.*scope/],
+    ["an API token sign-in", credentials, /Set the Jira credentials/],
+  ])("advises on a 401 under %s", async (_, env: Record<string, string>, advice) => {
+    const jira = new FakeJira({ fields: [], onProject: {}, failure: new JiraApiError(401, ["Unauthorized"], {}) });
+    const checks = await checker(jira, env).inspect({
+      config: jiraConfig,
+      mappings: [mapping({ symptom: "customfield_90001" })],
+    });
+
+    expect(checks[0]?.remedy).toMatch(advice);
   });
 
   it("skips with the reason when Jira does not answer in time", async () => {

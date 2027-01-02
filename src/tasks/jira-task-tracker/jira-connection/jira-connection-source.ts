@@ -1,21 +1,25 @@
 import type { Config } from "../../../shared/config.js";
 import type { Env } from "../../../shared/env.js";
-import { JiraCloudIdSchema } from "../jira-cloud-id.schema.js";
+import { JiraCloudIdSchema, jiraTenantInfoPath } from "../jira-cloud-id.schema.js";
 import { EnvJiraAccessTokenSource } from "./access-token-source/env-jira-access-token-source.js";
 import { FileJiraAccessTokenSource } from "./access-token-source/file-jira-access-token-source.js";
 import type { JiraAccessTokenSource } from "./access-token-source/jira-access-token-source.js";
 import { UnlistedJiraCredentialError } from "./jira-connection-errors.js";
-import type { JiraConnectionResolution, MissingJiraCredential } from "./jira-connection-resolution.js";
+import type {
+  JiraConnectionResolution,
+  JiraOAuthTokenVariable,
+  JiraSignIn,
+  MissingJiraCredential,
+} from "./jira-connection-resolution.js";
 
 export type JiraConnectionConfig = Pick<Config, "jiraHost" | "jiraEmail" | "jiraCloudId">;
 export type JiraConnectionEnv = Pick<
   Env,
-  "jiraToken" | "jiraEmail" | "jiraHost" | "jiraOauthTokenFile" | "jiraOauthToken" | "jiraCloudId"
+  "jiraToken" | "jiraTokenVariable" | "jiraEmail" | "jiraHost" | "jiraOauthTokenFile" | "jiraOauthToken" | "jiraCloudId"
 >;
 
-interface OAuthSignIn {
-  /** The variable that chose this sign-in, as named in messages. */
-  variable: "JIRA_OAUTH_TOKEN_FILE" | "JIRA_OAUTH_TOKEN";
+interface OAuthTokenChoice {
+  variable: JiraOAuthTokenVariable;
   source: JiraAccessTokenSource;
 }
 
@@ -33,7 +37,7 @@ export interface JiraConnectionSource {
 export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
   resolve(config: JiraConnectionConfig, env: JiraConnectionEnv): JiraConnectionResolution {
     const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config.jiraHost);
-    const oauth = this.oauthSignIn(env);
+    const oauth = this.oauthToken(env);
     if (oauth !== undefined) {
       const cloudId = this.nonBlank(env.jiraCloudId)?.trim() ?? this.nonBlank(config.jiraCloudId);
       return this.resolveOAuth(oauth, cloudId, host);
@@ -41,9 +45,11 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
 
     const token = this.nonBlank(env.jiraToken);
     const email = this.nonBlank(env.jiraEmail) ?? this.nonBlank(config.jiraEmail);
+    const signIn: JiraSignIn | undefined =
+      env.jiraTokenVariable === undefined ? undefined : { method: "API token", variable: env.jiraTokenVariable };
 
-    if (token !== undefined && email !== undefined && host !== undefined) {
-      return { kind: "connected", connection: { host, email, token }, signIn: "API token" };
+    if (token !== undefined && signIn !== undefined && email !== undefined && host !== undefined) {
+      return { kind: "connected", connection: { host, email, token }, signIn };
     }
 
     const absent: MissingJiraCredential[] = [];
@@ -61,10 +67,10 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     }
     if (host === undefined) absent.push(this.missingHost());
 
-    return this.missing(absent);
+    return this.missing(absent, signIn);
   }
 
-  private oauthSignIn(env: JiraConnectionEnv): OAuthSignIn | undefined {
+  private oauthToken(env: JiraConnectionEnv): OAuthTokenChoice | undefined {
     const tokenFile = this.nonBlank(env.jiraOauthTokenFile);
     if (tokenFile !== undefined) {
       return { variable: "JIRA_OAUTH_TOKEN_FILE", source: new FileJiraAccessTokenSource({ tokenFile }) };
@@ -76,18 +82,19 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
   }
 
   private resolveOAuth(
-    oauth: OAuthSignIn,
+    oauth: OAuthTokenChoice,
     cloudId: string | undefined,
     host: string | undefined,
   ): JiraConnectionResolution {
+    const signIn: JiraSignIn = { method: "OAuth token", variable: oauth.variable };
     const validCloudId = JiraCloudIdSchema.safeParse(cloudId);
     if (validCloudId.success && host !== undefined) {
       const accessToken = () => oauth.source.accessToken();
       const connection = { host, cloudId: validCloudId.data, accessToken };
-      return { kind: "connected", connection, signIn: "OAuth token" };
+      return { kind: "connected", connection, signIn };
     }
 
-    const lookup = `https://${host ?? "<host>"}/_edge/tenant_info shows the id`;
+    const lookup = `https://${host ?? "<host>"}${jiraTenantInfoPath} shows the id`;
     const absent: MissingJiraCredential[] = [];
     if (cloudId === undefined) {
       absent.push({
@@ -102,7 +109,7 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     }
     if (host === undefined) absent.push(this.missingHost());
 
-    return this.missing(absent);
+    return this.missing(absent, signIn);
   }
 
   private missingHost(): MissingJiraCredential {
@@ -112,10 +119,10 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     };
   }
 
-  private missing(absent: MissingJiraCredential[]): JiraConnectionResolution {
+  private missing(absent: MissingJiraCredential[], signIn: JiraSignIn | undefined): JiraConnectionResolution {
     const [first, ...rest] = absent;
     if (first === undefined) throw new UnlistedJiraCredentialError();
-    return { kind: "missing", missing: [first, ...rest] };
+    return { kind: "missing", missing: [first, ...rest], ...(signIn === undefined ? {} : { signIn }) };
   }
 
   private nonBlank(value: string | undefined): string | undefined {

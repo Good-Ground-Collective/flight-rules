@@ -1,7 +1,10 @@
 import { z } from "zod";
 import type { ReadinessCheck } from "./readiness.schema.js";
 
-const ProbeDiagnosticsPropsSchema = z.object({ env: z.record(z.string(), z.string().optional()) });
+const ProbeDiagnosticsPropsSchema = z.object({
+  env: z.record(z.string(), z.string().optional()),
+  secrets: z.array(z.string()).default([]).describe("Credentials to hide that no environment variable holds."),
+});
 const ErrorFactsSchema = z.object({
   code: z.union([z.string(), z.number()]).nullable().optional(),
   status: z.number().optional(),
@@ -14,6 +17,8 @@ const ErrorFactsSchema = z.object({
 });
 export interface ProbeDiagnostics {
   redact(text: string): string;
+  /** Redacts what a reader sees of each check. */
+  redactChecks(checks: ReadinessCheck[]): ReadinessCheck[];
   failure(name: string, error: unknown, required: boolean, fallback?: string): ReadinessCheck;
 }
 
@@ -21,30 +26,38 @@ export interface ProbeDiagnostics {
 export class RedactedProbeDiagnostics implements ProbeDiagnostics {
   private readonly secrets: string[];
 
-  constructor(props: z.infer<typeof ProbeDiagnosticsPropsSchema>) {
-    const { env } = ProbeDiagnosticsPropsSchema.parse({
+  constructor(props: z.input<typeof ProbeDiagnosticsPropsSchema>) {
+    const { env, secrets } = ProbeDiagnosticsPropsSchema.parse({
       ...props,
       env: props.env === undefined ? undefined : { ...props.env },
     });
-    this.secrets = Object.entries(env)
-      .filter(
-        ([key, value]) =>
-          /token|secret|password|api[_-]?key|credential/i.test(key) && Boolean(value?.trim()),
-      )
-      .flatMap(([, value]) => (value === undefined ? [] : [value, encodeURIComponent(value)]))
+    const named = Object.entries(env)
+      .filter(([key]) => /token|secret|password|api[_-]?key|credential/i.test(key))
+      .map(([, value]) => value);
+    this.secrets = [...named, ...secrets]
+      .flatMap((value) => (value?.trim() ? [value, encodeURIComponent(value)] : []))
       .sort((a, b) => b.length - a.length);
   }
 
+  /** Known secrets go first, so that a pattern can't cut one in two and leave its tail readable. */
   redact(text: string): string {
-    let result = text
+    const withoutSecrets = this.secrets.reduce((result, secret) => result.replaceAll(secret, "[REDACTED]"), text);
+
+    return withoutSecrets
       .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[REDACTED]@")
       .replace(/\b(Bearer|Basic)\s+[^\s,'";]+/gi, "$1 [REDACTED]")
       .replace(/([?&](?:token|access_token|api_key|key|signature)=)[^&#\s]+/gi, "$1[REDACTED]")
       .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED]")
       .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]")
       .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, "[REDACTED]");
-    for (const secret of this.secrets) result = result.replaceAll(secret, "[REDACTED]");
-    return result;
+  }
+
+  redactChecks(checks: ReadinessCheck[]): ReadinessCheck[] {
+    return checks.map((check) => ({
+      ...check,
+      detail: this.redact(check.detail),
+      ...(check.remedy === undefined ? {} : { remedy: this.redact(check.remedy) }),
+    }));
   }
 
   failure(name: string, error: unknown, required: boolean, fallback = "UNKNOWN"): ReadinessCheck {
