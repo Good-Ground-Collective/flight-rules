@@ -11,7 +11,12 @@ import {
   MapOperationRegistry,
   type OperationDescriptor,
   type OperationRegistry,
+  type OperationSummary,
 } from "../operations/operation-registry.js";
+import { ToolGroupSchema } from "../operations/operation.schema.js";
+import { toolGroupCatalog } from "../operations/tool-group-catalog.js";
+import { appVersion } from "../version.js";
+import { BlanketWriteGrantError, UnofferedOperationError } from "./tool-group-errors.js";
 import { ReviewOperationsLaunchPropsSchema } from "../operations/review-operations.js";
 import { DefaultTrackerEntityOperations } from "../operations/tracker-entity-operations.js";
 import { DefaultRepositoryOperations } from "../operations/repository-operations.js";
@@ -37,6 +42,7 @@ const McpLaunchPropsSchema = z.strictObject({
     .array(z.enum(["read", "write", "network", "process"]))
     .default(["read", "process", "network"]),
   allowedConfigScopes: z.array(z.enum(configScopes)).default([]),
+  toolGroups: z.array(ToolGroupSchema).min(1).optional(),
   ...ReviewOperationsLaunchPropsSchema.pick({
     trustedRef: true,
     owners: true,
@@ -45,6 +51,9 @@ const McpLaunchPropsSchema = z.strictObject({
 });
 
 export type McpLaunchProps = z.input<typeof McpLaunchPropsSchema>;
+
+const serverInstructions =
+  "flight-rules works with a team's tickets, epics, initiatives, technical designs and pull requests. Use its tools to read and change them in the repository's tracker and on GitHub. A tool that writes works only if it was allowed when the server started.";
 
 const resourceId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
@@ -119,12 +128,13 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
   private readonly launchDevice: number;
   private readonly launchInode: number;
   private readonly qaFileSystem: QaFileSystem;
-  private registry: OperationRegistry | undefined;
+  private registry: Required<OperationRegistry> | undefined;
   private operationDescriptors: OperationDescriptor[] | undefined;
   private instructions: InstructionCatalog | undefined;
 
   constructor(props: McpLaunchProps) {
     this.props = McpLaunchPropsSchema.parse(props);
+    this.requireGrantsWithinToolGroups();
     this.cwd = realpathSync(this.props.cwd);
     const directory = statSync(this.cwd);
     this.launchDevice = directory.dev;
@@ -139,9 +149,12 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
     const instructions = this.instructions;
     if (registry === undefined || operationDescriptors === undefined || instructions === undefined)
       throw new Error("MCP launch services were not initialized");
-    const server = new McpServer({ name: "flight-rules", version: "1.0.0" });
+    const server = new McpServer(
+      { name: "flight-rules", version: appVersion },
+      { instructions: serverInstructions },
+    );
 
-    for (const operation of registry.list()) {
+    for (const operation of this.offeredOperations(registry)) {
       const descriptor = this.findOperation(operation.id);
       if (!(descriptor.inputSchema instanceof z.ZodObject)) {
         throw new Error(`MCP operation input must be an object schema: ${operation.id}`);
@@ -153,7 +166,7 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
           inputSchema: descriptor.inputSchema,
           annotations: {
             readOnlyHint: !operation.effects.includes("write"),
-            destructiveHint: operation.effects.includes("write"),
+            destructiveHint: this.isDestructive(operation),
             openWorldHint: operation.effects.includes("network"),
           },
         },
@@ -190,6 +203,40 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
       );
     }
 
+    if (this.props.toolGroups === undefined) this.registerInstructionResources(server, instructions);
+
+    return server;
+  }
+
+  /** Without tool groups every write is destructive; with them, only those the catalog names. */
+  private isDestructive(operation: OperationSummary): boolean {
+    if (this.props.toolGroups === undefined) return operation.effects.includes("write");
+    return toolGroupCatalog.isDestructive(operation.id);
+  }
+
+  /** With tool groups chosen, a grant that reaches past the named tools is refused. */
+  private requireGrantsWithinToolGroups(): void {
+    const { toolGroups, allowedEffects, allowedOperationIds } = this.props;
+    if (toolGroups === undefined) return;
+    if (allowedEffects.includes("write")) throw new BlanketWriteGrantError();
+
+    const offered = toolGroupCatalog.operationIds(toolGroups);
+    const unoffered = allowedOperationIds.filter((id) => !offered.has(id));
+    if (unoffered.length > 0)
+      throw new UnofferedOperationError({ operationIds: unoffered, groups: toolGroups });
+  }
+
+  /** With tool groups chosen, only what the launch will run is listed. */
+  private offeredOperations(registry: Required<OperationRegistry>): OperationSummary[] {
+    const { toolGroups } = this.props;
+    if (toolGroups === undefined) return registry.list();
+
+    const grouped = toolGroupCatalog.operationIds(toolGroups);
+    return registry.admitted().filter(({ id }) => grouped.has(id));
+  }
+
+  /** The plugin ships its own skills and agents, so a server limited to tool groups omits these. */
+  private registerInstructionResources(server: McpServer, instructions: InstructionCatalog): void {
     for (const skill of instructions.listSkills()) {
       const instruction = instructions.loadSkill(resourceId.parse(skill));
       const uri = `flight-rules://skills/${instruction.name}`;
@@ -225,8 +272,6 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
         }),
       );
     }
-
-    return server;
   }
 
   private initializeLaunchServices(): void {

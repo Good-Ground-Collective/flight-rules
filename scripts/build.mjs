@@ -20,6 +20,7 @@ import * as esbuild from "esbuild";
 const pkg = JSON.parse(
   readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
 );
+const versionDefine = { _appVersion: JSON.stringify(pkg.version) };
 const forbiddenIntegration =
   /(?:^|\/)(?:node_modules\/)?(?:deepagents|langchain|@langchain|openai|@anthropic-ai|@google\/generative-ai|@aws-sdk|@mistralai)(?:\/|$)/;
 for (const negativeControl of [
@@ -86,7 +87,7 @@ const cliBuild = await esbuild.build({
   banner: {
     js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
   },
-  define: { _appVersion: JSON.stringify(pkg.version) },
+  define: versionDefine,
 });
 assertNoIntegrationImports("CLI", cliBuild.metafile);
 
@@ -105,7 +106,7 @@ const rootBuild = await esbuild.build({
   plugins: [externalPackages],
   outfile: fileURLToPath(new URL("../dist/index.js", import.meta.url)),
   metafile: true,
-  define: { _appVersion: JSON.stringify(pkg.version) },
+  define: versionDefine,
 });
 assertNoIntegrationImports("root package", rootBuild.metafile);
 
@@ -146,6 +147,7 @@ const mcpBuild = await esbuild.build({
   plugins: [externalPackages],
   outfile: fileURLToPath(new URL("../dist/mcp.js", import.meta.url)),
   metafile: true,
+  define: versionDefine,
 });
 assertNoIntegrationImports("MCP entry", mcpBuild.metafile);
 
