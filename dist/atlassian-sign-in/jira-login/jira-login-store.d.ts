@@ -15,8 +15,9 @@ export interface JiraLoginStore {
     verifier(login: JiraLogin): Promise<string>;
     /**
      * Saves a new sign-in in place of any earlier one, and says in the result where its verifier
-     * went. When it cannot be saved, the earlier login stays, and the keychain is asked to delete
-     * the new entry.
+     * went: a keychain that cannot keep it leaves it to the file where the store allows that. When
+     * the login cannot be saved, the earlier one stays, and the keychain is asked to delete the new
+     * entry.
      */
     replace(login: NewJiraLogin): Promise<JiraLogin>;
     /**

@@ -1,3 +1,4 @@
+import type { KeychainToolName } from "./keychain-tool/keychain-tool.js";
 /** Raised when the keychain has not answered in time, as when a prompt is waiting for the person. */
 export declare class KeychainTimeoutError extends Error {
     name: string;
@@ -15,12 +16,16 @@ export declare class KeychainRefusedError extends Error {
     name: string;
     constructor();
 }
-/** Raised when the security tool cannot be run or fails in another way. */
+/** Raised when the keychain's tool cannot be run or fails in another way. */
 export declare class KeychainCommandError extends Error {
     name: string;
     constructor(props: {
-        failure: string;
-    });
+        tool: KeychainToolName;
+    } & ({
+        status: number | null;
+    } | {
+        code: string;
+    }));
 }
 /** Raised when a saved entry does not read back as it was given. */
 export declare class KeychainNotSavedError extends Error {

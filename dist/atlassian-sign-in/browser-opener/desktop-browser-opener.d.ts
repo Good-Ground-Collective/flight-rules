@@ -12,5 +12,4 @@ export declare class DesktopBrowserOpener implements BrowserOpener {
     constructor(props: DesktopBrowserOpenerProps);
     open(address: string): boolean;
     private program;
-    private runnable;
 }
