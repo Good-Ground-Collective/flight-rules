@@ -39,6 +39,9 @@ export interface FlightRules {
      * A GitHub tracker sends the app's installation token with its requests unless `actAs` is "me" or no app is
      * configured; in those two cases it uses GITHUB_TOKEN. Without that, it is an error, unless the `ghLogin` prop is
      * on: then the first request asks `gh` for its login, and fails when that is missing or must not be used.
+     *
+     * A Jira tracker signs in with the token in the environment. With the `jiraLogin` prop on, and no token variable
+     * set, it uses the saved Jira login.
      */
     tracker(overrideTracker?: string, actAs?: "me"): TaskTracker;
     /** `github:owner/repo` or `jira:<host>`, lowercased and built after environment overrides; what a mission is keyed by. */
@@ -59,7 +62,10 @@ export interface FlightRules {
     docs(): DocResolver;
     /** The ticket shape mappings in the flight-rules home folder named by this instance's environment. */
     ticketShapes(): TicketShapeStore;
-    /** Checks mapped Jira fields with the credentials in this instance's environment, never process.env. */
+    /**
+     * Checks mapped Jira fields with the credentials in this instance's environment, never process.env, or with the
+     * saved Jira login as {@link FlightRules.tracker} does.
+     */
     mappingFieldCheck(): MappingFieldCheck;
     localOperations(): LocalDiscoveryOperations;
     /** Compares the command on this instance's PATH with the plugin its host has installed. */
@@ -81,6 +87,7 @@ export declare class DefaultFlightRules implements FlightRules {
     private readonly actAs;
     private readonly configWritePolicy;
     private readonly githubLogin;
+    private readonly jiraLogin;
     private locator;
     private untrackedRoot;
     constructor(props?: FlightRulesProps);
@@ -109,5 +116,6 @@ export declare class DefaultFlightRules implements FlightRules {
     pluginVersionCheck(): PluginVersionCheck;
     reviewOperations(props?: ReviewOperationsLaunchProps): ReviewOperations;
     trackerEntityOperations(): TrackerEntityOperations;
+    private jiraConnections;
 }
 export declare function createFlightRules(props?: FlightRulesProps): FlightRules;

@@ -3,8 +3,9 @@ import { agentArtifactKinds } from "@good-ground-collective/agentic-communicatio
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
+import { LocalAtomicFiles } from "../../shared/atomic-files/local-atomic-files.js";
 import { ArtifactIndexError } from "../errors.js";
-import { AtomicMailboxFiles, type MailboxFiles } from "../mailbox-files/mailbox-files.js";
 
 export const ArtifactIndexEntrySchema = z.object({
   version: z.number().int().min(1),
@@ -26,7 +27,7 @@ const IndexLocationSchema = z.object({ root: z.string().min(1), sessionId: z.str
 export type ArtifactIndexLocation = z.input<typeof IndexLocationSchema>;
 
 const LockPropsSchema = z.object({
-  files: z.custom<MailboxFiles>().optional(),
+  files: z.custom<AtomicFiles>().optional(),
   sleep: z.custom<(ms: number) => void>().default(() => (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)),
   retryMs: z.number().int().min(1).default(25),
   timeoutMs: z.number().int().min(1).default(10_000).describe("How long to wait for the lock before failing"),
@@ -50,7 +51,7 @@ export interface ArtifactIndex {
  * an artifact was shown in this session.
  */
 export class FileArtifactIndex implements ArtifactIndex {
-  private readonly files: MailboxFiles;
+  private readonly files: AtomicFiles;
   private readonly sleep: (ms: number) => void;
   private readonly retryMs: number;
   private readonly timeoutMs: number;
@@ -58,7 +59,7 @@ export class FileArtifactIndex implements ArtifactIndex {
 
   constructor(props: z.input<typeof LockPropsSchema> = {}) {
     const parsed = LockPropsSchema.parse(props);
-    this.files = parsed.files ?? new AtomicMailboxFiles();
+    this.files = parsed.files ?? new LocalAtomicFiles();
     this.sleep = parsed.sleep;
     this.retryMs = parsed.retryMs;
     this.timeoutMs = parsed.timeoutMs;

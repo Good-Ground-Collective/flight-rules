@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { ConfluenceClient } from '../confluence-client.js'
+import { UnapprovedConfluenceError } from '../jira-connection/jira-connection-errors.js'
 
 const makeClient = () => new ConfluenceClient({ host: 'acme.atlassian.net', email: 'me@acme.com', token: 'tok' })
 
@@ -124,5 +125,26 @@ describe('ConfluenceClient.upload', () => {
     await vi.advanceTimersByTimeAsync(2000)
     await expect(pending).resolves.toEqual({ results: [] })
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('ConfluenceClient under a sign-in not approved for Confluence', () => {
+  it.each([
+    ['a request', (client: ConfluenceClient) => client.request('GET', '/pages/1')],
+    ['an upload', (client: ConfluenceClient) => client.upload('/content/1/child/attachment', [])],
+  ])('refuses %s without asking for a token or sending anything', async (_, act) => {
+    const fetchMock = vi.fn()
+    const accessToken = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new ConfluenceClient({
+      host: 'acme.atlassian.net',
+      cloudId: '11111111-2222-4333-8444-555555555555',
+      accessToken,
+      confluenceApproved: false,
+    })
+
+    await expect(act(client)).rejects.toThrow(UnapprovedConfluenceError)
+    expect(accessToken).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

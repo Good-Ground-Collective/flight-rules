@@ -7,6 +7,11 @@ export interface JiraSignInDiagnostics {
      */
     currentTokens(): Promise<string[]>;
     /**
+     * Why the saved login gave no token when {@link currentTokens} asked, which may have renewed it. It is
+     * not asked again after that, so that a report does not wait twice for a renewal that fails.
+     */
+    savedLoginFailure(): Error | undefined;
+    /**
      * Hides the token as it was before a request and as it stands after it, because a token file may
      * have been renewed in between. Also hides what `env` names as a credential.
      */

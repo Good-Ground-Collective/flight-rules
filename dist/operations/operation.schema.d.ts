@@ -6,6 +6,10 @@ export declare const OperationEffectSchema: z.ZodEnum<{
     process: "process";
 }>;
 export declare const OperationIdSchema: z.ZodString;
+export declare const ToolGroupSchema: z.ZodEnum<{
+    pr: "pr";
+    tracker: "tracker";
+}>;
 export declare const CliRouteSchema: z.ZodObject<{
     path: z.ZodArray<z.ZodString>;
     aliases: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -32,5 +36,6 @@ export declare const OperationEnvelopeSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     }, z.core.$strip>;
 }, z.core.$strip>], "status">;
 export type OperationEffect = z.infer<typeof OperationEffectSchema>;
+export type ToolGroup = z.infer<typeof ToolGroupSchema>;
 export type OperationEnvelope = z.infer<typeof OperationEnvelopeSchema>;
 export type CliRoute = z.infer<typeof CliRouteSchema>;

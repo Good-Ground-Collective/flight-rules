@@ -92,6 +92,7 @@ export class LaunchBoundCheckoutServices implements CheckoutServices {
     const core = new DefaultFlightRules({
       cwd: this.cwd,
       env: this.props.env,
+      jiraLogin: this.props.jiraLogin,
       configWritePolicy: { scopes: this.props.allowedConfigScopes, roots: [this.cwd] },
     });
     const descriptors = this.operations(core);

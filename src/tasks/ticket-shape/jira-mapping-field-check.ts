@@ -2,7 +2,11 @@ import { z } from "zod";
 import { JiraApiError } from "../jira-task-tracker/jira-api-error.js";
 import { JiraClient } from "../jira-task-tracker/jira-client.js";
 import type { JiraConnection } from "../jira-task-tracker/jira-connection/jira-connection.schema.js";
-import { jiraConnectionSource } from "../jira-task-tracker/jira-connection/jira-connection-source.js";
+import {
+  jiraConnectionSource,
+  type JiraConnectionSource,
+} from "../jira-task-tracker/jira-connection/jira-connection-source.js";
+import type { JiraConnectionResolution } from "../jira-task-tracker/jira-connection/jira-connection-resolution.js";
 import { EnvLoader } from "../../shared/env.js";
 import { NodeJiraSignInDiagnostics } from "../readiness/jira-sign-in-diagnostics/node-jira-sign-in-diagnostics.js";
 import type { ReadinessCheck } from "../readiness/readiness.schema.js";
@@ -24,6 +28,10 @@ const JiraMappingFieldCheckPropsSchema = z.object({
   connect: z
     .custom<(connection: JiraConnection) => JiraRequester>((value) => typeof value === "function")
     .default(() => (connection: JiraConnection) => new JiraClient(connection)),
+  jiraConnections: z
+    .custom<JiraConnectionSource>((value) => typeof value === "object" && value !== null)
+    .default(() => jiraConnectionSource)
+    .describe("Decides how to sign in to Jira; the default does not use the saved Jira login."),
 });
 export type JiraMappingFieldCheckProps = z.input<typeof JiraMappingFieldCheckPropsSchema>;
 
@@ -41,12 +49,14 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
   private readonly env: Record<string, string | undefined>;
   private readonly timeoutMs: number;
   private readonly connect: (connection: JiraConnection) => JiraRequester;
+  private readonly jiraConnections: JiraConnectionSource;
 
   constructor(props: JiraMappingFieldCheckProps) {
     const parsed = JiraMappingFieldCheckPropsSchema.parse(props);
     this.env = parsed.env;
     this.timeoutMs = parsed.timeoutMs;
     this.connect = parsed.connect;
+    this.jiraConnections = parsed.jiraConnections;
   }
 
   async inspect(input: MappingFieldCheckInput): Promise<ReadinessCheck[]> {
@@ -64,15 +74,26 @@ export class JiraMappingFieldCheck implements MappingFieldCheck {
     const checks = otherSites.map((mapping) => this.notChecked(mapping, site));
     if (sameSite.length === 0) return checks;
 
-    const jira = jiraConnectionSource.resolve(input.config, env);
+    let jira: JiraConnectionResolution;
+    try {
+      jira = this.jiraConnections.resolve(input.config, env);
+    } catch (error) {
+      return [...checks, this.skipped(error instanceof Error ? error.message : String(error))];
+    }
     if (jira.kind === "missing") {
       const names = jira.missing.map((item) => item.name).join(" and ");
       return [...checks, this.skipped(`no Jira credentials: set ${names}`)];
     }
 
-    const signInDiagnostics = new NodeJiraSignInDiagnostics({ connection: jira.connection });
+    const savedLogin = jira.signIn.method === "saved login";
+    const signInDiagnostics = new NodeJiraSignInDiagnostics({ connection: jira.connection, savedLogin });
     const tokensBefore = await signInDiagnostics.currentTokens();
-    const found = await this.queryMappings(sameSite, site, jira.connection, signInDiagnostics);
+
+    const unusable = signInDiagnostics.savedLoginFailure();
+    const found =
+      unusable === undefined
+        ? await this.queryMappings(sameSite, site, jira.connection, signInDiagnostics)
+        : [this.skipped(`${site} could not be queried: ${unusable.message}`)];
 
     const diagnostics = await signInDiagnostics.redactorSince(this.env, tokensBefore);
     return diagnostics.redactChecks([...checks, ...found]);

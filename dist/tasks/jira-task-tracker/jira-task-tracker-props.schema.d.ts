@@ -19,6 +19,7 @@ export declare const OAuthJiraTaskTrackerPropsSchema: z.ZodObject<{
     host: z.ZodString;
     cloudId: z.ZodGUID;
     accessToken: z.ZodCustom<(refused?: string) => Promise<string>, (refused?: string) => Promise<string>>;
+    confluenceApproved: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>;
 /** What {@link JiraTaskTracker} is built from. Keys it does not know are dropped, so a caller may pass a wider object. */
 export declare const JiraTaskTrackerPropsSchema: z.ZodUnion<readonly [z.ZodObject<{
@@ -30,6 +31,7 @@ export declare const JiraTaskTrackerPropsSchema: z.ZodUnion<readonly [z.ZodObjec
     host: z.ZodString;
     cloudId: z.ZodGUID;
     accessToken: z.ZodCustom<(refused?: string) => Promise<string>, (refused?: string) => Promise<string>>;
+    confluenceApproved: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>, z.ZodPipe<z.ZodObject<{
     accessToken: z.ZodOptional<z.ZodUndefined>;
 }, z.core.$loose>, z.ZodObject<{

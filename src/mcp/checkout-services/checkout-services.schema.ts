@@ -10,6 +10,7 @@ export const CheckoutServicesPropsSchema = z.strictObject({
   allowedOperationIds: z.array(z.string()).default([]),
   allowedEffects: z.array(OperationEffectSchema).default(["read", "process", "network"]),
   allowedConfigScopes: z.array(z.enum(configScopes)).default([]),
+  jiraLogin: z.boolean().default(false).describe("Lets the Jira tools use the saved Jira login"),
   ...ReviewOperationsLaunchPropsSchema.pick({
     trustedRef: true,
     owners: true,

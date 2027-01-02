@@ -21,6 +21,7 @@ declare const EnvSchema: z.ZodObject<{
     jiraCloudId: z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>;
     jiraReporterAccountId: z.ZodPipe<z.ZodPreprocess<z.ZodOptional<z.ZodString>, unknown>, z.ZodOptional<z.ZodString>>;
 }, z.core.$strip>;
+declare const ProcessEnvSchema: z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>;
 export type Env = z.infer<typeof EnvSchema>;
 export type JiraApiTokenVariable = (typeof jiraApiTokenVariables)[number];
 export declare class EnvLoader {
@@ -29,4 +30,13 @@ export declare class EnvLoader {
     constructor(overrides?: Partial<Env>);
     load(source?: Record<string, unknown>, forceRefresh?: boolean): Env;
 }
+/** The whole environment this process was started with, for consumers that pass it on to programs they start. */
+export interface ProcessEnv {
+    /** A copy, so nothing a consumer does to it reaches the process. */
+    snapshot(): z.infer<typeof ProcessEnvSchema>;
+}
+export declare class NodeProcessEnv implements ProcessEnv {
+    snapshot(): z.infer<typeof ProcessEnvSchema>;
+}
+export declare const processEnv: ProcessEnv;
 export {};

@@ -6,6 +6,7 @@ import { ReviewOperationsLaunchPropsSchema } from "../operations/review-operatio
 import { StdioFlightRulesMcpTransport } from "./stdio.js";
 
 const CommandOptionsSchema = z.object({
+  cwd: z.string().min(1).default(() => process.cwd()),
   tools: z.array(ToolGroupSchema).optional(),
   allowOperation: z.array(z.string()).default([]),
   allowEffect: z.array(z.enum(["read", "write", "network", "process"])).default([]),
@@ -25,6 +26,7 @@ export function createMcpCommand(): Command {
         "offer only the tools of these groups that this launch allows",
       ).choices(ToolGroupSchema.options),
     )
+    .option("--cwd <path>", "serve the checkout in this folder (default: the current folder)")
     .option("--allow-operation <id...>", "allow the named operation (repeatable)", [])
     .option("--allow-effect <effect...>", "allow operations with each named effect", [])
     .option("--allow-config-scope <scope...>", "allow config writes in the named scope", [])
@@ -44,7 +46,7 @@ export function createMcpCommand(): Command {
               JSON.parse(readFileSync(parsed.reviewOwnersFile, "utf8")),
             );
       await new StdioFlightRulesMcpTransport({
-        cwd: process.cwd(),
+        cwd: parsed.cwd,
         env: { ...process.env },
         toolGroups: parsed.tools,
         allowedOperationIds: parsed.allowOperation,
@@ -55,6 +57,7 @@ export function createMcpCommand(): Command {
         trustedRef: parsed.reviewRef,
         owners,
         requireMapping: parsed.requireReviewMapping,
+        jiraLogin: true,
       }).serve();
     });
 }

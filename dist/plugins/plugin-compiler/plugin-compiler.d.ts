@@ -7,6 +7,12 @@ declare const PluginHostSchema: z.ZodEnum<{
     codex: "codex";
 }>;
 export type PluginHost = z.infer<typeof PluginHostSchema>;
+/**
+ * Writes the plugin's MCP server is not granted. Its grants are fixed when it
+ * starts, a merge or an epic close can't be undone, and `pr-thread-resolve`
+ * has an input that skips its own rules.
+ */
+export declare const pluginWithheldWrites: readonly ["pr-merge", "pr-thread-resolve", "epic-close"];
 export interface CompiledPlugin {
     directory: string;
     agents: string[];
@@ -23,6 +29,8 @@ export declare class NativePluginCompiler implements PluginCompiler {
     private readonly sourceDir;
     constructor(props: z.infer<typeof NativePluginCompilerPropsSchema>);
     compile(host?: PluginHost): CompiledPlugin;
+    /** People's permission rules contain the server name, so renaming it breaks them. */
+    private claudeMcpServers;
     private validateSource;
     private copyDirectory;
 }

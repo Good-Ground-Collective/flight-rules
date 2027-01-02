@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MailboxArtifactPublisher } from "../../artifact-publisher/artifact-publisher.js";
 import { ArtifactIndexError } from "../../errors.js";
-import { AtomicMailboxFiles } from "../../mailbox-files/mailbox-files.js";
+import { LocalAtomicFiles } from "../../../shared/atomic-files/local-atomic-files.js";
 import { FileArtifactIndex } from "../artifact-index.js";
 
 const roots: string[] = [];
@@ -21,7 +21,7 @@ const noWait = (): void => undefined;
 const lockName = ".flight-rules-artifacts.json.lock";
 
 /** Real files, plus a hook that fires the first time the index is read. */
-class HookedFiles extends AtomicMailboxFiles {
+class HookedFiles extends LocalAtomicFiles {
   onFirstIndexRead: () => void = noWait;
   readonly locks: string[] = [];
   onLockRead: () => void = noWait;

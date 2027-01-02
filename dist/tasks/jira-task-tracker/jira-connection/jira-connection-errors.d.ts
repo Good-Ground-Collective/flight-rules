@@ -19,3 +19,14 @@ export declare class JiraTokenFileModeError extends Error {
     name: string;
     constructor(mode: number);
 }
+export declare class JiraSiteNotInLoginError extends Error {
+    name: string;
+    constructor(props: {
+        host: string;
+        covered: string[];
+    });
+}
+export declare class UnapprovedConfluenceError extends Error {
+    name: string;
+    constructor();
+}

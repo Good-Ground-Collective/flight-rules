@@ -156,30 +156,54 @@ The command prints a JSON array of `{ accountId, displayName }` pairs — the `a
 
 ---
 
-## Step 3 (Jira): Check credentials
+## Step 3 (Jira): Sign in
 
-Jira, Jira Product Discovery, and Confluence share one sign-in, which is one of two kinds:
+Jira, Jira Product Discovery, and Confluence share one sign-in, which is one of three kinds:
 
-| Sign-in | Variables | Also needs |
+| Sign-in | Set up with | Also needs |
 | --- | --- | --- |
+| Saved login | `flight-rules auth login jira`, in a browser | Nothing |
 | OAuth token | `JIRA_OAUTH_TOKEN_FILE` (a file something else keeps renewed), else `JIRA_OAUTH_TOKEN` | The site's cloud id, in `JIRA_CLOUD_ID` or the config's `jiraCloudId` |
 | API token | `JIRA_TOKEN`, `JIRA_API_TOKEN` or `JIRA_API_KEY` | The account email, in `JIRA_EMAIL` or the config's `jiraEmail` |
 
-The CLI uses the first that is set: `JIRA_OAUTH_TOKEN_FILE`, then `JIRA_OAUTH_TOKEN`, then the API token variables. Once an OAuth variable is set, nothing falls back to the API token. Any one token variable is enough. Do not ask the user to rename or re-export a token they already have under one of these names. Run:
+The CLI uses the first that is set: `JIRA_OAUTH_TOKEN_FILE`, then `JIRA_OAUTH_TOKEN`, then the API token variables, then the saved login. Once an OAuth variable is set, nothing falls back to the API token. Once any token variable is set, nothing falls back to the saved login. Do not ask the user to rename or re-export a token they already have under one of these names. Run:
 
 ```bash
 for v in JIRA_OAUTH_TOKEN_FILE JIRA_OAUTH_TOKEN JIRA_TOKEN JIRA_API_TOKEN JIRA_API_KEY; do [ -n "$(printenv "$v")" ] && echo "token: $v"; done; echo "email: ${JIRA_EMAIL:+set}"; echo "cloud id: ${JIRA_CLOUD_ID:+set}"
+flight-rules auth status
 ```
 
-If no `token:` line prints, tell the user:
+`flight-rules auth status` exits 0 when a saved login is signed in, and 1 when not.
 
-> "Jira needs a sign-in. To sign in as yourself, create an Atlassian API token (id.atlassian.com → Security → API tokens) and export it, for example:
+- If a `token:` line prints, commands use that token. Someone whose token works does not need to change. Go to Step 4.
+- If none prints and `auth status` exits 0, they are signed in. Go to Step 4.
+- Otherwise offer the browser sign-in first, and the API token as the other way.
+
+**Browser sign-in.** First ask Step 4's **Host** question and write the answer. The sign-in uses it to choose among several approved sites.
+
+```bash
+flight-rules config set jiraHost <host> --scope user
+```
+
+A person has to approve the sign-in in a browser. Ask them to run this in their own terminal:
+
+```bash
+flight-rules auth login jira
+```
+
+If they ask you to run it instead, run it only with their approval, and show them the printed address. It waits up to 10 minutes, so run it in the background or with a time limit that long. You have no terminal for input, so they cannot paste the address and the command cannot ask which site. Over SSH, they have to run it themselves.
+
+If it lists several sites and saves nothing, run it again with `--site <host>`. Then run `flight-rules auth status` again, and read its warnings. `flight-rules doc jira-sign-in` covers SSH, keychains and failures.
+
+**API token.** Tell the user:
+
+> "To sign in with an API token instead, create one (id.atlassian.com → Security → API tokens) and export it, for example:
 > ```bash
 > export JIRA_TOKEN=your_atlassian_api_token
 > ```
 > The same token works for Jira, Jira Product Discovery, and Confluence. If something else provides you a short-lived OAuth token, export `JIRA_OAUTH_TOKEN_FILE` or `JIRA_OAUTH_TOKEN` instead."
 
-Stop if no token is present.
+Stop if no token variable is set and `flight-rules auth status` does not exit 0.
 
 A service account's own API token also goes through Atlassian's gateway, so it belongs in `JIRA_OAUTH_TOKEN`, not `JIRA_TOKEN`, and needs the cloud id.
 
@@ -193,7 +217,7 @@ An OAuth token, and a service account's token, needs scopes. The flight-rules RE
 
 Ask each question in order, one at a time.
 
-**Host**
+**Host** (unless Step 3 wrote it)
 > "What's your Atlassian Cloud host? Just the domain, e.g. `acme.atlassian.net`."
 
 **Atlassian email** (API token only)
@@ -252,8 +276,9 @@ flight-rules config set repo <owner/repo> --scope project
 - Skip any key Step 0 showed is already set to the right value.
 - If this repository uses a different Jira project from the user's other repositories, write `jiraProject` with `--scope project` instead.
 - Add `defaultLabels` only if the user provided labels.
+- With the saved login, write neither `jiraEmail` nor `jiraCloudId`.
 
-The token stays in the environment or in its file. Never write a token into any config file.
+A token stays in the environment or in its file, and the saved login stays where `flight-rules auth login jira` put it. Never write a token into any config file.
 
 ## Step 6 (Jira): Smoke test
 
@@ -266,9 +291,9 @@ flight-rules check
 - If the JSON report shows `"ok": true`: setup is complete. Tell the user:
   > "Setup complete. `flight-rules` is configured for Jira project `<project key>`. Try `/new` to start your first piece of work."
 - If a check fails, show the report and explain by failed check:
-  - `credentials` — the detail names the sign-in in use, the variable holding it, and what is missing.
+  - `credentials` — the detail names the sign-in in use, the variable holding it, and what is missing. With nobody signed in and no token variable set, it names the variables and `flight-rules auth login jira`. A saved login that does not cover `jiraHost` fails here and says so.
   - `github:sign-in` — informational, and never fails the check. With Jira it names the sign-in for pull requests only.
-  - `reachable` — under an API token, 401 means the token/email pair is wrong. Under an OAuth token, 401 means the token has expired or lacks a scope. 404 means the host or project key is wrong; a network error means the host domain is unreachable.
+  - `reachable` — under an API token, 401 means the token/email pair is wrong. Under an OAuth token, 401 means the token has expired or lacks a scope. Under the saved login, `The Jira login has ended` means sign in again, and `The Jira sign-in service could not renew the login` means the service is unavailable, so try again later. 404 means the host or project key is wrong; a network error means the host domain is unreachable.
   - `jira:token-file-mode` — other users can access the token file; the remedy fixes it. It does not fail the check.
   - `jira:cloud-id` — the cloud id belongs to another site than `jiraHost`. It does not fail the check, but requests will go to the wrong site, so fix it.
   - `config` — the config file was written incorrectly; show the file and offer to fix it.

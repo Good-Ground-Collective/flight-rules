@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { SigningAtlassianTransport, type AtlassianTransport } from './jira-connection/atlassian-transport.js'
+import { UnapprovedConfluenceError } from './jira-connection/jira-connection-errors.js'
 import { JiraConnectionPropsSchema, type JiraConnection } from './jira-connection/jira-connection.schema.js'
 
 const attachmentXsrfHeader = 'no-check'
@@ -23,10 +24,12 @@ export class ConfluenceClient {
   private readonly transport: AtlassianTransport
   private readonly baseUrl: string
   private readonly legacyBaseUrl: string
+  private readonly approved: boolean
 
   constructor(props: JiraConnection) {
     const connection = JiraConnectionPropsSchema.parse(props)
     this.transport = new SigningAtlassianTransport(connection)
+    this.approved = !('accessToken' in connection && connection.confluenceApproved === false)
     this.siteBaseUrl = `https://${connection.host}/wiki`
     const apiBase = `${this.transport.apiBase('confluence')}/wiki`
     this.baseUrl = `${apiBase}/api/v2`
@@ -39,6 +42,8 @@ export class ConfluenceClient {
     body?: unknown,
     params?: Record<string, string | number>,
   ): Promise<T> {
+    if (!this.approved) throw new UnapprovedConfluenceError()
+
     const url = new URL(`${this.baseUrl}${path}`)
     if (params) Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)))
 
@@ -62,6 +67,8 @@ export class ConfluenceClient {
    * is left unset so undici writes the multipart boundary itself.
    */
   async upload<T>(path: string, files: File[]): Promise<T> {
+    if (!this.approved) throw new UnapprovedConfluenceError()
+
     const form = new FormData()
     files.forEach((file) => form.append('file', file, file.name))
 

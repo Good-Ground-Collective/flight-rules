@@ -40,6 +40,8 @@ Or, inside a session, `/plugin marketplace add Good-Ground-Collective/flight-rul
 
 Start a new session. The skills show up as `/flight-rules:<skill>`, and the plugin's `flight-rules` CLI is on the session's PATH. To use the CLI from your own terminal, add the plugin's `bin` directory (shown by `claude plugin list`) to your PATH.
 
+The plugin also registers the `flight-rules` [MCP server](docs/mcp.md#the-claude-code-plugin), which gives the session tracker and pull request tools for the project it was opened in. Export your tokens in the environment Claude Code starts with. If the server fails to start, fix the cause and choose Reconnect in `/mcp`.
+
 Update with `claude plugin update flight-rules@flight-rules`.
 
 ### Codex
@@ -68,7 +70,7 @@ More detail, including sandbox troubleshooting, is in [docs/native-installation.
 
 ## Environment variables
 
-Credentials live in your environment, never in flight-rules config files. The one exception is the GitHub App identity, where config holds the path to the app's private key (user scope only), never the key itself; see [docs/github-app-identity.md](docs/github-app-identity.md).
+Credentials live in your environment, never in flight-rules config files. There are two exceptions. For the GitHub App identity, config holds the path to the app's private key (user scope only), never the key itself; see [docs/github-app-identity.md](docs/github-app-identity.md). For Jira, `flight-rules auth login jira` signs you in through your browser and saves the login in `~/.flight-rules` and, where there is one, your keychain; see [Signing in to Jira](docs/jira-sign-in.md).
 
 | Variable | When you need it |
 | --- | --- |
@@ -78,8 +80,8 @@ Credentials live in your environment, never in flight-rules config files. The on
 | `FLIGHT_RULES_GITHUB_APP_TOKEN` | Optional. A ready-made installation token for the GitHub App identity. When set, the app's key is never read. See [docs/github-app-identity.md](docs/github-app-identity.md). |
 | `FLIGHT_RULES_GITHUB_APP_TOKEN_FILE` | Optional. Path of a file holding an installation token, re-read on each use so it can be refreshed mid-session. Takes precedence over `FLIGHT_RULES_GITHUB_APP_TOKEN` and the app's key. See [docs/github-app-identity.md](docs/github-app-identity.md). |
 | `FLIGHT_RULES_GITHUB_APP_SLUG` | Optional. The app's slug, for the token above when `githubAppSlug` is not configured. |
-| `JIRA_TOKEN` | Jira tracker, signing in as yourself with an Atlassian API token, which also covers Jira Product Discovery and Confluence. `JIRA_API_TOKEN` or `JIRA_API_KEY` work too. Can be set up [here](https://id.atlassian.com/manage-profile/security/api-tokens). A service account's API token goes in `JIRA_OAUTH_TOKEN` instead. |
-| `JIRA_EMAIL` | Only for API tokens: the Atlassian account that owns the token. Optional as a variable, since setup stores it in config as `jiraEmail`; the variable overrides that. OAuth sign-in needs no email. |
+| `JIRA_TOKEN` | Jira tracker, signing in as yourself with an Atlassian API token, which also covers Jira Product Discovery and Confluence. Not needed after `flight-rules auth login jira`, and any Jira token variable wins over that login. `JIRA_API_TOKEN` or `JIRA_API_KEY` work too. Can be set up [here](https://id.atlassian.com/manage-profile/security/api-tokens). A service account's API token goes in `JIRA_OAUTH_TOKEN` instead. |
+| `JIRA_EMAIL` | Only for API tokens: the Atlassian account that owns the token. Optional as a variable, since setup stores it in config as `jiraEmail`; the variable overrides that. OAuth tokens and the saved login need no email. |
 | `JIRA_HOST` | Optional. Overrides the `jiraHost` config value, e.g. `acme.atlassian.net`. |
 | `JIRA_OAUTH_TOKEN_FILE` | Optional. Path of a file holding a short-lived OAuth access token, re-read on each use so that whatever provides the token can renew it mid-session. Keep the file readable by its owner only. Takes precedence over `JIRA_OAUTH_TOKEN` and the API token. |
 | `JIRA_OAUTH_TOKEN` | Optional. A short-lived OAuth access token, or a service account's API token. Used instead of your API token. |
@@ -98,7 +100,7 @@ The `gh` login is not used when `GH_TOKEN` is set to anything, when `GITHUB_TOKE
 
 ### Signing in with OAuth
 
-Once `JIRA_OAUTH_TOKEN_FILE` or `JIRA_OAUTH_TOKEN` is set, Jira and Confluence requests go through `api.atlassian.com`, and nothing falls back to the API token. flight-rules doesn't renew tokens: whatever provides one renews it. `flight-rules check` says which sign-in is in use and what it lacks.
+Once `JIRA_OAUTH_TOKEN_FILE` or `JIRA_OAUTH_TOKEN` is set, Jira and Confluence requests go through `api.atlassian.com`, and nothing falls back to the API token. flight-rules doesn't renew a token from these variables: whatever provides one renews it. It does renew the login that `flight-rules auth login jira` saves ([Signing in to Jira](docs/jira-sign-in.md)). `flight-rules check` says which sign-in is in use and what it lacks.
 
 ### Jira scopes
 
@@ -132,7 +134,7 @@ In your repository, run:
 /flight-rules:setup
 ```
 
-It asks which tracker you use, checks your credentials, writes the configuration with `flight-rules config set`, and runs a smoke test. Shared values such as the tracker, Jira host and project go in user scope, so a second repository usually only needs its `repo`. It can also scaffold a `QA.md` for the QA skills.
+It asks which tracker you use, checks your sign-in (for Jira it offers the browser sign-in first), writes the configuration with `flight-rules config set`, and runs a smoke test. Shared values such as the tracker, Jira host and project go in user scope, so a second repository usually only needs its `repo`. It can also scaffold a `QA.md` for the QA skills.
 
 To see what's configured and where each value comes from:
 
@@ -202,6 +204,7 @@ flight-rules tdd comment <id> --body "Reviewed with the team; going with option 
 
 - [Layered body format](docs/layered-body-format.md): the shape of every epic and ticket.
 - [Native installation](docs/native-installation.md): install and config details for each host.
+- [Signing in to Jira](docs/jira-sign-in.md): the browser sign-in, what it stores, and signing in over SSH.
 - [GitHub App identity](docs/github-app-identity.md): create and install an app so agents act as its bot, and confirm it works.
 - [QA instructions](docs/qa-instructions.md): what goes in a repository's `QA.md`.
 - [Coding charter](docs/coding-charter.md) and [prose charter](docs/prose-charter.md): the standards the agents write and review against.

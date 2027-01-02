@@ -1,0 +1,42 @@
+import { z } from "zod";
+import type { JiraLoginStore } from "../../../jira-login/jira-login-store.js";
+export declare const TerminalJiraLoginStatusPropsSchema: z.ZodObject<{
+    store: z.ZodCustom<JiraLoginStore, JiraLoginStore>;
+    env: z.ZodCustom<{
+        githubToken?: string | undefined;
+        ghToken?: string | undefined;
+        ghLoginSetting?: string | undefined;
+        githubAppToken?: string | undefined;
+        githubAppTokenFile?: string | undefined;
+        githubAppSlug?: string | undefined;
+        jiraToken?: string | undefined;
+        jiraTokenVariable?: "JIRA_TOKEN" | "JIRA_API_TOKEN" | "JIRA_API_KEY" | undefined;
+        jiraEmail?: string | undefined;
+        jiraHost?: string | undefined;
+        jiraOauthTokenFile?: string | undefined;
+        jiraOauthToken?: string | undefined;
+        jiraCloudId?: string | undefined;
+        jiraReporterAccountId?: string | undefined;
+    }, {
+        githubToken?: string | undefined;
+        ghToken?: string | undefined;
+        ghLoginSetting?: string | undefined;
+        githubAppToken?: string | undefined;
+        githubAppTokenFile?: string | undefined;
+        githubAppSlug?: string | undefined;
+        jiraToken?: string | undefined;
+        jiraTokenVariable?: "JIRA_TOKEN" | "JIRA_API_TOKEN" | "JIRA_API_KEY" | undefined;
+        jiraEmail?: string | undefined;
+        jiraHost?: string | undefined;
+        jiraOauthTokenFile?: string | undefined;
+        jiraOauthToken?: string | undefined;
+        jiraCloudId?: string | undefined;
+        jiraReporterAccountId?: string | undefined;
+    }>;
+    configuredHost: z.ZodOptional<z.ZodString>;
+    tokenVariable: z.ZodOptional<z.ZodString>;
+    requestTimeoutMs: z.ZodInt;
+    output: z.ZodCustom<NodeJS.WritableStream, NodeJS.WritableStream>;
+    errorOutput: z.ZodCustom<NodeJS.WritableStream, NodeJS.WritableStream>;
+}, z.core.$strip>;
+export type TerminalJiraLoginStatusProps = z.input<typeof TerminalJiraLoginStatusPropsSchema>;

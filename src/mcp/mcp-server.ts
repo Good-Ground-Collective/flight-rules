@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { OperationSummary } from "../operations/operation-registry.js";
+import { CliOperationRoutes } from "../operations/operation-routes/operation-routes.js";
 import { ToolGroupSchema } from "../operations/operation.schema.js";
 import { toolGroupCatalog } from "../operations/tool-group-catalog.js";
 import { appVersion } from "../version.js";
@@ -50,7 +51,8 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
       { instructions: serverInstructions.compose(this.props.toolGroups) },
     );
 
-    for (const operation of this.offeredOperations()) {
+    const offered = new CliOperationRoutes({ operations: this.offeredOperations() });
+    for (const { operation, command } of offered.commandPerOperation()) {
       const inputSchema = this.launchCheckout.inputSchema(operation.id);
       if (!(inputSchema instanceof z.ZodObject)) {
         throw new Error(`MCP operation input must be an object schema: ${operation.id}`);
@@ -58,7 +60,7 @@ export class FlightRulesMcpServer implements McpProtocolServerFactory {
       server.registerTool(
         operation.id,
         {
-          description: operation.description,
+          description: `${operation.description} Same as the \`${command}\` command.`,
           inputSchema,
           annotations: {
             readOnlyHint: !operation.effects.includes("write"),

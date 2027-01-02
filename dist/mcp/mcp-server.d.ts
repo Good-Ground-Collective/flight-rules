@@ -20,6 +20,11 @@ declare const McpLaunchPropsSchema: z.ZodObject<{
         user: "user";
         project: "project";
     }>>>;
+    toolGroups: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+        pr: "pr";
+        tracker: "tracker";
+    }>>>;
+    jiraLogin: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strict>;
 export type McpLaunchProps = z.input<typeof McpLaunchPropsSchema>;
 declare const LaunchBoundQaFileSystemPropsSchema: z.ZodObject<{
@@ -56,6 +61,12 @@ export declare class FlightRulesMcpServer implements McpProtocolServerFactory {
     private instructions;
     constructor(props: McpLaunchProps);
     createProtocolServer(): McpServer;
+    private isDestructive;
+    private requireGrantsWithinToolGroups;
+    /** With tool groups chosen, only what the launch will run is listed. */
+    private offeredOperations;
+    /** The plugin ships its own skills and agents, so a server limited to tool groups omits these. */
+    private registerInstructionResources;
     private initializeLaunchServices;
     private operations;
     private findOperation;

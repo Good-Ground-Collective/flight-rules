@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -17,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { cliRouteCoverage } from "../../operations/cli-coverage.js";
 import { MissionRunStore } from "../../tasks/mission-run/mission-run-store.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -85,6 +87,43 @@ afterEach(() => {
 });
 
 describe("MCP stdio subprocess", () => {
+  it("serves the checkout named by --cwd when started from another folder", async () => {
+    const checkout = fixture();
+    const elsewhere = fixture();
+    const { client, transport } = await connect(elsewhere, "flight-rules.yml", ["--cwd", checkout]);
+
+    try {
+      const result = await client.callTool({ name: "config-path", arguments: {} });
+      expect(result.structuredContent).toEqual({ status: "success", data: { path: realpathSync(checkout) + "/flight-rules.yml" } });
+    } finally {
+      await client.close();
+      await transport.close();
+    }
+  });
+
+  it.each([
+    { launch: "without --tools", args: [] },
+    { launch: "with --tools tracker pr", args: ["--tools", "tracker", "pr"] },
+  ])("names the command in the description of every tool it lists $launch", async ({ args }) => {
+    const cwd = fixture();
+    const commandById = new Map(
+      cliRouteCoverage
+        .list()
+        .flatMap((entry) => (entry.status === "supported" ? [[entry.operationId, entry.route.path.join(" ")] as const] : [])),
+    );
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), args);
+
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.length).toBeGreaterThan(0);
+      for (const tool of tools)
+        expect(tool.description).toContain(`\`flight-rules ${commandById.get(tool.name)}\``);
+    } finally {
+      await client.close();
+      await transport.close();
+    }
+  });
+
   it("serves modern discovery, validated operations and canonical resources without tracker credentials", async () => {
     const cwd = fixture();
     const configPath = join(cwd, "flight-rules.yml");
@@ -263,6 +302,25 @@ describe("MCP stdio subprocess", () => {
       await expect(
         client.callTool({ name: "ticket-comment", arguments: { id: "1", body: "x" } }),
       ).rejects.toThrow();
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  it("offers no sign-in tool, whatever is allowed", async () => {
+    const cwd = fixture();
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), [
+      "--allow-effect",
+      "write",
+      "network",
+      "process",
+    ]);
+
+    try {
+      const names = await listToolNames(client);
+      expect(names).toContain("ticket-create");
+      expect(names.filter((name) => /(^|-)(auth|login|sign-in)(-|$)/.test(name))).toEqual([]);
     } finally {
       await client.close();
       expect(transport.pid).toBeNull();
