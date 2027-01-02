@@ -23,6 +23,8 @@ export type JiraConnectionEnv = Pick<
   "jiraToken" | "jiraTokenVariable" | "jiraEmail" | "jiraHost" | "jiraOauthTokenFile" | "jiraOauthToken" | "jiraCloudId"
 >;
 
+const loginCommand = "`flight-rules auth login jira`";
+
 interface OAuthTokenChoice {
   variable: JiraOAuthTokenVariable;
   source: JiraAccessTokenSource;
@@ -77,7 +79,7 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
 
     const absent: MissingJiraCredential[] = [];
     if (token === undefined) {
-      const otherWay = this.loginStore === undefined ? "" : ", or sign in with `flight-rules auth login jira`";
+      const otherWay = this.loginStore === undefined ? "" : `, or sign in with ${loginCommand}`;
       absent.push({
         name: "JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)",
         message: `JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY) environment variable is required${otherWay}`,
@@ -91,7 +93,8 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     }
     if (host === undefined) absent.push(this.missingHost());
 
-    return this.missing(absent, token === undefined ? undefined : signIn);
+    if (token !== undefined) return this.missing(absent, signIn);
+    return { ...this.missing(absent, undefined), ...this.loginInstead() };
   }
 
   private oauthToken(env: JiraConnectionEnv): OAuthTokenChoice | undefined {
@@ -159,6 +162,12 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     return { kind: "connected", connection, signIn };
   }
 
+  /** Says that signing in would do instead, where the saved login can be used. */
+  private loginInstead(): { insteadOfToken?: string } {
+    if (this.loginStore === undefined) return {};
+    return { insteadOfToken: `${loginCommand} can be used in place of the token and the email` };
+  }
+
   private missingHost(): MissingJiraCredential {
     return {
       name: "JIRA_HOST (or jiraHost in the config)",
@@ -166,7 +175,10 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     };
   }
 
-  private missing(absent: MissingJiraCredential[], signIn: JiraSignIn | undefined): JiraConnectionResolution {
+  private missing(
+    absent: MissingJiraCredential[],
+    signIn: JiraSignIn | undefined,
+  ): Extract<JiraConnectionResolution, { kind: "missing" }> {
     const [first, ...rest] = absent;
     if (first === undefined) throw new UnlistedJiraCredentialError();
     return { kind: "missing", missing: [first, ...rest], ...(signIn === undefined ? {} : { signIn }) };

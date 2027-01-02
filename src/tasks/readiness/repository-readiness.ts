@@ -387,6 +387,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
   ): string {
     if (trackerSignIn?.source === "none" && trackerSignIn.reason !== undefined) return trackerSignIn.reason;
     const state = missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`;
+    if (jira?.kind === "missing" && jira.insteadOfToken !== undefined) return `${state}; ${jira.insteadOfToken}`;
     if (jira?.signIn === undefined) return state;
     const from = "variable" in jira.signIn ? `, from ${jira.signIn.variable}` : "";
     return `${state} — Jira sign-in: ${jira.signIn.method}${from}`;

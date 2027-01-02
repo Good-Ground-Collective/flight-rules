@@ -1,14 +1,8 @@
 import { z } from "zod";
+import { ProcessKeychainToolPropsSchema } from "./keychain-tool/process-keychain-tool.schema.js";
 
-export const MacSecurityKeychainPropsSchema = z.object({
-  env: z.record(z.string(), z.string().optional()).describe("The environment the security tool is run with"),
+export const MacSecurityKeychainPropsSchema = ProcessKeychainToolPropsSchema.pick({ env: true, timeoutMs: true }).extend({
   securityPath: z.string().min(1).default("/usr/bin/security"),
-  timeoutMs: z
-    .int()
-    .positive()
-    .max(2500)
-    .default(2500)
-    .describe("How long one keychain operation may take, kept under three seconds"),
 });
 
 export type MacSecurityKeychainProps = z.input<typeof MacSecurityKeychainPropsSchema>;

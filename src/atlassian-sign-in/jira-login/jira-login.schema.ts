@@ -23,7 +23,7 @@ const JiraLoginDetailsSchema = z.object({
   retryAt: z.iso.datetime().optional().describe("No renewal is to be asked for before this time"),
 });
 
-/** A login as it is saved. The verifier is here only where there is no keychain to hold it. */
+/** A login as it is saved. The verifier is here only when no keychain holds it. */
 export const JiraLoginSchema = JiraLoginDetailsSchema.extend({
   version: z.literal(1),
   id: LoginIdSchema,
