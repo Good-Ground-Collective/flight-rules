@@ -3,6 +3,8 @@ export interface MailboxFiles {
     exists(path: string): boolean;
     read(path: string): string | undefined;
     remove(path: string): void;
+    /** Removes the temporary files that writes cut short left in a folder. Only for a folder nothing is writing to. */
+    removeUnfinishedWrites(folder: string): void;
     /** Creates the file (empty unless contents are given) only when none exists; false when someone else holds it. */
     createExclusive(path: string, contents?: string): boolean;
     /** Milliseconds since the file was last modified, or undefined when it does not exist. */
@@ -18,6 +20,7 @@ export declare class AtomicMailboxFiles implements MailboxFiles {
     read(path: string): string | undefined;
     exists(path: string): boolean;
     remove(path: string): void;
+    removeUnfinishedWrites(folder: string): void;
     createExclusive(path: string, contents?: string): boolean;
     ageMs(path: string): number | undefined;
 }

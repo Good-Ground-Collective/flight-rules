@@ -9,6 +9,7 @@ export declare class ConfluenceClient {
     private readonly transport;
     private readonly baseUrl;
     private readonly legacyBaseUrl;
+    private readonly approved;
     constructor(props: JiraConnection);
     request<T>(method: string, path: string, body?: unknown, params?: Record<string, string | number>): Promise<T>;
     /**

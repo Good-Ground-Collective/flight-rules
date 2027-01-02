@@ -24,6 +24,7 @@ declare const McpLaunchPropsSchema: z.ZodObject<{
         pr: "pr";
         tracker: "tracker";
     }>>>;
+    jiraLogin: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strict>;
 export type McpLaunchProps = z.input<typeof McpLaunchPropsSchema>;
 declare const LaunchBoundQaFileSystemPropsSchema: z.ZodObject<{

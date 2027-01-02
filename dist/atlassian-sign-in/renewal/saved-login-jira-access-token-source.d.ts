@@ -17,6 +17,8 @@ export declare class SavedLoginJiraAccessTokenSource implements RenewingJiraAcce
      * the wait after an unanswered renewal is not over.
      */
     private tokenWithoutRenewal;
+    /** Why no renewal may be asked for: the login has ended, or the wait after an unanswered renewal is not over. */
+    private unusableLoginError;
     /** A renewal that fails for any reason but an ended login leaves a token that still works in use. */
     private renew;
     private workingToken;

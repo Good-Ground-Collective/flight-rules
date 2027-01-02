@@ -1,3 +1,5 @@
+/** The service every entry is filed under; the account is the login's id. */
+export declare const keychainServiceName = "flight-rules";
 /** The system's keychain, holding the verifier of each saved login under the login's id. */
 export interface Keychain {
     /** The verifier, or `undefined` when the keychain has no entry for the login. */

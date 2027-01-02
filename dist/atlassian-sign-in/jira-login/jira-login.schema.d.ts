@@ -1,4 +1,14 @@
 import { z } from "zod";
+/** The sites a login covers, never none, with the one chosen at sign-in first. */
+export declare const SignedInSitesSchema: z.ZodTuple<[z.ZodObject<{
+    host: z.ZodString;
+    cloudId: z.ZodGUID;
+    name: z.ZodString;
+}, z.core.$strip>], z.ZodObject<{
+    host: z.ZodString;
+    cloudId: z.ZodGUID;
+    name: z.ZodString;
+}, z.core.$strip>>;
 /** A login as it is saved. The verifier is here only where there is no keychain to hold it. */
 export declare const JiraLoginSchema: z.ZodObject<{
     service: z.ZodURL;
@@ -8,7 +18,11 @@ export declare const JiraLoginSchema: z.ZodObject<{
         expiresAt: z.ZodISODateTime;
         scope: z.ZodString;
     }, z.core.$strip>;
-    sites: z.ZodArray<z.ZodObject<{
+    sites: z.ZodTuple<[z.ZodObject<{
+        host: z.ZodString;
+        cloudId: z.ZodGUID;
+        name: z.ZodString;
+    }, z.core.$strip>], z.ZodObject<{
         host: z.ZodString;
         cloudId: z.ZodGUID;
         name: z.ZodString;
@@ -36,7 +50,11 @@ export declare const NewJiraLoginSchema: z.ZodObject<{
         expiresAt: z.ZodISODateTime;
         scope: z.ZodString;
     }, z.core.$strip>;
-    sites: z.ZodArray<z.ZodObject<{
+    sites: z.ZodTuple<[z.ZodObject<{
+        host: z.ZodString;
+        cloudId: z.ZodGUID;
+        name: z.ZodString;
+    }, z.core.$strip>], z.ZodObject<{
         host: z.ZodString;
         cloudId: z.ZodGUID;
         name: z.ZodString;
@@ -55,7 +73,11 @@ export declare const JiraLoginFileSchema: z.ZodPipe<z.ZodPipe<z.ZodString, z.Zod
         expiresAt: z.ZodISODateTime;
         scope: z.ZodString;
     }, z.core.$strip>;
-    sites: z.ZodArray<z.ZodObject<{
+    sites: z.ZodTuple<[z.ZodObject<{
+        host: z.ZodString;
+        cloudId: z.ZodGUID;
+        name: z.ZodString;
+    }, z.core.$strip>], z.ZodObject<{
         host: z.ZodString;
         cloudId: z.ZodGUID;
         name: z.ZodString;

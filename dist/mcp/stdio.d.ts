@@ -20,6 +20,7 @@ declare const StdioLaunchPropsSchema: z.ZodObject<{
         pr: "pr";
         tracker: "tracker";
     }>>>;
+    jiraLogin: z.ZodDefault<z.ZodBoolean>;
     cwd: z.ZodDefault<z.ZodString>;
     env: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>>;
 }, z.core.$strict>;

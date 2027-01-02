@@ -29,6 +29,15 @@ export declare class UnremovedJiraLoginError extends Error {
         code: string;
     });
 }
+/** Raised when signing out removed the login file and left its keychain entry behind. */
+export declare class UnremovedJiraKeychainEntryError extends Error {
+    name: string;
+    constructor(props: {
+        service: string;
+        account: string;
+        reason: string;
+    });
+}
 /** Raised when the login says its verifier is in a keychain, and this system has none. */
 export declare class NoKeychainForJiraLoginError extends Error {
     name: string;

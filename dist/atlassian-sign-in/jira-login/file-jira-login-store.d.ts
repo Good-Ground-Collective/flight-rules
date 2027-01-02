@@ -12,10 +12,12 @@ export declare class FileJiraLoginStore implements JiraLoginStore {
     constructor(props: FileJiraLoginStoreProps);
     path(): string;
     read(): Promise<JiraLogin | undefined>;
+    readSync(): JiraLogin | undefined;
     verifier(login: JiraLogin): Promise<string>;
     replace(login: NewJiraLogin): Promise<JiraLogin>;
     update(login: JiraLogin): Promise<void>;
     remove(): Promise<void>;
+    private removeEntry;
     private write;
     /**
      * Waits for an entry to be discarded only as long as there is time left. A deletion that takes

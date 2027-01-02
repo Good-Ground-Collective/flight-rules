@@ -12737,8 +12737,8 @@ function emoji() {
 }
 var ipv4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
 var ipv6 = /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$/;
-var mac = (delimiter) => {
-  const escapedDelim = escapeRegex(delimiter ?? ":");
+var mac = (delimiter2) => {
+  const escapedDelim = escapeRegex(delimiter2 ?? ":");
   return new RegExp(`^(?:[0-9A-F]{2}${escapedDelim}){5}[0-9A-F]{2}$|^(?:[0-9a-f]{2}${escapedDelim}){5}[0-9a-f]{2}$`);
 };
 var cidrv4 = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/([0-9]|[1-2][0-9]|3[0-2])$/;
@@ -34227,8 +34227,8 @@ var YamlFenceMetadataBlockEditor = class {
     const needsBlank = lastLine !== void 0 && lastLine.trim() !== "";
     const lead = `${unterminated ? ending : ""}${needsBlank ? ending : ""}`;
     const run4 = this.fenceRun(yaml.split(ending), "`", 3) ?? 3;
-    const delimiter = "`".repeat(run4);
-    const fence = `${delimiter}yaml${ending}${yaml}${delimiter}${ending}`;
+    const delimiter2 = "`".repeat(run4);
+    const fence = `${delimiter2}yaml${ending}${yaml}${delimiter2}${ending}`;
     return `${before}${lead}${fence}${markdown.slice(at)}`;
   }
   /** The delimiter length that keeps `lines` from closing a fence of `character` and at least `length`, or `undefined` when no line would close it and the delimiters can stay. */
@@ -35854,8 +35854,8 @@ var ReviewerCheckMatcher = class {
     return /(^|[^a-z])review/.test(lower) || this.mentionsLogin(lower, reviewer);
   }
   mentionsLogin(lower, reviewer) {
-    const login = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
-    return login !== void 0 && login !== "" && lower.includes(login);
+    const login2 = reviewer?.toLowerCase().replace(/\[bot\]$/, "");
+    return login2 !== void 0 && login2 !== "" && lower.includes(login2);
   }
 };
 
@@ -36332,12 +36332,12 @@ var GhPullRequestHost = class {
   }
   async requestReviewers(number4, logins) {
     const result = { number: number4, requested: [], failed: [] };
-    for (const login of logins) {
+    for (const login2 of logins) {
       try {
-        await this.execFile("gh", ["pr", "edit", String(number4), "--repo", this.repo, "--add-reviewer", login]);
-        result.requested.push(login);
+        await this.execFile("gh", ["pr", "edit", String(number4), "--repo", this.repo, "--add-reviewer", login2]);
+        result.requested.push(login2);
       } catch (err) {
-        result.failed.push({ login, error: new GhCommandFailure({ error: err }).describe() });
+        result.failed.push({ login: login2, error: new GhCommandFailure({ error: err }).describe() });
       }
     }
     return result;
@@ -37376,6 +37376,7 @@ var EnvSchema = external_exports.object({
   jiraCloudId: SetVariableSchema,
   jiraReporterAccountId: SetVariableSchema.pipe(ReporterAccountIdSchema.optional())
 });
+var ProcessEnvSchema = external_exports.record(external_exports.string(), external_exports.string().optional());
 var EnvLoader = class {
   overrides;
   cachedEnv = null;
@@ -37408,6 +37409,12 @@ var EnvLoader = class {
     return this.cachedEnv;
   }
 };
+var NodeProcessEnv = class {
+  snapshot() {
+    return ProcessEnvSchema.parse({ ...process.env });
+  }
+};
+var processEnv = new NodeProcessEnv();
 
 // src/tasks/readiness/probe-diagnostics.ts
 var ProbeDiagnosticsPropsSchema = external_exports.object({
@@ -43262,6 +43269,22 @@ var JiraTokenFileModeError = class extends Error {
     );
   }
 };
+var JiraSiteNotInLoginError = class extends Error {
+  name = "JiraSiteNotInLoginError";
+  constructor(props) {
+    super(
+      `The saved Jira login does not cover the configured site ${props.host}; it covers ${props.covered.join(", ")}. Run \`flight-rules auth login jira\` and approve the configured site, or correct jiraHost (or JIRA_HOST).`
+    );
+  }
+};
+var UnapprovedConfluenceError = class extends Error {
+  name = "UnapprovedConfluenceError";
+  constructor() {
+    super(
+      "The saved Jira login was not approved for Confluence, so nothing was sent to it. Run `flight-rules auth login jira` again and approve Confluence."
+    );
+  }
+};
 
 // src/tasks/jira-task-tracker/jira-connection/jira-connection.schema.ts
 var ApiTokenJiraConnectionSchema = external_exports.strictObject({
@@ -43274,7 +43297,8 @@ var OAuthJiraConnectionSchema = external_exports.strictObject({
   cloudId: JiraCloudIdSchema,
   accessToken: external_exports.custom((value) => typeof value === "function").describe(
     "Gives the current access token. It is handed the token Jira refused, so that a source which renews tokens knows it must."
-  )
+  ),
+  confluenceApproved: external_exports.boolean().optional().describe("False when the sign-in is known not to cover Confluence, which is then sent nothing; omitted when unknown")
 });
 var NoAccessTokenSchema = external_exports.looseObject({ accessToken: external_exports.undefined().optional() });
 var JiraConnectionPropsSchema = external_exports.union([
@@ -43593,15 +43617,18 @@ var ConfluenceClient = class {
   transport;
   baseUrl;
   legacyBaseUrl;
+  approved;
   constructor(props) {
     const connection = JiraConnectionPropsSchema.parse(props);
     this.transport = new SigningAtlassianTransport(connection);
+    this.approved = !("accessToken" in connection && connection.confluenceApproved === false);
     this.siteBaseUrl = `https://${connection.host}/wiki`;
     const apiBase = `${this.transport.apiBase("confluence")}/wiki`;
     this.baseUrl = `${apiBase}/api/v2`;
     this.legacyBaseUrl = `${apiBase}/rest/api`;
   }
   async request(method, path5, body, params) {
+    if (!this.approved) throw new UnapprovedConfluenceError();
     const url2 = new URL(`${this.baseUrl}${path5}`);
     if (params) Object.entries(params).forEach(([k, v]) => url2.searchParams.set(k, String(v)));
     const res = await this.transport.send(url2.toString(), {
@@ -43620,6 +43647,7 @@ var ConfluenceClient = class {
    * is left unset so undici writes the multipart boundary itself.
    */
   async upload(path5, files) {
+    if (!this.approved) throw new UnapprovedConfluenceError();
     const form = new FormData();
     files.forEach((file2) => form.append("file", file2, file2.name));
     const res = await this.transport.send(`${this.legacyBaseUrl}${path5}`, {
@@ -55841,6 +55869,572 @@ var NodeToolProbe = class {
 };
 var nodeToolProbe = new NodeToolProbe();
 
+// src/atlassian-sign-in/renewal/renewal-errors.ts
+var signInAgain = "Sign in again with `flight-rules auth login jira`.";
+var NoSavedJiraLoginError = class extends Error {
+  name = "NoSavedJiraLoginError";
+  constructor() {
+    super("Nobody is signed in to Jira. Sign in with `flight-rules auth login jira`.");
+  }
+};
+var EndedJiraLoginError = class extends Error {
+  name = "EndedJiraLoginError";
+  constructor() {
+    super(`The Jira login has ended. ${signInAgain}`);
+  }
+};
+var UnavailableJiraSignInServiceError = class extends Error {
+  name = "UnavailableJiraSignInServiceError";
+  constructor() {
+    super("The Jira sign-in service could not renew the login. The login is kept; try again in a little while.");
+  }
+};
+var ChangedJiraLoginError = class extends Error {
+  name = "ChangedJiraLoginError";
+  constructor() {
+    super("The Jira login changed while it was being renewed. Try again.");
+  }
+};
+var UntrustedSignInServiceError = class extends Error {
+  name = "UntrustedSignInServiceError";
+  constructor() {
+    super(`The Jira login names a sign-in service whose address is not https, so it was not sent. ${signInAgain}`);
+  }
+};
+
+// src/atlassian-sign-in/jira-login/jira-login-errors.ts
+var UnreadableJiraLoginError = class extends Error {
+  name = "UnreadableJiraLoginError";
+  constructor(props) {
+    super(`The Jira login file ${props.path} cannot be read (${props.code}).`);
+  }
+};
+var DamagedJiraLoginError = class extends Error {
+  name = "DamagedJiraLoginError";
+  constructor(props) {
+    super(`The Jira login file ${props.path} is damaged. Remove it and sign in again.`);
+  }
+};
+var UnsavedJiraLoginError = class extends Error {
+  name = "UnsavedJiraLoginError";
+  constructor(props) {
+    super(`The Jira login could not be saved to ${props.path}: ${props.reason}.`);
+  }
+};
+var UnremovedJiraLoginError = class extends Error {
+  name = "UnremovedJiraLoginError";
+  constructor(props) {
+    super(`The Jira login file ${props.path} could not be removed (${props.code}).`);
+  }
+};
+var UnremovedJiraKeychainEntryError = class extends Error {
+  name = "UnremovedJiraKeychainEntryError";
+  constructor(props) {
+    super(
+      `The Jira login was removed from this computer, but its keychain entry was not (service ${props.service}, account ${props.account}): ${props.reason} The entry alone cannot be used to sign in.`
+    );
+  }
+};
+var NoKeychainForJiraLoginError = class extends Error {
+  name = "NoKeychainForJiraLoginError";
+  constructor(props) {
+    super(`The Jira login in ${props.path} keeps its secret in a keychain, and this system has none.`);
+  }
+};
+var MissingJiraVerifierError = class extends Error {
+  name = "MissingJiraVerifierError";
+  constructor(props) {
+    super(`The keychain has no secret for the Jira login in ${props.path}. Sign in again.`);
+  }
+};
+
+// src/atlassian-sign-in/login-lock/file-login-lock.ts
+import { randomUUID } from "node:crypto";
+import { utimesSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+
+// src/session-mailbox/mailbox-files/mailbox-files.ts
+import { randomBytes } from "node:crypto";
+import { existsSync as existsSync7, mkdirSync as mkdirSync5, readdirSync as readdirSync3, readFileSync as readFileSync9, renameSync, rmSync, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { dirname as dirname9, join as join11 } from "node:path";
+var temporaryNameBytes = 6;
+var temporaryName = new RegExp(`^\\.[0-9a-f]{${temporaryNameBytes * 2}}\\.tmp$`);
+var AtomicMailboxFiles = class {
+  write(path5, contents) {
+    const folder = dirname9(path5);
+    mkdirSync5(folder, { recursive: true, mode: 448 });
+    const temp = join11(folder, `.${randomBytes(temporaryNameBytes).toString("hex")}.tmp`);
+    try {
+      writeFileSync5(temp, contents, { mode: 384 });
+      renameSync(temp, path5);
+    } catch (error62) {
+      rmSync(temp, { force: true });
+      throw error62;
+    }
+  }
+  read(path5) {
+    try {
+      return readFileSync9(path5, "utf-8");
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
+      throw error62;
+    }
+  }
+  exists(path5) {
+    return existsSync7(path5);
+  }
+  remove(path5) {
+    rmSync(path5, { force: true });
+  }
+  removeUnfinishedWrites(folder) {
+    let names;
+    try {
+      names = readdirSync3(folder);
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return;
+      throw error62;
+    }
+    for (const name of names.filter((name2) => temporaryName.test(name2))) rmSync(join11(folder, name), { force: true });
+  }
+  createExclusive(path5, contents = "") {
+    mkdirSync5(dirname9(path5), { recursive: true, mode: 448 });
+    try {
+      writeFileSync5(path5, contents, { flag: "wx", mode: 384 });
+      return true;
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "EEXIST") return false;
+      throw error62;
+    }
+  }
+  ageMs(path5) {
+    try {
+      return Date.now() - statSync4(path5).mtimeMs;
+    } catch (error62) {
+      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
+      throw error62;
+    }
+  }
+};
+var mailboxFiles = new AtomicMailboxFiles();
+
+// src/atlassian-sign-in/system-error-code.schema.ts
+var SystemErrorCodeSchema = external_exports.object({ code: external_exports.string() }).transform((error62) => error62.code).catch("unknown");
+
+// src/atlassian-sign-in/login-lock/file-login-lock.schema.ts
+var FileLoginLockPropsSchema = external_exports.object({
+  loginPath: external_exports.string().min(1).describe("The login file; the lock is made beside it"),
+  refreshMs: external_exports.int().positive().default(1e3).describe("How often a holder changes the lock's time"),
+  confirmMs: external_exports.int().positive().default(5e3).describe("How long a lock dated far from now is watched"),
+  staleMs: external_exports.int().positive().default(2e4).describe("How long any other lock is watched before it is broken"),
+  pollMs: external_exports.int().positive().default(100).describe("The shortest pause between tries; jitter can double it")
+}).refine((props) => props.confirmMs >= 3 * props.refreshMs && props.staleMs >= props.confirmMs, {
+  message: "a lock must be watched for several refreshes, and a recent one no less than an old one"
+}).refine((props) => props.confirmMs > 4 * props.pollMs, {
+  message: "tries must come close enough together for a lock to stay watched"
+});
+
+// src/atlassian-sign-in/login-lock/login-lock-errors.ts
+var LoginLockBusyError = class extends Error {
+  name = "LoginLockBusyError";
+  constructor(props) {
+    super(`Another process is changing the Jira login; gave up after ${props.waitMs} ms waiting for ${props.path}.`);
+  }
+};
+var LoginLockUnavailableError = class extends Error {
+  name = "LoginLockUnavailableError";
+  constructor(props) {
+    super(`The Jira login lock ${props.path} cannot be made (${props.code}).`);
+  }
+};
+
+// src/atlassian-sign-in/login-lock/watched-lock-file.ts
+import { createHash as createHash3 } from "node:crypto";
+import { readFileSync as readFileSync10, rmSync as rmSync2, statSync as statSync5 } from "node:fs";
+
+// src/atlassian-sign-in/login-lock/watched-lock-file.schema.ts
+var WatchedLockFilePropsSchema = external_exports.object({
+  path: external_exports.string().min(1),
+  confirmMs: external_exports.int().positive().describe("How long a file dated far from now must stay unchanged"),
+  staleMs: external_exports.int().positive().describe("How long any other file must stay unchanged, and how far counts as far")
+});
+
+// src/atlassian-sign-in/login-lock/watched-lock-file.ts
+var WatchedLockFile = class {
+  path;
+  confirmMs;
+  staleMs;
+  seen;
+  constructor(props) {
+    const parsed = WatchedLockFilePropsSchema.parse(props);
+    this.path = parsed.path;
+    this.confirmMs = parsed.confirmMs;
+    this.staleMs = parsed.staleMs;
+  }
+  /**
+   * Looks at the file. The mark tells this file, as it is now, from any other, and `abandoned`
+   * says whether its maker is taken to be gone. `undefined` when there is no file.
+   */
+  observe() {
+    const file2 = this.look();
+    if (file2 === void 0) return void 0;
+    const now = performance.now();
+    const last = this.seen;
+    const since = last?.mark === file2.mark && now - last.lookedAt <= this.confirmMs / 2 ? last.since : now;
+    this.seen = { mark: file2.mark, since, lookedAt: now };
+    const datedFarOff = Math.abs(Date.now() - file2.modifiedMs) > this.staleMs;
+    return { mark: file2.mark, abandoned: now - since >= (datedFarOff ? this.confirmMs : this.staleMs) };
+  }
+  /**
+   * The numbered guard under which this file, as marked, may be broken. The mark is hashed because
+   * it holds whatever text the file does.
+   */
+  breakGuardPath(mark, turn) {
+    const name = createHash3("sha256").update(mark).digest("hex").slice(0, 16);
+    return `${this.path}.break-${name}-${turn}`;
+  }
+  /** Removes the file only while it is still as marked, and says whether it did. */
+  removeIfStill(mark) {
+    if (this.look()?.mark !== mark) return false;
+    rmSync2(this.path, { force: true });
+    return true;
+  }
+  look() {
+    try {
+      const modifiedMs = statSync5(this.path).mtimeMs;
+      return { mark: `${modifiedMs}:${readFileSync10(this.path, "utf8")}`, modifiedMs };
+    } catch (error62) {
+      if (SystemErrorCodeSchema.parse(error62) === "ENOENT") return void 0;
+      throw error62;
+    }
+  }
+};
+
+// src/atlassian-sign-in/login-lock/file-login-lock.ts
+var FileLoginLock = class {
+  path;
+  refreshMs;
+  confirmMs;
+  staleMs;
+  pollMs;
+  constructor(props) {
+    const parsed = FileLoginLockPropsSchema.parse(props);
+    this.path = `${parsed.loginPath}.lock`;
+    this.refreshMs = parsed.refreshMs;
+    this.confirmMs = parsed.confirmMs;
+    this.staleMs = parsed.staleMs;
+    this.pollMs = parsed.pollMs;
+  }
+  async exclusive(request2) {
+    const token = randomUUID();
+    const lock = this.watch(this.path);
+    const guards = /* @__PURE__ */ new Map();
+    const deadline = performance.now() + request2.waitMs;
+    while (!this.claim(token, lock, guards)) {
+      const instead = await request2.whileBusy?.();
+      if (instead !== void 0) return instead;
+      const leftMs = deadline - performance.now();
+      if (leftMs <= 0) throw new LoginLockBusyError({ path: this.path, waitMs: request2.waitMs });
+      await delay(Math.min(leftMs, this.pollMs * (1 + Math.random())));
+    }
+    const refresh = setInterval(() => this.refresh(token), this.refreshMs).unref();
+    try {
+      return await request2.action({ stillHeld: () => this.holds(this.path, token) });
+    } finally {
+      clearInterval(refresh);
+      this.release(this.path, token);
+    }
+  }
+  watch(path5) {
+    return new WatchedLockFile({ path: path5, confirmMs: this.confirmMs, staleMs: this.staleMs });
+  }
+  /** One try at the lock, clearing away what dead processes left. */
+  claim(token, lock, guards) {
+    try {
+      if (mailboxFiles.createExclusive(this.path, token)) return true;
+      this.breakIfAbandoned(token, lock, guards);
+      return mailboxFiles.createExclusive(this.path, token);
+    } catch (error62) {
+      throw new LoginLockUnavailableError({ path: this.path, code: SystemErrorCodeSchema.parse(error62) });
+    }
+  }
+  /**
+   * Breaks an abandoned lock under a guard named for the lock as it was seen. A dead breaker's
+   * guard is not cleared to be made again, which two waiters could do over each other: the next
+   * breaker makes the guard with the next number. The dead ones are removed only by the breaker
+   * that removed the lock, and a waiter that makes one anew after that finds another lock.
+   *
+   * The guards are looked at while the lock is still being watched, so that a dead guard and a
+   * dead lock are waited out together.
+   */
+  breakIfAbandoned(token, lock, guards) {
+    const seen = lock.observe();
+    if (seen === void 0) return;
+    const deadGuards = [];
+    let guardPath = lock.breakGuardPath(seen.mark, 0);
+    for (; ; ) {
+      const watch = guards.get(guardPath) ?? this.watch(guardPath);
+      guards.set(guardPath, watch);
+      const guard = watch.observe();
+      if (guard === void 0) break;
+      if (!guard.abandoned) return;
+      deadGuards.push(guardPath);
+      guardPath = lock.breakGuardPath(seen.mark, deadGuards.length);
+    }
+    if (!seen.abandoned || !mailboxFiles.createExclusive(guardPath, token)) return;
+    try {
+      if (lock.removeIfStill(seen.mark)) {
+        for (const dead of deadGuards) mailboxFiles.remove(dead);
+      }
+    } finally {
+      this.release(guardPath, token);
+    }
+  }
+  holds(path5, token) {
+    try {
+      return mailboxFiles.read(path5) === token;
+    } catch {
+      return false;
+    }
+  }
+  /** A failed refresh is dropped: at worst the lock is taken over, which `stillHeld` then reports. */
+  refresh(token) {
+    if (!this.holds(this.path, token)) return;
+    try {
+      const now = new Date(Date.now());
+      utimesSync(this.path, now, now);
+    } catch {
+      return;
+    }
+  }
+  /** Removes only a file holding this token. A failure is dropped so that it hides no result of the action. */
+  release(path5, token) {
+    if (!this.holds(path5, token)) return;
+    try {
+      mailboxFiles.remove(path5);
+    } catch {
+      return;
+    }
+  }
+};
+
+// src/atlassian-sign-in/jira-login/login-secrets.schema.ts
+var LoginIdSchema = external_exports.uuid().describe("Names one sign-in, in the login file and in the keychain");
+var VerifierSchema = external_exports.string().regex(/^[A-Za-z0-9_-]{43}$/).describe("The secret without which the sealed login cannot be renewed");
+
+// src/atlassian-sign-in/jira-login/jira-login.schema.ts
+var SiteSchema = external_exports.object({ host: external_exports.string().min(1), cloudId: JiraCloudIdSchema, name: external_exports.string() });
+var SignedInSitesSchema = external_exports.tuple([SiteSchema], SiteSchema);
+var JiraLoginDetailsSchema = external_exports.object({
+  service: external_exports.url().describe("The sign-in service that renews this login"),
+  login: external_exports.string().min(1).describe("The sealed login, which is no use without the verifier"),
+  accessToken: external_exports.object({
+    value: HeaderSafeTokenSchema,
+    expiresAt: external_exports.iso.datetime(),
+    scope: external_exports.string()
+  }),
+  sites: SignedInSitesSchema,
+  signedInAt: external_exports.iso.datetime(),
+  renewedAt: external_exports.iso.datetime(),
+  refusedAt: external_exports.iso.datetime().optional().describe("When the service refused this login, which has then ended"),
+  retryAt: external_exports.iso.datetime().optional().describe("No renewal is to be asked for before this time")
+});
+var JiraLoginSchema = JiraLoginDetailsSchema.extend({
+  version: external_exports.literal(1),
+  id: LoginIdSchema,
+  generation: external_exports.int().positive().describe("Goes up by one each time the login is renewed"),
+  verifier: external_exports.discriminatedUnion("keptIn", [
+    external_exports.object({ keptIn: external_exports.literal("keychain") }),
+    external_exports.object({ keptIn: external_exports.literal("file"), value: VerifierSchema })
+  ])
+});
+var NewJiraLoginSchema = JiraLoginDetailsSchema.extend({ verifier: VerifierSchema });
+var JiraLoginFileSchema = external_exports.string().transform((text6, context) => {
+  try {
+    return JSON.parse(text6);
+  } catch {
+    context.addIssue({ code: "custom", message: "not JSON" });
+    return external_exports.NEVER;
+  }
+}).pipe(JiraLoginSchema);
+
+// src/atlassian-sign-in/service-address.schema.ts
+var ServiceAddressSchema = external_exports.url({ abort: true }).refine((address) => {
+  const { protocol, hostname: hostname4 } = new URL(address);
+  return protocol === "https:" || protocol === "http:" && hostname4 === "127.0.0.1";
+}, "the address must use https").transform((address) => address.replace(/\/+$/, ""));
+
+// src/atlassian-sign-in/renewal/http-sign-in-service.schema.ts
+var defaultRetrySeconds = 30;
+var HttpSignInServicePropsSchema = external_exports.object({ address: ServiceAddressSchema });
+var { accessToken, login } = JiraLoginSchema.shape;
+var RenewedLoginSchema = external_exports.object({
+  accessToken: accessToken.shape.value,
+  expiresAt: accessToken.shape.expiresAt,
+  scope: accessToken.shape.scope,
+  login
+});
+var RetryAfterSecondsSchema = external_exports.string().regex(/^\d+$/).transform(Number).pipe(external_exports.number().max(86400)).catch(defaultRetrySeconds);
+
+// src/atlassian-sign-in/renewal/http-sign-in-service.ts
+var requestTimeoutMs = 8e3;
+var HttpSignInService = class {
+  address;
+  constructor(props) {
+    const parsed = HttpSignInServicePropsSchema.safeParse(props);
+    if (!parsed.success) throw new UntrustedSignInServiceError();
+    this.address = parsed.data.address;
+  }
+  async renew(request2) {
+    const limit = new AbortableTimeLimit({
+      timeoutMs: requestTimeoutMs,
+      expiryMessage: "the sign-in service did not answer in time"
+    });
+    try {
+      return await limit.run((signal) => this.ask(request2, signal));
+    } catch {
+      return this.retryLater(null);
+    }
+  }
+  async ask(request2, signal) {
+    const response = await fetch(`${this.address}/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login: request2.login, verifier: request2.verifier }),
+      redirect: "error",
+      signal
+    });
+    if (response.status === 200) return { outcome: "renewed", ...RenewedLoginSchema.parse(await response.json()) };
+    await response.body?.cancel();
+    if (response.status === 401) return { outcome: "ended" };
+    return this.retryLater(response.status === 429 ? response.headers.get("Retry-After") : null);
+  }
+  retryLater(retryAfter) {
+    return { outcome: "retry-later", afterSeconds: RetryAfterSecondsSchema.parse(retryAfter) };
+  }
+};
+
+// src/atlassian-sign-in/renewal/saved-login-jira-access-token-source.schema.ts
+var SavedLoginJiraAccessTokenSourcePropsSchema = external_exports.object({
+  store: external_exports.custom((value) => typeof value === "object" && value !== null).describe("Where the login is read from and saved to")
+});
+
+// src/atlassian-sign-in/renewal/saved-login-jira-access-token-source.ts
+var renewWithinMs = 10 * 6e4;
+var lockWaitMs = 25e3;
+var renewalsByFile = /* @__PURE__ */ new Map();
+var SavedLoginJiraAccessTokenSource = class {
+  store;
+  constructor(props) {
+    this.store = SavedLoginJiraAccessTokenSourcePropsSchema.parse(props).store;
+  }
+  async accessToken(refused) {
+    const ready = this.tokenWithoutRenewal(await this.savedLogin(), refused);
+    if (ready !== void 0) return ready;
+    const path5 = this.store.path();
+    const underway = renewalsByFile.get(path5);
+    if (underway !== void 0) {
+      const token = await underway;
+      return token === refused ? this.accessToken(refused) : token;
+    }
+    const renewal = this.renew(refused).finally(() => renewalsByFile.delete(path5));
+    renewalsByFile.set(path5, renewal);
+    return renewal;
+  }
+  async savedLogin() {
+    const login2 = await this.store.read();
+    if (login2 === void 0) throw new NoSavedJiraLoginError();
+    return login2;
+  }
+  stillWorks(login2, refused) {
+    return login2.accessToken.value !== refused && Date.parse(login2.accessToken.expiresAt) > Date.now();
+  }
+  /**
+   * The token to give without asking the service, or `undefined` when the login is to be renewed.
+   * Throws when no renewal may be asked for and there is no token to give: the login has ended, or
+   * the wait after an unanswered renewal is not over.
+   */
+  tokenWithoutRenewal(login2, refused) {
+    const { value, expiresAt } = login2.accessToken;
+    if (value !== refused && Date.parse(expiresAt) - Date.now() > renewWithinMs) return value;
+    const unusable = this.unusableLoginError(login2);
+    if (unusable === void 0) return void 0;
+    if (unusable instanceof UnavailableJiraSignInServiceError && this.stillWorks(login2, refused)) return value;
+    throw unusable;
+  }
+  /** Why no renewal may be asked for: the login has ended, or the wait after an unanswered renewal is not over. */
+  unusableLoginError(login2) {
+    if (login2.refusedAt !== void 0) return new EndedJiraLoginError();
+    if (login2.retryAt === void 0 || Date.parse(login2.retryAt) <= Date.now()) return void 0;
+    return new UnavailableJiraSignInServiceError();
+  }
+  /** A renewal that fails for any reason but an ended login leaves a token that still works in use. */
+  async renew(refused) {
+    const lock = new FileLoginLock({ loginPath: this.store.path() });
+    try {
+      return await lock.exclusive({
+        waitMs: lockWaitMs,
+        action: (held) => loginRenewals.track(this.renewHeld(refused, held)),
+        whileBusy: () => this.workingToken(refused)
+      });
+    } catch (error62) {
+      if (error62 instanceof EndedJiraLoginError) throw error62;
+      const token = await this.workingToken(refused);
+      if (token === void 0) throw error62;
+      return token;
+    }
+  }
+  async workingToken(refused) {
+    const login2 = await this.savedLogin();
+    return this.stillWorks(login2, refused) ? login2.accessToken.value : void 0;
+  }
+  async renewHeld(refused, lock) {
+    const login2 = await this.savedLogin();
+    const ready = this.tokenWithoutRenewal(login2, refused);
+    if (ready !== void 0) return ready;
+    const service = new HttpSignInService({ address: login2.service });
+    const answer2 = await service.renew({ login: login2.login, verifier: await this.store.verifier(login2) });
+    const current = await this.savedLogin();
+    if (current.id !== login2.id || current.generation !== login2.generation) {
+      if (this.stillWorks(current, refused)) return current.accessToken.value;
+      throw this.unusableLoginError(current) ?? new ChangedJiraLoginError();
+    }
+    if (answer2.outcome === "renewed") return this.saveRenewal(current, answer2, lock);
+    await this.saveFailure(current, answer2, lock);
+    if (answer2.outcome === "ended") throw new EndedJiraLoginError();
+    throw new UnavailableJiraSignInServiceError();
+  }
+  /**
+   * The service keeps accepting the previous login for 10 minutes after renewing it, so a renewal
+   * whose answer is lost or not saved can be asked for again within that time.
+   */
+  async saveRenewal(login2, answer2, lock) {
+    const renewed = {
+      ...login2,
+      refusedAt: void 0,
+      retryAt: void 0,
+      generation: login2.generation + 1,
+      login: answer2.login,
+      accessToken: { value: answer2.accessToken, expiresAt: answer2.expiresAt, scope: answer2.scope },
+      renewedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (!lock.stillHeld()) {
+      throw new UnsavedJiraLoginError({ path: this.store.path(), reason: "another process took over its renewal" });
+    }
+    await this.store.update(renewed);
+    return answer2.accessToken;
+  }
+  /** A failure to save is dropped: at worst the service is asked again, and what it answered is what matters. */
+  async saveFailure(login2, answer2, lock) {
+    const change = answer2.outcome === "ended" ? { refusedAt: (/* @__PURE__ */ new Date()).toISOString() } : { retryAt: new Date(Date.now() + answer2.afterSeconds * 1e3).toISOString() };
+    if (!lock.stillHeld()) return;
+    try {
+      await this.store.update({ ...login2, ...change });
+    } catch {
+      return;
+    }
+  }
+};
+
 // src/tasks/jira-task-tracker/jira-connection/access-token-source/env-jira-access-token-source.schema.ts
 var EnvJiraAccessTokenSourcePropsSchema = external_exports.object({
   token: external_exports.string().min(1)
@@ -55916,8 +56510,33 @@ var FileJiraAccessTokenSource = class {
   }
 };
 
+// src/tasks/jira-task-tracker/jira-connection/confluence-scope.schema.ts
+var ConfluenceScopeSchema = external_exports.enum([
+  "read:page:confluence",
+  "write:page:confluence",
+  "read:space:confluence",
+  "read:comment:confluence",
+  "write:comment:confluence",
+  "read:attachment:confluence",
+  "write:attachment:confluence",
+  "read:content-details:confluence"
+]);
+var ConfluenceApprovalSchema = external_exports.preprocess(
+  (scopes) => typeof scopes === "string" ? scopes.split(" ") : scopes,
+  external_exports.array(external_exports.string()).transform((scopes) => scopes.some((scope) => ConfluenceScopeSchema.safeParse(scope).success))
+);
+
+// src/tasks/jira-task-tracker/jira-connection/jira-connection-source.schema.ts
+var JiraConnectionSourcePropsSchema = external_exports.object({
+  loginStore: external_exports.custom((value) => typeof value === "object" && value !== null).optional().describe("Where the saved Jira login is kept; omitted leaves the login unused")
+});
+
 // src/tasks/jira-task-tracker/jira-connection/jira-connection-source.ts
 var ConfiguredJiraConnectionSource = class {
+  loginStore;
+  constructor(props = {}) {
+    this.loginStore = JiraConnectionSourcePropsSchema.parse(props).loginStore;
+  }
   resolve(config2, env) {
     const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config2.jiraHost);
     const oauth = this.oauthToken(env);
@@ -55926,6 +56545,10 @@ var ConfiguredJiraConnectionSource = class {
       return this.resolveOAuth(oauth, cloudId, host);
     }
     const token = this.nonBlank(env.jiraToken);
+    if (token === void 0 && this.loginStore !== void 0) {
+      const login2 = this.loginStore.readSync();
+      if (login2 !== void 0) return this.resolveSavedLogin(this.loginStore, login2, host);
+    }
     const email3 = this.nonBlank(env.jiraEmail) ?? this.nonBlank(config2.jiraEmail);
     const signIn = { method: "API token", variable: env.jiraTokenVariable ?? "JIRA_TOKEN" };
     if (token !== void 0 && email3 !== void 0 && host !== void 0) {
@@ -55933,9 +56556,10 @@ var ConfiguredJiraConnectionSource = class {
     }
     const absent = [];
     if (token === void 0) {
+      const otherWay = this.loginStore === void 0 ? "" : ", or sign in with `flight-rules auth login jira`";
       absent.push({
         name: "JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY)",
-        message: "JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY) environment variable is required"
+        message: `JIRA_TOKEN (or JIRA_API_TOKEN / JIRA_API_KEY) environment variable is required${otherWay}`
       });
     }
     if (email3 === void 0) {
@@ -55960,8 +56584,8 @@ var ConfiguredJiraConnectionSource = class {
     const signIn = { method: "OAuth token", variable: oauth.variable };
     const validCloudId = JiraCloudIdSchema.safeParse(cloudId);
     if (validCloudId.success && host !== void 0) {
-      const accessToken = () => oauth.source.accessToken();
-      const connection = { host, cloudId: validCloudId.data, accessToken };
+      const accessToken2 = () => oauth.source.accessToken();
+      const connection = { host, cloudId: validCloudId.data, accessToken: accessToken2 };
       return { kind: "connected", connection, signIn };
     }
     const lookup = `https://${host ?? "<host>"}${jiraTenantInfoPath} shows the id`;
@@ -55979,6 +56603,22 @@ var ConfiguredJiraConnectionSource = class {
     }
     if (host === void 0) absent.push(this.missingHost());
     return this.missing(absent, signIn);
+  }
+  resolveSavedLogin(store, login2, host) {
+    const signIn = { method: "saved login" };
+    if (host === void 0) return this.missing([this.missingHost()], signIn);
+    const site = login2.sites.find((covered) => covered.host.toLowerCase() === host.toLowerCase());
+    if (site === void 0) {
+      throw new JiraSiteNotInLoginError({ host, covered: login2.sites.map((covered) => covered.host) });
+    }
+    const source = new SavedLoginJiraAccessTokenSource({ store });
+    const connection = {
+      host,
+      cloudId: site.cloudId,
+      accessToken: (refused) => source.accessToken(refused),
+      confluenceApproved: ConfluenceApprovalSchema.parse(login2.accessToken.scope)
+    };
+    return { kind: "connected", connection, signIn };
   }
   missingHost() {
     return {
@@ -56343,7 +56983,7 @@ var RegistryOrchestrationPolicy = class {
 // src/tasks/readiness/pnpm-store-filesystem-check.ts
 import { execFile as execFile5 } from "node:child_process";
 import { readFile as readFile3, stat as stat2 } from "node:fs/promises";
-import { dirname as dirname9, join as join11, resolve as resolve5 } from "node:path";
+import { dirname as dirname10, join as join12, resolve as resolve5 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 var defaultWorktreeRoot = ".claude/worktrees";
 var checkName = "local:pnpm-store-filesystem";
@@ -56404,9 +57044,9 @@ var NodePnpmStoreFilesystemCheck = class {
     };
   }
   async usesPnpm() {
-    if (await this.exists(join11(this.cwd, "pnpm-lock.yaml"))) return true;
+    if (await this.exists(join12(this.cwd, "pnpm-lock.yaml"))) return true;
     try {
-      const manifest = JSON.parse(await readFile3(join11(this.cwd, "package.json"), "utf8"));
+      const manifest = JSON.parse(await readFile3(join12(this.cwd, "package.json"), "utf8"));
       const parsed = external_exports.object({ packageManager: external_exports.string().startsWith("pnpm@") }).safeParse(manifest);
       return parsed.success;
     } catch {
@@ -56441,7 +57081,7 @@ var NodePnpmStoreFilesystemCheck = class {
       try {
         return (await stat2(current, { bigint: true })).dev;
       } catch {
-        const parent = dirname9(current);
+        const parent = dirname10(current);
         if (parent === current) throw new Error(`No existing ancestor of ${path5}`);
         current = parent;
       }
@@ -56805,22 +57445,31 @@ var NodeJiraCloudIdCheck = class {
 
 // src/tasks/readiness/jira-sign-in-diagnostics/jira-sign-in-diagnostics.schema.ts
 var JiraSignInDiagnosticsPropsSchema = external_exports.object({
-  connection: JiraConnectionPropsSchema
+  connection: JiraConnectionPropsSchema,
+  savedLogin: external_exports.boolean().default(false).describe("The connection signs in with the saved login")
 });
 
 // src/tasks/readiness/jira-sign-in-diagnostics/node-jira-sign-in-diagnostics.ts
 var NodeJiraSignInDiagnostics = class {
   connection;
+  savedLogin;
+  failure;
   constructor(props) {
-    this.connection = JiraSignInDiagnosticsPropsSchema.parse(props).connection;
+    const parsed = JiraSignInDiagnosticsPropsSchema.parse(props);
+    this.connection = parsed.connection;
+    this.savedLogin = parsed.savedLogin;
   }
   async currentTokens() {
-    if (!("accessToken" in this.connection)) return [];
+    if (!("accessToken" in this.connection) || this.failure !== void 0) return [];
     try {
       return [await this.connection.accessToken()];
-    } catch {
+    } catch (error62) {
+      if (this.savedLogin && error62 instanceof Error) this.failure = error62;
       return [];
     }
+  }
+  savedLoginFailure() {
+    return this.failure;
   }
   async redactorSince(env, tokensBefore) {
     const tokensNow = await this.currentTokens();
@@ -56828,6 +57477,9 @@ var NodeJiraSignInDiagnostics = class {
   }
   refusalRemedy() {
     if (!("accessToken" in this.connection)) return void 0;
+    if (this.savedLogin) {
+      return "The saved Jira login was refused, or lacks a scope flight-rules needs. Sign in again with `flight-rules auth login jira`, then rerun.";
+    }
     return "The OAuth token may have expired, or be missing a scope flight-rules needs. Supply a current token with the scopes listed in the flight-rules README, then rerun.";
   }
 };
@@ -56838,7 +57490,8 @@ var RepositoryReadinessPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).optional(),
   timeoutMs: external_exports.int().positive().max(6e4).default(1e4),
   getIdentityCheck: external_exports.custom((value) => typeof value === "function").optional().describe("Builds the check for the identity commands act as; omitted means the owner acts and no identity checks run."),
-  githubLogin: external_exports.custom((value) => typeof value === "object" && value !== null).optional().describe("The gh login, which signs in a GitHub tracker when nothing ahead of it does; omitted leaves it unused.")
+  githubLogin: external_exports.custom((value) => typeof value === "object" && value !== null).optional().describe("The gh login, which signs in a GitHub tracker when nothing ahead of it does; omitted leaves it unused."),
+  jiraConnections: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => jiraConnectionSource).describe("Decides how to sign in to Jira; the default does not use the saved Jira login.")
 });
 var NodeRepositoryReadiness = class {
   cwd;
@@ -56846,6 +57499,7 @@ var NodeRepositoryReadiness = class {
   timeoutMs;
   getIdentityCheck;
   githubLogin;
+  jiraConnections;
   constructor(props = {}) {
     const input2 = RepositoryReadinessPropsSchema.parse({
       ...props,
@@ -56856,6 +57510,7 @@ var NodeRepositoryReadiness = class {
     this.timeoutMs = input2.timeoutMs;
     this.getIdentityCheck = input2.getIdentityCheck;
     this.githubLogin = input2.githubLogin;
+    this.jiraConnections = input2.jiraConnections;
   }
   async inspect(input2) {
     const parsed = ReadinessOptionsSchema.safeParse(input2.options ?? {});
@@ -56919,10 +57574,11 @@ var NodeRepositoryReadiness = class {
     if (config2.tracker === "jira" && env.jiraOauthTokenFile !== void 0)
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
     const connection = jira?.kind === "connected" ? jira.connection : void 0;
-    const signInDiagnostics = connection === void 0 ? void 0 : new NodeJiraSignInDiagnostics({ connection });
+    const savedLogin = jira?.signIn?.method === "saved login";
+    const signInDiagnostics = connection === void 0 ? void 0 : new NodeJiraSignInDiagnostics({ connection, savedLogin });
     const tokensBefore = await signInDiagnostics?.currentTokens() ?? [];
     const [cloudIdChecks, { check: reachable, ping }] = await Promise.all([
-      this.inspectCloudId(connection),
+      this.inspectCloudId(jira),
       credentials.ok ? this.inspectReachability(input2, config2, signInDiagnostics, tokensBefore) : {
         check: {
           name: "reachable",
@@ -57002,7 +57658,7 @@ var NodeRepositoryReadiness = class {
     const identityCheck = this.getIdentityCheck?.();
     const appLogin = identityCheck?.appLogin();
     const env = new EnvLoader().load(this.env);
-    const jira = config2.tracker === "jira" ? jiraConnectionSource.resolve(config2, env) : void 0;
+    const jira = config2.tracker === "jira" ? this.jiraConnections.resolve(config2, env) : void 0;
     const githubSignIn = new NodeGitHubSignIn({
       env: this.env,
       ...this.githubLogin === void 0 ? {} : { githubLogin: this.githubLogin },
@@ -57027,9 +57683,14 @@ var NodeRepositoryReadiness = class {
       ping
     });
   }
-  /** Gives an entry only under an OAuth token, and only when the site says what its cloud id is. */
-  async inspectCloudId(connection) {
-    if (connection === void 0 || !("accessToken" in connection)) return [];
+  /**
+   * Gives an entry only under an OAuth token, and only when the site says what its cloud id is. The
+   * saved login's cloud id came with the site, so it is not compared.
+   */
+  async inspectCloudId(jira) {
+    if (jira?.kind !== "connected" || jira.signIn.method === "saved login") return [];
+    const { connection } = jira;
+    if (!("accessToken" in connection)) return [];
     const { host, cloudId } = connection;
     const check2 = await new NodeJiraCloudIdCheck({ host, cloudId, timeoutMs: this.timeoutMs }).inspect();
     return check2 === void 0 ? [] : [check2];
@@ -57051,6 +57712,11 @@ var NodeRepositoryReadiness = class {
     }
   }
   async inspectReachability(input2, config2, signInDiagnostics, tokensBefore) {
+    const unusable = signInDiagnostics?.savedLoginFailure();
+    if (unusable !== void 0) {
+      const code2 = this.savedLoginFailureCode(unusable);
+      return { check: this.diagnostics().failure("reachable", unusable, true, code2), ping: void 0 };
+    }
     const limit = new AbortableTimeLimit({
       timeoutMs: this.timeoutMs,
       expiryMessage: "Tracker reachability probe timed out"
@@ -57072,6 +57738,12 @@ var NodeRepositoryReadiness = class {
       return { check: remedy === void 0 ? failure3 : { ...failure3, remedy }, ping: void 0 };
     }
   }
+  /** An outage of the sign-in service, or a login replaced during a renewal, is no fault of the credentials. */
+  savedLoginFailureCode(error62) {
+    if (error62 instanceof UnavailableJiraSignInServiceError) return "NETWORK";
+    if (error62 instanceof ChangedJiraLoginError) return "UNKNOWN";
+    return "AUTHENTICATION";
+  }
   diagnostics() {
     return new RedactedProbeDiagnostics({ env: this.env, getSecrets: () => this.seenSecrets() });
   }
@@ -57086,7 +57758,8 @@ var NodeRepositoryReadiness = class {
     if (trackerSignIn?.source === "none" && trackerSignIn.reason !== void 0) return trackerSignIn.reason;
     const state = missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`;
     if (jira?.signIn === void 0) return state;
-    return `${state} \u2014 Jira sign-in: ${jira.signIn.method}, from ${jira.signIn.variable}`;
+    const from = "variable" in jira.signIn ? `, from ${jira.signIn.variable}` : "";
+    return `${state} \u2014 Jira sign-in: ${jira.signIn.method}${from}`;
   }
 };
 
@@ -57862,9 +58535,9 @@ var MintResponseSchema = external_exports.object({
 }).transform((data) => ({ token: data.token, expiresAt: data.expires_at, permissions: data.permissions }));
 
 // src/github-app/installation-token-cache.ts
-import { randomBytes } from "node:crypto";
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync9, renameSync, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join12 } from "node:path";
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync11, renameSync as renameSync2, rmSync as rmSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { join as join13 } from "node:path";
 
 // src/github-app/installation-ids.schema.ts
 var InstallationIdsSchema = external_exports.record(external_exports.string(), external_exports.number());
@@ -57893,7 +58566,7 @@ var FileInstallationTokenCache = class {
     this.writeJson(this.tokenFile(appId, installationId), CachedInstallationTokenSchema.parse(token));
   }
   evictToken(appId, installationId) {
-    rmSync(this.tokenFile(appId, installationId), { force: true });
+    rmSync3(this.tokenFile(appId, installationId), { force: true });
   }
   readInstallationId(appId, repo) {
     return this.readIds(appId)[repo];
@@ -57922,39 +58595,39 @@ var FileInstallationTokenCache = class {
     return this.flightRulesHome.path("github-app", String(appId));
   }
   tokenFile(appId, installationId) {
-    return join12(this.folder(appId), `${installationId}.json`);
+    return join13(this.folder(appId), `${installationId}.json`);
   }
   botUserFile(appId, slug) {
-    return join12(this.folder(appId), `bot-user-${slug}.json`);
+    return join13(this.folder(appId), `bot-user-${slug}.json`);
   }
   idsFile(appId) {
-    return join12(this.folder(appId), "installations.json");
+    return join13(this.folder(appId), "installations.json");
   }
   readJson(path5) {
     try {
-      return JSON.parse(readFileSync9(path5, "utf-8"));
+      return JSON.parse(readFileSync11(path5, "utf-8"));
     } catch {
       return void 0;
     }
   }
   writeJson(path5, value) {
-    const folder = join12(path5, "..");
-    mkdirSync5(folder, { recursive: true, mode: 448 });
-    const temp = join12(folder, `.${randomBytes(6).toString("hex")}.tmp`);
+    const folder = join13(path5, "..");
+    mkdirSync6(folder, { recursive: true, mode: 448 });
+    const temp = join13(folder, `.${randomBytes2(6).toString("hex")}.tmp`);
     try {
-      writeFileSync5(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
-      renameSync(temp, path5);
+      writeFileSync6(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
+      renameSync2(temp, path5);
     } catch (error62) {
-      rmSync(temp, { force: true });
+      rmSync3(temp, { force: true });
       throw error62;
     }
   }
 };
 
 // src/github-app/key-file-guard.ts
-import { readFileSync as readFileSync10, statSync as statSync4 } from "node:fs";
+import { readFileSync as readFileSync12, statSync as statSync6 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { join as join13, resolve as resolve7 } from "node:path";
+import { join as join14, resolve as resolve7 } from "node:path";
 var KeyFileGuardPropsSchema = external_exports.object({
   home: external_exports.string().default(() => homedir7())
 });
@@ -57967,7 +58640,7 @@ var KeyFileGuard = class {
     const resolved = this.resolveHomePath(path5);
     let stats;
     try {
-      stats = statSync4(resolved);
+      stats = statSync6(resolved);
     } catch {
       throw new KeyFileMissingError(resolved);
     }
@@ -57980,14 +58653,14 @@ var KeyFileGuard = class {
       });
     }
     try {
-      return readFileSync10(resolved, "utf-8");
+      return readFileSync12(resolved, "utf-8");
     } catch {
       throw new KeyFileMissingError(resolved);
     }
   }
   resolveHomePath(path5) {
     if (path5 === "~") return this.home;
-    if (path5.startsWith("~/")) return join13(this.home, path5.slice(2));
+    if (path5.startsWith("~/")) return join14(this.home, path5.slice(2));
     return resolve7(this.home, path5);
   }
 };
@@ -58470,16 +59143,16 @@ var ConfiguredGitHubAppIdentitySource = class {
 };
 
 // src/operations/git-config-operations.ts
-import { existsSync as existsSync7, lstatSync as lstatSync2, realpathSync as realpathSync3 } from "node:fs";
-import { dirname as dirname11, isAbsolute as isAbsolute3, join as join15, parse as parse6, relative as relative2, resolve as resolve8, sep as sep4 } from "node:path";
+import { existsSync as existsSync8, lstatSync as lstatSync2, realpathSync as realpathSync3 } from "node:fs";
+import { dirname as dirname12, isAbsolute as isAbsolute3, join as join16, parse as parse6, relative as relative2, resolve as resolve8, sep as sep4 } from "node:path";
 
 // src/git/commit-message-builder/commit-message-builder.ts
-import { readFileSync as readFileSync11 } from "node:fs";
-import { dirname as dirname10, join as join14 } from "node:path";
+import { readFileSync as readFileSync13 } from "node:fs";
+import { dirname as dirname11, join as join15 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.86.0";
+var appVersion = false ? devAppVersion : "3.87.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -58521,8 +59194,8 @@ var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
   static readPluginVersion(binPath, builtVersion) {
     if (builtVersion !== devAppVersion) return builtVersion;
     try {
-      const pkgPath = join14(dirname10(binPath), "..", "package.json");
-      const parsed = JSON.parse(readFileSync11(pkgPath, "utf-8"));
+      const pkgPath = join15(dirname11(binPath), "..", "package.json");
+      const parsed = JSON.parse(readFileSync13(pkgPath, "utf-8"));
       if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") {
         return parsed.version;
       }
@@ -58770,9 +59443,9 @@ var DefaultGitConfigOperations = class {
     const path5 = this.props.configStore.pathFor(scope);
     const absolutePath = isAbsolute3(path5) ? path5 : resolve8(this.props.cwd, path5);
     this.rejectDanglingSymlinks(absolutePath);
-    let existingPath = existsSync7(absolutePath) ? absolutePath : dirname11(absolutePath);
-    while (!existsSync7(existingPath)) {
-      const parent = dirname11(existingPath);
+    let existingPath = existsSync8(absolutePath) ? absolutePath : dirname12(absolutePath);
+    while (!existsSync8(existingPath)) {
+      const parent = dirname12(existingPath);
       if (parent === existingPath)
         throw new LaunchConfigOperationDeniedError(
           `Configuration path has no existing parent: ${path5}`
@@ -58780,7 +59453,7 @@ var DefaultGitConfigOperations = class {
       existingPath = parent;
     }
     const resolvedExistingPath = realpathSync3(existingPath);
-    const target = existsSync7(absolutePath) ? resolvedExistingPath : resolve8(resolvedExistingPath, relative2(existingPath, absolutePath));
+    const target = existsSync8(absolutePath) ? resolvedExistingPath : resolve8(resolvedExistingPath, relative2(existingPath, absolutePath));
     if (!this.allowedRoots.some((root) => {
       const rel = relative2(root, target);
       return rel === "" || !rel.startsWith("..") && !isAbsolute3(rel);
@@ -58794,7 +59467,7 @@ var DefaultGitConfigOperations = class {
     const root = parse6(path5).root;
     let current = root;
     for (const part of path5.slice(root.length).split(sep4).filter(Boolean)) {
-      current = join15(current, part);
+      current = join16(current, part);
       try {
         if (!lstatSync2(current).isSymbolicLink()) continue;
       } catch {
@@ -58899,6 +59572,7 @@ var FlightRulesPropsSchema = external_exports.object({
   ),
   actAs: external_exports.literal("me").optional().describe("Act as the owner instead of the configured identity; the default for identity() when it is given no argument"),
   ghLogin: external_exports.boolean().default(false).describe("Lets a GitHub tracker use the gh CLI's login when there is no GitHub App and no GITHUB_TOKEN"),
+  jiraLogin: external_exports.boolean().default(false).describe("Lets a Jira tracker use the login saved by `flight-rules auth login jira` when no Jira token variable is set"),
   configWritePolicy: external_exports.object({
     scopes: external_exports.array(ConfigScopeSchema).optional(),
     roots: external_exports.array(external_exports.string().min(1)).optional()
@@ -58906,12 +59580,12 @@ var FlightRulesPropsSchema = external_exports.object({
 });
 
 // src/operations/local-discovery-operations.ts
-import { readdirSync as readdirSync3 } from "node:fs";
+import { readdirSync as readdirSync4 } from "node:fs";
 import { resolve as resolve10 } from "node:path";
 
 // src/tasks/evidence/evidence-manifest-validator.ts
-import { readFileSync as readFileSync12, statSync as statSync5 } from "node:fs";
-import { join as join16 } from "node:path";
+import { readFileSync as readFileSync14, statSync as statSync7 } from "node:fs";
+import { join as join17 } from "node:path";
 
 // src/tasks/evidence/evidence-manifest-invalid-error.ts
 var EvidenceManifestInvalidError = class extends Error {
@@ -58931,7 +59605,7 @@ var FileEvidenceManifestValidator = class {
   }
   manifestPath(location) {
     try {
-      return statSync5(location).isDirectory() ? join16(location, "manifest.json") : location;
+      return statSync7(location).isDirectory() ? join17(location, "manifest.json") : location;
     } catch (error62) {
       throw new EvidenceManifestInvalidError(`${location} ${this.isMissing(error62) ? "does not exist" : "cannot be accessed"}`, {
         cause: error62
@@ -58944,7 +59618,7 @@ var FileEvidenceManifestValidator = class {
   parse(path5) {
     let text6;
     try {
-      text6 = readFileSync12(path5, "utf8");
+      text6 = readFileSync14(path5, "utf8");
     } catch (error62) {
       throw new EvidenceManifestInvalidError(`${path5} ${this.isMissing(error62) ? "does not exist" : "cannot be read"}`, {
         cause: error62
@@ -58959,15 +59633,15 @@ var FileEvidenceManifestValidator = class {
 };
 
 // src/tasks/qa-instructions/qa-instructions.ts
-import { existsSync as existsSync8, readFileSync as readFileSync13, statSync as statSync6 } from "node:fs";
-import { dirname as dirname12, join as join17, resolve as resolve9 } from "node:path";
+import { existsSync as existsSync9, readFileSync as readFileSync15, statSync as statSync8 } from "node:fs";
+import { dirname as dirname13, join as join18, resolve as resolve9 } from "node:path";
 var atxHeading = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 var fenceRun = /^ {0,3}(`{3,}|~{3,})/;
 var legacyHint = 'Legacy QA recipe in use. Move its content into a QA.md at the repo root (or a "QA" section of AGENTS.md); see docs/qa-instructions.md.';
 var nodeFileSystem = {
-  isFile: (path5) => existsSync8(path5) && statSync6(path5).isFile(),
-  exists: (path5) => existsSync8(path5),
-  readFile: (path5) => readFileSync13(path5, "utf8")
+  isFile: (path5) => existsSync9(path5) && statSync8(path5).isFile(),
+  exists: (path5) => existsSync9(path5),
+  readFile: (path5) => readFileSync15(path5, "utf8")
 };
 var QaInstructionsFinder = class {
   fs;
@@ -59017,25 +59691,25 @@ var QaInstructionsFinder = class {
   /** The start directory and each parent up to the repository root; only the start when no root is found. */
   levels(from) {
     const absolute = resolve9(from);
-    const start = this.fs.isFile(absolute) ? dirname12(absolute) : absolute;
+    const start = this.fs.isFile(absolute) ? dirname13(absolute) : absolute;
     const levels = [];
     let current = start;
     for (; ; ) {
       levels.push(current);
-      if (this.fs.exists(join17(current, ".git"))) return levels;
-      const parent = dirname12(current);
+      if (this.fs.exists(join18(current, ".git"))) return levels;
+      const parent = dirname13(current);
       if (parent === current) return [start];
       current = parent;
     }
   }
   sourceAt(dir) {
-    const agentsMd = join17(dir, "AGENTS.md");
+    const agentsMd = join18(dir, "AGENTS.md");
     if (this.fs.isFile(agentsMd)) {
       const section3 = this.extractQaSection(this.fs.readFile(agentsMd));
       if (section3 !== void 0)
         return { path: agentsMd, kind: "agents-md-section", dir, content: section3 };
     }
-    return this.fileSource(join17(dir, "QA.md"), "qa-md", dir) ?? this.fileSource(join17(dir, ".agents", "QA.md"), "agents-dir-qa-md", dir);
+    return this.fileSource(join18(dir, "QA.md"), "qa-md", dir) ?? this.fileSource(join18(dir, ".agents", "QA.md"), "agents-dir-qa-md", dir);
   }
   fileSource(path5, kind, dir) {
     if (!this.fs.isFile(path5)) return void 0;
@@ -59044,7 +59718,7 @@ var QaInstructionsFinder = class {
   }
   legacySource(path5) {
     if (path5 === void 0) return void 0;
-    const source = this.fileSource(path5, "legacy-recipe", dirname12(path5));
+    const source = this.fileSource(path5, "legacy-recipe", dirname13(path5));
     return source === void 0 ? void 0 : { ...source, legacy: true, hint: legacyHint };
   }
 };
@@ -59268,7 +59942,7 @@ var DefaultLocalDiscoveryOperations = class {
     const directory = getRfcDir(this.props.getConfig(), this.props.cwd);
     let files;
     try {
-      files = readdirSync3(directory);
+      files = readdirSync4(directory);
     } catch {
       return { id: "RFC-001", directory };
     }
@@ -59343,6 +60017,314 @@ var BlankQaRecipeError = class extends Error {
   name = "BlankQaRecipeError";
 };
 
+// src/atlassian-sign-in/jira-login/file-jira-login-store.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { dirname as dirname14 } from "node:path";
+
+// src/atlassian-sign-in/keychain/keychain.ts
+var keychainServiceName = "flight-rules";
+
+// src/atlassian-sign-in/keychain/mac-security-keychain.ts
+import { spawn } from "node:child_process";
+
+// src/atlassian-sign-in/keychain/keychain-entry.schema.ts
+var keychainEntryPrefix = "fr1.";
+var KeychainEntrySchema = external_exports.string().trim().startsWith(keychainEntryPrefix).transform((value) => value.slice(keychainEntryPrefix.length)).pipe(VerifierSchema);
+
+// src/atlassian-sign-in/keychain/keychain-errors.ts
+var KeychainTimeoutError = class extends Error {
+  name = "KeychainTimeoutError";
+  constructor(props) {
+    super(`The keychain did not answer within ${props.timeoutMs} ms. It may be locked and waiting for a password.`);
+  }
+};
+var KeychainLockedError = class extends Error {
+  name = "KeychainLockedError";
+  constructor() {
+    super("The keychain is locked or may not ask for permission here (status 36). Unlock it, or run this in a terminal.");
+  }
+};
+var KeychainRefusedError = class extends Error {
+  name = "KeychainRefusedError";
+  constructor() {
+    super("The keychain refused access (status 51).");
+  }
+};
+var KeychainCommandError = class extends Error {
+  name = "KeychainCommandError";
+  constructor(props) {
+    super(`The keychain could not be used: the security tool ${props.failure}.`);
+  }
+};
+var KeychainNotSavedError = class extends Error {
+  name = "KeychainNotSavedError";
+  constructor() {
+    super("The keychain did not keep the secret.");
+  }
+};
+var DamagedKeychainEntryError = class extends Error {
+  name = "DamagedKeychainEntryError";
+  constructor() {
+    super("The keychain entry of the Jira login does not hold what flight-rules saved. Sign in again.");
+  }
+};
+var InvalidKeychainValueError = class extends Error {
+  name = "InvalidKeychainValueError";
+  constructor(props) {
+    super(`The ${props.value} for the keychain does not have its expected form.`);
+  }
+};
+
+// src/atlassian-sign-in/keychain/mac-security-keychain.schema.ts
+var MacSecurityKeychainPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).describe("The environment the security tool is run with"),
+  securityPath: external_exports.string().min(1).default("/usr/bin/security"),
+  timeoutMs: external_exports.int().positive().max(2500).default(2500).describe("How long one keychain operation may take, kept under three seconds")
+});
+
+// src/atlassian-sign-in/keychain/mac-security-keychain.ts
+var notFoundStatus = 44;
+var lockedStatus = 36;
+var refusedStatus = 51;
+var outputLimit = 1024;
+var MacSecurityKeychain = class {
+  env;
+  securityPath;
+  timeoutMs;
+  limit;
+  constructor(props) {
+    const parsed = MacSecurityKeychainPropsSchema.parse({ ...props, env: { ...props.env } });
+    this.env = parsed.env;
+    this.securityPath = parsed.securityPath;
+    this.timeoutMs = parsed.timeoutMs;
+    this.limit = new AbortableTimeLimit({
+      timeoutMs: parsed.timeoutMs,
+      expiryMessage: "the keychain did not answer in time"
+    });
+  }
+  async read(id) {
+    const entry = this.entryArguments(id);
+    return this.within((signal) => this.find(entry, signal));
+  }
+  async save(id, verifier) {
+    const entry = this.entryArguments(id);
+    if (!VerifierSchema.safeParse(verifier).success) throw new InvalidKeychainValueError({ value: "verifier" });
+    const line = `add-generic-password -U ${entry.join(" ")} -w ${keychainEntryPrefix}${verifier}
+`;
+    await this.within(async (signal) => {
+      const added = await this.security(["-i"], signal, line);
+      if (added.status === lockedStatus || added.status === refusedStatus) throw this.statusError(added.status);
+      if (await this.find(entry, signal) !== verifier) throw new KeychainNotSavedError();
+    });
+  }
+  async delete(id) {
+    const entry = this.entryArguments(id);
+    await this.within(async (signal) => {
+      const { status } = await this.security(["delete-generic-password", ...entry], signal);
+      if (status !== 0 && status !== notFoundStatus) throw this.statusError(status);
+    });
+  }
+  /** Which entry a call is about. Nothing is run for an id that could add to the command. */
+  entryArguments(id) {
+    if (!LoginIdSchema.safeParse(id).success) throw new InvalidKeychainValueError({ value: "id" });
+    return ["-s", keychainServiceName, "-a", id];
+  }
+  async find(entry, signal) {
+    const { status, stdout } = await this.security(["find-generic-password", ...entry, "-w"], signal);
+    if (status === notFoundStatus) return void 0;
+    if (status !== 0) throw this.statusError(status);
+    const value = KeychainEntrySchema.safeParse(stdout);
+    if (!value.success) throw new DamagedKeychainEntryError();
+    return value.data;
+  }
+  statusError(status) {
+    if (status === lockedStatus) return new KeychainLockedError();
+    if (status === refusedStatus) return new KeychainRefusedError();
+    return new KeychainCommandError({ failure: status === null ? "was stopped" : `ended with status ${status}` });
+  }
+  /** One time limit for all the calls an operation makes. */
+  async within(operation) {
+    try {
+      return await this.limit.run(operation);
+    } catch (error62) {
+      if (error62 instanceof DOMException && error62.name === "TimeoutError") {
+        throw new KeychainTimeoutError({ timeoutMs: this.timeoutMs });
+      }
+      throw error62;
+    }
+  }
+  /**
+   * Runs the tool once. An aborted signal kills it and lets go of its pipes, which something it
+   * started may still hold open, so that neither keeps this process alive. What it writes to
+   * standard error is not collected.
+   */
+  security(args, signal, input2 = "") {
+    signal.throwIfAborted();
+    return new Promise((resolve27, reject) => {
+      const child = spawn(this.securityPath, args, { env: this.env, stdio: ["pipe", "pipe", "ignore"] });
+      const abandon = () => {
+        child.kill("SIGKILL");
+        child.stdin.destroy();
+        child.stdout.destroy();
+        child.unref();
+      };
+      let stdout = "";
+      signal.addEventListener("abort", abandon, { once: true });
+      child.stdout.setEncoding("utf8").on("data", (chunk) => {
+        stdout = (stdout + chunk).slice(0, outputLimit);
+      });
+      child.on("error", (error62) => {
+        const code2 = SystemErrorCodeSchema.parse(error62);
+        reject(new KeychainCommandError({ failure: `could not be run (${code2})` }));
+      });
+      child.on("close", (status) => {
+        signal.removeEventListener("abort", abandon);
+        resolve27({ status, stdout });
+      });
+      child.stdin.on("error", () => {
+      });
+      child.stdin.end(input2);
+    });
+  }
+};
+
+// src/atlassian-sign-in/jira-login/file-jira-login-store.schema.ts
+var FileJiraLoginStorePropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).describe("The environment, which can move the flight-rules home"),
+  home: external_exports.string().min(1).optional().describe("The user's home directory; defaults to the system's"),
+  platform: external_exports.custom((value) => typeof value === "string").default(() => process.platform).describe("Decides whether there is a keychain"),
+  securityPath: external_exports.string().min(1).optional().describe("The macOS security tool; defaults to /usr/bin/security")
+});
+
+// src/atlassian-sign-in/jira-login/file-jira-login-store.ts
+var unfit = "it does not fit the login file's format";
+var failedSignInDeadlineMs = 2750;
+var FileJiraLoginStore = class {
+  file;
+  keychain;
+  constructor(props) {
+    const parsed = FileJiraLoginStorePropsSchema.parse({ ...props, env: { ...props.env } });
+    const home = parsed.home === void 0 ? {} : { home: parsed.home };
+    const security = parsed.securityPath === void 0 ? {} : { securityPath: parsed.securityPath };
+    this.file = new FlightRulesHome({ env: parsed.env, ...home }).path("auth", "jira.json");
+    this.keychain = parsed.platform === "darwin" ? new MacSecurityKeychain({ env: parsed.env, ...security }) : void 0;
+  }
+  path() {
+    return this.file;
+  }
+  async read() {
+    return this.readSync();
+  }
+  readSync() {
+    let text6;
+    try {
+      text6 = mailboxFiles.read(this.file);
+    } catch (error62) {
+      throw new UnreadableJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error62) });
+    }
+    if (text6 === void 0) return void 0;
+    const login2 = JiraLoginFileSchema.safeParse(text6);
+    if (!login2.success) throw new DamagedJiraLoginError({ path: this.file });
+    return login2.data;
+  }
+  async verifier(login2) {
+    if (login2.verifier.keptIn === "file") return login2.verifier.value;
+    if (this.keychain === void 0) throw new NoKeychainForJiraLoginError({ path: this.file });
+    const verifier = await this.keychain.read(login2.id);
+    if (verifier === void 0) throw new MissingJiraVerifierError({ path: this.file });
+    return verifier;
+  }
+  async replace(login2) {
+    const startedAt = performance.now();
+    const checked = NewJiraLoginSchema.safeParse(login2);
+    if (!checked.success) throw new UnsavedJiraLoginError({ path: this.file, reason: unfit });
+    const previous3 = await this.read();
+    const { verifier, ...details } = checked.data;
+    const id = randomUUID2();
+    const saved = {
+      ...details,
+      version: 1,
+      id,
+      generation: 1,
+      verifier: this.keychain === void 0 ? { keptIn: "file", value: verifier } : { keptIn: "keychain" }
+    };
+    try {
+      await this.keychain?.save(id, verifier);
+      this.write(saved);
+    } catch (error62) {
+      await this.discardEntryWithin(id, failedSignInDeadlineMs - (performance.now() - startedAt));
+      throw error62;
+    }
+    if (previous3?.verifier.keptIn === "keychain") await this.discardEntry(previous3.id);
+    return saved;
+  }
+  async update(login2) {
+    const checked = JiraLoginSchema.safeParse(login2);
+    if (!checked.success) throw new UnsavedJiraLoginError({ path: this.file, reason: unfit });
+    const saved = await this.read();
+    if (saved === void 0) throw new UnsavedJiraLoginError({ path: this.file, reason: "nobody is signed in" });
+    if (saved.id !== checked.data.id) {
+      throw new UnsavedJiraLoginError({ path: this.file, reason: "another sign-in has replaced it" });
+    }
+    if (saved.verifier.keptIn !== checked.data.verifier.keptIn) {
+      throw new UnsavedJiraLoginError({ path: this.file, reason: "it would move the verifier to another place" });
+    }
+    this.write(checked.data);
+  }
+  async remove() {
+    const login2 = await this.read();
+    try {
+      mailboxFiles.removeUnfinishedWrites(dirname14(this.file));
+      if (login2 !== void 0) mailboxFiles.remove(this.file);
+    } catch (error62) {
+      throw new UnremovedJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error62) });
+    }
+    if (login2?.verifier.keptIn === "keychain") await this.removeEntry(login2.id);
+  }
+  async removeEntry(id) {
+    const entry = { service: keychainServiceName, account: id };
+    if (this.keychain === void 0) {
+      throw new UnremovedJiraKeychainEntryError({ ...entry, reason: "This system has no keychain." });
+    }
+    try {
+      await this.keychain.delete(id);
+    } catch (error62) {
+      throw new UnremovedJiraKeychainEntryError({ ...entry, reason: error62 instanceof Error ? error62.message : String(error62) });
+    }
+  }
+  write(login2) {
+    try {
+      mailboxFiles.write(this.file, `${JSON.stringify(login2, null, 2)}
+`);
+    } catch (error62) {
+      throw new UnsavedJiraLoginError({ path: this.file, reason: SystemErrorCodeSchema.parse(error62) });
+    }
+  }
+  /**
+   * Waits for an entry to be discarded only as long as there is time left. A deletion that takes
+   * longer goes on by itself, under the keychain's own time limit.
+   */
+  async discardEntryWithin(id, leftMs) {
+    const limit = new AbortableTimeLimit({
+      timeoutMs: Math.max(1, Math.floor(leftMs)),
+      expiryMessage: "the keychain entry was not discarded in time"
+    });
+    try {
+      await limit.run(() => this.discardEntry(id));
+    } catch {
+      return;
+    }
+  }
+  /** Tidies away an entry no login uses. A failure is dropped: it would hide how the save itself went. */
+  async discardEntry(id) {
+    try {
+      await this.keychain?.delete(id);
+    } catch {
+      return;
+    }
+  }
+};
+
 // src/tasks/ticket-shape/jira-project-field-scope.ts
 var JiraProjectFieldScopePropsSchema = external_exports.object({
   requester: JiraRequesterSchema,
@@ -59405,17 +60387,20 @@ var mappingDocs = "see docs/ticket-shape-mappings.md";
 var JiraMappingFieldCheckPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()),
   timeoutMs: external_exports.int().positive().max(6e4).default(1e4),
-  connect: external_exports.custom((value) => typeof value === "function").default(() => (connection) => new JiraClient(connection))
+  connect: external_exports.custom((value) => typeof value === "function").default(() => (connection) => new JiraClient(connection)),
+  jiraConnections: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => jiraConnectionSource).describe("Decides how to sign in to Jira; the default does not use the saved Jira login.")
 });
 var JiraMappingFieldCheck = class {
   env;
   timeoutMs;
   connect;
+  jiraConnections;
   constructor(props) {
     const parsed = JiraMappingFieldCheckPropsSchema.parse(props);
     this.env = parsed.env;
     this.timeoutMs = parsed.timeoutMs;
     this.connect = parsed.connect;
+    this.jiraConnections = parsed.jiraConnections;
   }
   async inspect(input2) {
     if (input2.config.tracker !== "jira" || input2.mappings.length === 0) return [];
@@ -59429,14 +60414,21 @@ var JiraMappingFieldCheck = class {
     const otherSites = input2.mappings.filter((mapping) => mapping.site !== site);
     const checks = otherSites.map((mapping) => this.notChecked(mapping, site));
     if (sameSite.length === 0) return checks;
-    const jira = jiraConnectionSource.resolve(input2.config, env);
+    let jira;
+    try {
+      jira = this.jiraConnections.resolve(input2.config, env);
+    } catch (error62) {
+      return [...checks, this.skipped(error62 instanceof Error ? error62.message : String(error62))];
+    }
     if (jira.kind === "missing") {
       const names = jira.missing.map((item) => item.name).join(" and ");
       return [...checks, this.skipped(`no Jira credentials: set ${names}`)];
     }
-    const signInDiagnostics = new NodeJiraSignInDiagnostics({ connection: jira.connection });
+    const savedLogin = jira.signIn.method === "saved login";
+    const signInDiagnostics = new NodeJiraSignInDiagnostics({ connection: jira.connection, savedLogin });
     const tokensBefore = await signInDiagnostics.currentTokens();
-    const found = await this.queryMappings(sameSite, site, jira.connection, signInDiagnostics);
+    const unusable = signInDiagnostics.savedLoginFailure();
+    const found = unusable === void 0 ? await this.queryMappings(sameSite, site, jira.connection, signInDiagnostics) : [this.skipped(`${site} could not be queried: ${unusable.message}`)];
     const diagnostics = await signInDiagnostics.redactorSince(this.env, tokensBefore);
     return diagnostics.redactChecks([...checks, ...found]);
   }
@@ -59684,8 +60676,8 @@ var RepositoryPathsError = class extends Error {
 
 // src/code-review/review-policy.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { readFileSync as readFileSync14, realpathSync as realpathSync4 } from "node:fs";
-import { dirname as dirname13, join as join18, relative as relative3 } from "node:path";
+import { readFileSync as readFileSync16, realpathSync as realpathSync4 } from "node:fs";
+import { dirname as dirname15, join as join19, relative as relative3 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var ReviewPolicyPropsSchema = external_exports.strictObject({
   home: external_exports.string().min(1).optional(),
@@ -59704,17 +60696,17 @@ var FileReviewPolicy = class {
   env;
   constructor(props = {}) {
     const parsed = ReviewPolicyPropsSchema.parse(props);
-    this.home = parsed.home ?? join18(dirname13(fileURLToPath3(import.meta.url)), "..");
+    this.home = parsed.home ?? join19(dirname15(fileURLToPath3(import.meta.url)), "..");
     this.env = props.env ?? process.env;
   }
   load(input2 = {}) {
     const { paths } = LoadPolicyPropsSchema.parse(input2);
-    const docs = realpathSync4(join18(this.home, "docs"));
+    const docs = realpathSync4(join19(this.home, "docs"));
     const read = (id) => {
-      const path5 = realpathSync4(join18(docs, `${id}.md`));
+      const path5 = realpathSync4(join19(docs, `${id}.md`));
       if (relative3(docs, path5).startsWith(".."))
         throw new ReviewPolicyError("review policy path leaves the installed docs directory");
-      return readFileSync14(path5, "utf8");
+      return readFileSync16(path5, "utf8");
     };
     const catalog = new DocCharterCatalog({ docs: new FileDocResolver({ docsDir: docs }) });
     const charters = (paths === void 0 ? catalog.all() : catalog.select(paths)).map(
@@ -59892,7 +60884,7 @@ var GitHubReviewVerifier = class {
     const owners = this.props.owners[finding.decision_owner];
     if (owners !== void 0)
       return owners.some(
-        (login) => login.toLowerCase() === comment.user.login.toLowerCase()
+        (login2) => login2.toLowerCase() === comment.user.login.toLowerCase()
       );
     if (this.props.requireMapping || comment.user.id === this.props.prAuthorId)
       return false;
@@ -59984,7 +60976,7 @@ var GitHubReviewVerifier = class {
 };
 
 // src/code-review/review-planner.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
+import { randomBytes as randomBytes3 } from "node:crypto";
 var EvidenceReviewPlanner = class {
   verifier;
   constructor(props) {
@@ -60128,8 +61120,8 @@ var EvidenceReviewPlanner = class {
     return { verified, errored };
   }
   newId(ids) {
-    let id = `f-${randomBytes2(5).toString("hex")}`;
-    while (ids.has(id)) id = `f-${randomBytes2(5).toString("hex")}`;
+    let id = `f-${randomBytes3(5).toString("hex")}`;
+    while (ids.has(id)) id = `f-${randomBytes3(5).toString("hex")}`;
     ids.add(id);
     return id;
   }
@@ -60365,7 +61357,7 @@ var DefaultReviewOperations = class {
 };
 
 // src/operations/tracker-entity-operations.ts
-import { existsSync as existsSync10, realpathSync as realpathSync7, statSync as statSync9 } from "node:fs";
+import { existsSync as existsSync11, realpathSync as realpathSync7, statSync as statSync11 } from "node:fs";
 import { isAbsolute as isAbsolute7, relative as relative5, resolve as resolve13 } from "node:path";
 
 // src/tasks/evidence/evidence.ts
@@ -62103,29 +63095,29 @@ var LaunchTrackerIdentity = class {
 };
 
 // src/tasks/mission-run/mission-run-store.ts
-import { readdirSync as readdirSync5, readFileSync as readFileSync16, rmSync as rmSync4 } from "node:fs";
+import { readdirSync as readdirSync6, readFileSync as readFileSync18, rmSync as rmSync6 } from "node:fs";
 import { homedir as homedir9 } from "node:os";
-import { join as join21 } from "node:path";
+import { join as join22 } from "node:path";
 
 // src/tasks/mission-run/mission-state-file.ts
-import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync6, renameSync as renameSync2, rmSync as rmSync2, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join19 } from "node:path";
+import { createHash as createHash4, randomBytes as randomBytes4 } from "node:crypto";
+import { mkdirSync as mkdirSync7, renameSync as renameSync3, rmSync as rmSync4, writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join20 } from "node:path";
 var MissionStateFile = class {
   /** The file name for the key parts, `<digest>.json`. */
   fileName(parts) {
-    const digest = createHash3("sha256").update(JSON.stringify(parts)).digest("hex");
+    const digest = createHash4("sha256").update(JSON.stringify(parts)).digest("hex");
     return `${digest.slice(0, 32)}.json`;
   }
   /** Writes `value` as JSON to `file` in `folder` through a temporary file, so a reader never sees half a file. */
   write(folder, file2, value) {
-    mkdirSync6(folder, { recursive: true, mode: 448 });
-    const temp = join19(folder, `.${randomBytes3(6).toString("hex")}.tmp`);
+    mkdirSync7(folder, { recursive: true, mode: 448 });
+    const temp = join20(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
     try {
-      writeFileSync6(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
-      renameSync2(temp, file2);
+      writeFileSync7(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
+      renameSync3(temp, file2);
     } catch (error62) {
-      rmSync2(temp, { force: true });
+      rmSync4(temp, { force: true });
       throw error62;
     }
   }
@@ -62137,10 +63129,10 @@ var MissionRunError = class extends Error {
 };
 
 // src/hooks/subagent-status/subagent-status.ts
-import { randomBytes as randomBytes4 } from "node:crypto";
-import { closeSync, mkdirSync as mkdirSync7, openSync, readFileSync as readFileSync15, readSync, readdirSync as readdirSync4, renameSync as renameSync3, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync7 } from "node:fs";
+import { randomBytes as randomBytes5 } from "node:crypto";
+import { closeSync, mkdirSync as mkdirSync8, openSync, readFileSync as readFileSync17, readSync, readdirSync as readdirSync5, renameSync as renameSync4, rmSync as rmSync5, statSync as statSync9, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
-import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute4, join as join20, resolve as resolve11 } from "node:path";
+import { basename as basename4, dirname as dirname16, isAbsolute as isAbsolute4, join as join21, resolve as resolve11 } from "node:path";
 
 // src/shared/ticket-key-extractor.ts
 var TicketKeySchema = external_exports.string().transform((value) => value.trim().toUpperCase()).pipe(external_exports.string().regex(/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,8}$/));
@@ -62270,8 +63262,8 @@ var SubagentStatusRecorder = class {
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join20(this.home, ".local", "state");
-    return join20(base, "flight-rules", "agents");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join21(this.home, ".local", "state");
+    return join21(base, "flight-rules", "agents");
   }
   /** Routes a hook payload by its `hook_event_name`. */
   handle(harness, payload) {
@@ -62285,7 +63277,7 @@ var SubagentStatusRecorder = class {
     const records = [];
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const record2 = this.readPath(join20(this.folder(), name));
+      const record2 = this.readPath(join21(this.folder(), name));
       if (record2 !== void 0) records.push(record2);
     }
     return records;
@@ -62293,13 +63285,13 @@ var SubagentStatusRecorder = class {
   prune() {
     const cutoff = this.now() - subagentStatusMaxAgeMs;
     for (const name of this.entries()) {
-      const path5 = join20(this.folder(), name);
+      const path5 = join21(this.folder(), name);
       if (this.isRecordName(name)) {
         if (!this.expired(path5, cutoff)) continue;
-        for (const marker of this.markers(path5)) rmSync3(marker, { force: true });
-        rmSync3(path5, { force: true });
+        for (const marker of this.markers(path5)) rmSync5(marker, { force: true });
+        rmSync5(path5, { force: true });
       } else if (this.mtime(path5) < cutoff) {
-        rmSync3(path5, { force: true });
+        rmSync5(path5, { force: true });
       }
     }
   }
@@ -62339,7 +63331,7 @@ var SubagentStatusRecorder = class {
     const agent = input2.agent_id;
     if (agent === void 0) return;
     const path5 = this.pathFor(harness, input2.session_id, agent);
-    for (const marker of this.markers(path5)) rmSync3(marker, { force: true });
+    for (const marker of this.markers(path5)) rmSync5(marker, { force: true });
     const at = this.timestamp();
     const base = this.readPath(path5) ?? this.fresh(harness, input2, agent, at);
     this.commit(path5, this.enrich({ ...base, status: "working", updatedAt: at, endedAt: null }, input2));
@@ -62369,7 +63361,7 @@ var SubagentStatusRecorder = class {
     const at = this.timestamp();
     for (const name of this.entries()) {
       if (!this.isRecordName(name)) continue;
-      const path5 = join20(this.folder(), name);
+      const path5 = join21(this.folder(), name);
       const record2 = this.readPath(path5);
       if (record2 === void 0 || record2.harness !== harness || record2.sessionId !== session || record2.status !== "working") continue;
       this.commit(path5, { ...record2, ...this.end(path5, "done", at), updatedAt: at });
@@ -62386,8 +63378,8 @@ var SubagentStatusRecorder = class {
    */
   end(path5, status, at) {
     try {
-      mkdirSync7(dirname14(path5), { recursive: true, mode: 448 });
-      writeFileSync7(this.markerPath(path5, status), at, { flag: "wx", mode: 384 });
+      mkdirSync8(dirname16(path5), { recursive: true, mode: 448 });
+      writeFileSync8(this.markerPath(path5, status), at, { flag: "wx", mode: 384 });
     } catch {
       return this.terminal(path5) ?? { status, endedAt: at };
     }
@@ -62396,7 +63388,7 @@ var SubagentStatusRecorder = class {
   terminal(path5) {
     for (const status of ["error", "done"]) {
       try {
-        const ended = readFileSync15(this.markerPath(path5, status), "utf-8").trim();
+        const ended = readFileSync17(this.markerPath(path5, status), "utf-8").trim();
         if (ended !== "") return { status, endedAt: ended };
       } catch {
         continue;
@@ -62414,7 +63406,7 @@ var SubagentStatusRecorder = class {
     }
   }
   markerPath(path5, status) {
-    return join20(dirname14(path5), `.${basename4(path5)}.${status}`);
+    return join21(dirname16(path5), `.${basename4(path5)}.${status}`);
   }
   markers(path5) {
     return [this.markerPath(path5, "done"), this.markerPath(path5, "error")];
@@ -62427,7 +63419,7 @@ var SubagentStatusRecorder = class {
   }
   readText(path5) {
     try {
-      return readFileSync15(path5, "utf-8").trim();
+      return readFileSync17(path5, "utf-8").trim();
     } catch {
       return void 0;
     }
@@ -62488,7 +63480,7 @@ var SubagentStatusRecorder = class {
     const dir = this.claudeSubagentsDir(input2);
     if (dir === void 0) return void 0;
     try {
-      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync15(join20(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
+      const parsed = ClaudeSubagentMetaSchema.safeParse(JSON.parse(readFileSync17(join21(dir, `agent-${SubagentFileNameSchema.parse(agent)}.meta.json`), "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -62496,7 +63488,7 @@ var SubagentStatusRecorder = class {
   }
   firstPrompt(input2, agent) {
     const dir = this.claudeSubagentsDir(input2);
-    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join20(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
+    const path5 = input2.agent_transcript_path ?? (dir !== void 0 ? join21(dir, `agent-${SubagentFileNameSchema.parse(agent)}.jsonl`) : void 0);
     if (path5 === void 0 || path5 === null) return void 0;
     const head = this.readHead(path5);
     if (head === void 0) return void 0;
@@ -62513,17 +63505,17 @@ var SubagentStatusRecorder = class {
     return void 0;
   }
   claudeSubagentsDir(input2) {
-    if (input2.agent_transcript_path !== void 0 && input2.agent_transcript_path !== null) return dirname14(input2.agent_transcript_path);
+    if (input2.agent_transcript_path !== void 0 && input2.agent_transcript_path !== null) return dirname16(input2.agent_transcript_path);
     const transcript = input2.transcript_path;
     if (transcript === void 0 || transcript === null || !transcript.endsWith(".jsonl")) return void 0;
-    return join20(transcript.slice(0, -".jsonl".length), "subagents");
+    return join21(transcript.slice(0, -".jsonl".length), "subagents");
   }
   pathFor(harness, session, agent) {
-    return join20(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
+    return join21(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${session}-${agent}`)}.json`);
   }
   readPath(path5) {
     try {
-      const raw = JSON.parse(readFileSync15(path5, "utf-8"));
+      const raw = JSON.parse(readFileSync17(path5, "utf-8"));
       const validation = validateSubagentStatus(raw);
       return validation.ok ? SubagentStatusWireRecord.fromWire(raw, validation.value) : void 0;
     } catch {
@@ -62535,13 +63527,13 @@ var SubagentStatusRecorder = class {
     const wire = SubagentStatusWireRecord.toWire(record2);
     if (!this.followsStandards(wire)) return false;
     const folder = this.folder();
-    mkdirSync7(folder, { recursive: true, mode: 448 });
-    const temp = join20(folder, `.${randomBytes4(6).toString("hex")}.tmp`);
+    mkdirSync8(folder, { recursive: true, mode: 448 });
+    const temp = join21(folder, `.${randomBytes5(6).toString("hex")}.tmp`);
     try {
-      writeFileSync7(temp, JSON.stringify(wire, null, 2) + "\n", { mode: 384 });
-      renameSync3(temp, path5);
+      writeFileSync8(temp, JSON.stringify(wire, null, 2) + "\n", { mode: 384 });
+      renameSync4(temp, path5);
     } catch (error62) {
-      rmSync3(temp, { force: true });
+      rmSync5(temp, { force: true });
       throw error62;
     }
     return true;
@@ -62554,14 +63546,14 @@ var SubagentStatusRecorder = class {
   }
   mtime(path5) {
     try {
-      return statSync7(path5).mtimeMs;
+      return statSync9(path5).mtimeMs;
     } catch {
       return Number.NaN;
     }
   }
   entries() {
     try {
-      return readdirSync4(this.folder());
+      return readdirSync5(this.folder());
     } catch {
       return [];
     }
@@ -62600,27 +63592,27 @@ var GitHeadReader = class {
   branch(cwd) {
     let dir = resolve11(cwd);
     for (; ; ) {
-      const dotGit = join20(dir, ".git");
+      const dotGit = join21(dir, ".git");
       const isDirectory = this.isDirectory(dotGit);
       if (isDirectory !== void 0) return this.headBranch(dir, dotGit, isDirectory);
-      const parent = dirname14(dir);
+      const parent = dirname16(dir);
       if (parent === dir) return void 0;
       dir = parent;
     }
   }
   isDirectory(path5) {
     try {
-      return statSync7(path5).isDirectory();
+      return statSync9(path5).isDirectory();
     } catch {
       return void 0;
     }
   }
   headBranch(dir, dotGit, isDirectory) {
     try {
-      const pointer = isDirectory ? void 0 : /^gitdir:\s*(.+)$/m.exec(readFileSync15(dotGit, "utf-8"))?.[1]?.trim();
+      const pointer = isDirectory ? void 0 : /^gitdir:\s*(.+)$/m.exec(readFileSync17(dotGit, "utf-8"))?.[1]?.trim();
       const gitDir = isDirectory ? dotGit : pointer !== void 0 ? resolve11(dir, pointer) : void 0;
       if (gitDir === void 0) return void 0;
-      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync15(join20(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
+      return /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync17(join21(gitDir, "HEAD"), "utf-8"))?.[1]?.trim();
     } catch {
       return void 0;
     }
@@ -62717,17 +63709,17 @@ var MissionRunStore = class {
   }
   /** Removes the run, and the one stored under the earlier key for `legacyRoot`. */
   remove(key, legacyRoot) {
-    rmSync4(this.pathFor(key), { force: true });
+    rmSync6(this.pathFor(key), { force: true });
     if (legacyRoot === void 0) return;
-    for (const folder of this.folders()) rmSync4(join21(folder, this.legacyFileName(legacyRoot, key)), { force: true });
+    for (const folder of this.folders()) rmSync6(join22(folder, this.legacyFileName(legacyRoot, key)), { force: true });
   }
   folders() {
     return [this.folder(), this.legacyFolder()];
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join21(this.home, ".local", "state");
-    return join21(base, "flight-rules", "missions", "runs");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join22(this.home, ".local", "state");
+    return join22(base, "flight-rules", "missions", "runs");
   }
   adoptLegacy(key, legacyRoot) {
     const matches = this.legacyMatches(key, legacyRoot);
@@ -62742,11 +63734,11 @@ var MissionRunStore = class {
     const { scope, id, goAhead, settled } = match.run;
     const adopted = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled };
     this.write(adopted);
-    for (const file2 of matches.map((entry) => entry.file)) rmSync4(file2, { force: true });
+    for (const file2 of matches.map((entry) => entry.file)) rmSync6(file2, { force: true });
     return adopted;
   }
   legacyMatches(key, legacyRoot) {
-    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join21(folder, this.legacyFileName(legacyRoot, key)));
+    const hinted = legacyRoot === void 0 ? [] : this.folders().map((folder) => join22(folder, this.legacyFileName(legacyRoot, key)));
     const hintedMatches = this.matching(hinted, key);
     if (hintedMatches.length > 0) return hintedMatches;
     return this.matching(this.folders().flatMap((folder) => this.filesIn(folder)), key);
@@ -62763,14 +63755,14 @@ var MissionRunStore = class {
   }
   filesIn(folder) {
     try {
-      return readdirSync5(folder).filter((name) => name.endsWith(".json")).map((name) => join21(folder, name));
+      return readdirSync6(folder).filter((name) => name.endsWith(".json")).map((name) => join22(folder, name));
     } catch {
       return [];
     }
   }
   readFile(file2) {
     try {
-      const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync16(file2, "utf-8")));
+      const parsed = MissionRunSchema.safeParse(JSON.parse(readFileSync18(file2, "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -62778,14 +63770,14 @@ var MissionRunStore = class {
   }
   readLegacyFile(file2) {
     try {
-      const parsed = LegacyMissionRunSchema.safeParse(JSON.parse(readFileSync16(file2, "utf-8")));
+      const parsed = LegacyMissionRunSchema.safeParse(JSON.parse(readFileSync18(file2, "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
     }
   }
   pathFor(key) {
-    return join21(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
+    return join22(this.folder(), this.fileName([key.trackerIdentity, key.scope, key.id]));
   }
   legacyFileName(repositoryRoot, key) {
     return this.fileName([repositoryRoot, key.scope, key.id]);
@@ -63208,7 +64200,7 @@ var DefaultTrackerReadOperations = class {
 };
 
 // src/operations/ticket-lifecycle-operations.ts
-import { existsSync as existsSync9, realpathSync as realpathSync6, statSync as statSync8 } from "node:fs";
+import { existsSync as existsSync10, realpathSync as realpathSync6, statSync as statSync10 } from "node:fs";
 import { isAbsolute as isAbsolute6, relative as relative4, resolve as resolve12 } from "node:path";
 
 // src/tasks/ticket-lifecycle/ticket-lifecycle-advancer.ts
@@ -63634,9 +64626,9 @@ var DefaultTicketLifecycleOperations = class {
   }
   trustedFilePath(path5) {
     const absolute = isAbsolute6(path5) ? path5 : resolve12(this.props.cwd, path5);
-    if (!existsSync9(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
+    if (!existsSync10(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
     const realPath = realpathSync6(absolute);
-    const stat3 = statSync8(realPath);
+    const stat3 = statSync10(realPath);
     const contained = this.roots.some((root) => {
       const fromRoot = relative4(root, realPath);
       return fromRoot === "" || !fromRoot.startsWith("..") && !isAbsolute6(fromRoot);
@@ -64362,9 +65354,9 @@ var DefaultTrackerEntityOperations = class {
   }
   trustedFilePath(path5) {
     const absolute = isAbsolute7(path5) ? path5 : resolve13(this.props.cwd, path5);
-    if (!existsSync10(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
+    if (!existsSync11(absolute)) throw new Error(`Attachment file does not exist: ${path5}`);
     const realPath = realpathSync7(absolute);
-    const stat3 = statSync9(realPath);
+    const stat3 = statSync11(realPath);
     const contained = this.roots.some((root) => {
       const fromRoot = relative5(root, realPath);
       return fromRoot === "" || !fromRoot.startsWith("..") && !isAbsolute7(fromRoot);
@@ -64376,8 +65368,8 @@ var DefaultTrackerEntityOperations = class {
 };
 
 // src/plugins/plugin-version/claude-installed-plugin.ts
-import { readFileSync as readFileSync17 } from "node:fs";
-import { isAbsolute as isAbsolute8, join as join22, relative as relative6, sep as sep5 } from "node:path";
+import { readFileSync as readFileSync19 } from "node:fs";
+import { isAbsolute as isAbsolute8, join as join23, relative as relative6, sep as sep5 } from "node:path";
 
 // src/plugins/plugin-version/claude-installed-plugin.schema.ts
 var ClaudeInstalledPluginPropsSchema = external_exports.object({
@@ -64427,7 +65419,7 @@ var ClaudeInstalledPlugin = class {
   }
   recordedPlugins() {
     const home = new NativeHostHomeFolder({ host: "claude", env: this.env }).path();
-    const contents = readFileSync17(join22(home, "plugins", "installed_plugins.json"), "utf8");
+    const contents = readFileSync19(join23(home, "plugins", "installed_plugins.json"), "utf8");
     return ClaudeInstalledPluginsRecordSchema.parse(JSON.parse(contents)).plugins;
   }
   applyingInstall(installs) {
@@ -64443,8 +65435,8 @@ var ClaudeInstalledPlugin = class {
 };
 
 // src/plugins/plugin-version/codex-installed-plugin.ts
-import { existsSync as existsSync11, readdirSync as readdirSync6 } from "node:fs";
-import { join as join23 } from "node:path";
+import { existsSync as existsSync12, readdirSync as readdirSync7 } from "node:fs";
+import { join as join24 } from "node:path";
 
 // src/plugins/plugin-version/codex-installed-plugin.schema.ts
 var CodexInstalledPluginPropsSchema = external_exports.object({
@@ -64472,17 +65464,17 @@ var CodexInstalledPlugin = class {
     }
   }
   installs() {
-    const cache = join23(new NativeHostHomeFolder({ host: "codex", env: this.env }).path(), "plugins", "cache");
+    const cache = join24(new NativeHostHomeFolder({ host: "codex", env: this.env }).path(), "plugins", "cache");
     return new Map(
       this.foldersIn(cache).flatMap((marketplace) => {
-        const folders2 = this.foldersIn(join23(cache, marketplace, "flight-rules"));
+        const folders2 = this.foldersIn(join24(cache, marketplace, "flight-rules"));
         return folders2.length === 0 ? [] : [[`flight-rules@${marketplace}`, { marketplace, folders: folders2 }]];
       })
     );
   }
   foldersIn(path5) {
-    if (!existsSync11(path5)) return [];
-    return readdirSync6(path5, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    if (!existsSync12(path5)) return [];
+    return readdirSync7(path5, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   }
 };
 
@@ -64516,7 +65508,7 @@ var DefaultPluginVersionCheck = class {
 };
 
 // src/plugins/plugin-version/path-command-version.ts
-import { spawn } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 
 // src/plugins/plugin-version/path-command-version.schema.ts
 var PathCommandVersionPropsSchema = external_exports.object({
@@ -64526,7 +65518,7 @@ var PathCommandVersionPropsSchema = external_exports.object({
 
 // src/plugins/plugin-version/path-command-version.ts
 var commandVersionTimeoutMs = 2e3;
-var outputLimit = 1024;
+var outputLimit2 = 1024;
 var PathCommandVersion = class {
   cwd;
   env;
@@ -64549,7 +65541,7 @@ var PathCommandVersion = class {
   }
   output(signal) {
     return new Promise((resolve27, reject) => {
-      const child = spawn("flight-rules", ["--version"], {
+      const child = spawn2("flight-rules", ["--version"], {
         cwd: this.cwd,
         env: this.env,
         detached: true,
@@ -64557,7 +65549,7 @@ var PathCommandVersion = class {
       });
       let output2 = "";
       child.stdout.setEncoding("utf8").on("data", (chunk) => {
-        output2 = (output2 + chunk).slice(0, outputLimit);
+        output2 = (output2 + chunk).slice(0, outputLimit2);
       });
       child.on("error", reject);
       child.on("close", (code2) => resolve27(code2 === 0 ? output2 : void 0));
@@ -64588,6 +65580,7 @@ var DefaultFlightRules = class {
   actAs;
   configWritePolicy;
   githubLogin;
+  jiraLogin;
   locator;
   untrackedRoot;
   constructor(props = {}) {
@@ -64605,6 +65598,7 @@ var DefaultFlightRules = class {
     this.actAs = parsed.actAs;
     this.configWritePolicy = parsed.configWritePolicy;
     this.githubLogin = parsed.ghLogin ? new GhCliGitHubLogin({ cwd: this.cwd, env: this.env }) : void 0;
+    this.jiraLogin = parsed.jiraLogin;
   }
   configPath() {
     return this.configStore().filePath();
@@ -64681,11 +65675,11 @@ var DefaultFlightRules = class {
           repo
         });
       }
-      const login = this.githubLogin;
-      if (login !== void 0 && !env.githubToken?.trim()) {
+      const login2 = this.githubLogin;
+      if (login2 !== void 0 && !env.githubToken?.trim()) {
         return new GitHubTaskTracker({
-          token: () => login.token(),
-          evictToken: () => login.dropToken(),
+          token: () => login2.token(),
+          evictToken: () => login2.dropToken(),
           signIn: "gh-login",
           owner,
           repo
@@ -64695,7 +65689,7 @@ var DefaultFlightRules = class {
         throw new Error("GITHUB_TOKEN environment variable is required");
       return new GitHubTaskTracker({ token: env.githubToken, owner, repo });
     }
-    const jira = jiraConnectionSource.resolve(config2, env);
+    const jira = this.jiraConnections().resolve(config2, env);
     if (jira.kind === "missing") throw new MissingJiraCredentialError(jira.missing[0].message);
     if (config2.jiraProject === void 0)
       throw new Error("jiraProject is required when tracker is jira");
@@ -64783,6 +65777,7 @@ var DefaultFlightRules = class {
       cwd: this.cwd,
       env: this.env,
       getIdentityCheck: () => new NodeGitHubAppIdentityCheck({ identity: this.identity(actAs) }),
+      jiraConnections: this.jiraConnections(),
       ...this.githubLogin === void 0 ? {} : { githubLogin: this.githubLogin }
     });
   }
@@ -64793,7 +65788,7 @@ var DefaultFlightRules = class {
     return new FileTicketShapeStore({ home: new FlightRulesHome({ env: { ...this.env } }) });
   }
   mappingFieldCheck() {
-    return new JiraMappingFieldCheck({ env: { ...this.env } });
+    return new JiraMappingFieldCheck({ env: { ...this.env }, jiraConnections: this.jiraConnections() });
   }
   localOperations() {
     return new DefaultLocalDiscoveryOperations({
@@ -64837,6 +65832,10 @@ var DefaultFlightRules = class {
       getTrackerIdentity: () => this.trackerIdentity(),
       cwd: this.cwd
     });
+  }
+  jiraConnections() {
+    if (!this.jiraLogin) return jiraConnectionSource;
+    return new ConfiguredJiraConnectionSource({ loginStore: new FileJiraLoginStore({ env: this.env }) });
   }
 };
 function createFlightRules(props = {}) {
@@ -65107,7 +66106,7 @@ var CharterSelectionError = class extends Error {
 };
 
 // src/code-review/commands/command.ts
-import { readFileSync as readFileSync18 } from "node:fs";
+import { readFileSync as readFileSync20 } from "node:fs";
 var ReviewCommandPropsSchema = external_exports.object({
   registry: external_exports.custom(
     (value) => Boolean(value && typeof value === "object" && "invoke" in value)
@@ -65137,7 +66136,7 @@ var CommanderReviewCommand = class {
     });
     review.command("validate").argument("<file>", "structured reviewer result").action(async (file2) => {
       const result = await this.invoke("review-validate", {
-        review: JSON.parse(readFileSync18(file2, "utf8"))
+        review: JSON.parse(readFileSync20(file2, "utf8"))
       });
       process.stdout.write(JSON.stringify(result) + "\n");
     });
@@ -65148,7 +66147,7 @@ var CommanderReviewCommand = class {
         outcome: external_exports.string(),
         problems: external_exports.array(external_exports.string()),
         notes: external_exports.array(external_exports.string()).default([])
-      }).parse(JSON.parse(readFileSync18(file2, "utf8")));
+      }).parse(JSON.parse(readFileSync20(file2, "utf8")));
       const result = await this.invoke("review-render", {
         review: plan.review,
         records: plan.records,
@@ -65160,7 +66159,7 @@ var CommanderReviewCommand = class {
     });
     review.command("state").argument("<file>", "index with actual persisted artifact IDs").action(async (file2) => {
       const result = await this.invoke("review-state", {
-        state: JSON.parse(readFileSync18(file2, "utf8"))
+        state: JSON.parse(readFileSync20(file2, "utf8"))
       });
       process.stdout.write(`${external_exports.string().parse(result)}
 `);
@@ -65180,10 +66179,10 @@ var CommanderReviewCommand = class {
         const input2 = {
           number: external_exports.coerce.number().int().positive().parse(number4),
           repo: opts.repo,
-          review: JSON.parse(readFileSync18(opts.file, "utf8")),
-          records: JSON.parse(readFileSync18(opts.recordsFile, "utf8"))
+          review: JSON.parse(readFileSync20(opts.file, "utf8")),
+          records: JSON.parse(readFileSync20(opts.recordsFile, "utf8"))
         };
-        const owners = opts.ownersFile === void 0 ? {} : external_exports.record(external_exports.string(), external_exports.array(external_exports.string().min(1))).parse(JSON.parse(readFileSync18(opts.ownersFile, "utf8")));
+        const owners = opts.ownersFile === void 0 ? {} : external_exports.record(external_exports.string(), external_exports.array(external_exports.string().min(1))).parse(JSON.parse(readFileSync20(opts.ownersFile, "utf8")));
         const registry2 = this.createTrustedRegistry({
           owners,
           requireMapping: opts.requireMapping ?? false
@@ -65244,10 +66243,10 @@ var RegistryCommandOperationClient = class {
 };
 
 // src/hooks/mission-marker/mission-marker-store.ts
-import { randomBytes as randomBytes5 } from "node:crypto";
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync19, renameSync as renameSync4, rmSync as rmSync5, writeFileSync as writeFileSync8 } from "node:fs";
+import { randomBytes as randomBytes6 } from "node:crypto";
+import { mkdirSync as mkdirSync9, readFileSync as readFileSync21, renameSync as renameSync5, rmSync as rmSync7, writeFileSync as writeFileSync9 } from "node:fs";
 import { homedir as homedir10 } from "node:os";
-import { join as join24 } from "node:path";
+import { join as join25 } from "node:path";
 var MissionMarkerStorePropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => process.env),
   home: external_exports.string().default(() => homedir10()),
@@ -65272,14 +66271,14 @@ var MissionMarkerStore = class {
   write(marker) {
     const valid = MissionMarkerSchema.parse(marker);
     const folder = this.folder();
-    mkdirSync8(folder, { recursive: true, mode: 448 });
-    const temp = join24(folder, `.${randomBytes5(6).toString("hex")}.tmp`);
+    mkdirSync9(folder, { recursive: true, mode: 448 });
+    const temp = join25(folder, `.${randomBytes6(6).toString("hex")}.tmp`);
     try {
-      writeFileSync8(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
-      renameSync4(temp, this.pathFor(valid.harness, valid.sessionId));
-      rmSync5(this.legacyPathFor(valid.harness, valid.sessionId), { force: true });
+      writeFileSync9(temp, JSON.stringify(valid, null, 2) + "\n", { mode: 384 });
+      renameSync5(temp, this.pathFor(valid.harness, valid.sessionId));
+      rmSync7(this.legacyPathFor(valid.harness, valid.sessionId), { force: true });
     } catch (error62) {
-      rmSync5(temp, { force: true });
+      rmSync7(temp, { force: true });
       throw error62;
     }
   }
@@ -65297,27 +66296,27 @@ var MissionMarkerStore = class {
     return next;
   }
   remove(harness, sessionId) {
-    rmSync5(this.pathFor(harness, sessionId), { force: true });
-    rmSync5(this.legacyPathFor(harness, sessionId), { force: true });
+    rmSync7(this.pathFor(harness, sessionId), { force: true });
+    rmSync7(this.legacyPathFor(harness, sessionId), { force: true });
   }
   legacyFolder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join24(this.home, ".local", "state");
-    return join24(base, "flight-rules", "missions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join25(this.home, ".local", "state");
+    return join25(base, "flight-rules", "missions");
   }
   readFile(file2) {
     try {
-      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync19(file2, "utf-8")));
+      const parsed = MissionMarkerSchema.safeParse(JSON.parse(readFileSync21(file2, "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
     }
   }
   pathFor(harness, sessionId) {
-    return join24(this.folder(), this.fileName(harness, sessionId));
+    return join25(this.folder(), this.fileName(harness, sessionId));
   }
   legacyPathFor(harness, sessionId) {
-    return join24(this.legacyFolder(), this.fileName(harness, sessionId));
+    return join25(this.legacyFolder(), this.fileName(harness, sessionId));
   }
   fileName(harness, sessionId) {
     return `${SubagentFileNameSchema.parse(`${harness}-${sessionId}`)}.json`;
@@ -65361,8 +66360,8 @@ var MissionSweepTargets = class {
 };
 
 // src/tasks/mission-question/mission-question-store.ts
-import { readFileSync as readFileSync20, rmSync as rmSync6 } from "node:fs";
-import { join as join25 } from "node:path";
+import { readFileSync as readFileSync22, rmSync as rmSync8 } from "node:fs";
+import { join as join26 } from "node:path";
 
 // src/tasks/mission-question/mission-question-error.ts
 var MissionQuestionError = class extends Error {
@@ -65420,7 +66419,7 @@ var MissionQuestionStore = class {
     const closed = questions.find((existing) => existing.questionId === questionId);
     if (closed === void 0) throw new MissionQuestionError(`no open question ${questionId} is recorded for ${key.scope} ${key.id}`);
     const remaining = questions.filter((existing) => existing.questionId !== questionId);
-    if (remaining.length === 0) rmSync6(this.pathFor(key), { force: true });
+    if (remaining.length === 0) rmSync8(this.pathFor(key), { force: true });
     else this.write(key, remaining);
     return closed;
   }
@@ -65428,7 +66427,7 @@ var MissionQuestionStore = class {
     const file2 = this.pathFor(key);
     let text6;
     try {
-      text6 = readFileSync20(file2, "utf-8");
+      text6 = readFileSync22(file2, "utf-8");
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw new MissionQuestionError(`cannot read the open questions in ${file2}: ${error62 instanceof Error ? error62.message : String(error62)}`);
@@ -65448,7 +66447,7 @@ var MissionQuestionStore = class {
     this.stateFile.write(this.folder(), this.pathFor(key), valid);
   }
   pathFor(key) {
-    return join25(this.folder(), this.stateFile.fileName([key.trackerIdentity, key.scope, key.id]));
+    return join26(this.folder(), this.stateFile.fileName([key.trackerIdentity, key.scope, key.id]));
   }
 };
 
@@ -65529,10 +66528,10 @@ var MissionHoldCommand = class {
       process.stdout.write(JSON.stringify({ mission: wasHeld ? "unheld" : "not held", scope, id: key.id }) + "\n");
     });
   }
-  holderLogin(login) {
-    if (login === void 0) return null;
-    const parsed = HolderLoginSchema.safeParse(login.trim());
-    if (!parsed.success) throw new MissionRunError(`invalid --by login "${login}"`);
+  holderLogin(login2) {
+    if (login2 === void 0) return null;
+    const parsed = HolderLoginSchema.safeParse(login2.trim());
+    if (!parsed.success) throw new MissionRunError(`invalid --by login "${login2}"`);
     return parsed.data;
   }
   /**
@@ -65551,36 +66550,36 @@ var MissionHoldCommand = class {
 };
 
 // src/git/repository-lease/repository-lease-store.ts
-import { createHash as createHash4, randomBytes as randomBytes6 } from "node:crypto";
-import { linkSync, mkdirSync as mkdirSync9, readdirSync as readdirSync7, readFileSync as readFileSync22, renameSync as renameSync5, rmSync as rmSync7, statSync as statSync11, writeFileSync as writeFileSync9 } from "node:fs";
-import { join as join27 } from "node:path";
+import { createHash as createHash5, randomBytes as randomBytes7 } from "node:crypto";
+import { linkSync, mkdirSync as mkdirSync10, readdirSync as readdirSync8, readFileSync as readFileSync24, renameSync as renameSync6, rmSync as rmSync9, statSync as statSync13, writeFileSync as writeFileSync10 } from "node:fs";
+import { join as join28 } from "node:path";
 
 // src/git/common-dir-reader/git-common-dir-reader.ts
-import { readFileSync as readFileSync21, statSync as statSync10 } from "node:fs";
-import { dirname as dirname15, isAbsolute as isAbsolute9, join as join26, resolve as resolve15 } from "node:path";
+import { readFileSync as readFileSync23, statSync as statSync12 } from "node:fs";
+import { dirname as dirname17, isAbsolute as isAbsolute9, join as join27, resolve as resolve15 } from "node:path";
 var GitCommonDirReader = class {
   find(cwd) {
     if (!isAbsolute9(cwd)) return void 0;
     let directory = resolve15(cwd);
     for (; ; ) {
-      const dotGit = join26(directory, ".git");
+      const dotGit = join27(directory, ".git");
       const kind = this.kindOf(dotGit);
       if (kind !== void 0) return kind === "directory" ? dotGit : this.fromPointer(directory, dotGit);
-      const parent = dirname15(directory);
+      const parent = dirname17(directory);
       if (parent === directory) return void 0;
       directory = parent;
     }
   }
   kindOf(path5) {
     try {
-      return statSync10(path5).isDirectory() ? "directory" : "file";
+      return statSync12(path5).isDirectory() ? "directory" : "file";
     } catch {
       return void 0;
     }
   }
   fromPointer(directory, dotGit) {
     try {
-      const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync21(dotGit, "utf-8"))?.[1]?.trim();
+      const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync23(dotGit, "utf-8"))?.[1]?.trim();
       if (pointer === void 0) return void 0;
       const gitDir = resolve15(directory, pointer);
       const common = this.readCommonDir(gitDir);
@@ -65591,7 +66590,7 @@ var GitCommonDirReader = class {
   }
   readCommonDir(gitDir) {
     try {
-      const text6 = readFileSync21(join26(gitDir, "commondir"), "utf-8").trim();
+      const text6 = readFileSync23(join27(gitDir, "commondir"), "utf-8").trim();
       return text6 === "" ? void 0 : text6;
     } catch {
       return void 0;
@@ -65671,7 +66670,7 @@ var RepositoryLeaseStore = class {
       const created = this.create(file2, this.fresh(key, holder, ttlMs));
       const taken = created !== void 0 ? { acquired: true, lease: created } : this.underGuard(file2, () => this.claim(file2, key, holder, ttlMs));
       if (taken === void 0) continue;
-      if (taken.acquired && earlier !== void 0) rmSync7(earlier.file, { force: true });
+      if (taken.acquired && earlier !== void 0) rmSync9(earlier.file, { force: true });
       return taken;
     }
     throw new RepositoryLeaseBusyError(`another session is changing the lease at ${file2}; try again`);
@@ -65697,7 +66696,7 @@ var RepositoryLeaseStore = class {
       const removed = this.underGuard(file2, () => {
         const existing = this.parse(this.readText(file2));
         if (existing === void 0 || !this.isHeldBy(existing, holder)) return false;
-        rmSync7(file2, { force: true });
+        rmSync9(file2, { force: true });
         return true;
       });
       released = released || removed;
@@ -65715,10 +66714,10 @@ var RepositoryLeaseStore = class {
   /** Every scope lease in the flight-rules home and in the repository `cwd` is in, without creating a folder; none costs two failed directory reads. */
   listScopes(cwd) {
     const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
-    const folders2 = [this.homeFolder(), ...commonDir === void 0 ? [] : [join27(commonDir, "flight-rules", "leases")]];
+    const folders2 = [this.homeFolder(), ...commonDir === void 0 ? [] : [join28(commonDir, "flight-rules", "leases")]];
     return folders2.flatMap(
       (folder) => this.scopeFileNames(folder).flatMap((name) => {
-        const lease = this.parse(this.readText(join27(folder, name)));
+        const lease = this.parse(this.readText(join28(folder, name)));
         return lease === void 0 || lease.kind !== "scope" ? [] : [lease];
       })
     );
@@ -65732,7 +66731,7 @@ var RepositoryLeaseStore = class {
   }
   scopeFileNames(folder) {
     try {
-      return readdirSync7(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
+      return readdirSync8(folder).filter((name) => name.startsWith("scope-") && name.endsWith(".json"));
     } catch {
       return [];
     }
@@ -65753,7 +66752,7 @@ var RepositoryLeaseStore = class {
   }
   underGuard(file2, action) {
     const guard = `${file2}.break`;
-    const token = randomBytes6(16).toString("hex");
+    const token = randomBytes7(16).toString("hex");
     for (let attempt = 0; attempt < this.guardAttempts; attempt += 1) {
       if (this.createExclusive(guard, token)) {
         try {
@@ -65769,7 +66768,7 @@ var RepositoryLeaseStore = class {
     throw new RepositoryLeaseBusyError(`another session is changing the lease at ${file2}; try again`);
   }
   removeIfContent(file2, content3) {
-    if (this.readText(file2) === content3) rmSync7(file2, { force: true });
+    if (this.readText(file2) === content3) rmSync9(file2, { force: true });
   }
   fresh(key, holder, ttlMs) {
     const now = Date.now();
@@ -65794,19 +66793,19 @@ var RepositoryLeaseStore = class {
   create(file2, lease) {
     const temp = this.tempPath(file2);
     try {
-      writeFileSync9(temp, JSON.stringify(lease, null, 2) + "\n", { mode: 384 });
+      writeFileSync10(temp, JSON.stringify(lease, null, 2) + "\n", { mode: 384 });
       linkSync(temp, file2);
       return lease;
     } catch (error62) {
       if (this.errorCode(error62) === "EEXIST") return void 0;
       return this.createExclusive(file2, JSON.stringify(lease, null, 2) + "\n") ? lease : void 0;
     } finally {
-      rmSync7(temp, { force: true });
+      rmSync9(temp, { force: true });
     }
   }
   createExclusive(file2, content3) {
     try {
-      writeFileSync9(file2, content3, { flag: "wx", mode: 384 });
+      writeFileSync10(file2, content3, { flag: "wx", mode: 384 });
       return true;
     } catch (error62) {
       if (this.errorCode(error62) === "EEXIST") return false;
@@ -65816,16 +66815,16 @@ var RepositoryLeaseStore = class {
   replace(file2, lease) {
     const temp = this.tempPath(file2);
     try {
-      writeFileSync9(temp, JSON.stringify(lease, null, 2) + "\n", { mode: 384 });
-      renameSync5(temp, file2);
+      writeFileSync10(temp, JSON.stringify(lease, null, 2) + "\n", { mode: 384 });
+      renameSync6(temp, file2);
     } catch (error62) {
-      rmSync7(temp, { force: true });
+      rmSync9(temp, { force: true });
       throw error62;
     }
   }
   readText(file2) {
     try {
-      return readFileSync22(file2, "utf-8");
+      return readFileSync24(file2, "utf-8");
     } catch {
       return void 0;
     }
@@ -65841,7 +66840,7 @@ var RepositoryLeaseStore = class {
   }
   ageMs(file2) {
     try {
-      return Date.now() - statSync11(file2).mtimeMs;
+      return Date.now() - statSync13(file2).mtimeMs;
     } catch {
       return 0;
     }
@@ -65853,7 +66852,7 @@ var RepositoryLeaseStore = class {
     return typeof error62 === "object" && error62 !== null && "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
   }
   tempPath(file2) {
-    return `${file2}.${randomBytes6(6).toString("hex")}.tmp`;
+    return `${file2}.${randomBytes7(6).toString("hex")}.tmp`;
   }
   homeFolder() {
     return this.flightRulesHome.path("leases");
@@ -65861,17 +66860,17 @@ var RepositoryLeaseStore = class {
   fileFor(cwd, key) {
     const valid = LeaseKeySchema.parse(key);
     if (valid.kind === "scope" && valid.trackerIdentity !== void 0) {
-      mkdirSync9(this.homeFolder(), { recursive: true });
-      return join27(this.homeFolder(), this.homeNameFor(valid.trackerIdentity, valid.scope, valid.id));
+      mkdirSync10(this.homeFolder(), { recursive: true });
+      return join28(this.homeFolder(), this.homeNameFor(valid.trackerIdentity, valid.scope, valid.id));
     }
     const folder = this.commonDirFolder(cwd);
     if (folder === void 0) throw new RepositoryLeaseLocationError(`${cwd ?? "no directory"} is not inside a git repository, so there is nowhere to keep a lease`);
-    mkdirSync9(folder, { recursive: true });
-    return join27(folder, this.nameFor(valid));
+    mkdirSync10(folder, { recursive: true });
+    return join28(folder, this.nameFor(valid));
   }
   commonDirFolder(cwd) {
     const commonDir = cwd === void 0 ? void 0 : this.commonDirs.find(cwd);
-    return commonDir === void 0 ? void 0 : join27(commonDir, "flight-rules", "leases");
+    return commonDir === void 0 ? void 0 : join28(commonDir, "flight-rules", "leases");
   }
   earlierLease(cwd, key) {
     const file2 = this.earlierFile(cwd, key);
@@ -65881,7 +66880,7 @@ var RepositoryLeaseStore = class {
   earlierFile(cwd, key) {
     if (key.kind !== "scope" || key.trackerIdentity === void 0) return void 0;
     const folder = this.commonDirFolder(cwd);
-    return folder === void 0 ? void 0 : join27(folder, this.nameFor({ kind: "scope", scope: key.scope, id: key.id }));
+    return folder === void 0 ? void 0 : join28(folder, this.nameFor({ kind: "scope", scope: key.scope, id: key.id }));
   }
   filesFor(cwd, key) {
     const earlier = this.earlierFile(cwd, key);
@@ -65889,10 +66888,10 @@ var RepositoryLeaseStore = class {
   }
   nameFor(key) {
     if (key.kind === "checkout") return "checkout.json";
-    return `scope-${createHash4("sha256").update(JSON.stringify([key.scope, key.id])).digest("hex").slice(0, 32)}.json`;
+    return `scope-${createHash5("sha256").update(JSON.stringify([key.scope, key.id])).digest("hex").slice(0, 32)}.json`;
   }
   homeNameFor(trackerIdentity, scope, id) {
-    return `scope-${createHash4("sha256").update(JSON.stringify([trackerIdentity, scope, id])).digest("hex").slice(0, 32)}.json`;
+    return `scope-${createHash5("sha256").update(JSON.stringify([trackerIdentity, scope, id])).digest("hex").slice(0, 32)}.json`;
   }
 };
 
@@ -65927,9 +66926,9 @@ var SessionLeaseHolders = class {
 
 // src/git/worktree-registry/git-dir-worktree-registry.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { existsSync as existsSync12, mkdirSync as mkdirSync10, readFileSync as readFileSync23, renameSync as renameSync6, rmSync as rmSync8, statSync as statSync12, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname16, join as join28, relative as relative7, resolve as resolve16 } from "node:path";
+import { randomUUID as randomUUID3 } from "node:crypto";
+import { existsSync as existsSync13, mkdirSync as mkdirSync11, readFileSync as readFileSync25, renameSync as renameSync7, rmSync as rmSync10, statSync as statSync14, writeFileSync as writeFileSync11 } from "node:fs";
+import { dirname as dirname18, join as join29, relative as relative7, resolve as resolve16 } from "node:path";
 
 // src/git/worktree-registry/worktree-registry.schema.ts
 var maxRegisteredWorktrees = 200;
@@ -66034,7 +67033,7 @@ var GitDirWorktreeRegistry = class {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]
       }).trim();
-      return join28(commonDir, "flight-rules", "worktrees.json");
+      return join29(commonDir, "flight-rules", "worktrees.json");
     } catch (cause) {
       throw new WorktreeRegistryRepositoryError({ cwd: this.cwd, cause });
     }
@@ -66042,8 +67041,8 @@ var GitDirWorktreeRegistry = class {
   /** Holds the registry lock across a read-modify-write so concurrent processes never lose each other's records. */
   exclusive(action) {
     const lock = `${this.path()}.lock`;
-    mkdirSync10(dirname16(lock), { recursive: true });
-    const token = randomUUID();
+    mkdirSync11(dirname18(lock), { recursive: true });
+    const token = randomUUID3();
     let waited = 0;
     while (!this.createLock(lock, token)) {
       const age = this.ageMs(lock);
@@ -66058,7 +67057,7 @@ var GitDirWorktreeRegistry = class {
     try {
       return action();
     } finally {
-      if (this.readLock(lock) === token) rmSync8(lock, { force: true });
+      if (this.readLock(lock) === token) rmSync10(lock, { force: true });
     }
   }
   /** Removes a stale lock only while holding a guard and only if it is still the lock that was seen stale. */
@@ -66067,20 +67066,20 @@ var GitDirWorktreeRegistry = class {
     const guard = `${lock}.break`;
     if (!this.createLock(guard, "")) {
       const guardAge = this.ageMs(guard);
-      if (guardAge !== void 0 && guardAge > this.staleMs) rmSync8(guard, { force: true });
+      if (guardAge !== void 0 && guardAge > this.staleMs) rmSync10(guard, { force: true });
       else this.sleep(this.retryMs);
       return;
     }
     try {
       const age = this.ageMs(lock);
-      if (observed !== void 0 && this.readLock(lock) === observed && age !== void 0 && age > this.staleMs) rmSync8(lock, { force: true });
+      if (observed !== void 0 && this.readLock(lock) === observed && age !== void 0 && age > this.staleMs) rmSync10(lock, { force: true });
     } finally {
-      rmSync8(guard, { force: true });
+      rmSync10(guard, { force: true });
     }
   }
   createLock(path5, contents) {
     try {
-      writeFileSync10(path5, contents, { flag: "wx" });
+      writeFileSync11(path5, contents, { flag: "wx" });
       return true;
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "EEXIST") return false;
@@ -66089,7 +67088,7 @@ var GitDirWorktreeRegistry = class {
   }
   readLock(path5) {
     try {
-      return readFileSync23(path5, "utf8");
+      return readFileSync25(path5, "utf8");
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
       throw error62;
@@ -66097,7 +67096,7 @@ var GitDirWorktreeRegistry = class {
   }
   ageMs(path5) {
     try {
-      return Date.now() - statSync12(path5).mtimeMs;
+      return Date.now() - statSync14(path5).mtimeMs;
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
       throw error62;
@@ -66110,9 +67109,9 @@ var GitDirWorktreeRegistry = class {
   }
   readStored() {
     const file2 = this.path();
-    if (!existsSync12(file2)) return [];
+    if (!existsSync13(file2)) return [];
     try {
-      return StoredWorktreesSchema.parse(JSON.parse(readFileSync23(file2, "utf8"))).worktrees;
+      return StoredWorktreesSchema.parse(JSON.parse(readFileSync25(file2, "utf8"))).worktrees;
     } catch (cause) {
       throw new WorktreeRegistryCorruptError({ file: file2, cause });
     }
@@ -66120,21 +67119,21 @@ var GitDirWorktreeRegistry = class {
   write(worktrees) {
     const file2 = this.path();
     const temporary = `${file2}.${process.pid}.tmp`;
-    mkdirSync10(dirname16(file2), { recursive: true });
-    writeFileSync10(temporary, JSON.stringify({ v: 1, worktrees }, null, 2) + "\n");
-    renameSync6(temporary, file2);
+    mkdirSync11(dirname18(file2), { recursive: true });
+    writeFileSync11(temporary, JSON.stringify({ v: 1, worktrees }, null, 2) + "\n");
+    renameSync7(temporary, file2);
   }
 };
 
 // src/git/worktree-sweeper/registry-worktree-sweeper.ts
-import { existsSync as existsSync13, realpathSync as realpathSync8 } from "node:fs";
+import { existsSync as existsSync14, realpathSync as realpathSync8 } from "node:fs";
 import { relative as relative8, resolve as resolve17, isAbsolute as isAbsolute11 } from "node:path";
 
 // src/hooks/session-presence/session-presence-store.ts
-import { randomBytes as randomBytes7 } from "node:crypto";
-import { mkdirSync as mkdirSync11, readFileSync as readFileSync24, readdirSync as readdirSync8, renameSync as renameSync7, rmSync as rmSync9, writeFileSync as writeFileSync11 } from "node:fs";
+import { randomBytes as randomBytes8 } from "node:crypto";
+import { mkdirSync as mkdirSync12, readFileSync as readFileSync26, readdirSync as readdirSync9, renameSync as renameSync8, rmSync as rmSync11, writeFileSync as writeFileSync12 } from "node:fs";
 import { homedir as homedir11 } from "node:os";
-import { isAbsolute as isAbsolute10, join as join29 } from "node:path";
+import { isAbsolute as isAbsolute10, join as join30 } from "node:path";
 var sessionPresenceWindowMs = 30 * 6e4;
 var sessionPresenceTouchIntervalMs = 3e4;
 var maxAgeMs = 24 * 60 * 6e4;
@@ -66169,8 +67168,8 @@ var SessionPresenceStore = class {
   }
   folder() {
     const stateHome = this.env["XDG_STATE_HOME"];
-    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join29(this.home, ".local", "state");
-    return join29(base, "flight-rules", "sessions");
+    const base = stateHome !== void 0 && stateHome !== "" ? stateHome : join30(this.home, ".local", "state");
+    return join30(base, "flight-rules", "sessions");
   }
   handle(harness, payload) {
     try {
@@ -66182,7 +67181,7 @@ var SessionPresenceStore = class {
         return;
       }
       if (input2.hook_event_name === "SubagentStop") {
-        if (input2.agent_id !== void 0) rmSync9(this.pathFor(harness, input2.session_id, input2.agent_id), { force: true });
+        if (input2.agent_id !== void 0) rmSync11(this.pathFor(harness, input2.session_id, input2.agent_id), { force: true });
         return;
       }
       if (input2.cwd === void 0 || !isAbsolute10(input2.cwd)) return;
@@ -66203,50 +67202,50 @@ var SessionPresenceStore = class {
     if (existing !== void 0 && existing.cwd === entry.cwd && this.now() - Date.parse(existing.updatedAt) < sessionPresenceTouchIntervalMs) return;
     const record2 = { v: 1, ...entry, updatedAt: new Date(this.now()).toISOString() };
     const folder = this.folder();
-    mkdirSync11(folder, { recursive: true, mode: 448 });
-    const temp = join29(folder, `.${randomBytes7(6).toString("hex")}.tmp`);
+    mkdirSync12(folder, { recursive: true, mode: 448 });
+    const temp = join30(folder, `.${randomBytes8(6).toString("hex")}.tmp`);
     try {
-      writeFileSync11(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
-      renameSync7(temp, path5);
+      writeFileSync12(temp, JSON.stringify(record2, null, 2) + "\n", { mode: 384 });
+      renameSync8(temp, path5);
     } catch (error62) {
-      rmSync9(temp, { force: true });
+      rmSync11(temp, { force: true });
       throw error62;
     }
   }
   forget(harness, sessionId) {
     for (const name of this.names()) {
-      const path5 = join29(this.folder(), name);
+      const path5 = join30(this.folder(), name);
       const record2 = this.readPath(path5);
-      if (record2 !== void 0 && record2.harness === harness && record2.sessionId === sessionId) rmSync9(path5, { force: true });
+      if (record2 !== void 0 && record2.harness === harness && record2.sessionId === sessionId) rmSync11(path5, { force: true });
     }
   }
   prune() {
     const cutoff = this.now() - maxAgeMs;
     for (const name of this.names()) {
-      const path5 = join29(this.folder(), name);
+      const path5 = join30(this.folder(), name);
       const record2 = this.readPath(path5);
-      if (record2 === void 0 || Date.parse(record2.updatedAt) < cutoff) rmSync9(path5, { force: true });
+      if (record2 === void 0 || Date.parse(record2.updatedAt) < cutoff) rmSync11(path5, { force: true });
     }
   }
   records() {
     return this.names().flatMap((name) => {
-      const record2 = this.readPath(join29(this.folder(), name));
+      const record2 = this.readPath(join30(this.folder(), name));
       return record2 === void 0 ? [] : [record2];
     });
   }
   names() {
     try {
-      return readdirSync8(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
+      return readdirSync9(this.folder()).filter((name) => name.endsWith(".json") && !name.startsWith("."));
     } catch {
       return [];
     }
   }
   pathFor(harness, sessionId, agentId) {
-    return join29(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}-${agentId ?? "main"}`)}.json`);
+    return join30(this.folder(), `${SubagentFileNameSchema.parse(`${harness}-${sessionId}-${agentId ?? "main"}`)}.json`);
   }
   readPath(path5) {
     try {
-      const parsed = SessionPresenceSchema.safeParse(JSON.parse(readFileSync24(path5, "utf-8")));
+      const parsed = SessionPresenceSchema.safeParse(JSON.parse(readFileSync26(path5, "utf-8")));
       return parsed.success ? parsed.data : void 0;
     } catch {
       return void 0;
@@ -66300,10 +67299,10 @@ var RegistryWorktreeSweeper = class {
   }
   async prune(caller) {
     const records = this.registry.list();
-    const gone = records.filter((record2) => !existsSync13(record2.path));
+    const gone = records.filter((record2) => !existsSync14(record2.path));
     for (const record2 of gone) this.registry.forget(record2.ticket);
     if (gone.length > 0) await this.main.worktreePrune();
-    const abandoned = records.filter((record2) => existsSync13(record2.path) && this.hasMission(record2) && this.liveLease(record2) === void 0);
+    const abandoned = records.filter((record2) => existsSync14(record2.path) && this.hasMission(record2) && this.liveLease(record2) === void 0);
     return { forgotten: gone.map((record2) => ({ ticket: record2.ticket, path: record2.path })), sweep: await this.sweepRecords(abandoned, caller) };
   }
   async sweepRecords(records, caller) {
@@ -66320,7 +67319,7 @@ var RegistryWorktreeSweeper = class {
     return result;
   }
   async sweepOne(record2, result) {
-    if (!existsSync13(record2.path)) {
+    if (!existsSync14(record2.path)) {
       await this.main.worktreePrune();
       this.registry.forget(record2.ticket);
       result.removed.push({ ticket: record2.ticket, path: record2.path, branch: record2.branch });
@@ -66387,7 +67386,7 @@ var RegistryWorktreeSweeper = class {
     return this.leases.listScopes(this.repositoryRoot).find((lease) => lease.scope === scope.data && lease.id === record2.missionId && this.leases.isLive(lease));
   }
   isInside(worktree, directory) {
-    const real = (path5) => existsSync13(path5) ? realpathSync8(path5) : resolve17(path5);
+    const real = (path5) => existsSync14(path5) ? realpathSync8(path5) : resolve17(path5);
     const offset = relative8(real(worktree), real(directory));
     return offset === "" || !offset.startsWith("..") && !isAbsolute11(offset);
   }
@@ -66634,7 +67633,7 @@ function createMissionCommand(getTracker, getPrHost, getConfig = () => ({}), reg
 }
 
 // src/session-mailbox/commands/ask/command.ts
-import { readFileSync as readFileSync27 } from "node:fs";
+import { readFileSync as readFileSync28 } from "node:fs";
 import { homedir as homedir12 } from "node:os";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/mailbox-errors.js
@@ -66651,7 +67650,7 @@ var readerLeaseSchema = external_exports.object({
 });
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/reader-leases.js
-import { readdirSync as readdirSync9, readFileSync as readFileSync25 } from "node:fs";
+import { readdirSync as readdirSync10, readFileSync as readFileSync27 } from "node:fs";
 import path4 from "node:path";
 
 // node_modules/@good-ground-collective/agentic-communication-standards/dist/mailbox/session-mailbox.js
@@ -66782,7 +67781,7 @@ var ReaderLeases = class _ReaderLeases {
     const directory = SessionMailbox.readersDirectory(root);
     let names;
     try {
-      names = readdirSync9(directory);
+      names = readdirSync10(directory);
     } catch {
       return false;
     }
@@ -66790,7 +67789,7 @@ var ReaderLeases = class _ReaderLeases {
   }
   static isFresh(file2, now) {
     try {
-      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync25(file2, "utf8")));
+      const lease = readerLeaseSchema.safeParse(JSON.parse(readFileSync27(file2, "utf8")));
       return lease.success && Date.parse(lease.data.expiresAt) > now.getTime();
     } catch {
       return false;
@@ -66805,60 +67804,6 @@ var sessionDescriptorSchema = external_exports.object({
 
 // src/session-mailbox/answer-waiter/answer-waiter.ts
 import { setTimeout as sleep } from "node:timers/promises";
-
-// src/session-mailbox/mailbox-files/mailbox-files.ts
-import { randomBytes as randomBytes8 } from "node:crypto";
-import { existsSync as existsSync14, mkdirSync as mkdirSync12, readFileSync as readFileSync26, renameSync as renameSync8, rmSync as rmSync10, statSync as statSync13, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname17, join as join30 } from "node:path";
-var AtomicMailboxFiles = class {
-  write(path5, contents) {
-    const folder = dirname17(path5);
-    mkdirSync12(folder, { recursive: true, mode: 448 });
-    const temp = join30(folder, `.${randomBytes8(6).toString("hex")}.tmp`);
-    try {
-      writeFileSync12(temp, contents, { mode: 384 });
-      renameSync8(temp, path5);
-    } catch (error62) {
-      rmSync10(temp, { force: true });
-      throw error62;
-    }
-  }
-  read(path5) {
-    try {
-      return readFileSync26(path5, "utf-8");
-    } catch (error62) {
-      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
-      throw error62;
-    }
-  }
-  exists(path5) {
-    return existsSync14(path5);
-  }
-  remove(path5) {
-    rmSync10(path5, { force: true });
-  }
-  createExclusive(path5, contents = "") {
-    mkdirSync12(dirname17(path5), { recursive: true, mode: 448 });
-    try {
-      writeFileSync12(path5, contents, { flag: "wx", mode: 384 });
-      return true;
-    } catch (error62) {
-      if (error62 instanceof Error && "code" in error62 && error62.code === "EEXIST") return false;
-      throw error62;
-    }
-  }
-  ageMs(path5) {
-    try {
-      return Date.now() - statSync13(path5).mtimeMs;
-    } catch (error62) {
-      if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return void 0;
-      throw error62;
-    }
-  }
-};
-var mailboxFiles = new AtomicMailboxFiles();
-
-// src/session-mailbox/answer-waiter/answer-waiter.ts
 var WaitPropsSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1),
@@ -66902,7 +67847,7 @@ var PollingAnswerWaiter = class {
 var answerWaiter = new PollingAnswerWaiter();
 
 // src/session-mailbox/artifact-index/artifact-index.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 import { join as join31 } from "node:path";
 
 // src/session-mailbox/errors.ts
@@ -66975,7 +67920,7 @@ var FileArtifactIndex = class {
   }
   exclusive(location, action) {
     const lock = `${this.file(IndexLocationSchema.parse(location))}.lock`;
-    const token = randomUUID2();
+    const token = randomUUID4();
     let waited = 0;
     while (!this.files.createExclusive(lock, token)) {
       const age = this.files.ageMs(lock);
@@ -67064,7 +68009,7 @@ var LeaseMailboxRoute = class {
 var mailboxRoute = new LeaseMailboxRoute();
 
 // src/session-mailbox/question-sender/question-sender.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 var QuestionFileSchema = agentQuestion.payload.omit({ sessionId: true, harness: true, blocking: true }).extend({
   blocking: external_exports.boolean().default(true).describe("False when the agent continues on its own judgment instead of waiting"),
   terminalOnly: external_exports.boolean().default(false).describe("True when the host has no question mechanism, so an unreachable mailbox falls back to terminal text")
@@ -67088,7 +68033,7 @@ var MailboxQuestionSender = class {
   send(props) {
     const parsed = SendPropsSchema.parse(props);
     const payload = QuestionFileSchema.omit({ terminalOnly: true }).parse(parsed.question);
-    const id = randomUUID3();
+    const id = randomUUID5();
     const envelope = agentQuestion.schema.parse({
       schemaVersion: agentQuestion.version,
       kind: agentQuestion.kind,
@@ -67102,7 +68047,7 @@ var MailboxQuestionSender = class {
   }
   withdraw(props) {
     const parsed = WithdrawPropsSchema.parse(props);
-    const id = randomUUID3();
+    const id = randomUUID5();
     const envelope = agentAnswer.schema.parse({
       schemaVersion: agentAnswer.version,
       kind: agentAnswer.kind,
@@ -67213,7 +68158,7 @@ var AskCommandFile = class {
   static read(path5) {
     let json2;
     try {
-      json2 = JSON.parse(readFileSync27(path5, "utf-8"));
+      json2 = JSON.parse(readFileSync28(path5, "utf-8"));
     } catch (error62) {
       throw new AskUsageError(`Cannot read question file ${path5}: ${error62 instanceof Error ? error62.message : String(error62)}`);
     }
@@ -67251,8 +68196,8 @@ var ExtensionArtifactFileKinds = class {
 var artifactFileKinds = new ExtensionArtifactFileKinds();
 
 // src/session-mailbox/artifact-publisher/artifact-publisher.ts
-import { createHash as createHash5, randomUUID as randomUUID4 } from "node:crypto";
-import { readFileSync as readFileSync28 } from "node:fs";
+import { createHash as createHash6, randomUUID as randomUUID6 } from "node:crypto";
+import { readFileSync as readFileSync29 } from "node:fs";
 var PublishPropsSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
   sessionId: external_exports.string().min(1),
@@ -67276,7 +68221,7 @@ var MailboxArtifactPublisher = class {
   }
   publishLocked(parsed) {
     const { kind, mediaType } = this.kinds.of(parsed.path);
-    const artifactId2 = parsed.artifactId ?? randomUUID4();
+    const artifactId2 = parsed.artifactId ?? randomUUID6();
     const previous3 = this.index.find({ root: parsed.root, sessionId: parsed.sessionId, artifactId: artifactId2 });
     if (parsed.artifactId !== void 0 && previous3 === void 0) {
       throw new ShowUsageError(`Unknown artifact ${parsed.artifactId}: it was not shown in this session`);
@@ -67288,13 +68233,13 @@ var MailboxArtifactPublisher = class {
     if (title === void 0) throw new ShowUsageError("--title is required for the first version of an artifact");
     let content3;
     try {
-      content3 = readFileSync28(parsed.path);
+      content3 = readFileSync29(parsed.path);
     } catch (error62) {
       throw new ShowUsageError(`Cannot read ${parsed.path}: ${error62 instanceof Error ? error62.message : String(error62)}`);
     }
-    const sha256 = createHash5("sha256").update(content3).digest("hex");
+    const sha256 = createHash6("sha256").update(content3).digest("hex");
     const version2 = (previous3?.version ?? 0) + 1;
-    const id = randomUUID4();
+    const id = randomUUID6();
     const envelope = agentArtifact.schema.parse({
       schemaVersion: agentArtifact.version,
       kind: agentArtifact.kind,
@@ -67369,7 +68314,7 @@ function createShowCommand(props = {}) {
 import { homedir as homedir14 } from "node:os";
 
 // src/session-mailbox/comment-inbox/comment-inbox.ts
-import { readdirSync as readdirSync10 } from "node:fs";
+import { readdirSync as readdirSync11 } from "node:fs";
 import { basename as basename5, join as join32 } from "node:path";
 var CommentTargetSchema = external_exports.object({
   root: external_exports.string().min(1).describe("The mailbox root"),
@@ -67420,7 +68365,7 @@ var MailboxCommentInbox = class {
   }
   commentFileNames(inboxDirectory) {
     try {
-      return readdirSync10(inboxDirectory).filter((name) => commentFileName.test(name));
+      return readdirSync11(inboxDirectory).filter((name) => commentFileName.test(name));
     } catch (error62) {
       if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return [];
       throw error62;
@@ -67477,9 +68422,9 @@ function createCommentsCommand(props = {}) {
 }
 
 // src/tasks/commands/resolve-body.ts
-import { readFileSync as readFileSync29 } from "node:fs";
+import { readFileSync as readFileSync30 } from "node:fs";
 function resolveBody(opts) {
-  if (opts.bodyFile !== void 0) return readFileSync29(opts.bodyFile, "utf8");
+  if (opts.bodyFile !== void 0) return readFileSync30(opts.bodyFile, "utf8");
   if (opts.body !== void 0) return opts.body;
   throw new Error("one of --body or --body-file is required");
 }
@@ -67965,7 +68910,7 @@ function createUsersCommand(getTracker, registry2) {
 import { text as text5 } from "node:stream/consumers";
 
 // src/hooks/commit-guard/commit-guard.ts
-import { readFileSync as readFileSync30 } from "node:fs";
+import { readFileSync as readFileSync31 } from "node:fs";
 
 // src/shared/shell-git-argv/git-argv.ts
 import { isAbsolute as isAbsolute12, resolve as resolve19 } from "node:path";
@@ -68276,29 +69221,29 @@ var ShellCommandParser = class _ShellCommandParser {
     const stripsTabs = this.command.charAt(this.index) === "-";
     if (stripsTabs) this.index++;
     while (this.command.charAt(this.index) === " " || this.command.charAt(this.index) === "	") this.index++;
-    const delimiter = this.readHeredocDelimiter();
-    if (delimiter !== "") this.pendingHeredocs.push({ delimiter, stripsTabs });
+    const delimiter2 = this.readHeredocDelimiter();
+    if (delimiter2 !== "") this.pendingHeredocs.push({ delimiter: delimiter2, stripsTabs });
   }
   readHeredocDelimiter() {
-    let delimiter = "";
+    let delimiter2 = "";
     while (this.index < this.command.length) {
       const c = this.command.charAt(this.index);
       if (c === "'" || c === '"') {
         const close = this.command.indexOf(c, this.index + 1);
         const end = close === -1 ? this.command.length : close;
-        delimiter += this.command.slice(this.index + 1, end);
+        delimiter2 += this.command.slice(this.index + 1, end);
         this.index = end + 1;
       } else if (c === "\\") {
-        delimiter += this.command.charAt(this.index + 1);
+        delimiter2 += this.command.charAt(this.index + 1);
         this.index += 2;
       } else if (heredocStop.test(c)) {
         break;
       } else {
-        delimiter += c;
+        delimiter2 += c;
         this.index++;
       }
     }
-    return delimiter;
+    return delimiter2;
   }
   skipHeredocBodies() {
     for (const heredoc of this.pendingHeredocs) this.skipHeredocBody(heredoc);
@@ -68434,7 +69379,7 @@ var CommitGuard = class {
   isCliMessage(file2) {
     if (!file2.resolved) return false;
     try {
-      return /^Flight-Rules-Version: /m.test(readFileSync30(file2.path, "utf8"));
+      return /^Flight-Rules-Version: /m.test(readFileSync31(file2.path, "utf8"));
     } catch {
       return false;
     }
@@ -68447,8 +69392,8 @@ import { resolve as resolve22 } from "node:path";
 
 // src/git/force-grant/git-dir-force-grant-store.ts
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { mkdirSync as mkdirSync13, readFileSync as readFileSync31, rmSync as rmSync11, writeFileSync as writeFileSync13 } from "node:fs";
-import { dirname as dirname18, join as join33 } from "node:path";
+import { mkdirSync as mkdirSync13, readFileSync as readFileSync32, rmSync as rmSync12, writeFileSync as writeFileSync13 } from "node:fs";
+import { dirname as dirname19, join as join33 } from "node:path";
 
 // src/git/force-grant/force-grant-errors.ts
 var ForceGrantRepositoryError = class extends Error {
@@ -68495,19 +69440,19 @@ var GitDirForceGrantStore = class {
     const validHours = ForceGrantHoursSchema.parse(hours);
     const file2 = this.path();
     const expiresAt = new Date(Date.now() + validHours * 36e5);
-    mkdirSync13(dirname18(file2), { recursive: true });
+    mkdirSync13(dirname19(file2), { recursive: true });
     writeFileSync13(file2, JSON.stringify({ expiresAt: expiresAt.toISOString() }) + "\n");
     return expiresAt;
   }
   revoke() {
     const file2 = this.path();
     const existed = this.isLive();
-    rmSync11(file2, { force: true });
+    rmSync12(file2, { force: true });
     return existed;
   }
   isLive() {
     try {
-      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync31(this.path(), "utf8")));
+      const stored = StoredGrantSchema.parse(JSON.parse(readFileSync32(this.path(), "utf8")));
       const now = Date.now();
       return stored.expiresAt > now && stored.expiresAt - now <= maxGrantLifetimeMs;
     } catch {
@@ -68673,8 +69618,8 @@ var ForceGate = class {
 };
 
 // src/hooks/main-checkout-guard/dot-git-main-checkout-detector.ts
-import { readFileSync as readFileSync32, statSync as statSync14 } from "node:fs";
-import { dirname as dirname19, join as join34, resolve as resolve21 } from "node:path";
+import { readFileSync as readFileSync33, statSync as statSync15 } from "node:fs";
+import { dirname as dirname20, join as join34, resolve as resolve21 } from "node:path";
 var DotGitMainCheckoutDetector = class {
   mainCheckoutOf(dir) {
     let current = resolve21(dir);
@@ -68682,16 +69627,16 @@ var DotGitMainCheckoutDetector = class {
       const kind = this.kindOf(join34(current, ".git"));
       if (kind === "directory") return current;
       if (kind === "file") return void 0;
-      const parent = dirname19(current);
+      const parent = dirname20(current);
       if (parent === current) return void 0;
       current = parent;
     }
   }
   kindOf(path5) {
     try {
-      const stat3 = statSync14(path5);
+      const stat3 = statSync15(path5);
       if (stat3.isDirectory()) return "directory";
-      return /^gitdir:/.test(readFileSync32(path5, "utf-8")) ? "file" : void 0;
+      return /^gitdir:/.test(readFileSync33(path5, "utf-8")) ? "file" : void 0;
     } catch {
       return void 0;
     }
@@ -69205,10 +70150,10 @@ var MissionMarkerHook = class {
 };
 
 // src/hooks/mission-stop/mission-stop-hook.ts
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 
 // src/hooks/mission-stop/detached-worktree-sweep-starter.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 var DetachedWorktreeSweepStarterPropsSchema = external_exports.object({
   executable: external_exports.string().min(1).default(() => process.execPath),
   binPath: external_exports.string().min(1).default(() => process.argv[1] ?? "flight-rules")
@@ -69222,7 +70167,7 @@ var DetachedWorktreeSweepStarter = class {
     this.binPath = parsed.binPath;
   }
   start(scope, id, repositoryRoot) {
-    const child = spawn2(this.executable, [this.binPath, "worktree", "sweep", "--mission", scope, id], {
+    const child = spawn3(this.executable, [this.binPath, "worktree", "sweep", "--mission", scope, id], {
       cwd: repositoryRoot,
       detached: true,
       stdio: "ignore"
@@ -69356,7 +70301,7 @@ var MissionStopHook = class {
   }
   fingerprint(items) {
     const lines = items.map((item) => `${item.ticket.id} ${item.action}`);
-    return createHash6("sha256").update(lines.join("\n")).digest("hex");
+    return createHash7("sha256").update(lines.join("\n")).digest("hex");
   }
   reason(marker, items) {
     const listed = items.slice(0, this.listedItemLimit).map((item) => `#${item.ticket.id} ${item.action}`);
@@ -69373,7 +70318,7 @@ ${lines}${tail}`;
 // src/hooks/mission-stop/operation-mission-status-reader.ts
 var OperationMissionStatusReader = class {
   async read(scope, id, cwd) {
-    const flightRules = createFlightRules({ cwd, ghLogin: true });
+    const flightRules = createFlightRules({ cwd, ghLogin: true, jiraLogin: true });
     const operations = new DefaultTrackerReadOperations({
       getTracker: () => flightRules.tracker(),
       getPrHost: () => flightRules.prHost(),
@@ -69522,7 +70467,7 @@ import { join as join36, resolve as resolve23 } from "node:path";
 
 // src/git/package-installer/lockfile-package-installer.ts
 import { execFile as execFile11 } from "node:child_process";
-import { existsSync as existsSync15, readFileSync as readFileSync33 } from "node:fs";
+import { existsSync as existsSync15, readFileSync as readFileSync34 } from "node:fs";
 import { join as join35 } from "node:path";
 import { promisify as promisify11 } from "node:util";
 
@@ -69579,7 +70524,7 @@ var LockfilePackageInstaller = class {
   }
   declaredManager(directory) {
     try {
-      const { packageManager } = PackageJsonSchema.parse(JSON.parse(readFileSync33(join35(directory, "package.json"), "utf8")));
+      const { packageManager } = PackageJsonSchema.parse(JSON.parse(readFileSync34(join35(directory, "package.json"), "utf8")));
       const [name, version2] = (packageManager ?? "").split("@");
       const manager = ManagerSchema.safeParse(name);
       if (!manager.success || version2 === void 0 || version2 === "") return void 0;
@@ -69595,7 +70540,7 @@ var LockfilePackageInstaller = class {
   }
   isYarnBerry(directory, declaredVersion) {
     if (declaredVersion !== void 0) return !declaredVersion.startsWith("1.");
-    return readFileSync33(join35(directory, "yarn.lock"), "utf8").includes("__metadata:");
+    return readFileSync34(join35(directory, "yarn.lock"), "utf8").includes("__metadata:");
   }
 };
 
@@ -69883,15 +70828,15 @@ function createWorktreeCommand(getConfig = () => ({}), localProps = {}) {
 }
 
 // src/git/commands/commit/command.ts
-import { readFileSync as readFileSync35 } from "node:fs";
+import { readFileSync as readFileSync36 } from "node:fs";
 
 // src/git/git-passthrough/git-passthrough.ts
-import { spawn as spawn3 } from "node:child_process";
+import { spawn as spawn4 } from "node:child_process";
 var NodeGitPassthroughPropsSchema = external_exports.object({
   cwd: external_exports.string().min(1).optional(),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).default(() => ({ ...process.env })),
   extraEnv: external_exports.record(external_exports.string(), external_exports.string()).default({}),
-  spawn: external_exports.custom((value) => typeof value === "function").default(() => spawn3)
+  spawn: external_exports.custom((value) => typeof value === "function").default(() => spawn4)
 });
 var NodeGitPassthrough = class {
   cwd;
@@ -69921,7 +70866,7 @@ var NodeGitPassthrough = class {
 };
 
 // src/git/raw-git-invocation/raw-git-invocation.ts
-import { mkdtempSync, readFileSync as readFileSync34, rmSync as rmSync12, writeFileSync as writeFileSync14 } from "node:fs";
+import { mkdtempSync, readFileSync as readFileSync35, rmSync as rmSync13, writeFileSync as writeFileSync14 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join37 } from "node:path";
 
@@ -69956,7 +70901,7 @@ var RawGitInvocationPropsSchema = external_exports.object({
   reason: RawGitReasonSchema,
   coAuthor: CoAuthorSchema.optional().describe('A "Name <email>" credited with a Co-authored-by trailer on the commit or merge'),
   cwd: external_exports.string().min(1).default(() => process.cwd()),
-  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync34(0, "utf8"))
+  readStdin: external_exports.custom((value) => typeof value === "function").default(() => () => readFileSync35(0, "utf8"))
 });
 var trailerKey = "Flight-Rules-Raw";
 var messageRewritingSubcommands = ["commit", "merge"];
@@ -70061,7 +71006,7 @@ ${this.trailers().join("\n")}
   readMessageFile(argv, value) {
     const path5 = argv.resolveMessagePath(value) ?? value;
     try {
-      return readFileSync34(path5, "utf8");
+      return readFileSync35(path5, "utf8");
     } catch (cause) {
       throw new RawGitMessageFileError({ messageFile: path5, cause });
     }
@@ -70074,7 +71019,7 @@ ${this.trailers().join("\n")}
   }
   cleanup() {
     if (this.tempDirectory === void 0) return;
-    rmSync12(this.tempDirectory, { recursive: true, force: true });
+    rmSync13(this.tempDirectory, { recursive: true, force: true });
     this.tempDirectory = void 0;
   }
 };
@@ -70187,7 +71132,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
             type: opts.type,
             scope: opts.scope,
             description: opts.description,
-            body: opts.bodyFile !== void 0 ? readFileSync35(opts.bodyFile, "utf8") : opts.body,
+            body: opts.bodyFile !== void 0 ? readFileSync36(opts.bodyFile, "utf8") : opts.body,
             footers: opts.footer,
             coAuthors: [...opts.coAuthor, ...coAuthor === void 0 ? [] : [coAuthor]],
             model: opts.model
@@ -70211,7 +71156,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
         ...opts.type === void 0 ? {} : { type: opts.type },
         ...opts.scope === void 0 ? {} : { scope: opts.scope },
         ...opts.description === void 0 ? {} : { description: opts.description },
-        body: opts.bodyFile !== void 0 ? readFileSync35(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync36(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         coAuthors: opts.coAuthor,
         model: opts.model,
@@ -70332,7 +71277,7 @@ function createGitCommand(registry2, getGitExecutor, guard = new CheckoutLeaseGu
 }
 
 // src/git/commands/message/command.ts
-import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync36, writeFileSync as writeFileSync15 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, readFileSync as readFileSync37, writeFileSync as writeFileSync15 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { join as join38 } from "node:path";
 function createCommitMessageCommand(registry2) {
@@ -70354,7 +71299,7 @@ function createCommitMessageCommand(registry2) {
         type: opts.type,
         scope: opts.scope,
         description: opts.description,
-        body: opts.bodyFile !== void 0 ? readFileSync36(opts.bodyFile, "utf8") : opts.body,
+        body: opts.bodyFile !== void 0 ? readFileSync37(opts.bodyFile, "utf8") : opts.body,
         footers: opts.footer,
         model: opts.model
       },
@@ -70660,6 +71605,21 @@ var excludedRoutes = [
     path: ["mcp"],
     aliases: [],
     reason: "Starts a local stdio transport whose operations are registered from the shared catalog."
+  },
+  {
+    path: ["auth", "login"],
+    aliases: [],
+    reason: "Signs a person in through their own browser and terminal on this computer; deliberately not an operation so it is never served over MCP."
+  },
+  {
+    path: ["auth", "status"],
+    aliases: [],
+    reason: "Shows the person their own sign-in on this computer; deliberately not an operation so it is never served over MCP."
+  },
+  {
+    path: ["auth", "logout"],
+    aliases: [],
+    reason: "Ends a person's sign-in on this computer; deliberately not an operation so it is never served over MCP."
   },
   {
     path: ["git", "raw"],
@@ -70971,7 +71931,7 @@ function createWhoamiCommand(registry2) {
 }
 
 // src/mcp/command.ts
-import { readFileSync as readFileSync40 } from "node:fs";
+import { readFileSync as readFileSync41 } from "node:fs";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create2 = Object.create;
@@ -77011,9 +77971,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
       return `${varKind} ${this.name}${rhs};` + _n;
     }
-    optimizeNames(names, constants2) {
+    optimizeNames(names, constants3) {
       if (!names[this.name.str]) return;
-      if (this.rhs) this.rhs = optimizeExpr(this.rhs, names, constants2);
+      if (this.rhs) this.rhs = optimizeExpr(this.rhs, names, constants3);
       return this;
     }
     get names() {
@@ -77030,9 +77990,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render({ _n }) {
       return `${this.lhs} = ${this.rhs};` + _n;
     }
-    optimizeNames(names, constants2) {
+    optimizeNames(names, constants3) {
       if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects) return;
-      this.rhs = optimizeExpr(this.rhs, names, constants2);
+      this.rhs = optimizeExpr(this.rhs, names, constants3);
       return this;
     }
     get names() {
@@ -77091,8 +78051,8 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     optimizeNodes() {
       return `${this.code}` ? this : void 0;
     }
-    optimizeNames(names, constants2) {
-      this.code = optimizeExpr(this.code, names, constants2);
+    optimizeNames(names, constants3) {
+      this.code = optimizeExpr(this.code, names, constants3);
       return this;
     }
     get names() {
@@ -77118,12 +78078,12 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       }
       return nodes.length > 0 ? this : void 0;
     }
-    optimizeNames(names, constants2) {
+    optimizeNames(names, constants3) {
       const { nodes } = this;
       let i = nodes.length;
       while (i--) {
         const n = nodes[i];
-        if (n.optimizeNames(names, constants2)) continue;
+        if (n.optimizeNames(names, constants3)) continue;
         subtractNames(names, n.names);
         nodes.splice(i, 1);
       }
@@ -77170,11 +78130,11 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       if (cond === false || !this.nodes.length) return void 0;
       return this;
     }
-    optimizeNames(names, constants2) {
+    optimizeNames(names, constants3) {
       var _a3;
-      this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants2);
-      if (!(super.optimizeNames(names, constants2) || this.else)) return;
-      this.condition = optimizeExpr(this.condition, names, constants2);
+      this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants3);
+      if (!(super.optimizeNames(names, constants3) || this.else)) return;
+      this.condition = optimizeExpr(this.condition, names, constants3);
       return this;
     }
     get names() {
@@ -77196,9 +78156,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render(opts) {
       return `for(${this.iteration})` + super.render(opts);
     }
-    optimizeNames(names, constants2) {
-      if (!super.optimizeNames(names, constants2)) return;
-      this.iteration = optimizeExpr(this.iteration, names, constants2);
+    optimizeNames(names, constants3) {
+      if (!super.optimizeNames(names, constants3)) return;
+      this.iteration = optimizeExpr(this.iteration, names, constants3);
       return this;
     }
     get names() {
@@ -77233,9 +78193,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render(opts) {
       return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
     }
-    optimizeNames(names, constants2) {
-      if (!super.optimizeNames(names, constants2)) return;
-      this.iterable = optimizeExpr(this.iterable, names, constants2);
+    optimizeNames(names, constants3) {
+      if (!super.optimizeNames(names, constants3)) return;
+      this.iterable = optimizeExpr(this.iterable, names, constants3);
       return this;
     }
     get names() {
@@ -77274,11 +78234,11 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       (_b = this.finally) === null || _b === void 0 || _b.optimizeNodes();
       return this;
     }
-    optimizeNames(names, constants2) {
+    optimizeNames(names, constants3) {
       var _a3, _b;
-      super.optimizeNames(names, constants2);
-      (_a3 = this.catch) === null || _a3 === void 0 || _a3.optimizeNames(names, constants2);
-      (_b = this.finally) === null || _b === void 0 || _b.optimizeNames(names, constants2);
+      super.optimizeNames(names, constants3);
+      (_a3 = this.catch) === null || _a3 === void 0 || _a3.optimizeNames(names, constants3);
+      (_b = this.finally) === null || _b === void 0 || _b.optimizeNames(names, constants3);
       return this;
     }
     get names() {
@@ -77527,7 +78487,7 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
   function addExprNames(names, from) {
     return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
   }
-  function optimizeExpr(expr, names, constants2) {
+  function optimizeExpr(expr, names, constants3) {
     if (expr instanceof code_1.Name) return replaceName(expr);
     if (!canOptimize(expr)) return expr;
     return new code_1._Code(expr._items.reduce((items, c) => {
@@ -77537,13 +78497,13 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       return items;
     }, []));
     function replaceName(n) {
-      const c = constants2[n.str];
+      const c = constants3[n.str];
       if (c === void 0 || names[n.str] !== 1) return n;
       delete names[n.str];
       return c;
     }
     function canOptimize(e) {
-      return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants2[c.str] !== void 0);
+      return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants3[c.str] !== void 0);
     }
   }
   function subtractNames(names, from) {
@@ -85740,8 +86700,8 @@ function toError(value) {
 }
 
 // src/mcp/mcp-server.ts
-import { existsSync as existsSync18, readFileSync as readFileSync39, realpathSync as realpathSync12, statSync as statSync17 } from "node:fs";
-import { dirname as dirname21, isAbsolute as isAbsolute17, relative as relative11, resolve as resolve26, sep as sep7 } from "node:path";
+import { existsSync as existsSync18, readFileSync as readFileSync40, realpathSync as realpathSync12, statSync as statSync18 } from "node:fs";
+import { dirname as dirname22, isAbsolute as isAbsolute17, relative as relative11, resolve as resolve26, sep as sep7 } from "node:path";
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
@@ -85882,7 +86842,7 @@ var DefaultRepositoryOperations = class {
 };
 
 // src/operations/pr-operations.ts
-import { realpathSync as realpathSync10, statSync as statSync15 } from "node:fs";
+import { realpathSync as realpathSync10, statSync as statSync16 } from "node:fs";
 import { isAbsolute as isAbsolute15, relative as relative9, resolve as resolve24 } from "node:path";
 
 // src/pr/thread-resolution/thread-resolution-policy.ts
@@ -86097,7 +87057,7 @@ var DefaultPrOperations = class {
     const parsed = propsSchema8.parse(props);
     this.cwd = resolve24(parsed.cwd);
     this.launchRoot = realpathSync10(this.cwd);
-    const launchStat = statSync15(this.launchRoot);
+    const launchStat = statSync16(this.launchRoot);
     this.launchDevice = launchStat.dev;
     this.launchInode = launchStat.ino;
     this.getHost = parsed.getHost;
@@ -86188,7 +87148,7 @@ var DefaultPrOperations = class {
             data: result,
             error: {
               name: "ReviewerRequestPartialFailure",
-              message: `reviewer request failed for: ${result.failed.map(({ login }) => login).join(", ")}`
+              message: `reviewer request failed for: ${result.failed.map(({ login: login2 }) => login2).join(", ")}`
             }
           };
         }
@@ -86313,7 +87273,7 @@ var DefaultPrOperations = class {
       let canonical;
       try {
         canonical = realpathSync10(candidate);
-        if (!statSync15(canonical).isFile()) throw new Error("not a file");
+        if (!statSync16(canonical).isFile()) throw new Error("not a file");
       } catch {
         throw new PullRequestAttachmentPathError(`Attachment is not a readable file: ${pathname}`);
       }
@@ -86325,7 +87285,7 @@ var DefaultPrOperations = class {
   }
   requireOriginalLaunchDirectory() {
     try {
-      const directory = statSync15(this.cwd);
+      const directory = statSync16(this.cwd);
       if (realpathSync10(this.cwd) !== this.launchRoot || directory.dev !== this.launchDevice || directory.ino !== this.launchInode) {
         throw new Error("replaced");
       }
@@ -86338,12 +87298,12 @@ var DefaultPrOperations = class {
 };
 
 // src/sdk/instruction-catalog-core.ts
-import { existsSync as existsSync17, readFileSync as readFileSync38, readdirSync as readdirSync12, realpathSync as realpathSync11, statSync as statSync16 } from "node:fs";
-import { basename as basename7, dirname as dirname20, isAbsolute as isAbsolute16, join as join40, relative as relative10, resolve as resolve25, sep as sep6 } from "node:path";
+import { existsSync as existsSync17, readFileSync as readFileSync39, readdirSync as readdirSync13, realpathSync as realpathSync11, statSync as statSync17 } from "node:fs";
+import { basename as basename7, dirname as dirname21, isAbsolute as isAbsolute16, join as join40, relative as relative10, resolve as resolve25, sep as sep6 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/agents/agent-registry/agent-registry.ts
-import { readFileSync as readFileSync37, readdirSync as readdirSync11 } from "node:fs";
+import { readFileSync as readFileSync38, readdirSync as readdirSync12 } from "node:fs";
 import { basename as basename6, join as join39 } from "node:path";
 
 // src/agents/agent-frontmatter/agent-frontmatter.ts
@@ -86381,8 +87341,8 @@ var InvalidAgentDefinitionError = class extends Error {
 };
 var FileAgentRegistry = class {
   load(directory) {
-    const agents = readdirSync11(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
-      const markdown = readFileSync37(join39(directory, entry.name), "utf8");
+    const agents = readdirSync12(directory, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+      const markdown = readFileSync38(join39(directory, entry.name), "utf8");
       const frontmatter = AgentRegistrationSchema.parse(agentFrontmatterParser.parse(markdown));
       const body = markdown.replace(/^---\r?\n[\s\S]*?^---(?:\r?\n|$)/m, "");
       if (frontmatter.name !== basename6(entry.name, ".md") || body.trim() === "") {
@@ -86392,7 +87352,7 @@ var FileAgentRegistry = class {
     });
     const canonical = new Map(agents.map((agent) => [agent.frontmatter.name, agent]));
     const names = new Set(canonical.keys());
-    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync37(join39(directory, "variants.json"), "utf8")));
+    const variants = AgentVariantsSchema.parse(JSON.parse(readFileSync38(join39(directory, "variants.json"), "utf8")));
     for (const variant of variants) {
       const base = canonical.get(variant.extends);
       if (base === void 0 || names.has(variant.name)) {
@@ -86433,10 +87393,10 @@ var ModulePackageHomeLocator = class {
     const parsed = CatalogPropsSchema.parse({ ...props, env: { ...props.env } });
     const override = parsed.env["FLIGHT_RULES_HOME"]?.trim();
     if (override) return override;
-    const moduleDirectory = dirname20(fileURLToPath4(parsed.moduleUrl));
+    const moduleDirectory = dirname21(fileURLToPath4(parsed.moduleUrl));
     if (basename7(moduleDirectory) === "sdk") return resolve25(moduleDirectory, "../..");
-    const bindingParent = dirname20(moduleDirectory);
-    if (basename7(bindingParent) === "sdk" && basename7(dirname20(bindingParent)) === "src") {
+    const bindingParent = dirname21(moduleDirectory);
+    if (basename7(bindingParent) === "sdk" && basename7(dirname21(bindingParent)) === "src") {
       return resolve25(moduleDirectory, "../../..");
     }
     return resolve25(moduleDirectory, "..");
@@ -86462,7 +87422,7 @@ var FileInstructionCatalog = class {
     );
   }
   listSkills() {
-    return readdirSync12(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative10(this.skillDir, join40(entry.parentPath, entry.name)).split(sep6)[0]).filter((name) => name !== void 0).sort();
+    return readdirSync13(this.skillDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "SKILL.md").map((entry) => relative10(this.skillDir, join40(entry.parentPath, entry.name)).split(sep6)[0]).filter((name) => name !== void 0).sort();
   }
   loadSkill(name) {
     const parsed = ResourceNameSchema.safeParse(name);
@@ -86471,7 +87431,7 @@ var FileInstructionCatalog = class {
     return {
       name: parsed.data,
       path: this.safePath(path5, this.skillDir),
-      contents: readFileSync38(this.safePath(path5, this.skillDir), "utf8")
+      contents: readFileSync39(this.safePath(path5, this.skillDir), "utf8")
     };
   }
   listAgents() {
@@ -86485,7 +87445,7 @@ var FileInstructionCatalog = class {
     return agent;
   }
   findResourceDirectory(home, candidates) {
-    if (!existsSync17(home) || !statSync16(home).isDirectory()) {
+    if (!existsSync17(home) || !statSync17(home).isDirectory()) {
       throw new InstructionsUnavailableError(
         `The flight-rules installation directory is unavailable: ${home}`
       );
@@ -86493,7 +87453,7 @@ var FileInstructionCatalog = class {
     const installationRoot = realpathSync11(home);
     for (const candidate of candidates) {
       const path5 = resolve25(installationRoot, candidate);
-      if (!existsSync17(path5) || !statSync16(path5).isDirectory()) continue;
+      if (!existsSync17(path5) || !statSync17(path5).isDirectory()) continue;
       const realPath = realpathSync11(path5);
       const relativePath = relative10(installationRoot, realPath);
       if (relativePath === ".." || relativePath.startsWith(`..${sep6}`) || isAbsolute16(relativePath)) {
@@ -86506,7 +87466,7 @@ var FileInstructionCatalog = class {
     throw new InstructionsUnavailableError(`Canonical resources are unavailable under ${home}`);
   }
   safePath(path5, root) {
-    if (!isAbsolute16(path5) || !existsSync17(path5) || !statSync16(path5).isFile())
+    if (!isAbsolute16(path5) || !existsSync17(path5) || !statSync17(path5).isFile())
       throw new UnknownInstructionError(`Unknown instruction resource: ${path5}`);
     const realPath = realpathSync11(path5);
     const relativePath = relative10(root, realPath);
@@ -86527,6 +87487,7 @@ var McpLaunchPropsSchema = external_exports.strictObject({
   allowedEffects: external_exports.array(external_exports.enum(["read", "write", "network", "process"])).default(["read", "process", "network"]),
   allowedConfigScopes: external_exports.array(external_exports.enum(configScopes)).default([]),
   toolGroups: external_exports.array(ToolGroupSchema).min(1).optional(),
+  jiraLogin: external_exports.boolean().default(false).describe("Lets the Jira tools use the saved Jira login"),
   ...ReviewOperationsLaunchPropsSchema.pick({
     trustedRef: true,
     owners: true,
@@ -86553,17 +87514,17 @@ var LaunchBoundQaFileSystem = class {
   }
   isFile(path5) {
     this.requireInsideLaunch(path5);
-    return existsSync18(path5) && statSync17(path5).isFile();
+    return existsSync18(path5) && statSync18(path5).isFile();
   }
   readFile(path5) {
     this.requireInsideLaunch(path5);
-    return readFileSync39(path5, "utf8");
+    return readFileSync40(path5, "utf8");
   }
   isInsideLaunch(path5) {
     const absolute = resolve26(path5);
     let existing = absolute;
     while (!existsSync18(existing)) {
-      const parent = dirname21(existing);
+      const parent = dirname22(existing);
       if (parent === existing) return false;
       existing = parent;
     }
@@ -86592,7 +87553,7 @@ var FlightRulesMcpServer = class {
     this.props = McpLaunchPropsSchema.parse(props);
     this.requireGrantsWithinToolGroups();
     this.cwd = realpathSync12(this.props.cwd);
-    const directory = statSync17(this.cwd);
+    const directory = statSync18(this.cwd);
     this.launchDevice = directory.dev;
     this.launchInode = directory.ino;
     this.qaFileSystem = new LaunchBoundQaFileSystem({ root: this.cwd });
@@ -86722,6 +87683,7 @@ var FlightRulesMcpServer = class {
     const core = new DefaultFlightRules({
       cwd,
       env: this.props.env,
+      jiraLogin: this.props.jiraLogin,
       configWritePolicy: { scopes: this.props.allowedConfigScopes, roots: [cwd] }
     });
     const operationDescriptors = this.operations(core, cwd);
@@ -86796,7 +87758,7 @@ var FlightRulesMcpServer = class {
   }
   /** Pathnames can be reused after a rename; the launch grant belongs to the original directory. */
   requireOriginalLaunchCheckout() {
-    const directory = existsSync18(this.cwd) ? statSync17(this.cwd) : void 0;
+    const directory = existsSync18(this.cwd) ? statSync18(this.cwd) : void 0;
     if (directory === void 0 || realpathSync12(this.cwd) !== this.cwd || directory.dev !== this.launchDevice || directory.ino !== this.launchInode) {
       throw new LaunchCheckoutChangedError(
         `The launch checkout was moved or replaced: ${this.cwd}`
@@ -86864,7 +87826,7 @@ function createMcpCommand() {
   ).action(async (options) => {
     const parsed = CommandOptionsSchema.parse(options);
     const owners = parsed.reviewOwnersFile === void 0 ? {} : ReviewOperationsLaunchPropsSchema.shape.owners.parse(
-      JSON.parse(readFileSync40(parsed.reviewOwnersFile, "utf8"))
+      JSON.parse(readFileSync41(parsed.reviewOwnersFile, "utf8"))
     );
     await new StdioFlightRulesMcpTransport({
       cwd: parsed.cwd,
@@ -86877,9 +87839,983 @@ function createMcpCommand() {
       allowedConfigScopes: parsed.allowConfigScope,
       trustedRef: parsed.reviewRef,
       owners,
-      requireMapping: parsed.requireReviewMapping
+      requireMapping: parsed.requireReviewMapping,
+      jiraLogin: true
     }).serve();
   });
+}
+
+// src/atlassian-sign-in/browser-opener/desktop-browser-opener.ts
+import { spawn as spawn5 } from "node:child_process";
+import { accessSync, constants as constants2, statSync as statSync19 } from "node:fs";
+import { delimiter, join as join41 } from "node:path";
+
+// src/atlassian-sign-in/browser-opener/desktop-browser-opener.schema.ts
+var DesktopBrowserOpenerPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).describe("Says whether there is a desktop, and where programs are"),
+  platform: external_exports.custom((value) => typeof value === "string"),
+  openPath: external_exports.string().min(1).default("/usr/bin/open").describe("The macOS program that opens an address")
+});
+
+// src/atlassian-sign-in/browser-opener/desktop-browser-opener.ts
+var linuxOpeners = ["xdg-open", "x-www-browser", "www-browser", "wslview"];
+var DesktopBrowserOpener = class {
+  env;
+  platform;
+  openPath;
+  constructor(props) {
+    const parsed = DesktopBrowserOpenerPropsSchema.parse({ ...props, env: { ...props.env } });
+    this.env = parsed.env;
+    this.platform = parsed.platform;
+    this.openPath = parsed.openPath;
+  }
+  open(address) {
+    const program2 = this.program();
+    if (program2 === void 0) return false;
+    try {
+      const child = spawn5(program2, [address], { env: this.env, detached: true, stdio: "ignore" });
+      child.on("error", () => void 0);
+      child.unref();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  program() {
+    if (this.env["SSH_CONNECTION"]) return void 0;
+    if (this.platform === "darwin") return this.openPath;
+    if (this.platform !== "linux" || !(this.env["DISPLAY"] || this.env["WAYLAND_DISPLAY"])) return void 0;
+    const folders2 = (this.env["PATH"] ?? "").split(delimiter).filter((folder) => folder !== "");
+    return linuxOpeners.flatMap((name) => folders2.map((folder) => join41(folder, name))).find((path5) => this.runnable(path5));
+  }
+  runnable(path5) {
+    try {
+      accessSync(path5, constants2.X_OK);
+      return statSync19(path5).isFile();
+    } catch {
+      return false;
+    }
+  }
+};
+
+// src/atlassian-sign-in/browser-sign-in/loopback-browser-sign-in.ts
+import { createHash as createHash8, randomBytes as randomBytes9 } from "node:crypto";
+
+// src/atlassian-sign-in/browser-sign-in/callback-listener/loopback-callback-listener.ts
+import { createServer } from "node:http";
+
+// src/atlassian-sign-in/browser-sign-in/browser-sign-in-errors.ts
+var SignInPortTakenError = class extends Error {
+  name = "SignInPortTakenError";
+  constructor(props) {
+    super(`Port ${props.port} is already in use. Pick another with --port.`);
+  }
+};
+var SignInListenerError = class extends Error {
+  name = "SignInListenerError";
+  constructor(props) {
+    super(`Cannot listen on this computer for the browser's answer (${props.code}).`);
+  }
+};
+var SignInTimedOutError = class extends Error {
+  name = "SignInTimedOutError";
+  constructor() {
+    super("The sign-in was not approved in time. Run the command again.");
+  }
+};
+var SignInCancelledError = class extends Error {
+  name = "SignInCancelledError";
+  constructor() {
+    super("The sign-in was cancelled.");
+  }
+};
+var SignInDeclinedError = class extends Error {
+  name = "SignInDeclinedError";
+  constructor() {
+    super("The sign-in was not approved in the browser.");
+  }
+};
+var SignInFailedAtAtlassianError = class extends Error {
+  name = "SignInFailedAtAtlassianError";
+  constructor() {
+    super("Atlassian could not complete the sign-in. Run the command again.");
+  }
+};
+var SignInAnswerRefusedError = class extends Error {
+  name = "SignInAnswerRefusedError";
+  constructor() {
+    super("The sign-in service did not accept the browser's answer; it may have expired. Run the command again.");
+  }
+};
+var SignInRateLimitedError = class extends Error {
+  name = "SignInRateLimitedError";
+  constructor(props) {
+    const wait = props.retryAfterSeconds === void 0 ? "a little" : `${props.retryAfterSeconds} seconds`;
+    super(`Too many sign-ins just now. Wait ${wait} and run the command again.`);
+  }
+};
+var AtlassianUnavailableForSignInError = class extends Error {
+  name = "AtlassianUnavailableForSignInError";
+  constructor() {
+    super("The sign-in service could not reach Atlassian. Run the command again later.");
+  }
+};
+var UnexpectedSignInStatusError = class extends Error {
+  name = "UnexpectedSignInStatusError";
+  constructor(props) {
+    super(`The sign-in failed: ${props.party} answered with status ${props.status}. Run the command again later.`);
+  }
+};
+var SignInUnreachableError = class extends Error {
+  name = "SignInUnreachableError";
+  constructor(props) {
+    super(`Cannot reach ${props.party}. Check the network and run the command again.`);
+  }
+};
+var SignInRequestTimedOutError = class extends Error {
+  name = "SignInRequestTimedOutError";
+  constructor(props) {
+    super(`No answer in time from ${props.party}. Run the command again.`);
+  }
+};
+var MalformedSignInAnswerError = class extends Error {
+  name = "MalformedSignInAnswerError";
+  constructor(props) {
+    super(`The answer from ${props.party} could not be understood. Run the command again later.`);
+  }
+};
+var NoJiraSiteError = class extends Error {
+  name = "NoJiraSiteError";
+  constructor() {
+    super("No Jira site was approved. Run the command again and pick a site that has Jira.");
+  }
+};
+
+// src/atlassian-sign-in/browser-sign-in/callback-listener/callback-answer.schema.ts
+var requestBase = "http://127.0.0.1";
+var CallbackAnswerSchema = external_exports.string().transform((address, context) => {
+  if (!URL.canParse(address.trim(), requestBase)) {
+    context.addIssue({ code: "custom", message: "not an address" });
+    return external_exports.NEVER;
+  }
+  const url2 = new URL(address.trim(), requestBase);
+  return { ...Object.fromEntries(url2.searchParams), path: url2.pathname };
+}).pipe(
+  external_exports.object({
+    path: external_exports.literal("/callback"),
+    state: external_exports.string(),
+    ticket: external_exports.string().min(1).optional(),
+    error: external_exports.string().optional()
+  })
+).transform(({ state, ticket, error: error62 }, context) => {
+  if (error62 !== void 0) return { state, answer: { kind: error62 === "access_denied" ? "declined" : "failed" } };
+  if (ticket !== void 0) return { state, answer: { kind: "ticket", ticket } };
+  context.addIssue({ code: "custom", message: "neither a ticket nor an error" });
+  return external_exports.NEVER;
+});
+
+// src/atlassian-sign-in/browser-sign-in/callback-listener/loopback-callback-listener.schema.ts
+var LoopbackCallbackListenerPropsSchema = external_exports.object({
+  state: external_exports.string().min(22).describe("What an answer must carry to be this sign-in's")
+});
+
+// src/atlassian-sign-in/browser-sign-in/callback-listener/loopback-callback-listener.ts
+var answerPage = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>flight-rules sign-in</title></head>
+<body><p>flight-rules has the answer. The sign-in finishes in the terminal where you started it; look there for the result. You can close this tab.</p></body>
+</html>
+`;
+var answerHeaders = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  connection: "close"
+};
+var ListeningAddressSchema = external_exports.object({ port: external_exports.int() });
+var LoopbackCallbackListener = class {
+  state;
+  accepted = Promise.withResolvers();
+  server;
+  taken = false;
+  pageSent = Promise.resolve();
+  constructor(props) {
+    this.state = LoopbackCallbackListenerPropsSchema.parse(props).state;
+    this.server = createServer((request2, response) => this.respond(request2, response));
+  }
+  async listen(port) {
+    await new Promise((resolve27, reject) => {
+      this.server.once("error", (error62) => {
+        const code2 = SystemErrorCodeSchema.parse(error62);
+        if (code2 === "EADDRINUSE" && port !== void 0) reject(new SignInPortTakenError({ port }));
+        else reject(new SignInListenerError({ code: code2 }));
+      });
+      this.server.listen(port ?? 0, "127.0.0.1", resolve27);
+    });
+    return ListeningAddressSchema.parse(this.server.address()).port;
+  }
+  answer() {
+    return this.accepted.promise;
+  }
+  offer(address) {
+    const answer2 = this.ownAnswer(address);
+    if (answer2 === void 0 || this.taken) return false;
+    this.taken = true;
+    this.accepted.resolve(answer2);
+    return true;
+  }
+  async close() {
+    this.taken = true;
+    await this.pageSent;
+    this.server.close();
+    this.server.closeAllConnections();
+  }
+  respond(request2, response) {
+    const address = request2.url ?? "";
+    if (request2.method !== "GET" || this.ownAnswer(address) === void 0) {
+      response.writeHead(404, { "cache-control": "no-store", connection: "close" }).end();
+      return;
+    }
+    this.pageSent = new Promise((resolve27) => response.once("close", () => resolve27()));
+    response.writeHead(200, answerHeaders).end(answerPage);
+    this.offer(address);
+  }
+  ownAnswer(address) {
+    const read = CallbackAnswerSchema.safeParse(address);
+    return read.success && read.data.state === this.state ? read.data.answer : void 0;
+  }
+};
+
+// src/atlassian-sign-in/browser-sign-in/loopback-browser-sign-in.schema.ts
+var LoopbackBrowserSignInPropsSchema = FileJiraLoginStorePropsSchema.extend({
+  serviceUrl: ServiceAddressSchema.default("https://dash.doublel.studio/mc/oauth/flight-rules/atlassian").describe(
+    "The sign-in service; never taken from a config or the environment"
+  ),
+  sitesUrl: ServiceAddressSchema.default("https://api.atlassian.com/oauth/token/accessible-resources").describe(
+    "Where Atlassian lists the sites an access token reaches"
+  ),
+  waitMs: external_exports.int().positive().default(6e5).describe("How long the browser's answer is waited for"),
+  requestTimeoutMs: external_exports.int().positive().max(6e4).default(3e4).describe("How long each request is waited for"),
+  lockWaitMs: external_exports.int().positive().default(3e4).describe("How long to wait for the login lock: longer than a renewal, or than breaking a dead lock")
+});
+
+// src/atlassian-sign-in/browser-sign-in/loopback-sign-in-attempt.ts
+import { setTimeout as delay2 } from "node:timers/promises";
+
+// src/atlassian-sign-in/browser-sign-in/loopback-sign-in-attempt.schema.ts
+var LoopbackSignInAttemptPropsSchema = external_exports.object({
+  address: external_exports.url().describe("Where the person approves the sign-in"),
+  listener: external_exports.custom((value) => typeof value === "object" && value !== null),
+  waitMs: external_exports.int().positive().describe("How long the browser's answer is waited for"),
+  redeem: external_exports.custom((value) => typeof value === "function").describe("Turns the answer's ticket into what was approved")
+});
+
+// src/atlassian-sign-in/browser-sign-in/loopback-sign-in-attempt.ts
+var LoopbackSignInAttempt = class {
+  address;
+  approval;
+  listener;
+  waitMs;
+  redeem;
+  ending = new AbortController();
+  constructor(props) {
+    const parsed = LoopbackSignInAttemptPropsSchema.parse(props);
+    this.address = parsed.address;
+    this.listener = parsed.listener;
+    this.waitMs = parsed.waitMs;
+    this.redeem = parsed.redeem;
+    this.approval = this.approve();
+    this.approval.catch(() => void 0);
+  }
+  paste(address) {
+    return this.listener.offer(address);
+  }
+  cancel() {
+    this.ending.abort();
+  }
+  async approve() {
+    try {
+      const answer2 = await this.awaitAnswer();
+      if (answer2.kind === "declined") throw new SignInDeclinedError();
+      if (answer2.kind === "failed") throw new SignInFailedAtAtlassianError();
+      return await this.redeem(answer2.ticket, this.ending.signal);
+    } catch (error62) {
+      if (this.ending.signal.aborted) throw new SignInCancelledError();
+      throw error62;
+    } finally {
+      await this.listener.close();
+    }
+  }
+  async awaitAnswer() {
+    const waiting = new AbortController();
+    const signal = AbortSignal.any([this.ending.signal, waiting.signal]);
+    try {
+      const answer2 = await Promise.race([this.listener.answer(), delay2(this.waitMs, void 0, { signal })]);
+      if (answer2 === void 0) throw new SignInTimedOutError();
+      return answer2;
+    } finally {
+      waiting.abort();
+    }
+  }
+};
+
+// src/atlassian-sign-in/browser-sign-in/json-request/timed-json-request.schema.ts
+var TimedJsonRequestPropsSchema = external_exports.object({
+  party: external_exports.custom((value) => typeof value === "string").describe("Who is asked, as errors name them"),
+  timeoutMs: external_exports.int().positive().max(6e4).describe("How long the request is waited for, its body included")
+});
+var JsonBodySchema = external_exports.string().transform((text6) => {
+  try {
+    return JSON.parse(text6);
+  } catch {
+    return void 0;
+  }
+});
+
+// src/atlassian-sign-in/browser-sign-in/json-request/timed-json-request.ts
+var TimedJsonRequest = class {
+  party;
+  timeoutMs;
+  constructor(props) {
+    const parsed = TimedJsonRequestPropsSchema.parse(props);
+    this.party = parsed.party;
+    this.timeoutMs = parsed.timeoutMs;
+  }
+  async send(message) {
+    const limit = new AbortableTimeLimit({ timeoutMs: this.timeoutMs, expiryMessage: "no answer in time" });
+    try {
+      return await limit.run((expired) => this.exchange(message, AbortSignal.any([expired, message.signal])));
+    } catch (error62) {
+      if (error62 instanceof DOMException && error62.name === "TimeoutError") {
+        throw new SignInRequestTimedOutError({ party: this.party });
+      }
+      throw new SignInUnreachableError({ party: this.party });
+    }
+  }
+  async exchange(message, signal) {
+    const { address, method, headers, body } = message;
+    const response = await fetch(address, {
+      method,
+      headers,
+      ...body === void 0 ? {} : { body },
+      redirect: "error",
+      signal
+    });
+    const reply = { status: response.status, retryAfter: response.headers.get("retry-after") ?? void 0 };
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return { ...reply, body: void 0 };
+    }
+    return { ...reply, body: JsonBodySchema.parse(await response.text()) };
+  }
+};
+
+// src/atlassian-sign-in/browser-sign-in/sign-in-service/http-sign-in-service.schema.ts
+var HttpSignInServicePropsSchema2 = external_exports.object({
+  serviceUrl: ServiceAddressSchema,
+  timeoutMs: external_exports.int().positive().max(6e4).describe("How long the exchange is waited for")
+});
+var RetryAfterSecondsSchema2 = external_exports.string().regex(/^\d+$/).transform(Number);
+
+// src/atlassian-sign-in/browser-sign-in/sign-in-service/sign-in-tokens.schema.ts
+var SignInTokensSchema = external_exports.object({
+  accessToken: HeaderSafeTokenSchema,
+  expiresAt: external_exports.iso.datetime({ offset: true }).transform((time4) => new Date(time4).toISOString()),
+  scope: external_exports.string(),
+  login: external_exports.string().min(1)
+}).transform(({ accessToken: accessToken2, expiresAt, scope, login: login2 }) => ({
+  accessToken: { value: accessToken2, expiresAt, scope },
+  login: login2
+}));
+
+// src/atlassian-sign-in/browser-sign-in/sign-in-service/http-sign-in-service.ts
+var party = "the sign-in service";
+var HttpSignInService2 = class {
+  address;
+  request;
+  constructor(props) {
+    const parsed = HttpSignInServicePropsSchema2.parse(props);
+    this.address = `${parsed.serviceUrl}/token`;
+    this.request = new TimedJsonRequest({ party, timeoutMs: parsed.timeoutMs });
+  }
+  async redeem({ ticket, verifier, signal }) {
+    const reply = await this.request.send({
+      address: this.address,
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ ticket, verifier }),
+      signal
+    });
+    if (reply.status === 400) throw new SignInAnswerRefusedError();
+    if (reply.status === 429) {
+      throw new SignInRateLimitedError({ retryAfterSeconds: RetryAfterSecondsSchema2.safeParse(reply.retryAfter).data });
+    }
+    if (reply.status === 502) throw new AtlassianUnavailableForSignInError();
+    if (reply.status !== 200) throw new UnexpectedSignInStatusError({ party, status: reply.status });
+    const tokens = SignInTokensSchema.safeParse(reply.body);
+    if (!tokens.success) throw new MalformedSignInAnswerError({ party });
+    return tokens.data;
+  }
+};
+
+// src/atlassian-sign-in/browser-sign-in/site-directory/atlassian-site-directory.schema.ts
+var AtlassianSiteDirectoryPropsSchema = external_exports.object({
+  sitesUrl: ServiceAddressSchema,
+  timeoutMs: external_exports.int().positive().max(6e4).describe("How long the list is waited for")
+});
+var jiraScope = /^[a-z]+:jira-[a-z-]+$|:jira(-software)?$/;
+var AccessibleResourcesSchema = external_exports.array(
+  external_exports.object({
+    id: JiraCloudIdSchema,
+    url: external_exports.url(),
+    name: external_exports.string(),
+    scopes: external_exports.array(external_exports.string())
+  })
+).transform(
+  (resources) => [...Map.groupBy(resources, (resource) => resource.id).values()].flatMap((entries) => {
+    const scopes = entries.flatMap((entry) => entry.scopes);
+    if (!scopes.some((scope) => jiraScope.test(scope))) return [];
+    const confluence = ConfluenceApprovalSchema.parse(scopes);
+    return entries.slice(0, 1).map(({ id, url: url2, name }) => ({ host: new URL(url2).host, cloudId: id, name, confluence }));
+  })
+);
+
+// src/atlassian-sign-in/browser-sign-in/site-directory/atlassian-site-directory.ts
+var party2 = "Atlassian";
+var AtlassianSiteDirectory = class {
+  address;
+  request;
+  constructor(props) {
+    const parsed = AtlassianSiteDirectoryPropsSchema.parse(props);
+    this.address = parsed.sitesUrl;
+    this.request = new TimedJsonRequest({ party: party2, timeoutMs: parsed.timeoutMs });
+  }
+  async jiraSites({ accessToken: accessToken2, signal }) {
+    const reply = await this.request.send({
+      address: this.address,
+      method: "GET",
+      headers: { authorization: `Bearer ${accessToken2}`, accept: "application/json" },
+      signal
+    });
+    if (reply.status !== 200) throw new UnexpectedSignInStatusError({ party: party2, status: reply.status });
+    const sites = AccessibleResourcesSchema.safeParse(reply.body);
+    if (!sites.success) throw new MalformedSignInAnswerError({ party: party2 });
+    if (sites.data.length === 0) throw new NoJiraSiteError();
+    return sites.data;
+  }
+};
+
+// src/atlassian-sign-in/browser-sign-in/loopback-browser-sign-in.ts
+var LoopbackBrowserSignIn = class {
+  serviceUrl;
+  waitMs;
+  lockWaitMs;
+  store;
+  lock;
+  service;
+  sites;
+  constructor(props) {
+    const parsed = LoopbackBrowserSignInPropsSchema.parse(props);
+    this.serviceUrl = parsed.serviceUrl;
+    this.waitMs = parsed.waitMs;
+    this.lockWaitMs = parsed.lockWaitMs;
+    this.store = new FileJiraLoginStore(parsed);
+    this.lock = new FileLoginLock({ loginPath: this.store.path() });
+    this.service = new HttpSignInService2({ serviceUrl: this.serviceUrl, timeoutMs: parsed.requestTimeoutMs });
+    this.sites = new AtlassianSiteDirectory({ sitesUrl: parsed.sitesUrl, timeoutMs: parsed.requestTimeoutMs });
+  }
+  async start(request2 = {}) {
+    await this.store.read();
+    const verifier = randomBytes9(32).toString("base64url");
+    const state = randomBytes9(32).toString("base64url");
+    const challenge = createHash8("sha256").update(verifier).digest("base64url");
+    const listener = new LoopbackCallbackListener({ state });
+    const port = await listener.listen(request2.port);
+    const query = new URLSearchParams({ port: String(port), challenge, state });
+    return new LoopbackSignInAttempt({
+      address: `${this.serviceUrl}/start?${query.toString()}`,
+      listener,
+      waitMs: this.waitMs,
+      redeem: (ticket, signal) => this.redeem(ticket, verifier, signal)
+    });
+  }
+  async save(approval, cloudId) {
+    const chosenFirst = SignedInSitesSchema.parse(
+      approval.sites.toSorted((left, right) => Number(right.cloudId === cloudId) - Number(left.cloudId === cloudId))
+    );
+    return this.lock.exclusive({
+      waitMs: this.lockWaitMs,
+      action: () => this.store.replace({ ...approval, sites: chosenFirst })
+    });
+  }
+  async redeem(ticket, verifier, signal) {
+    const tokens = await this.service.redeem({ ticket, verifier, signal });
+    const sites = await this.sites.jiraSites({ accessToken: tokens.accessToken.value, signal });
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    return { ...tokens, service: this.serviceUrl, verifier, sites, signedInAt: now, renewedAt: now };
+  }
+};
+
+// src/atlassian-sign-in/commands/auth/auth-errors.ts
+var InvalidSignInPortError = class extends Error {
+  name = "InvalidSignInPortError";
+  constructor() {
+    super("--port takes a number from 1024 to 65535.");
+  }
+};
+var UnapprovedSiteError = class extends Error {
+  name = "UnapprovedSiteError";
+  constructor(props) {
+    super(`${props.site} was not approved in this sign-in, so nothing was saved. Approved: ${props.approved.join(", ")}.`);
+  }
+};
+var UndecidedSiteError = class extends Error {
+  name = "UndecidedSiteError";
+  constructor(props) {
+    super(`Several sites were approved, so nothing was saved. Run again with --site and one of: ${props.approved.join(", ")}.`);
+  }
+};
+
+// src/atlassian-sign-in/browser-sign-in/sign-in-port.schema.ts
+var SignInPortSchema = external_exports.int().min(1024).max(65535);
+
+// src/atlassian-sign-in/commands/auth/command.schema.ts
+var AuthCommandPropsSchema = LoopbackBrowserSignInPropsSchema.extend({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()),
+  openPath: DesktopBrowserOpenerPropsSchema.shape.openPath,
+  input: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => process.stdin).describe("Where the person types; only a terminal is read"),
+  output: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => process.stdout).describe("Gets the result"),
+  errorOutput: external_exports.custom((value) => typeof value === "object" && value !== null).default(() => process.stderr).describe("Gets prompts and progress"),
+  configuredValues: external_exports.custom((value) => typeof value === "function").describe("The merged flight-rules config, complete or not")
+});
+var LoginOptionsSchema = external_exports.object({
+  site: external_exports.string().optional(),
+  port: external_exports.string().regex(/^\d+$/).transform(Number).pipe(SignInPortSchema).optional(),
+  browser: external_exports.boolean()
+});
+
+// src/atlassian-sign-in/commands/auth/secret-places.ts
+var secretPlaces = {
+  keychain: "in the keychain",
+  file: "in the login file, which only you can read"
+};
+
+// src/atlassian-sign-in/commands/auth/site-choice/approved-site-choice.schema.ts
+var ApprovedSiteChoicePropsSchema = external_exports.object({
+  requested: external_exports.string().optional().describe("The site named with --site"),
+  configuredHost: external_exports.string().optional().describe("The Jira host commands run here use"),
+  prompt: external_exports.custom((value) => typeof value === "object" && value !== null).optional().describe("Absent when there is no one to ask"),
+  errorOutput: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+
+// src/atlassian-sign-in/commands/auth/site-choice/approved-site-choice.ts
+var ApprovedSiteChoice = class {
+  requested;
+  configuredHost;
+  prompt;
+  errorOutput;
+  constructor(props) {
+    const parsed = ApprovedSiteChoicePropsSchema.parse(props);
+    this.requested = parsed.requested;
+    this.configuredHost = parsed.configuredHost;
+    this.prompt = parsed.prompt;
+    this.errorOutput = parsed.errorOutput;
+  }
+  async choose(sites) {
+    const approved = sites.map((site) => site.host);
+    const configured = this.siteAt(sites, this.configuredHost);
+    if (this.configuredHost !== void 0 && configured === void 0) {
+      this.errorOutput.write(
+        `The configured Jira host ${this.configuredHost} (JIRA_HOST or jiraHost) was not approved, so commands here will not work with this login.
+`
+      );
+    }
+    if (this.requested !== void 0) {
+      const requested = this.siteAt(sites, this.requested);
+      if (requested === void 0) throw new UnapprovedSiteError({ site: this.requested, approved });
+      return requested;
+    }
+    if (configured !== void 0) return configured;
+    const [first, ...others] = sites;
+    if (first !== void 0 && others.length === 0) return first;
+    if (this.prompt === void 0) throw new UndecidedSiteError({ approved });
+    return this.askFor(sites, this.prompt);
+  }
+  async askFor(sites, prompt) {
+    const list2 = sites.map((site, index2) => `  ${index2 + 1}. ${site.host}`).join("\n");
+    this.errorOutput.write(`Several sites were approved:
+${list2}
+`);
+    for (; ; ) {
+      const answer2 = await prompt.ask("Which site? Enter its number or host: ");
+      if (answer2 === void 0) throw new SignInCancelledError();
+      const chosen = sites[Number(answer2.trim()) - 1] ?? this.siteAt(sites, answer2);
+      if (chosen !== void 0) return chosen;
+    }
+  }
+  siteAt(sites, host) {
+    if (host === void 0) return void 0;
+    const wanted = JiraHostSchema.parse(host).toLowerCase();
+    return sites.find((site) => site.host.toLowerCase() === wanted);
+  }
+};
+
+// src/atlassian-sign-in/commands/auth/jira-login-conversation/terminal-jira-login-conversation.schema.ts
+var TerminalJiraLoginConversationPropsSchema = external_exports.object({
+  signIn: external_exports.custom((value) => typeof value === "object" && value !== null),
+  opener: external_exports.custom((value) => typeof value === "object" && value !== null),
+  prompt: external_exports.custom((value) => typeof value === "object" && value !== null).optional().describe("Absent when there is no terminal to ask or paste into"),
+  output: external_exports.custom((value) => typeof value === "object" && value !== null),
+  errorOutput: external_exports.custom((value) => typeof value === "object" && value !== null),
+  configuredHost: external_exports.string().optional().describe("The Jira host commands run here use"),
+  tokenVariable: external_exports.string().optional().describe("A set variable whose Jira token is used instead of any login")
+});
+
+// src/atlassian-sign-in/commands/auth/jira-login-conversation/terminal-jira-login-conversation.ts
+var TerminalJiraLoginConversation = class {
+  signIn;
+  opener;
+  prompt;
+  output;
+  errorOutput;
+  configuredHost;
+  tokenVariable;
+  constructor(props) {
+    const parsed = TerminalJiraLoginConversationPropsSchema.parse(props);
+    this.signIn = parsed.signIn;
+    this.opener = parsed.opener;
+    this.prompt = parsed.prompt;
+    this.output = parsed.output;
+    this.errorOutput = parsed.errorOutput;
+    this.configuredHost = parsed.configuredHost;
+    this.tokenVariable = parsed.tokenVariable;
+  }
+  async run(choices) {
+    if (this.tokenVariable !== void 0) {
+      this.tell(`${this.tokenVariable} is set, so it will be used instead of this login. Unset it to use the login.`);
+    }
+    const attempt = await this.signIn.start({ port: choices.port });
+    this.tell(`Approve the sign-in at:
+${attempt.address}`);
+    const opened = choices.openBrowser && this.opener.open(attempt.address);
+    const approval = await this.awaitApproval(attempt, opened);
+    const site = await this.chooseSite(approval, choices.site);
+    const saved = await this.signIn.save(approval, site.cloudId);
+    this.report(saved, site);
+  }
+  async awaitApproval(attempt, opened) {
+    this.tell(
+      opened ? "Opening the browser; if nothing appears, open that address yourself. Waiting for you to approve the sign-in." : "Nothing was opened here: open that address yourself."
+    );
+    if (this.prompt === void 0) {
+      if (!opened) {
+        this.tell(
+          "The browser has to be on this computer. Run this command in a terminal to be able to paste the address the browser ends on."
+        );
+      }
+      return attempt.approval;
+    }
+    this.tell(
+      "If the browser ends on a page at http://127.0.0.1 that does not load, paste that page's address here and press Enter. It is not shown as you paste it."
+    );
+    const reading = this.prompt.readHiddenLines({
+      onLine: (line) => this.paste(attempt, line),
+      onInterrupt: () => attempt.cancel()
+    });
+    try {
+      return await attempt.approval;
+    } finally {
+      reading.close();
+    }
+  }
+  paste(attempt, line) {
+    if (line.trim() === "") return;
+    const taken = attempt.paste(line);
+    this.tell(taken ? "Got the address." : "That address was not used: it is not the answer this sign-in is waiting for.");
+  }
+  async chooseSite(approval, requested) {
+    const choice = new ApprovedSiteChoice({
+      requested,
+      configuredHost: this.configuredHost,
+      prompt: this.prompt,
+      errorOutput: this.errorOutput
+    });
+    return choice.choose(approval.sites);
+  }
+  report(saved, site) {
+    if (this.configuredHost === void 0) {
+      this.tell(`No jiraHost is configured. To use this site: flight-rules config set jiraHost ${site.host}`);
+    }
+    const products = site.confluence ? `Jira and Confluence on ${site.host}` : `Jira on ${site.host}; Confluence was not approved for it`;
+    this.output.write(`Signed in for ${products}. The login's secret is kept ${secretPlaces[saved.verifier.keptIn]}.
+`);
+  }
+  tell(message) {
+    this.errorOutput.write(`${message}
+`);
+  }
+};
+
+// src/atlassian-sign-in/commands/auth/printable-text.schema.ts
+var PrintableTextSchema = external_exports.string().transform((text6) => text6.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, ""));
+
+// src/atlassian-sign-in/commands/auth/jira-login-status/jira-person.schema.ts
+var JiraPersonSchema = external_exports.object({ displayName: PrintableTextSchema, emailAddress: PrintableTextSchema.optional() }).transform(({ displayName, emailAddress }) => emailAddress ? `${displayName} <${emailAddress}>` : displayName);
+
+// src/atlassian-sign-in/commands/auth/jira-login-status/terminal-jira-login-status.schema.ts
+var TerminalJiraLoginStatusPropsSchema = external_exports.object({
+  store: external_exports.custom((value) => typeof value === "object" && value !== null),
+  env: external_exports.custom((value) => typeof value === "object" && value !== null),
+  configuredHost: external_exports.string().optional().describe("The Jira host commands run here use"),
+  tokenVariable: external_exports.string().optional().describe("A set variable whose Jira token is used instead of any login"),
+  requestTimeoutMs: external_exports.int().positive().max(6e4).describe("How long Jira is waited for"),
+  output: external_exports.custom((value) => typeof value === "object" && value !== null),
+  errorOutput: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+
+// src/atlassian-sign-in/commands/auth/jira-login-status/terminal-jira-login-status.ts
+var lostConnectionMessages = /* @__PURE__ */ new Set(["fetch failed", "terminated"]);
+var TerminalJiraLoginStatus = class {
+  store;
+  env;
+  configuredHost;
+  tokenVariable;
+  limit;
+  output;
+  errorOutput;
+  constructor(props) {
+    const parsed = TerminalJiraLoginStatusPropsSchema.parse(props);
+    this.store = parsed.store;
+    this.env = parsed.env;
+    this.configuredHost = parsed.configuredHost;
+    this.tokenVariable = parsed.tokenVariable;
+    this.limit = new AbortableTimeLimit({
+      timeoutMs: parsed.requestTimeoutMs,
+      expiryMessage: "Jira did not answer in time"
+    });
+    this.output = parsed.output;
+    this.errorOutput = parsed.errorOutput;
+  }
+  async run() {
+    if (this.tokenVariable !== void 0) {
+      this.tell(`${this.tokenVariable} is set, so commands use it instead of a saved login.`);
+    }
+    const login2 = await this.savedLogin();
+    const answer2 = login2.refusedAt === void 0 ? await this.askWho(login2) : { kind: "unusable", error: new EndedJiraLoginError() };
+    const current = await this.savedLogin();
+    this.show(current, answer2);
+    if (this.tokenVariable === void 0) this.tellWhatCommandsRefuse();
+    if (current.refusedAt !== void 0) throw new EndedJiraLoginError();
+    if (answer2.kind === "unusable") throw answer2.error;
+  }
+  async savedLogin() {
+    const login2 = await this.store.read();
+    if (login2 === void 0) throw new NoSavedJiraLoginError();
+    return login2;
+  }
+  /**
+   * Asks on the site chosen at sign-in, which is listed first. The login is renewed before that if
+   * it has to be, so that the renewal is not cut short by Jira's time limit.
+   */
+  async askWho(login2) {
+    const source = new SavedLoginJiraAccessTokenSource({ store: this.store });
+    try {
+      await source.accessToken();
+      const [{ host, cloudId }] = login2.sites;
+      const client = new JiraClient({ host, cloudId, accessToken: (refused) => source.accessToken(refused) });
+      const person = await this.limit.run(
+        (signal) => client.request("GET", "/myself", void 0, void 0, signal)
+      );
+      return { kind: "named", person: JiraPersonSchema.parse(person) };
+    } catch (error62) {
+      return this.classifyFailure(error62);
+    }
+  }
+  /** Nothing Jira wrote is repeated in a reason. */
+  classifyFailure(error62) {
+    if (error62 instanceof UnavailableJiraSignInServiceError || error62 instanceof ChangedJiraLoginError || error62 instanceof LoginLockBusyError) {
+      return { kind: "unnamed", reason: error62.message };
+    }
+    if (error62 instanceof JiraApiError) return { kind: "unnamed", reason: `Jira answered with status ${error62.status}.` };
+    if (error62 instanceof DOMException && error62.name === "TimeoutError") {
+      return { kind: "unnamed", reason: "Jira did not answer in time." };
+    }
+    if (error62 instanceof TypeError && lostConnectionMessages.has(error62.message)) {
+      return { kind: "unnamed", reason: "Jira could not be reached." };
+    }
+    if (error62 instanceof SyntaxError || error62 instanceof external_exports.ZodError) {
+      return { kind: "unnamed", reason: "Jira's answer did not name anyone." };
+    }
+    return { kind: "unusable", error: error62 };
+  }
+  show(login2, answer2) {
+    const reason = answer2.kind === "unnamed" ? ` (${answer2.reason})` : "";
+    const person = answer2.kind === "named" ? answer2.person : `unknown${reason}`;
+    const sites = login2.sites.map((site) => PrintableTextSchema.parse(site.host)).join(", ");
+    const confluence = ConfluenceApprovalSchema.parse(login2.accessToken.scope) ? "approved" : "not approved";
+    this.output.write(
+      [
+        `Person: ${person}`,
+        `Sites: ${sites}`,
+        `Confluence: ${confluence}`,
+        `Secret: kept ${secretPlaces[login2.verifier.keptIn]}`,
+        `Last renewed: ${login2.renewedAt}`,
+        ""
+      ].join("\n")
+    );
+  }
+  /** Says what a Jira command run here would fail with before sending anything. */
+  tellWhatCommandsRefuse() {
+    const connections = new ConfiguredJiraConnectionSource({ loginStore: this.store });
+    try {
+      const resolution = connections.resolve({ jiraHost: this.configuredHost }, this.env);
+      if (resolution.kind === "missing") this.tell(resolution.missing[0].message);
+    } catch (error62) {
+      if (!(error62 instanceof JiraSiteNotInLoginError)) throw error62;
+      this.tell(PrintableTextSchema.parse(error62.message));
+    }
+  }
+  tell(message) {
+    this.errorOutput.write(`${message}
+`);
+  }
+};
+
+// src/atlassian-sign-in/commands/auth/jira-sign-out/terminal-jira-sign-out.schema.ts
+var TerminalJiraSignOutPropsSchema = external_exports.object({
+  store: external_exports.custom((value) => typeof value === "object" && value !== null),
+  lockWaitMs: external_exports.int().positive().describe("How long to wait for the login lock: longer than a renewal takes"),
+  output: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+
+// src/atlassian-sign-in/commands/auth/jira-sign-out/terminal-jira-sign-out.ts
+var removeAccess = "Atlassian still lists the app you approved. To remove its access, which covers every site, open https://id.atlassian.com/manage-profile/apps and remove it from your Connected apps.";
+var TerminalJiraSignOut = class {
+  store;
+  lockWaitMs;
+  output;
+  constructor(props) {
+    const parsed = TerminalJiraSignOutPropsSchema.parse(props);
+    this.store = parsed.store;
+    this.lockWaitMs = parsed.lockWaitMs;
+    this.output = parsed.output;
+  }
+  async run() {
+    const lock = new FileLoginLock({ loginPath: this.store.path() });
+    try {
+      const signedIn = await lock.exclusive({ waitMs: this.lockWaitMs, action: () => this.removeAndReportSignedIn() });
+      if (!signedIn) {
+        this.tell("Nobody is signed in to Jira.");
+        return;
+      }
+    } catch (error62) {
+      if (error62 instanceof UnremovedJiraKeychainEntryError) this.tell(removeAccess);
+      throw error62;
+    }
+    this.tell(`Signed out of Jira: the login was removed from this computer.
+${removeAccess}`);
+  }
+  /** Whether anyone was signed in. */
+  async removeAndReportSignedIn() {
+    const login2 = await this.store.read();
+    await this.store.remove();
+    return login2 !== void 0;
+  }
+  tell(message) {
+    this.output.write(`${message}
+`);
+  }
+};
+
+// src/atlassian-sign-in/commands/auth/terminal-prompt/readline-terminal-prompt.ts
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
+
+// src/atlassian-sign-in/commands/auth/terminal-prompt/readline-terminal-prompt.schema.ts
+var ReadlineTerminalPromptPropsSchema = external_exports.object({
+  input: external_exports.custom((value) => typeof value === "object" && value !== null),
+  output: external_exports.custom((value) => typeof value === "object" && value !== null)
+});
+
+// src/atlassian-sign-in/commands/auth/terminal-prompt/readline-terminal-prompt.ts
+var ReadlineTerminalPrompt = class {
+  input;
+  output;
+  constructor(props) {
+    const parsed = ReadlineTerminalPromptPropsSchema.parse(props);
+    this.input = parsed.input;
+    this.output = parsed.output;
+  }
+  readHiddenLines(handlers) {
+    const discarded = new Writable({ write: (_chunk, _encoding, done) => done() });
+    const lines = createInterface({ input: this.input, output: discarded, terminal: true, historySize: 0 });
+    lines.on("line", (line) => handlers.onLine(line));
+    lines.on("SIGINT", () => handlers.onInterrupt());
+    return { close: () => lines.close() };
+  }
+  ask(question2) {
+    const lines = createInterface({ input: this.input, output: this.output, terminal: true, historySize: 0 });
+    return new Promise((resolve27) => {
+      lines.once("close", () => resolve27(void 0));
+      lines.on("SIGINT", () => lines.close());
+      lines.question(question2, (answer2) => {
+        resolve27(answer2);
+        lines.close();
+      });
+    });
+  }
+};
+
+// src/atlassian-sign-in/commands/auth/command.ts
+function createAuthCommand(props) {
+  const parsed = AuthCommandPropsSchema.parse(props);
+  const command = new Command("auth").description("sign in to and out of a tracker on this computer").exitOverride();
+  const configuredHost = (env) => env.jiraHost ?? (ConfigSchema.shape.jiraHost.safeParse(parsed.configuredValues()["jiraHost"]).data || void 0);
+  const tokenVariable = (env) => {
+    const { signIn } = jiraConnectionSource.resolve({}, env);
+    return signIn !== void 0 && "variable" in signIn ? signIn.variable : void 0;
+  };
+  command.command("login").description("sign in through the browser and save the login").addArgument(new Argument("<tracker>", "the tracker to sign in to").choices(["jira"])).option("--site <host>", "the site to use when several are approved").option("--port <port>", "the port on this computer the browser comes back to (default: any free one)").option("--no-browser", "print the address without opening it").exitOverride().action(async (_tracker, options) => {
+    const choices = LoginOptionsSchema.safeParse(options);
+    if (!choices.success) throw new InvalidSignInPortError();
+    const env = new EnvLoader().load(parsed.env);
+    const prompt = parsed.input.isTTY === true ? new ReadlineTerminalPrompt({ input: parsed.input, output: parsed.errorOutput }) : void 0;
+    const conversation = new TerminalJiraLoginConversation({
+      signIn: new LoopbackBrowserSignIn(parsed),
+      opener: new DesktopBrowserOpener(parsed),
+      prompt,
+      output: parsed.output,
+      errorOutput: parsed.errorOutput,
+      configuredHost: configuredHost(env),
+      tokenVariable: tokenVariable(env)
+    });
+    const { site, port, browser } = choices.data;
+    await conversation.run({ site, port, openBrowser: browser });
+  });
+  command.command("status").description("show who is signed in to Jira on this computer").exitOverride().action(async () => {
+    const env = new EnvLoader().load(parsed.env);
+    const status = new TerminalJiraLoginStatus({
+      store: new FileJiraLoginStore(parsed),
+      env,
+      configuredHost: configuredHost(env),
+      tokenVariable: tokenVariable(env),
+      requestTimeoutMs: parsed.requestTimeoutMs,
+      output: parsed.output,
+      errorOutput: parsed.errorOutput
+    });
+    await status.run();
+  });
+  command.command("logout").description("sign out of Jira on this computer").exitOverride().action(async () => {
+    const signOut = new TerminalJiraSignOut({
+      store: new FileJiraLoginStore(parsed),
+      lockWaitMs: parsed.lockWaitMs,
+      output: parsed.output
+    });
+    await signOut.run();
+  });
+  return command;
 }
 
 // src/git/commands/repository/command.ts
@@ -87039,6 +88975,12 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
     })
   );
   program2.addCommand(createMcpCommand());
+  program2.addCommand(
+    createAuthCommand({
+      env: processEnv.snapshot(),
+      configuredValues: () => services.configStore().inspect().values
+    })
+  );
   cliRouteCoverage.check(program2, operationRegistry);
   return program2;
 }
@@ -87055,7 +88997,7 @@ async function run3(argv, flightRules = createFlightRules()) {
 }
 
 // src/main.ts
-run3(process.argv.slice(2), createFlightRules({ ghLogin: true })).catch(async (err) => {
+run3(process.argv.slice(2), createFlightRules({ ghLogin: true, jiraLogin: true })).catch(async (err) => {
   await loginRenewals.finish();
   if (err instanceof CommanderError) {
     process.exit(err.exitCode);

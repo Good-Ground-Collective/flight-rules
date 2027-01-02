@@ -1,4 +1,4 @@
-import type { Keychain } from "./keychain.js";
+import { type Keychain } from "./keychain.js";
 import { type MacSecurityKeychainProps } from "./mac-security-keychain.schema.js";
 /**
  * The macOS keychain, through `/usr/bin/security`. A secret is only ever written to the tool's

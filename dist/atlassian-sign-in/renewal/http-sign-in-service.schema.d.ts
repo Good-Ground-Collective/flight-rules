@@ -1,9 +1,4 @@
 import { z } from "zod";
-/**
- * Where a login may be sent: over https, or to this computer's loopback address. Trailing slashes
- * are dropped.
- */
-export declare const SignInServiceAddressSchema: z.ZodPipe<z.ZodURL, z.ZodTransform<string, string>>;
 export declare const HttpSignInServicePropsSchema: z.ZodObject<{
     address: z.ZodPipe<z.ZodURL, z.ZodTransform<string, string>>;
 }, z.core.$strip>;

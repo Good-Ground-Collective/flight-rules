@@ -9,6 +9,8 @@ export interface JiraLoginStore {
     path(): string;
     /** The saved login, or `undefined` when nobody is signed in. The keychain is not asked. */
     read(): Promise<JiraLogin | undefined>;
+    /** {@link read} for a caller that cannot wait, such as one deciding how to sign in. */
+    readSync(): JiraLogin | undefined;
     /** The secret the login is renewed with, from wherever the login says it is kept. */
     verifier(login: JiraLogin): Promise<string>;
     /**
@@ -23,6 +25,9 @@ export interface JiraLoginStore {
      * somewhere else. The keychain is not touched.
      */
     update(login: JiraLogin): Promise<void>;
-    /** Signs out: removes the file, then the keychain entry. Does nothing when nobody is signed in. */
+    /**
+     * Signs out: removes the file and what a save that was cut short left beside it, then the
+     * keychain entry. With nobody signed in, only such leftovers are removed.
+     */
     remove(): Promise<void>;
 }

@@ -10,6 +10,7 @@ export declare const FlightRulesPropsSchema: z.ZodObject<{
     }>>;
     actAs: z.ZodOptional<z.ZodLiteral<"me">>;
     ghLogin: z.ZodDefault<z.ZodBoolean>;
+    jiraLogin: z.ZodDefault<z.ZodBoolean>;
     configWritePolicy: z.ZodOptional<z.ZodObject<{
         scopes: z.ZodOptional<z.ZodArray<z.ZodEnum<{
             file: "file";

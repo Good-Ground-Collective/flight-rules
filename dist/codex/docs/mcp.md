@@ -41,7 +41,7 @@ Installing the [Claude Code plugin](native-plugin-packages.md) registers this se
 
 Those three are left out because the server's grants are given when it starts, not by a person each time. Merging a pull request and closing an epic can't be undone, and `pr-thread-resolve` has an input that skips its own rules. The skills use the command line for them.
 
-The server inherits its credentials from Claude Code, so export tokens such as `GITHUB_TOKEN` or `JIRA_TOKEN` in the environment Claude Code starts with. The server doesn't use the `gh` login for the GitHub tracker; the pull request tools run `gh`, which has to be installed. After a failed start, fix the cause, then choose Reconnect for the server in `/mcp`.
+The server inherits its credentials from Claude Code, so export tokens such as `GITHUB_TOKEN` or `JIRA_TOKEN` in the environment Claude Code starts with. With no Jira token variable set, the `mcp` command uses the saved Jira login. The server doesn't use the `gh` login for the GitHub tracker; the pull request tools run `gh`, which has to be installed. After a failed start, fix the cause, then choose Reconnect for the server in `/mcp`.
 
 ## Tracker and pull request tools only
 
