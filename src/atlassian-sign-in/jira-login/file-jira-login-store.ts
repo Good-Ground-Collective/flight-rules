@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
+import type { z } from "zod";
+import { PathExecutableSearch } from "../../shared/executable-search/path-executable-search.js";
 import { AbortableTimeLimit } from "../../shared/time-limit/abortable-time-limit.js";
 import { FlightRulesHome } from "../../shared/flight-rules-home/flight-rules-home.js";
 import { mailboxFiles } from "../../session-mailbox/mailbox-files/mailbox-files.js";
 import { keychainServiceName, type Keychain } from "../keychain/keychain.js";
 import { MacSecurityKeychain } from "../keychain/mac-security-keychain.js";
+import { SecretToolKeychain } from "../keychain/secret-tool-keychain.js";
 import { SystemErrorCodeSchema } from "../system-error-code.schema.js";
 import { FileJiraLoginStorePropsSchema, type FileJiraLoginStoreProps } from "./file-jira-login-store.schema.js";
 import {
@@ -27,26 +30,32 @@ import {
 
 const unfit = "it does not fit the login file's format";
 
-/** How long after a sign-in began its failure is reported at the latest, however the keychain behaves. */
-const failedSignInDeadlineMs = 2750;
+/**
+ * How long after a sign-in began a new entry that was not saved is still waited on to be discarded.
+ * After that the sign-in goes on: to report the failure, or to put the secret in the file.
+ */
+const discardDeadlineMs = 2750;
 
 /**
  * Keeps the login in `auth/jira.json` under the flight-rules home, readable by its owner only and
- * replaced whole. On macOS the verifier is kept in the keychain, so the file alone cannot renew
- * the login; elsewhere it is in the file.
+ * replaced whole. Where the verifier is kept in a keychain, the file alone cannot renew the login.
+ *
+ * On macOS it is always kept in the keychain, and a sign-in that cannot keep it there fails. Linux
+ * has a keychain when `secret-tool` is on `PATH` and `DBUS_SESSION_BUS_ADDRESS` is set; the verifier
+ * is in the file when there is none, or it cannot keep the verifier. Elsewhere it is in the file.
  */
 export class FileJiraLoginStore implements JiraLoginStore {
   private readonly file: string;
   private readonly keychain: Keychain | undefined;
+  private readonly fileStandsIn: boolean;
 
   constructor(props: FileJiraLoginStoreProps) {
     const parsed = FileJiraLoginStorePropsSchema.parse({ ...props, env: { ...props.env } });
     const home = parsed.home === undefined ? {} : { home: parsed.home };
-    const security = parsed.securityPath === undefined ? {} : { securityPath: parsed.securityPath };
 
     this.file = new FlightRulesHome({ env: parsed.env, ...home }).path("auth", "jira.json");
-    this.keychain =
-      parsed.platform === "darwin" ? new MacSecurityKeychain({ env: parsed.env, ...security }) : undefined;
+    this.keychain = this.systemKeychain(parsed);
+    this.fileStandsIn = parsed.platform === "linux";
   }
 
   path(): string {
@@ -88,19 +97,13 @@ export class FileJiraLoginStore implements JiraLoginStore {
     const { verifier, ...details } = checked.data;
     const id = randomUUID();
 
-    const saved: JiraLogin = {
-      ...details,
-      version: 1,
-      id,
-      generation: 1,
-      verifier: this.keychain === undefined ? { keptIn: "file", value: verifier } : { keptIn: "keychain" },
-    };
+    const kept = await this.keepVerifier(id, verifier, startedAt);
+    const saved: JiraLogin = { ...details, version: 1, id, generation: 1, verifier: kept };
 
     try {
-      await this.keychain?.save(id, verifier);
       this.write(saved);
     } catch (error) {
-      await this.discardEntryWithin(id, failedSignInDeadlineMs - (performance.now() - startedAt));
+      if (kept.keptIn === "keychain") await this.discardEntryBy(id, startedAt + discardDeadlineMs);
       throw error;
     }
 
@@ -137,10 +140,41 @@ export class FileJiraLoginStore implements JiraLoginStore {
     if (login?.verifier.keptIn === "keychain") await this.removeEntry(login.id);
   }
 
+  private systemKeychain(props: z.output<typeof FileJiraLoginStorePropsSchema>): Keychain | undefined {
+    const { env, platform, securityPath } = props;
+    if (platform === "darwin") {
+      return new MacSecurityKeychain({ env, ...(securityPath === undefined ? {} : { securityPath }) });
+    }
+    if (platform !== "linux" || !env["DBUS_SESSION_BUS_ADDRESS"]?.trim()) return undefined;
+
+    const secretToolPath = new PathExecutableSearch({ env }).find(["secret-tool"]);
+    return secretToolPath === undefined ? undefined : new SecretToolKeychain({ env, secretToolPath });
+  }
+
+  /**
+   * Puts a new verifier in the keychain, and says where it is to be kept. A keychain that fails
+   * has the new entry discarded, and then the file takes the verifier or the failure is thrown.
+   */
+  private async keepVerifier(id: string, verifier: string, startedAt: number): Promise<JiraLogin["verifier"]> {
+    const inFile = { keptIn: "file", value: verifier } as const;
+    if (this.keychain === undefined) return inFile;
+
+    try {
+      await this.keychain.save(id, verifier);
+      return { keptIn: "keychain" };
+    } catch (error) {
+      await this.discardEntryBy(id, startedAt + discardDeadlineMs);
+      if (!this.fileStandsIn) throw error;
+      return inFile;
+    }
+  }
+
   private async removeEntry(id: string): Promise<void> {
     const entry = { service: keychainServiceName, account: id };
     if (this.keychain === undefined) {
-      throw new UnremovedJiraKeychainEntryError({ ...entry, reason: "This system has no keychain." });
+      const remedy = `secret-tool clear service ${entry.service} account ${entry.account}`;
+      const reason = `No keychain can be reached from here; in a desktop session, \`${remedy}\` removes it.`;
+      throw new UnremovedJiraKeychainEntryError({ ...entry, reason });
     }
 
     try {
@@ -159,12 +193,12 @@ export class FileJiraLoginStore implements JiraLoginStore {
   }
 
   /**
-   * Waits for an entry to be discarded only as long as there is time left. A deletion that takes
-   * longer goes on by itself, under the keychain's own time limit.
+   * Waits for an entry to be discarded only until the deadline, a `performance.now()` time. A
+   * deletion that takes longer goes on by itself, under the keychain's own time limit.
    */
-  private async discardEntryWithin(id: string, leftMs: number): Promise<void> {
+  private async discardEntryBy(id: string, deadline: number): Promise<void> {
     const limit = new AbortableTimeLimit({
-      timeoutMs: Math.max(1, Math.floor(leftMs)),
+      timeoutMs: Math.max(1, Math.floor(deadline - performance.now())),
       expiryMessage: "the keychain entry was not discarded in time",
     });
 

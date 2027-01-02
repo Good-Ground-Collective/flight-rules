@@ -1,3 +1,5 @@
+import type { KeychainToolName } from "./keychain-tool/keychain-tool.js";
+
 /** Raised when the keychain has not answered in time, as when a prompt is waiting for the person. */
 export class KeychainTimeoutError extends Error {
   override name = "KeychainTimeoutError";
@@ -12,7 +14,7 @@ export class KeychainLockedError extends Error {
   override name = "KeychainLockedError";
 
   constructor() {
-    super("The keychain is locked or may not ask for permission here (status 36). Unlock it, or run this in a terminal.");
+    super("The keychain is locked or may not ask for permission here. Unlock it, or run this where it can ask you.");
   }
 }
 
@@ -25,12 +27,16 @@ export class KeychainRefusedError extends Error {
   }
 }
 
-/** Raised when the security tool cannot be run or fails in another way. */
+/** Raised when the keychain's tool cannot be run or fails in another way. */
 export class KeychainCommandError extends Error {
   override name = "KeychainCommandError";
 
-  constructor(props: { failure: string }) {
-    super(`The keychain could not be used: the security tool ${props.failure}.`);
+  constructor(props: { tool: KeychainToolName } & ({ status: number | null } | { code: string })) {
+    let failure: string;
+    if ("code" in props) failure = `could not be run (${props.code})`;
+    else if (props.status === null) failure = "was stopped";
+    else failure = `ended with status ${props.status}`;
+    super(`The keychain could not be used: ${props.tool} ${failure}.`);
   }
 }
 

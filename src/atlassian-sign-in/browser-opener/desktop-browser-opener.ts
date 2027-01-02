@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { PathExecutableSearch } from "../../shared/executable-search/path-executable-search.js";
 import type { BrowserOpener } from "./browser-opener.js";
 import { DesktopBrowserOpenerPropsSchema, type DesktopBrowserOpenerProps } from "./desktop-browser-opener.schema.js";
 
@@ -42,18 +41,6 @@ export class DesktopBrowserOpener implements BrowserOpener {
     if (this.platform === "darwin") return this.openPath;
     if (this.platform !== "linux" || !(this.env["DISPLAY"] || this.env["WAYLAND_DISPLAY"])) return undefined;
 
-    const folders = (this.env["PATH"] ?? "").split(delimiter).filter((folder) => folder !== "");
-    return linuxOpeners
-      .flatMap((name) => folders.map((folder) => join(folder, name)))
-      .find((path) => this.runnable(path));
-  }
-
-  private runnable(path: string): boolean {
-    try {
-      accessSync(path, constants.X_OK);
-      return statSync(path).isFile();
-    } catch {
-      return false;
-    }
+    return new PathExecutableSearch({ env: this.env }).find(linuxOpeners);
   }
 }

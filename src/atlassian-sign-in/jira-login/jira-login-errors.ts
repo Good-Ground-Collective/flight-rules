@@ -45,12 +45,14 @@ export class UnremovedJiraKeychainEntryError extends Error {
   }
 }
 
-/** Raised when the login says its verifier is in a keychain, and this system has none. */
+/** Raised when the login says its verifier is in a keychain, and none can be reached from this process. */
 export class NoKeychainForJiraLoginError extends Error {
   override name = "NoKeychainForJiraLoginError";
 
   constructor(props: { path: string }) {
-    super(`The Jira login in ${props.path} keeps its secret in a keychain, and this system has none.`);
+    super(
+      `The Jira login in ${props.path} keeps its secret in a keychain, and none can be reached from here. On Linux that takes secret-tool on PATH and DBUS_SESSION_BUS_ADDRESS set, as in a desktop session. Or sign in again with \`flight-rules auth login jira\`.`,
+    );
   }
 }
 

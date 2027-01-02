@@ -12,6 +12,7 @@ import {
   startFakeSignInService,
   type FakeSignInService,
 } from "../../../browser-sign-in/__tests__/fake-sign-in-service.js";
+import { installFakeSecretTool } from "../../../keychain/__tests__/fake-secret-tool.js";
 import { createAuthCommand } from "../command.js";
 
 let directory: string;
@@ -89,6 +90,19 @@ describe("auth login jira", () => {
     for (const secret of [secretAccessToken, secretLogin, "ticket="]) {
       expect(signIn.shown() + signIn.result()).not.toContain(secret);
     }
+  });
+
+  it.each([
+    { title: "in the keychain when it keeps it", locked: false, place: "in the keychain" },
+    { title: "in the login file when the keychain is locked", locked: true, place: "in the login file, which only you can read" },
+  ])("says the secret is $title", async ({ locked, place }) => {
+    const fake = installFakeSecretTool(directory);
+    if (locked) fake.lock();
+    const signIn = run({ env: { PATH: fake.directory, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nowhere" } });
+    await signIn.approve();
+
+    expect(await signIn.done).toBeUndefined();
+    expect(signIn.result()).toContain(`The login's secret is kept ${place}.\n`);
   });
 
   it("does not claim Confluence for a site without it", async () => {
