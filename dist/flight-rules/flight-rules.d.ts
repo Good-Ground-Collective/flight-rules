@@ -53,7 +53,8 @@ export interface FlightRules {
     mergeCoAuthor(actAs?: "me"): GitIdentity | undefined;
     git(): GitExecutor;
     probe(): ToolProbe;
-    readiness(): RepositoryReadiness;
+    /** Inspects the identity `actAs` selects, as {@link FlightRules.identity} does. */
+    readiness(actAs?: "me"): RepositoryReadiness;
     docs(): DocResolver;
     /** The ticket shape mappings in the flight-rules home folder named by this instance's environment. */
     ticketShapes(): TicketShapeStore;
@@ -97,7 +98,7 @@ export declare class DefaultFlightRules implements FlightRules {
     git(): GitExecutor;
     gitConfigOperations(policy?: ConfigOperationPolicy, getActAs?: () => "me" | undefined): GitConfigOperations;
     probe(): ToolProbe;
-    readiness(): RepositoryReadiness;
+    readiness(actAs?: "me"): RepositoryReadiness;
     docs(): DocResolver;
     ticketShapes(): TicketShapeStore;
     mappingFieldCheck(): MappingFieldCheck;

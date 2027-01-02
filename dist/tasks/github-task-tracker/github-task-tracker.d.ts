@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { GitHubTrackerConfigSchema } from "./github-tracker-config.schema.js";
-import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTicketInput, CreateTechnicalDesignInput, EntityMetadata, Epic, EpicProgress, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTicketInput } from "../task-tracker/task-tracker.js";
+import type { Attachment, Comment, CreateEpicInput, CreateInitiativeInput, CreateTicketInput, CreateTechnicalDesignInput, EntityMetadata, Epic, EpicProgress, Initiative, TaskTracker, TechnicalDesign, Ticket, TrackerPing, TrackerUser, UpdateEpicInput, UpdateInitiativeInput, UpdateTechnicalDesignInput, UpdateTicketInput } from "../task-tracker/task-tracker.js";
 export type GitHubTrackerConfig = z.input<typeof GitHubTrackerConfigSchema>;
 export declare class GitHubTaskTracker implements TaskTracker {
     private octokit;
@@ -75,9 +75,10 @@ export declare class GitHubTaskTracker implements TaskTracker {
     addComment(entityId: string, body: string): Promise<Comment>;
     addAttachment(ticketId: string, filePath: string): Promise<Attachment>;
     getUsers(): Promise<TrackerUser[]>;
+    /** Reports no token scopes when the `x-oauth-scopes` header is absent or lists none. */
     ping(options?: {
         signal?: AbortSignal;
-    }): Promise<void>;
+    }): Promise<TrackerPing>;
     /**
      * Some repositories may reject an issue type they do not define, so a 422 on
      * a typed create is retried once without the type; the body's metadata.kind

@@ -12,7 +12,7 @@ export { JiraTaskTracker } from "./tasks/jira-task-tracker/jira-task-tracker.js"
 export type { JiraOAuthTrackerConfig, JiraTrackerConfig } from "./tasks/jira-task-tracker/jira-interfaces.js";
 export { UnsupportedTrackerOperationError } from "./tasks/task-tracker/unsupported-tracker-operation-error.js";
 export { TrackerUserSchema, EntityMetadataSchema, CommentSchema, AttachmentSchema, TechnicalDesignSchema, TicketSchema, EpicSchema, CreateEpicInputSchema, CreateTicketInputSchema, CreateTechnicalDesignInputSchema, UpdateEpicInputSchema, UpdateTicketInputSchema, UpdateInitiativeInputSchema, InitiativeSchema, CreateInitiativeInputSchema, } from "./tasks/task-tracker/task-tracker.js";
-export type { EntitySize, TrackerUser, EntityMetadata, Comment, Attachment, TechnicalDesign, Ticket, Epic, CreateEpicInput, CreateTicketInput, CreateTechnicalDesignInput, Initiative, CreateInitiativeInput, UpdateEpicInput, UpdateTicketInput, UpdateInitiativeInput, TaskTracker, } from "./tasks/task-tracker/task-tracker.js";
+export type { EntitySize, TrackerUser, EntityMetadata, Comment, Attachment, TechnicalDesign, Ticket, Epic, CreateEpicInput, CreateTicketInput, CreateTechnicalDesignInput, Initiative, CreateInitiativeInput, UpdateEpicInput, UpdateTicketInput, UpdateInitiativeInput, TaskTracker, TrackerPing, } from "./tasks/task-tracker/task-tracker.js";
 export { GhPullRequestHost, GhOutputParseError, } from "./pr/pull-request-host/gh-pull-request-host.js";
 export type { GhPullRequestHostProps } from "./pr/pull-request-host/gh-pull-request-host.js";
 export type { PullRequestHost, CreatedPullRequest, PullRequestComment, PullRequestAttachOptions, } from "./pr/pull-request-host/pull-request-host.js";

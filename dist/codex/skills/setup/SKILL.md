@@ -89,7 +89,7 @@ The `gh` login is not used when `GH_TOKEN` is set, `GITHUB_TOKEN` is blank or `F
 
 The login or token needs `repo` scope for task tracker operations, `project` for initiatives and `read:org` for `flight-rules users get`.
 
-Stop if there is no sign-in. `flight-rules check` does not count the `gh` login yet, so its report of `GITHUB_TOKEN` as not set is expected when `gh` is the sign-in.
+Stop if there is no sign-in.
 
 ---
 
@@ -146,7 +146,7 @@ flight-rules users get
 
 The command prints a JSON array of `{ accountId, displayName }` pairs — the `accountId` addresses a user in a mention, the `displayName` is what a human reads.
 
-- If it returns a JSON array (even empty): setup is complete. Tell the user:
+- If it returns a JSON array (even empty): run `flight-rules check` and read its `github:sign-in` entry, which names the sign-in for the tracker and for pull requests. If it says the `project` scope is missing and the user wants initiatives, give them the fix it names; it does not fail the check. A GitHub App or fine-grained token has no scopes to list, and the entry says so. Then setup is complete. Tell the user:
   > "Setup complete. `flight-rules` is configured for `<repo>`. Try `/new` to start your first piece of work."
 - If it returns an error: show the error and explain likely causes:
   - 401/403 — the token or `gh` login lacks `read:org` scope or doesn't have access to the org
@@ -267,6 +267,7 @@ flight-rules check
   > "Setup complete. `flight-rules` is configured for Jira project `<project key>`. Try `/new` to start your first piece of work."
 - If a check fails, show the report and explain by failed check:
   - `credentials` — the detail names the sign-in in use, the variable holding it, and what is missing.
+  - `github:sign-in` — informational, and never fails the check. With Jira it names the sign-in for pull requests only.
   - `reachable` — under an API token, 401 means the token/email pair is wrong. Under an OAuth token, 401 means the token has expired or lacks a scope. 404 means the host or project key is wrong; a network error means the host domain is unreachable.
   - `jira:token-file-mode` — other users can access the token file; the remedy fixes it. It does not fail the check.
   - `jira:cloud-id` — the cloud id belongs to another site than `jiraHost`. It does not fail the check, but requests will go to the wrong site, so fix it.

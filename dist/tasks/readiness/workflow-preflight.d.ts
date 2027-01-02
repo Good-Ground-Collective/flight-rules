@@ -5,6 +5,7 @@ declare const WorkflowPreflightPropsSchema: z.ZodObject<{
     env: z.ZodRecord<z.ZodString, z.ZodOptional<z.ZodString>>;
     timeoutMs: z.ZodDefault<z.ZodInt>;
     worktreeRoot: z.ZodOptional<z.ZodString>;
+    getSecrets: z.ZodOptional<z.ZodCustom<() => string[], () => string[]>>;
 }, z.core.$strip>;
 export interface WorkflowPreflight {
     inspect(workflow: Workflow, evidence?: WorkflowEvidence): Promise<ReadinessCheck[]>;
@@ -15,6 +16,7 @@ export declare class NodeWorkflowPreflight implements WorkflowPreflight {
     private readonly env;
     private readonly timeoutMs;
     private readonly worktreeRoot;
+    private readonly getSecrets;
     constructor(props: z.input<typeof WorkflowPreflightPropsSchema>);
     inspect(workflow: Workflow, evidence?: WorkflowEvidence): Promise<ReadinessCheck[]>;
     private hostChecks;

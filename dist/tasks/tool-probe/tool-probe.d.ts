@@ -28,6 +28,8 @@ export interface NodeToolProbeProps {
     cwd?: string;
     env?: Record<string, string | undefined>;
     timeoutMs?: number;
+    /** Lists credentials to hide that no environment variable holds. */
+    getSecrets?: () => string[];
 }
 /**
  * Probes the CLI's operating environment for the binaries `flight-rules`
@@ -37,6 +39,7 @@ export interface NodeToolProbeProps {
 export declare class NodeToolProbe implements ToolProbe {
     private readonly execFile;
     private readonly env;
+    private readonly getSecrets;
     constructor(props?: NodeToolProbeProps);
     probe(input: ToolProbeInput): Promise<ToolCheck[]>;
     private ghVersion;

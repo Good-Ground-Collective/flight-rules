@@ -37312,7 +37312,8 @@ var EnvLoader = class {
 // src/tasks/readiness/probe-diagnostics.ts
 var ProbeDiagnosticsPropsSchema = external_exports.object({
   env: external_exports.record(external_exports.string(), external_exports.string().optional()),
-  secrets: external_exports.array(external_exports.string()).default([]).describe("Credentials to hide that no environment variable holds.")
+  secrets: external_exports.array(external_exports.string()).default([]).describe("Credentials to hide that no environment variable holds."),
+  getSecrets: external_exports.custom((value) => typeof value === "function").optional().describe("Lists more credentials to hide, read at each redaction so that later ones are covered.")
 });
 var ErrorFactsSchema = external_exports.object({
   code: external_exports.union([external_exports.string(), external_exports.number()]).nullable().optional(),
@@ -37326,17 +37327,20 @@ var ErrorFactsSchema = external_exports.object({
 });
 var RedactedProbeDiagnostics = class {
   secrets;
+  getSecrets;
   constructor(props) {
-    const { env, secrets } = ProbeDiagnosticsPropsSchema.parse({
+    const { env, secrets, getSecrets } = ProbeDiagnosticsPropsSchema.parse({
       ...props,
       env: props.env === void 0 ? void 0 : { ...props.env }
     });
     const named = Object.entries(env).filter(([key]) => /token|secret|password|api[_-]?key|credential/i.test(key)).map(([, value]) => value);
-    this.secrets = [...named, ...secrets].flatMap((value) => value?.trim() ? [value, encodeURIComponent(value)] : []).sort((a, b) => b.length - a.length);
+    this.secrets = [...named, ...secrets].filter((value) => value !== void 0);
+    this.getSecrets = getSecrets;
   }
   /** Known secrets go first, so that a pattern can't cut one in two and leave its tail readable. */
   redact(text6) {
-    const withoutSecrets = this.secrets.reduce((result, secret) => result.replaceAll(secret, "[REDACTED]"), text6);
+    const secrets = [...this.secrets, ...this.getSecrets?.() ?? []].flatMap((value) => value.trim() ? [value, encodeURIComponent(value)] : []).sort((a, b) => b.length - a.length);
+    const withoutSecrets = secrets.reduce((result, secret) => result.replaceAll(secret, "[REDACTED]"), text6);
     return withoutSecrets.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[REDACTED]@").replace(/\b(Bearer|Basic)\s+[^\s,'";]+/gi, "$1 [REDACTED]").replace(/([?&](?:token|access_token|api_key|key|signature)=)[^&#\s]+/gi, "$1[REDACTED]").replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED]").replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]").replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, "[REDACTED]");
   }
   redactChecks(checks) {
@@ -37402,10 +37406,16 @@ var HeaderSafeTokenSchema = external_exports.string().regex(/^[\x21-\x7e]+$/);
 var GhTokenOutputSchema = external_exports.string().trim().pipe(HeaderSafeTokenSchema);
 
 // src/github-login/github-login-unavailable-error.ts
+var refusalRemedies = {
+  GH_TOKEN: "Set GITHUB_TOKEN, or unset GH_TOKEN.",
+  GITHUB_TOKEN: "Set GITHUB_TOKEN to a token, or unset it.",
+  FLIGHT_RULES_GH_LOGIN: "Set GITHUB_TOKEN, or unset FLIGHT_RULES_GH_LOGIN."
+};
 var GitHubLoginUnavailableError = class extends Error {
   name = "GitHubLoginUnavailableError";
   constructor(props) {
-    super(`No GitHub token: ${props.reason}. Set GITHUB_TOKEN, or sign in with "gh auth login".`);
+    const remedy = props.refusedBy === void 0 ? 'Set GITHUB_TOKEN, or sign in with "gh auth login".' : refusalRemedies[props.refusedBy];
+    super(`No GitHub token: ${props.reason}. ${remedy}`);
   }
 };
 
@@ -37435,7 +37445,8 @@ var GhCliGitHubLogin = class {
   async token() {
     const refusal = this.refusal();
     if (refusal !== void 0) {
-      throw new GitHubLoginUnavailableError({ reason: `the gh login was not used because ${refusal}` });
+      const reason = `the gh login was not used because ${refusal.because}`;
+      throw new GitHubLoginUnavailableError({ reason, refusedBy: refusal.setting });
     }
     if (this.held !== void 0) return this.held;
     this.pending ??= this.askGh().finally(() => {
@@ -37451,9 +37462,11 @@ var GhCliGitHubLogin = class {
   }
   refusal() {
     const env = new EnvLoader().load(this.env);
-    if (env.ghToken !== void 0) return "GH_TOKEN is set";
-    if (env.githubToken?.trim() === "") return "GITHUB_TOKEN is set but blank";
-    if (env.ghLoginSetting === "off") return "FLIGHT_RULES_GH_LOGIN is off";
+    if (env.ghToken !== void 0) return { setting: "GH_TOKEN", because: "GH_TOKEN is set" };
+    if (env.githubToken?.trim() === "") return { setting: "GITHUB_TOKEN", because: "GITHUB_TOKEN is set but blank" };
+    if (env.ghLoginSetting === "off") {
+      return { setting: "FLIGHT_RULES_GH_LOGIN", because: "FLIGHT_RULES_GH_LOGIN is off" };
+    }
     return void 0;
   }
   async askGh() {
@@ -41869,15 +41882,21 @@ var MissingScopeSchema = external_exports.object({
 }).describe("A token that may only read projects gets the scope that also writes them");
 
 // src/tasks/github-task-tracker/missing-scope/missing-scope-error.ts
-var GitHubMissingScopeError = class extends Error {
+var GitHubMissingScopeError = class _GitHubMissingScopeError extends Error {
   name = "GitHubMissingScopeError";
   constructor(props) {
-    super(
-      props.signIn === "gh-login" ? `The gh login lacks the "${props.scope}" scope. Add it with: gh auth refresh --hostname github.com --scopes ${props.scope}` : `The GitHub token lacks the "${props.scope}" scope. Add the scope to that token (GITHUB_TOKEN on the command line).`,
-      { cause: props.cause }
-    );
+    super(_GitHubMissingScopeError.advice(props), { cause: props.cause });
+  }
+  /** What is missing and how to add it, which differs by where the token comes from. */
+  static advice(props) {
+    return props.signIn === "gh-login" ? `The gh login lacks the "${props.scope}" scope. Add it with: gh auth refresh --hostname github.com --scopes ${props.scope}` : `The GitHub token lacks the "${props.scope}" scope. Add the scope to that token (GITHUB_TOKEN on the command line).`;
   }
 };
+
+// src/tasks/github-task-tracker/token-scopes.schema.ts
+var TokenScopesSchema = external_exports.string().transform(
+  (header) => header.split(",").map((scope) => scope.trim()).filter((scope) => scope !== "")
+);
 
 // src/tasks/github-task-tracker/project-not-found.schema.ts
 var ProjectNotFoundSchema = external_exports.object({
@@ -42830,12 +42849,16 @@ var GitHubTaskTracker = class {
     });
     return data.map((member) => ({ accountId: member.login, displayName: member.login }));
   }
+  /** Reports no token scopes when the `x-oauth-scopes` header is absent or lists none. */
   async ping(options) {
-    await this.octokit.rest.repos.get({
+    const { headers } = await this.octokit.rest.repos.get({
       owner: this.owner,
       repo: this.repo,
       ...options?.signal === void 0 ? {} : { request: { signal: options.signal } }
     });
+    const header = headers["x-oauth-scopes"];
+    const tokenScopes = header === void 0 ? [] : TokenScopesSchema.parse(header);
+    return tokenScopes.length === 0 ? {} : { tokenScopes };
   }
   /**
    * Some repositories may reject an issue type they do not define, so a 422 on
@@ -55615,20 +55638,22 @@ import { execFile as execFile4 } from "node:child_process";
 import { promisify as promisify4 } from "node:util";
 var minimumGhVersion = [2, 99, 0];
 var ghVersionLine = /gh version (\d+)\.(\d+)\.(\d+)/;
-var NodeToolProbePropsSchema = external_exports.object({ cwd: external_exports.string().optional(), env: external_exports.record(external_exports.string(), external_exports.string().optional()).optional(), timeoutMs: external_exports.int().positive().max(6e4).default(1e4) });
+var NodeToolProbePropsSchema = external_exports.object({ cwd: external_exports.string().optional(), env: external_exports.record(external_exports.string(), external_exports.string().optional()).optional(), timeoutMs: external_exports.int().positive().max(6e4).default(1e4), getSecrets: external_exports.custom((value) => typeof value === "function").optional() });
 var NodeToolProbe = class {
   execFile;
   env;
+  getSecrets;
   constructor(props = {}) {
     const input2 = NodeToolProbePropsSchema.parse({ ...props, env: props.env === void 0 ? void 0 : { ...props.env } });
     const promisified = promisify4(execFile4);
     const cwd = input2.cwd ?? process.cwd();
     const env = props.env ?? process.env;
     this.env = env;
+    this.getSecrets = input2.getSecrets;
     this.execFile = props.execFileFn ?? ((file2, args) => promisified(file2, [...args], { cwd, env, timeout: input2.timeoutMs, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 }));
   }
   async probe(input2) {
-    const diagnostics = new RedactedProbeDiagnostics({ env: this.env });
+    const diagnostics = new RedactedProbeDiagnostics({ env: this.env, ...this.getSecrets === void 0 ? {} : { getSecrets: this.getSecrets } });
     const qaRequired = input2.qaInstructionsFound;
     const ghRequired = input2.githubRequired ?? input2.repo !== void 0;
     const pushRequired = input2.pushRequired ?? ghRequired;
@@ -55715,6 +55740,40 @@ var NodeToolProbe = class {
   }
 };
 var nodeToolProbe = new NodeToolProbe();
+
+// src/shared/time-limit/time-limit-props.schema.ts
+var TimeLimitPropsSchema = external_exports.object({
+  timeoutMs: external_exports.int().positive().max(6e4).describe("How long the task is waited for"),
+  expiryMessage: external_exports.string().min(1).describe("The message of the TimeoutError raised when the limit passes")
+});
+
+// src/shared/time-limit/abortable-time-limit.ts
+var AbortableTimeLimit = class {
+  timeoutMs;
+  expiryMessage;
+  constructor(props) {
+    const parsed = TimeLimitPropsSchema.parse(props);
+    this.timeoutMs = parsed.timeoutMs;
+    this.expiryMessage = parsed.expiryMessage;
+  }
+  async run(task) {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new DOMException(this.expiryMessage, "TimeoutError")),
+      this.timeoutMs
+    );
+    try {
+      return await Promise.race([
+        task(controller.signal),
+        new Promise(
+          (_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true })
+        )
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+};
 
 // src/tasks/jira-task-tracker/jira-connection/access-token-source/env-jira-access-token-source.schema.ts
 var EnvJiraAccessTokenSourcePropsSchema = external_exports.object({
@@ -55871,6 +55930,68 @@ var ConfiguredJiraConnectionSource = class {
   }
 };
 var jiraConnectionSource = new ConfiguredJiraConnectionSource();
+
+// src/tasks/readiness/github-sign-in/github-sign-in.schema.ts
+var GitHubSignInPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()).describe("The live environment record the caller supplies"),
+  githubLogin: external_exports.custom((value) => typeof value === "object" && value !== null).optional().describe("The gh login; omitted when the caller must not use it"),
+  appLogin: external_exports.string().min(1).optional().describe("The GitHub App's bot login, when commands act as the app")
+});
+
+// src/tasks/readiness/github-sign-in/node-github-sign-in.ts
+var projectScope = "project";
+var NodeGitHubSignIn = class {
+  env;
+  githubLogin;
+  appLogin;
+  constructor(props) {
+    const parsed = GitHubSignInPropsSchema.parse({ ...props, env: { ...props.env } });
+    this.env = props.env;
+    this.githubLogin = parsed.githubLogin;
+    this.appLogin = parsed.appLogin;
+  }
+  async tracker() {
+    if (this.appLogin !== void 0) return { source: "app", appLogin: this.appLogin };
+    if (new EnvLoader().load(this.env).githubToken?.trim()) return { source: "GITHUB_TOKEN" };
+    if (this.githubLogin === void 0) return { source: "none" };
+    try {
+      await this.githubLogin.token();
+      return { source: "gh-login" };
+    } catch (error62) {
+      if (!(error62 instanceof GitHubLoginUnavailableError)) throw error62;
+      return { source: "none", reason: error62.message };
+    }
+  }
+  report(evidence) {
+    const { trackerSignIn, ping } = evidence;
+    const pullRequests = `pull requests: ${this.pullRequestSignIn(evidence)}`;
+    const check2 = { name: "github:sign-in", ok: true, required: false };
+    if (trackerSignIn === void 0) return { ...check2, detail: pullRequests };
+    const detail = `tracker: ${this.trackerLabel(trackerSignIn)}; ${pullRequests}`;
+    if (ping === void 0) return { ...check2, detail };
+    if (ping.tokenScopes === void 0) {
+      return { ...check2, detail: `${detail}; the tracker token's scopes can't be listed` };
+    }
+    if (ping.tokenScopes.includes(projectScope)) return { ...check2, detail };
+    const advice = GitHubMissingScopeError.advice({
+      scope: projectScope,
+      signIn: trackerSignIn.source === "gh-login" ? "gh-login" : "token"
+    });
+    return { ...check2, ok: false, code: "PERMISSION_DENIED", detail: `${detail}. ${advice}` };
+  }
+  trackerLabel(signIn) {
+    if (signIn.source === "app") return `GitHub App ${signIn.appLogin}`;
+    return signIn.source === "gh-login" ? "gh login" : signIn.source;
+  }
+  /** `gh` ignores a variable that is set to nothing. */
+  pullRequestSignIn({ trackerSignIn, ghAuthenticated }) {
+    if (this.appLogin !== void 0) return `GitHub App ${this.appLogin}`;
+    const env = new EnvLoader().load(this.env);
+    if (env.ghToken) return "GH_TOKEN";
+    if (env.githubToken) return "GITHUB_TOKEN";
+    return trackerSignIn?.source === "gh-login" || ghAuthenticated ? "gh login" : "none";
+  }
+};
 
 // src/tasks/readiness/workflow-preflight.ts
 import { execFile as execFile6 } from "node:child_process";
@@ -56306,13 +56427,15 @@ var WorkflowPreflightPropsSchema = external_exports.object({
   cwd: external_exports.string(),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()),
   timeoutMs: external_exports.int().positive().max(6e4).default(1e4),
-  worktreeRoot: external_exports.string().min(1).optional()
+  worktreeRoot: external_exports.string().min(1).optional(),
+  getSecrets: external_exports.custom((value) => typeof value === "function").optional().describe("Lists credentials to hide that no environment variable holds.")
 });
 var NodeWorkflowPreflight = class {
   cwd;
   env;
   timeoutMs;
   worktreeRoot;
+  getSecrets;
   constructor(props) {
     const input2 = WorkflowPreflightPropsSchema.parse({
       ...props,
@@ -56322,11 +56445,15 @@ var NodeWorkflowPreflight = class {
     this.env = props.env;
     this.timeoutMs = input2.timeoutMs;
     this.worktreeRoot = input2.worktreeRoot;
+    this.getSecrets = input2.getSecrets;
   }
   async inspect(workflow, evidence) {
     const selected = WorkflowSchema.parse(workflow);
     const parsed = evidence === void 0 ? void 0 : WorkflowEvidenceSchema.parse(evidence);
-    const diagnostics = new RedactedProbeDiagnostics({ env: this.env });
+    const diagnostics = new RedactedProbeDiagnostics({
+      env: this.env,
+      ...this.getSecrets === void 0 ? {} : { getSecrets: this.getSecrets }
+    });
     const codeWorkflow = CodeWorkflows.includes(selected);
     const checks = parsed === void 0 ? [] : this.hostChecks(selected, parsed, diagnostics);
     if (codeWorkflow) {
@@ -56644,13 +56771,15 @@ var RepositoryReadinessPropsSchema = external_exports.object({
   cwd: external_exports.string().optional(),
   env: external_exports.record(external_exports.string(), external_exports.string().optional()).optional(),
   timeoutMs: external_exports.int().positive().max(6e4).default(1e4),
-  getIdentityCheck: external_exports.custom((value) => typeof value === "function").optional().describe("Builds the check for the identity commands act as; omitted means the owner acts and no identity checks run.")
+  getIdentityCheck: external_exports.custom((value) => typeof value === "function").optional().describe("Builds the check for the identity commands act as; omitted means the owner acts and no identity checks run."),
+  githubLogin: external_exports.custom((value) => typeof value === "object" && value !== null).optional().describe("The gh login, which signs in a GitHub tracker when nothing ahead of it does; omitted leaves it unused.")
 });
 var NodeRepositoryReadiness = class {
   cwd;
   env;
   timeoutMs;
   getIdentityCheck;
+  githubLogin;
   constructor(props = {}) {
     const input2 = RepositoryReadinessPropsSchema.parse({
       ...props,
@@ -56660,6 +56789,7 @@ var NodeRepositoryReadiness = class {
     this.env = props.env ?? process.env;
     this.timeoutMs = input2.timeoutMs;
     this.getIdentityCheck = input2.getIdentityCheck;
+    this.githubLogin = input2.githubLogin;
   }
   async inspect(input2) {
     const parsed = ReadinessOptionsSchema.safeParse(input2.options ?? {});
@@ -56682,7 +56812,7 @@ var NodeRepositoryReadiness = class {
       };
     const options = parsed.data;
     const scope = options.workflow === void 0 ? "environment" : "workflow";
-    const diagnostics = new RedactedProbeDiagnostics({ env: this.env });
+    const diagnostics = this.diagnostics();
     const checks = [];
     let config2;
     try {
@@ -56703,15 +56833,9 @@ var NodeRepositoryReadiness = class {
       ok: true,
       detail: `tracker=${config2.tracker} repo=${config2.repo}`
     });
-    let env;
-    let jira;
-    let missing;
-    let identityCheck;
+    let credentialContext;
     try {
-      identityCheck = this.getIdentityCheck?.();
-      env = new EnvLoader().load(this.env);
-      jira = config2.tracker === "jira" ? jiraConnectionSource.resolve(config2, env) : void 0;
-      missing = this.missingCredentials(jira, env, identityCheck?.actingAsApp() === true);
+      credentialContext = await this.resolveCredentialContext(config2);
     } catch (error62) {
       checks.push(diagnostics.failure("credentials", error62, true, "CONFIGURATION"));
       return {
@@ -56723,24 +56847,24 @@ var NodeRepositoryReadiness = class {
         ...options.workflow === void 0 ? {} : { workflow: options.workflow }
       };
     }
-    checks.push({
-      name: "credentials",
-      ok: missing.length === 0,
-      detail: this.credentialsDetail(missing, jira),
-      ...missing.length ? { code: "AUTHENTICATION" } : {}
-    });
+    const { env, jira, identityCheck, appLogin } = credentialContext;
+    const credentials = this.credentialsCheck(credentialContext);
+    checks.push(credentials);
     if (config2.tracker === "jira" && env.jiraOauthTokenFile !== void 0)
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
     const connection = jira?.kind === "connected" ? jira.connection : void 0;
     const signInDiagnostics = connection === void 0 ? void 0 : new NodeJiraSignInDiagnostics({ connection });
     const tokensBefore = await signInDiagnostics?.currentTokens() ?? [];
-    const [cloudIdChecks, reachable] = await Promise.all([
+    const [cloudIdChecks, { check: reachable, ping }] = await Promise.all([
       this.inspectCloudId(connection),
-      missing.length === 0 ? this.inspectReachability(input2, config2, signInDiagnostics, tokensBefore) : {
-        name: "reachable",
-        ok: false,
-        detail: "skipped \u2014 credentials missing",
-        code: "AUTHENTICATION"
+      credentials.ok ? this.inspectReachability(input2, config2, signInDiagnostics, tokensBefore) : {
+        check: {
+          name: "reachable",
+          ok: false,
+          detail: "skipped \u2014 credentials missing",
+          code: "AUTHENTICATION"
+        },
+        ping: void 0
       }
     ]);
     checks.push(...cloudIdChecks, reachable);
@@ -56764,16 +56888,18 @@ var NodeRepositoryReadiness = class {
     const codeWorkflow = CodeWorkflows.includes(options.workflow);
     if (identityCheck !== void 0 && config2.repo !== void 0)
       checks.push(...await identityCheck.inspect(config2.repo, { timeoutMs: this.timeoutMs }));
+    const toolChecks = await input2.probe.probe({
+      repo: config2.repo,
+      ...appLogin === void 0 ? {} : { skipPushProbe: true },
+      qaInstructionsFound: options.workflow === "break-down-work" || options.workflow === "remediate-review" ? false : qa.found || qaWorkflow,
+      ...options.workflow === void 0 ? {} : {
+        githubRequired: codeWorkflow || options.workflow === "remediate-review" || config2.tracker === "github",
+        pushRequired: codeWorkflow
+      }
+    });
     checks.push(
-      ...await input2.probe.probe({
-        repo: config2.repo,
-        ...identityCheck?.actingAsApp() === true ? { skipPushProbe: true } : {},
-        qaInstructionsFound: options.workflow === "break-down-work" || options.workflow === "remediate-review" ? false : qa.found || qaWorkflow,
-        ...options.workflow === void 0 ? {} : {
-          githubRequired: codeWorkflow || options.workflow === "remediate-review" || config2.tracker === "github",
-          pushRequired: codeWorkflow
-        }
-      })
+      ...toolChecks,
+      this.githubSignInCheck(credentialContext, toolChecks, ping)
     );
     if (codeWorkflow && config2.repo === void 0)
       checks.push({
@@ -56790,6 +56916,7 @@ var NodeRepositoryReadiness = class {
           cwd: this.cwd,
           env: this.env,
           timeoutMs: this.timeoutMs,
+          getSecrets: () => this.seenSecrets(),
           ...config2.worktreeRoot === void 0 ? {} : { worktreeRoot: config2.worktreeRoot }
         }).inspect(options.workflow, options.evidence)
       );
@@ -56804,6 +56931,36 @@ var NodeRepositoryReadiness = class {
       ...options.workflow === void 0 ? {} : { workflow: options.workflow }
     };
   }
+  /** Reads which identity commands act as, the environment and the sign-ins for the configured tracker. */
+  async resolveCredentialContext(config2) {
+    const identityCheck = this.getIdentityCheck?.();
+    const appLogin = identityCheck?.appLogin();
+    const env = new EnvLoader().load(this.env);
+    const jira = config2.tracker === "jira" ? jiraConnectionSource.resolve(config2, env) : void 0;
+    const githubSignIn = new NodeGitHubSignIn({
+      env: this.env,
+      ...this.githubLogin === void 0 ? {} : { githubLogin: this.githubLogin },
+      ...appLogin === void 0 ? {} : { appLogin }
+    });
+    const trackerSignIn = jira === void 0 ? await this.inspectTrackerSignIn(githubSignIn) : void 0;
+    return { identityCheck, appLogin, env, jira, githubSignIn, trackerSignIn };
+  }
+  credentialsCheck({ jira, trackerSignIn }) {
+    const missing = this.missingCredentials(jira, trackerSignIn);
+    return {
+      name: "credentials",
+      ok: missing.length === 0,
+      detail: this.credentialsDetail(missing, jira, trackerSignIn),
+      ...missing.length ? { code: "AUTHENTICATION" } : {}
+    };
+  }
+  githubSignInCheck({ githubSignIn, trackerSignIn }, toolChecks, ping) {
+    return githubSignIn.report({
+      trackerSignIn,
+      ghAuthenticated: toolChecks.some((check2) => check2.name === "tools:gh-auth" && check2.ok),
+      ping
+    });
+  }
   /** Gives an entry only under an OAuth token, and only when the site says what its cloud id is. */
   async inspectCloudId(connection) {
     if (connection === void 0 || !("accessToken" in connection)) return [];
@@ -56811,40 +56968,56 @@ var NodeRepositoryReadiness = class {
     const check2 = await new NodeJiraCloudIdCheck({ host, cloudId, timeoutMs: this.timeoutMs }).inspect();
     return check2 === void 0 ? [] : [check2];
   }
-  async inspectReachability(input2, config2, signInDiagnostics, tokensBefore) {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new DOMException("Tracker reachability probe timed out", "TimeoutError")),
-      this.timeoutMs
-    );
+  /**
+   * Stops waiting for the gh login's token after the time limit. `gh` is left
+   * running, because stopping it while it renews a token can lose the stored login.
+   */
+  async inspectTrackerSignIn(githubSignIn) {
+    const limit = new AbortableTimeLimit({
+      timeoutMs: this.timeoutMs,
+      expiryMessage: `"gh auth token" did not answer within ${this.timeoutMs} ms`
+    });
     try {
-      await Promise.race([
-        input2.tracker().ping({ signal: controller.signal }),
-        new Promise(
-          (_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
-            once: true
-          })
-        )
-      ]);
-      return {
-        name: "reachable",
-        ok: true,
-        detail: `${config2.repo ?? config2.jiraProject} responded; write operations were not tested`
-      };
+      return await limit.run(() => githubSignIn.tracker());
     } catch (error62) {
-      const redacting = await signInDiagnostics?.redactorSince(this.env, tokensBefore) ?? new RedactedProbeDiagnostics({ env: this.env });
-      const failure3 = redacting.failure("reachable", error62, true);
-      const remedy = failure3.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : void 0;
-      return remedy === void 0 ? failure3 : { ...failure3, remedy };
-    } finally {
-      clearTimeout(timer);
+      if (!(error62 instanceof DOMException && error62.name === "TimeoutError")) throw error62;
+      return { source: "none", reason: `No GitHub token: ${error62.message}. Set GITHUB_TOKEN.` };
     }
   }
-  missingCredentials(jira, env, actingAsApp) {
-    if (jira === void 0) return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
-    return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];
+  async inspectReachability(input2, config2, signInDiagnostics, tokensBefore) {
+    const limit = new AbortableTimeLimit({
+      timeoutMs: this.timeoutMs,
+      expiryMessage: "Tracker reachability probe timed out"
+    });
+    try {
+      const ping = await limit.run((signal) => input2.tracker().ping({ signal }));
+      return {
+        check: {
+          name: "reachable",
+          ok: true,
+          detail: `${config2.repo ?? config2.jiraProject} responded; write operations were not tested`
+        },
+        ping: ping ?? {}
+      };
+    } catch (error62) {
+      const redacting = await signInDiagnostics?.redactorSince(this.env, tokensBefore) ?? this.diagnostics();
+      const failure3 = redacting.failure("reachable", error62, true);
+      const remedy = failure3.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : void 0;
+      return { check: remedy === void 0 ? failure3 : { ...failure3, remedy }, ping: void 0 };
+    }
   }
-  credentialsDetail(missing, jira) {
+  diagnostics() {
+    return new RedactedProbeDiagnostics({ env: this.env, getSecrets: () => this.seenSecrets() });
+  }
+  seenSecrets() {
+    return this.githubLogin?.seenSecrets() ?? [];
+  }
+  missingCredentials(jira, trackerSignIn) {
+    if (trackerSignIn?.source === "none") return ["GITHUB_TOKEN"];
+    return jira?.kind === "missing" ? jira.missing.map((item) => item.name) : [];
+  }
+  credentialsDetail(missing, jira, trackerSignIn) {
+    if (trackerSignIn?.source === "none" && trackerSignIn.reason !== void 0) return trackerSignIn.reason;
     const state = missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`;
     if (jira?.signIn === void 0) return state;
     return `${state} \u2014 Jira sign-in: ${jira.signIn.method}, from ${jira.signIn.variable}`;
@@ -57893,8 +58066,8 @@ var NodeGitHubAppIdentityCheck = class {
   constructor(props) {
     this.identity = AppIdentityCheckPropsSchema.parse(props).identity;
   }
-  actingAsApp() {
-    return this.identity.kind === "app";
+  appLogin() {
+    return this.identity.kind === "app" ? this.identity.app.login : void 0;
   }
   async inspect(repo, options) {
     if (this.identity.kind !== "app") return [];
@@ -57913,22 +58086,8 @@ var NodeGitHubAppIdentityCheck = class {
       }
     ];
   }
-  async bounded(timeoutMs, run4) {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new DOMException("GitHub request timed out", "TimeoutError")),
-      timeoutMs
-    );
-    try {
-      return await Promise.race([
-        run4(controller.signal),
-        new Promise(
-          (_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true })
-        )
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+  bounded(timeoutMs, run4) {
+    return new AbortableTimeLimit({ timeoutMs, expiryMessage: "GitHub request timed out" }).run(run4);
   }
   async inspectKey(app, repo, timeoutMs) {
     const keyMode = this.keyMode(app);
@@ -58254,7 +58413,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.79.0";
+var appVersion = false ? devAppVersion : "3.80.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -64339,13 +64498,18 @@ var DefaultFlightRules = class {
     });
   }
   probe() {
-    return new NodeToolProbe({ cwd: this.cwd, env: this.env });
+    return new NodeToolProbe({
+      cwd: this.cwd,
+      env: this.env,
+      getSecrets: () => this.githubLogin?.seenSecrets() ?? []
+    });
   }
-  readiness() {
+  readiness(actAs) {
     return new NodeRepositoryReadiness({
       cwd: this.cwd,
       env: this.env,
-      getIdentityCheck: () => new NodeGitHubAppIdentityCheck({ identity: this.identity() })
+      getIdentityCheck: () => new NodeGitHubAppIdentityCheck({ identity: this.identity(actAs) }),
+      ...this.githubLogin === void 0 ? {} : { githubLogin: this.githubLogin }
     });
   }
   docs() {
@@ -86305,7 +86469,7 @@ function buildProgram(getTracker, getConfig, getPrHost, getConfigPath = () => cr
     getCharters: () => new DocCharterCatalog({ docs: services.docs() }),
     getRepositoryPaths: () => new GitRepositoryPaths({ cwd: launchCwd }),
     getEvidence: () => services.evidence(),
-    getReadiness: () => services.readiness(),
+    getReadiness: () => services.readiness(actAs),
     getProbe: () => services.probe(),
     getTracker: tracker,
     getConfigPath,

@@ -8,4 +8,9 @@ export declare class GitHubMissingScopeError extends Error {
         signIn: z.output<typeof GitHubTrackerConfigSchema>["signIn"];
         cause: unknown;
     });
+    /** What is missing and how to add it, which differs by where the token comes from. */
+    static advice(props: {
+        scope: string;
+        signIn: z.output<typeof GitHubTrackerConfigSchema>["signIn"];
+    }): string;
 }

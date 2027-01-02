@@ -10,7 +10,7 @@ export declare class NodeGitHubAppIdentityCheck implements GitHubAppIdentityChec
     private readonly identity;
     private readonly diagnostics;
     constructor(props: AppIdentityCheckProps);
-    actingAsApp(): boolean;
+    appLogin(): string | undefined;
     inspect(repo: string, options: IdentityInspectOptions): Promise<ReadinessCheck[]>;
     private bounded;
     private inspectKey;
