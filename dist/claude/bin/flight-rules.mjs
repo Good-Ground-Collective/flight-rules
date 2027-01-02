@@ -10738,11 +10738,6 @@ function useColor() {
 // node_modules/commander/index.js
 var program = new Command();
 
-// src/bundled-docs/doc-resolver/doc-resolver.ts
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
@@ -30418,7 +30413,70 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
+// src/shared/time-limit/time-limit-props.schema.ts
+var TimeLimitPropsSchema = external_exports.object({
+  timeoutMs: external_exports.int().positive().max(6e4).describe("How long the task is waited for"),
+  expiryMessage: external_exports.string().min(1).describe("The message of the TimeoutError raised when the limit passes")
+});
+
+// src/shared/time-limit/abortable-time-limit.ts
+var AbortableTimeLimit = class {
+  timeoutMs;
+  expiryMessage;
+  constructor(props) {
+    const parsed = TimeLimitPropsSchema.parse(props);
+    this.timeoutMs = parsed.timeoutMs;
+    this.expiryMessage = parsed.expiryMessage;
+  }
+  async run(task) {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new DOMException(this.expiryMessage, "TimeoutError")),
+      this.timeoutMs
+    );
+    try {
+      return await Promise.race([
+        task(controller.signal),
+        new Promise(
+          (_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true })
+        )
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+};
+
+// src/atlassian-sign-in/renewal/in-process-login-renewals.ts
+var exitWaitMs = 8e3;
+var InProcessLoginRenewals = class {
+  underway = /* @__PURE__ */ new Set();
+  track(renewal) {
+    const forget = () => {
+      this.underway.delete(renewal);
+    };
+    this.underway.add(renewal);
+    void renewal.then(forget, forget);
+    return renewal;
+  }
+  async finish() {
+    const limit = new AbortableTimeLimit({
+      timeoutMs: exitWaitMs,
+      expiryMessage: "the Jira login renewal was not finished in time"
+    });
+    try {
+      await limit.run(() => Promise.allSettled(this.underway));
+    } catch {
+      return;
+    }
+  }
+};
+var loginRenewals = new InProcessLoginRenewals();
+
 // src/bundled-docs/doc-resolver/doc-resolver.ts
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 var DocIdSchema = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 var FileDocResolverPropsSchema = external_exports.object({ docsDir: external_exports.string().min(1) });
 var InstallDocsPropsSchema = external_exports.object({
@@ -55783,40 +55841,6 @@ var NodeToolProbe = class {
 };
 var nodeToolProbe = new NodeToolProbe();
 
-// src/shared/time-limit/time-limit-props.schema.ts
-var TimeLimitPropsSchema = external_exports.object({
-  timeoutMs: external_exports.int().positive().max(6e4).describe("How long the task is waited for"),
-  expiryMessage: external_exports.string().min(1).describe("The message of the TimeoutError raised when the limit passes")
-});
-
-// src/shared/time-limit/abortable-time-limit.ts
-var AbortableTimeLimit = class {
-  timeoutMs;
-  expiryMessage;
-  constructor(props) {
-    const parsed = TimeLimitPropsSchema.parse(props);
-    this.timeoutMs = parsed.timeoutMs;
-    this.expiryMessage = parsed.expiryMessage;
-  }
-  async run(task) {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new DOMException(this.expiryMessage, "TimeoutError")),
-      this.timeoutMs
-    );
-    try {
-      return await Promise.race([
-        task(controller.signal),
-        new Promise(
-          (_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true })
-        )
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-};
-
 // src/tasks/jira-task-tracker/jira-connection/access-token-source/env-jira-access-token-source.schema.ts
 var EnvJiraAccessTokenSourcePropsSchema = external_exports.object({
   token: external_exports.string().min(1)
@@ -58455,7 +58479,7 @@ import { dirname as dirname10, join as join14 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.85.0";
+var appVersion = false ? devAppVersion : "3.86.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -69466,6 +69490,7 @@ function createHookCommand(getHandler = () => new PreBashHook(), readStdin = () 
     } catch {
       answer2 = void 0;
     }
+    await loginRenewals.finish();
     if (answer2 === void 0) {
       endProcess(0);
       return;
@@ -87030,7 +87055,8 @@ async function run3(argv, flightRules = createFlightRules()) {
 }
 
 // src/main.ts
-run3(process.argv.slice(2), createFlightRules({ ghLogin: true })).catch((err) => {
+run3(process.argv.slice(2), createFlightRules({ ghLogin: true })).catch(async (err) => {
+  await loginRenewals.finish();
   if (err instanceof CommanderError) {
     process.exit(err.exitCode);
   }
