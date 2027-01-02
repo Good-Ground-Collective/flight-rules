@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type MailboxFiles } from "../mailbox-files/mailbox-files.js";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
 export declare const ArtifactIndexEntrySchema: z.ZodObject<{
     version: z.ZodNumber;
     title: z.ZodString;
@@ -24,7 +24,7 @@ declare const IndexLocationSchema: z.ZodObject<{
 }, z.core.$strip>;
 export type ArtifactIndexLocation = z.input<typeof IndexLocationSchema>;
 declare const LockPropsSchema: z.ZodObject<{
-    files: z.ZodOptional<z.ZodCustom<MailboxFiles, MailboxFiles>>;
+    files: z.ZodOptional<z.ZodCustom<AtomicFiles, AtomicFiles>>;
     sleep: z.ZodDefault<z.ZodCustom<(ms: number) => void, (ms: number) => void>>;
     retryMs: z.ZodDefault<z.ZodNumber>;
     timeoutMs: z.ZodDefault<z.ZodNumber>;

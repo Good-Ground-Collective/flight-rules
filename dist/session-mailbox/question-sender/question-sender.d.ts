@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type MailboxFiles } from "../mailbox-files/mailbox-files.js";
+import type { AtomicFiles } from "../../shared/atomic-files/atomic-files.js";
 /** The question file a skill writes: the question payload minus what `ask` fills in, plus the terminal hint. */
 export declare const QuestionFileSchema: z.ZodObject<{
     context: z.ZodString;
@@ -112,10 +112,11 @@ export interface QuestionSender {
     /** Writes an `agent.answer` with outcome `withdrawn` and reason `agent` to the session outbox. */
     withdraw(props: WithdrawQuestionProps): void;
 }
+/** Each outbox file appears whole, so a reader never sees half a message. */
 export declare class MailboxQuestionSender implements QuestionSender {
     private readonly files;
     constructor(props?: {
-        files?: MailboxFiles;
+        files?: AtomicFiles;
     });
     send(props: SendQuestionProps): string;
     withdraw(props: WithdrawQuestionProps): void;

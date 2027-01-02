@@ -55955,13 +55955,13 @@ import { randomUUID } from "node:crypto";
 import { utimesSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
-// src/session-mailbox/mailbox-files/mailbox-files.ts
+// src/shared/atomic-files/local-atomic-files.ts
 import { randomBytes } from "node:crypto";
 import { existsSync as existsSync7, mkdirSync as mkdirSync5, readdirSync as readdirSync3, readFileSync as readFileSync9, renameSync, rmSync, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
 import { dirname as dirname9, join as join11 } from "node:path";
 var temporaryNameBytes = 6;
 var temporaryName = new RegExp(`^\\.[0-9a-f]{${temporaryNameBytes * 2}}\\.tmp$`);
-var AtomicMailboxFiles = class {
+var LocalAtomicFiles = class {
   write(path5, contents) {
     const folder = dirname9(path5);
     mkdirSync5(folder, { recursive: true, mode: 448 });
@@ -56017,7 +56017,7 @@ var AtomicMailboxFiles = class {
     }
   }
 };
-var mailboxFiles = new AtomicMailboxFiles();
+var atomicFiles = new LocalAtomicFiles();
 
 // src/atlassian-sign-in/system-error-code.schema.ts
 var SystemErrorCodeSchema = external_exports.object({ code: external_exports.string() }).transform((error62) => error62.code).catch("unknown");
@@ -56152,9 +56152,9 @@ var FileLoginLock = class {
   /** One try at the lock, clearing away what dead processes left. */
   claim(token, lock, guards) {
     try {
-      if (mailboxFiles.createExclusive(this.path, token)) return true;
+      if (atomicFiles.createExclusive(this.path, token)) return true;
       this.breakIfAbandoned(token, lock, guards);
-      return mailboxFiles.createExclusive(this.path, token);
+      return atomicFiles.createExclusive(this.path, token);
     } catch (error62) {
       throw new LoginLockUnavailableError({ path: this.path, code: SystemErrorCodeSchema.parse(error62) });
     }
@@ -56182,10 +56182,10 @@ var FileLoginLock = class {
       deadGuards.push(guardPath);
       guardPath = lock.breakGuardPath(seen.mark, deadGuards.length);
     }
-    if (!seen.abandoned || !mailboxFiles.createExclusive(guardPath, token)) return;
+    if (!seen.abandoned || !atomicFiles.createExclusive(guardPath, token)) return;
     try {
       if (lock.removeIfStill(seen.mark)) {
-        for (const dead of deadGuards) mailboxFiles.remove(dead);
+        for (const dead of deadGuards) atomicFiles.remove(dead);
       }
     } finally {
       this.release(guardPath, token);
@@ -56193,7 +56193,7 @@ var FileLoginLock = class {
   }
   holds(path5, token) {
     try {
-      return mailboxFiles.read(path5) === token;
+      return atomicFiles.read(path5) === token;
     } catch {
       return false;
     }
@@ -56212,7 +56212,7 @@ var FileLoginLock = class {
   release(path5, token) {
     if (!this.holds(path5, token)) return;
     try {
-      mailboxFiles.remove(path5);
+      atomicFiles.remove(path5);
     } catch {
       return;
     }
@@ -59162,7 +59162,7 @@ import { dirname as dirname11, join as join15 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.88.0";
+var appVersion = false ? devAppVersion : "3.89.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -60372,7 +60372,7 @@ var FileJiraLoginStore = class {
   readSync() {
     let text6;
     try {
-      text6 = mailboxFiles.read(this.file);
+      text6 = atomicFiles.read(this.file);
     } catch (error62) {
       throw new UnreadableJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error62) });
     }
@@ -60422,8 +60422,8 @@ var FileJiraLoginStore = class {
   async remove() {
     const login2 = await this.read();
     try {
-      mailboxFiles.removeUnfinishedWrites(dirname14(this.file));
-      if (login2 !== void 0) mailboxFiles.remove(this.file);
+      atomicFiles.removeUnfinishedWrites(dirname14(this.file));
+      if (login2 !== void 0) atomicFiles.remove(this.file);
     } catch (error62) {
       throw new UnremovedJiraLoginError({ path: this.file, code: SystemErrorCodeSchema.parse(error62) });
     }
@@ -60469,7 +60469,7 @@ var FileJiraLoginStore = class {
   }
   write(login2) {
     try {
-      mailboxFiles.write(this.file, `${JSON.stringify(login2, null, 2)}
+      atomicFiles.write(this.file, `${JSON.stringify(login2, null, 2)}
 `);
     } catch (error62) {
       throw new UnsavedJiraLoginError({ path: this.file, reason: SystemErrorCodeSchema.parse(error62) });
@@ -67989,7 +67989,7 @@ var PollingAnswerWaiter = class {
   files;
   intervalMs;
   constructor(props = {}) {
-    this.files = props.files ?? new AtomicMailboxFiles();
+    this.files = props.files ?? new LocalAtomicFiles();
     this.intervalMs = props.intervalMs ?? 1e3;
   }
   async wait(props) {
@@ -68087,7 +68087,7 @@ var FileArtifactIndex = class {
   staleMs;
   constructor(props = {}) {
     const parsed = LockPropsSchema.parse(props);
-    this.files = parsed.files ?? new AtomicMailboxFiles();
+    this.files = parsed.files ?? new LocalAtomicFiles();
     this.sleep = parsed.sleep;
     this.retryMs = parsed.retryMs;
     this.timeoutMs = parsed.timeoutMs;
@@ -68203,7 +68203,7 @@ var WithdrawPropsSchema = MailboxTargetSchema.extend({
 var MailboxQuestionSender = class {
   files;
   constructor(props = {}) {
-    this.files = props.files ?? new AtomicMailboxFiles();
+    this.files = props.files ?? new LocalAtomicFiles();
   }
   send(props) {
     const parsed = SendPropsSchema.parse(props);
@@ -68386,7 +68386,7 @@ var MailboxArtifactPublisher = class {
   index;
   kinds;
   constructor(props = {}) {
-    this.files = props.files ?? new AtomicMailboxFiles();
+    this.files = props.files ?? new LocalAtomicFiles();
     this.index = props.index ?? new FileArtifactIndex({ files: this.files });
     this.kinds = props.kinds ?? new ExtensionArtifactFileKinds();
   }
@@ -68510,7 +68510,7 @@ var CommentFileSchema = external_exports.string().transform((raw, context) => {
 var MailboxCommentInbox = class {
   files;
   constructor(props = {}) {
-    this.files = props.files ?? new AtomicMailboxFiles();
+    this.files = props.files ?? new LocalAtomicFiles();
   }
   list(props) {
     const parsed = CommentTargetSchema.parse(props);
@@ -86881,6 +86881,40 @@ import { dirname as dirname22, isAbsolute as isAbsolute17, relative as relative1
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 
+// src/operations/operation-routes/operation-routes.schema.ts
+var OperationRoutesPropsSchema = external_exports.strictObject({
+  operations: external_exports.array(external_exports.custom())
+});
+
+// src/operations/operation-routes/operation-routes.ts
+var CliOperationRoutes = class {
+  operations;
+  constructor(props) {
+    this.operations = OperationRoutesPropsSchema.parse(props).operations;
+  }
+  /** Aliases included, longest route first, so the first match of a command line is the most specific one. */
+  list() {
+    return this.operations.flatMap(
+      ({ id, cli, input: input2 }) => [cli.path, ...cli.aliases.map((alias) => [...cli.path.slice(0, -1), alias])].map((words) => ({
+        words,
+        command: this.commandText(words),
+        operationId: id,
+        shape: input2 === void 0 || input2.length === 0 ? "" : operationInputShape.render(input2)
+      }))
+    ).sort((left, right) => right.words.length - left.words.length);
+  }
+  /** Each operation in the order given, with the command of its own route. */
+  commandPerOperation() {
+    return this.operations.map((operation) => ({
+      operation,
+      command: this.commandText(operation.cli.path)
+    }));
+  }
+  commandText(words) {
+    return `flight-rules ${words.join(" ")}`;
+  }
+};
+
 // src/operations/tool-group-catalog.ts
 var toolGroupOperations = {
   tracker: {
@@ -87744,7 +87778,8 @@ var FlightRulesMcpServer = class {
       { name: "flight-rules", version: appVersion },
       { instructions: serverInstructions.compose(this.props.toolGroups) }
     );
-    for (const operation of this.offeredOperations(registry2)) {
+    const offered = new CliOperationRoutes({ operations: this.offeredOperations(registry2) });
+    for (const { operation, command } of offered.commandPerOperation()) {
       const descriptor = this.findOperation(operation.id);
       if (!(descriptor.inputSchema instanceof external_exports.ZodObject)) {
         throw new Error(`MCP operation input must be an object schema: ${operation.id}`);
@@ -87752,7 +87787,7 @@ var FlightRulesMcpServer = class {
       server.registerTool(
         operation.id,
         {
-          description: operation.description,
+          description: `${operation.description} Same as the \`${command}\` command.`,
           inputSchema: descriptor.inputSchema,
           annotations: {
             readOnlyHint: !operation.effects.includes("write"),

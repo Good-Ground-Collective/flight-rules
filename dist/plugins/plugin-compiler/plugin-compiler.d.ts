@@ -7,6 +7,12 @@ declare const PluginHostSchema: z.ZodEnum<{
     codex: "codex";
 }>;
 export type PluginHost = z.infer<typeof PluginHostSchema>;
+/**
+ * Writes the plugin's MCP server is not granted. Its grants are fixed when it
+ * starts, a merge or an epic close can't be undone, and `pr-thread-resolve`
+ * has an input that skips its own rules.
+ */
+export declare const pluginWithheldWrites: readonly ["pr-merge", "pr-thread-resolve", "epic-close"];
 export interface CompiledPlugin {
     directory: string;
     agents: string[];

@@ -1,6 +1,6 @@
 // src/sdk/claude-agent/claude-agent-runtime.ts
 import { query as claudeAgentQuery } from "@anthropic-ai/claude-agent-sdk";
-import { z as z19 } from "zod";
+import { z as z20 } from "zod";
 
 // src/agents/agent-emitter/agent-emitter.schema.ts
 import { z as z2 } from "zod";
@@ -1184,12 +1184,12 @@ import {
   createSdkMcpServer,
   tool
 } from "@anthropic-ai/claude-agent-sdk";
-import { z as z18 } from "zod";
+import { z as z19 } from "zod";
 
 // src/sdk/skill-runtime-core.ts
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
-import { z as z17 } from "zod";
+import { z as z18 } from "zod";
 
 // src/operations/operation-registry.ts
 import { z as z16 } from "zod";
@@ -1284,6 +1284,41 @@ var UnknownOperationError = class extends Error {
   name = "UnknownOperationError";
 };
 
+// src/operations/operation-routes/operation-routes.schema.ts
+import { z as z17 } from "zod";
+var OperationRoutesPropsSchema = z17.strictObject({
+  operations: z17.array(z17.custom())
+});
+
+// src/operations/operation-routes/operation-routes.ts
+var CliOperationRoutes = class {
+  operations;
+  constructor(props) {
+    this.operations = OperationRoutesPropsSchema.parse(props).operations;
+  }
+  /** Aliases included, longest route first, so the first match of a command line is the most specific one. */
+  list() {
+    return this.operations.flatMap(
+      ({ id, cli, input }) => [cli.path, ...cli.aliases.map((alias) => [...cli.path.slice(0, -1), alias])].map((words) => ({
+        words,
+        command: this.commandText(words),
+        operationId: id,
+        shape: input === void 0 || input.length === 0 ? "" : operationInputShape.render(input)
+      }))
+    ).sort((left, right) => right.words.length - left.words.length);
+  }
+  /** Each operation in the order given, with the command of its own route. */
+  commandPerOperation() {
+    return this.operations.map((operation) => ({
+      operation,
+      command: this.commandText(operation.cli.path)
+    }));
+  }
+  commandText(words) {
+    return `flight-rules ${words.join(" ")}`;
+  }
+};
+
 // src/sdk/skill-runtime-core.ts
 var skillToolNames = {
   operation: "flight_rules_operation",
@@ -1291,14 +1326,14 @@ var skillToolNames = {
   sibling: "flight_rules_sibling_skill",
   ask: "flight_rules_ask_human"
 };
-var PartialOperationSchema = z17.strictObject({
-  operationId: z17.string().min(1),
-  status: z17.literal("partial"),
-  data: z17.unknown(),
-  error: z17.strictObject({ name: z17.string().min(1), message: z17.string() })
+var PartialOperationSchema = z18.strictObject({
+  operationId: z18.string().min(1),
+  status: z18.literal("partial"),
+  data: z18.unknown(),
+  error: z18.strictObject({ name: z18.string().min(1), message: z18.string() })
 });
-var PartialOperationFailurePropsSchema = z17.strictObject({
-  operations: z17.array(PartialOperationSchema).min(1)
+var PartialOperationFailurePropsSchema = z18.strictObject({
+  operations: z18.array(PartialOperationSchema).min(1)
 });
 var PartialOperationFailure = class extends Error {
   name = "PartialOperationFailure";
@@ -1501,25 +1536,15 @@ var OperationEffectCapabilities = class {
   }
 };
 var operationEffectCapabilities = new OperationEffectCapabilities();
-var SkillOperationRoutesPropsSchema = z17.strictObject({
-  operations: z17.array(z17.custom())
-});
 var SkillOperationRoutes = class {
   routes;
   constructor(props) {
-    const { operations } = SkillOperationRoutesPropsSchema.parse(props);
-    this.routes = operations.flatMap(
-      ({ id, cli, input }) => [cli.path, ...cli.aliases.map((alias) => [...cli.path.slice(0, -1), alias])].map((words) => ({
-        words,
-        operationId: id,
-        shape: input === void 0 || input.length === 0 ? "" : operationInputShape.render(input)
-      }))
-    ).sort((left, right) => right.words.length - left.words.length);
+    this.routes = new CliOperationRoutes(props).list();
   }
   promptSection() {
     if (this.routes.length === 0) return "";
     const lines = this.routes.map(
-      ({ words, operationId, shape }) => `- \`flight-rules ${words.join(" ")}\` -> \`${operationId}\`${shape === "" ? "" : ` \`${shape}\``}`
+      ({ command, operationId, shape }) => `- \`${command}\` -> \`${operationId}\`${shape === "" ? "" : ` \`${shape}\``}`
     );
     return [
       "## Operations instead of the shell",
@@ -1810,25 +1835,25 @@ var globInputKeys = /* @__PURE__ */ new Map([
   ["Grep", "glob"]
 ]);
 var globMagic = /[*?[{]/;
-var HostToolSchema = z18.object({
-  name: z18.string().regex(hostToolNamePattern),
-  description: z18.string().min(1),
-  inputSchema: z18.record(
-    z18.string(),
-    z18.custom((value) => value instanceof z18.core.$ZodType)
+var HostToolSchema = z19.object({
+  name: z19.string().regex(hostToolNamePattern),
+  description: z19.string().min(1),
+  inputSchema: z19.record(
+    z19.string(),
+    z19.custom((value) => value instanceof z19.core.$ZodType)
   ),
-  annotations: z18.strictObject({
-    title: z18.string().optional(),
-    readOnlyHint: z18.boolean().optional(),
-    destructiveHint: z18.boolean().optional(),
-    idempotentHint: z18.boolean().optional(),
-    openWorldHint: z18.boolean().optional()
+  annotations: z19.strictObject({
+    title: z19.string().optional(),
+    readOnlyHint: z19.boolean().optional(),
+    destructiveHint: z19.boolean().optional(),
+    idempotentHint: z19.boolean().optional(),
+    openWorldHint: z19.boolean().optional()
   }).optional(),
-  handler: z18.custom((value) => typeof value === "function")
+  handler: z19.custom((value) => typeof value === "function")
 });
-var WorkerToolGrantsSchema = z18.partialRecord(
+var WorkerToolGrantsSchema = z19.partialRecord(
   WorkerCapabilitySchema,
-  z18.array(HostToolSchema)
+  z19.array(HostToolSchema)
 );
 var InvalidClaudeHostToolError = class extends WorkerDispatchConfigurationError {
   name = "InvalidClaudeHostToolError";
@@ -1866,13 +1891,13 @@ var HostToolExecutionTracker = class {
     }
   }
 };
-var ClaudeToolGuardPropsSchema = z18.strictObject({
-  allowedTools: z18.array(z18.string().min(1)),
-  capabilities: z18.custom((value) => value instanceof Map),
-  cwd: z18.string().min(1),
-  repositoryRoot: z18.string().min(1),
-  shellRedirects: z18.custom((value) => typeof value === "object").optional(),
-  onDenied: z18.custom(
+var ClaudeToolGuardPropsSchema = z19.strictObject({
+  allowedTools: z19.array(z19.string().min(1)),
+  capabilities: z19.custom((value) => value instanceof Map),
+  cwd: z19.string().min(1),
+  repositoryRoot: z19.string().min(1),
+  shellRedirects: z19.custom((value) => typeof value === "object").optional(),
+  onDenied: z19.custom(
     (value) => typeof value === "function"
   )
 });
@@ -1952,7 +1977,7 @@ var RepositoryConfinedToolGuard = class {
     });
   }
   inputRecord(value) {
-    const parsed = z18.record(z18.string(), z18.unknown()).safeParse(value);
+    const parsed = z19.record(z19.string(), z19.unknown()).safeParse(value);
     return parsed.success ? parsed.data : {};
   }
   escapingPath(toolName, input) {
@@ -2090,15 +2115,15 @@ var CapabilityScopedClaudeToolPolicy = class {
 
 // src/sdk/claude-agent/claude-agent-runtime.ts
 var PartialModelBindingsSchema = ModelBindingsSchema.partial();
-var ClaudeAgentRuntimePropsSchema = z19.strictObject({
-  agents: z19.array(AgentDefinitionSchema).min(1),
+var ClaudeAgentRuntimePropsSchema = z20.strictObject({
+  agents: z20.array(AgentDefinitionSchema).min(1),
   models: PartialModelBindingsSchema.optional(),
   toolGrants: WorkerToolGrantsSchema,
-  observe: z19.custom(
+  observe: z20.custom(
     (value) => typeof value === "function"
   ),
-  maxTurns: z19.int().positive().default(64),
-  query: z19.custom((value) => typeof value === "function").optional()
+  maxTurns: z20.int().positive().default(64),
+  query: z20.custom((value) => typeof value === "function").optional()
 });
 var ClaudeAgentConfigurationError = class extends WorkerDispatchConfigurationError {
   name = "ClaudeAgentConfigurationError";
@@ -2262,21 +2287,21 @@ import {
   query as claudeAgentQuery2,
   tool as tool2
 } from "@anthropic-ai/claude-agent-sdk";
-import { z as z21 } from "zod";
+import { z as z22 } from "zod";
 
 // src/sdk/claude-agent/skill-boundary.ts
-import { z as z20 } from "zod";
-var AssistantToolUsesSchema = z20.looseObject({
-  type: z20.literal("assistant"),
-  parent_tool_use_id: z20.string().nullish(),
-  message: z20.looseObject({
-    id: z20.string(),
-    content: z20.array(
-      z20.looseObject({ type: z20.string(), id: z20.string().optional(), name: z20.string().optional() })
+import { z as z21 } from "zod";
+var AssistantToolUsesSchema = z21.looseObject({
+  type: z21.literal("assistant"),
+  parent_tool_use_id: z21.string().nullish(),
+  message: z21.looseObject({
+    id: z21.string(),
+    content: z21.array(
+      z21.looseObject({ type: z21.string(), id: z21.string().optional(), name: z21.string().optional() })
     )
   })
 });
-var AskInputSchema = z20.looseObject({ question: z20.string().min(1) });
+var AskInputSchema = z21.looseObject({ question: z21.string().min(1) });
 var ToolTurnObserver = class {
   turns = /* @__PURE__ */ new Map();
   turnByCall = /* @__PURE__ */ new Map();
@@ -2389,24 +2414,24 @@ var QuestionBoundary = class {
 // src/sdk/claude-agent/skill-runtime.ts
 var flightRulesServerName = "flight-rules";
 var PartialModelBindingsSchema2 = ModelBindingsSchema.partial();
-var ClaudeAgentSkillRuntimePropsSchema = z21.strictObject({
-  instructions: z21.custom(
+var ClaudeAgentSkillRuntimePropsSchema = z22.strictObject({
+  instructions: z22.custom(
     (value) => typeof value === "object" && value !== null && "loadSkill" in value && typeof value.loadSkill === "function"
   ),
-  agents: z21.array(AgentDefinitionSchema).min(1),
+  agents: z22.array(AgentDefinitionSchema).min(1),
   models: PartialModelBindingsSchema2.optional(),
-  operations: z21.custom(
+  operations: z22.custom(
     (value) => typeof value === "object" && value !== null && "invoke" in value && typeof value.invoke === "function" && "list" in value && typeof value.list === "function"
   ),
-  workers: z21.custom(
+  workers: z22.custom(
     (value) => typeof value === "object" && value !== null && "dispatch" in value && typeof value.dispatch === "function"
   ),
-  observe: z21.custom((value) => typeof value === "function"),
-  toolGrants: z21.custom(
+  observe: z22.custom((value) => typeof value === "function"),
+  toolGrants: z22.custom(
     (value) => typeof value === "function"
   ),
-  maxTurns: z21.int().positive().default(64),
-  query: z21.custom((value) => typeof value === "function").optional()
+  maxTurns: z22.int().positive().default(64),
+  query: z22.custom((value) => typeof value === "function").optional()
 });
 var ClaudeAgentSkillConfigurationError = class extends SkillConfigurationError {
   name = "ClaudeAgentSkillConfigurationError";
@@ -2766,21 +2791,21 @@ ${JSON.stringify(input)}`;
       tool2(
         skillToolNames.operation,
         "Run a launch-authorized shared flight-rules operation.",
-        { operationId: z21.string(), input: z21.record(z21.string(), z21.unknown()) },
+        { operationId: z22.string(), input: z22.record(z22.string(), z22.unknown()) },
         async (args) => handlers.operation(args).then(text, failed),
         { alwaysLoad: true }
       ),
       tool2(
         skillToolNames.dispatch,
         "Dispatch one registered named worker under observed host grants.",
-        { agent: z21.string(), dispatchId: z21.string(), input: z21.record(z21.string(), z21.json()) },
+        { agent: z22.string(), dispatchId: z22.string(), input: z22.record(z22.string(), z22.json()) },
         async (args) => handlers.dispatch(args).then(text, failed),
         { alwaysLoad: true }
       ),
       tool2(
         skillToolNames.sibling,
         "Invoke another canonical skill with this same caller context. Call it alone in its turn.",
-        { siblingSkill: z21.string(), input: z21.record(z21.string(), z21.json()) },
+        { siblingSkill: z22.string(), input: z22.record(z22.string(), z22.json()) },
         async (args) => handlers.sibling(
           args,
           (sibling) => this.runSibling(sibling.skill, sibling.context, sibling.input, props)
@@ -2792,7 +2817,7 @@ ${JSON.stringify(input)}`;
       tool2(
         skillToolNames.ask,
         "Pause this skill and wait for an actual answer from the human caller. Call it alone in its turn and never supply the answer field.",
-        { question: z21.string().min(1), answer: z21.string().optional() },
+        { question: z22.string().min(1), answer: z22.string().optional() },
         async () => {
           const answer = boundary.takeAnswer();
           if (answer === void 0) {
