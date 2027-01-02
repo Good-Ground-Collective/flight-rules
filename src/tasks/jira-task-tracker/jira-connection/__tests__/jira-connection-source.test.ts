@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { EnvLoader } from "../../../../shared/env.js";
 import { ConfiguredJiraConnectionSource } from "../jira-connection-source.js";
@@ -74,6 +77,11 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
   const oauth = { JIRA_OAUTH_TOKEN: "oauth-token" };
   const apiToken = { JIRA_TOKEN: "tok", JIRA_EMAIL: "me@acme.com" };
 
+  const accessTokenOf = (resolution: ReturnType<typeof resolve>): Promise<string> | undefined =>
+    resolution.kind === "connected" && "accessToken" in resolution.connection
+      ? resolution.connection.accessToken()
+      : undefined;
+
   const messages = (resolution: ReturnType<typeof resolve>): string[] =>
     resolution.kind === "missing" ? resolution.missing.map((item) => item.message) : [];
 
@@ -81,11 +89,46 @@ describe("ConfiguredJiraConnectionSource with JIRA_OAUTH_TOKEN", () => {
     const resolution = resolve({ ...apiToken, ...oauth, JIRA_CLOUD_ID: cloudId });
 
     expect(resolution).toMatchObject({ signIn: "OAuth token", connection: { host: config.jiraHost, cloudId } });
-    const connection = resolution.kind === "connected" ? resolution.connection : undefined;
-    expect(connection).not.toHaveProperty("token");
-    await expect(connection && "accessToken" in connection ? connection.accessToken() : undefined).resolves.toBe(
-      "oauth-token",
-    );
+    expect(resolution.kind === "connected" ? resolution.connection : {}).not.toHaveProperty("token");
+    await expect(accessTokenOf(resolution)).resolves.toBe("oauth-token");
+  });
+
+  it("reads JIRA_OAUTH_TOKEN_FILE ahead of JIRA_OAUTH_TOKEN and the API token", async () => {
+    const root = mkdtempSync(join(tmpdir(), "fr-jira-token-file-"));
+    const tokenFile = join(root, "token");
+    writeFileSync(tokenFile, "file-token\n");
+
+    const resolution = resolve({ ...apiToken, ...oauth, JIRA_OAUTH_TOKEN_FILE: tokenFile, JIRA_CLOUD_ID: cloudId });
+
+    expect(resolution).toMatchObject({ signIn: "OAuth token", connection: { cloudId } });
+    await expect(accessTokenOf(resolution)).resolves.toBe("file-token");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("does not fall back to another sign-in when the token file is bad", async () => {
+    const resolution = resolve({
+      ...apiToken,
+      ...oauth,
+      JIRA_OAUTH_TOKEN_FILE: join(tmpdir(), "fr-no-such-dir", "token"),
+      JIRA_CLOUD_ID: cloudId,
+    });
+
+    expect(resolution).toMatchObject({ signIn: "OAuth token" });
+    expect(resolution.kind === "connected" ? resolution.connection : {}).not.toHaveProperty("token");
+    await expect(accessTokenOf(resolution)).rejects.toThrow("JIRA_OAUTH_TOKEN_FILE is missing or cannot be read");
+  });
+
+  it("names JIRA_OAUTH_TOKEN_FILE when that sign-in lacks a cloud id", () => {
+    const resolution = resolve({ ...apiToken, JIRA_OAUTH_TOKEN_FILE: "made-up-path" });
+
+    expect(messages(resolution)).toEqual([expect.stringContaining("is required with JIRA_OAUTH_TOKEN_FILE;")]);
+    expect(JSON.stringify(resolution)).not.toContain("made-up-path");
+  });
+
+  it("treats a blank JIRA_OAUTH_TOKEN_FILE as unset", async () => {
+    const resolution = resolve({ ...oauth, JIRA_OAUTH_TOKEN_FILE: " ", JIRA_CLOUD_ID: cloudId });
+
+    await expect(accessTokenOf(resolution)).resolves.toBe("oauth-token");
   });
 
   it("takes the cloud id from JIRA_CLOUD_ID over jiraCloudId", () => {

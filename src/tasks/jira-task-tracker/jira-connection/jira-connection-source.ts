@@ -1,11 +1,22 @@
 import type { Config } from "../../../shared/config.js";
 import type { Env } from "../../../shared/env.js";
 import { JiraCloudIdSchema } from "../jira-cloud-id.schema.js";
+import { FileJiraAccessTokenSource } from "./file-jira-access-token-source.js";
 import { UnlistedJiraCredentialError } from "./jira-connection-errors.js";
 import type { JiraConnectionResolution, MissingJiraCredential } from "./jira-connection-resolution.js";
+import type { OAuthJiraConnection } from "./jira-connection.schema.js";
 
 export type JiraConnectionConfig = Pick<Config, "jiraHost" | "jiraEmail" | "jiraCloudId">;
-export type JiraConnectionEnv = Pick<Env, "jiraToken" | "jiraEmail" | "jiraHost" | "jiraOauthToken" | "jiraCloudId">;
+export type JiraConnectionEnv = Pick<
+  Env,
+  "jiraToken" | "jiraEmail" | "jiraHost" | "jiraOauthTokenFile" | "jiraOauthToken" | "jiraCloudId"
+>;
+
+interface OAuthSignIn {
+  /** The variable that chose this sign-in, as named in messages. */
+  variable: "JIRA_OAUTH_TOKEN_FILE" | "JIRA_OAUTH_TOKEN";
+  accessToken: OAuthJiraConnection["accessToken"];
+}
 
 export interface JiraConnectionSource {
   resolve(config: JiraConnectionConfig, env: JiraConnectionEnv): JiraConnectionResolution;
@@ -13,17 +24,18 @@ export interface JiraConnectionSource {
 
 /**
  * Decides, from config and environment, how to sign in to Jira. The environment wins over config.
- * `JIRA_OAUTH_TOKEN` wins over the API token, and once it is set nothing falls back to the API token.
+ * `JIRA_OAUTH_TOKEN_FILE` wins over `JIRA_OAUTH_TOKEN`, and either wins over the API token. Once one
+ * is set nothing falls back past it, even if the file turns out to be unusable when a request reads it.
  * Missing items are listed in the order a command reports them: token, email, host for an API token;
  * cloud id, host for an OAuth token.
  */
 export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
   resolve(config: JiraConnectionConfig, env: JiraConnectionEnv): JiraConnectionResolution {
     const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config.jiraHost);
-    const oauthToken = this.nonBlank(env.jiraOauthToken);
-    if (oauthToken !== undefined) {
+    const oauth = this.oauthSignIn(env);
+    if (oauth !== undefined) {
       const cloudId = this.nonBlank(env.jiraCloudId)?.trim() ?? this.nonBlank(config.jiraCloudId);
-      return this.resolveOAuth(oauthToken, cloudId, host);
+      return this.resolveOAuth(oauth, cloudId, host);
     }
 
     const token = this.nonBlank(env.jiraToken);
@@ -51,14 +63,26 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     return this.missing(absent);
   }
 
+  private oauthSignIn(env: JiraConnectionEnv): OAuthSignIn | undefined {
+    const tokenFile = this.nonBlank(env.jiraOauthTokenFile);
+    if (tokenFile !== undefined) {
+      const source = new FileJiraAccessTokenSource({ tokenFile });
+      return { variable: "JIRA_OAUTH_TOKEN_FILE", accessToken: () => source.accessToken() };
+    }
+
+    const token = this.nonBlank(env.jiraOauthToken);
+    if (token === undefined) return undefined;
+    return { variable: "JIRA_OAUTH_TOKEN", accessToken: () => Promise.resolve(token) };
+  }
+
   private resolveOAuth(
-    oauthToken: string,
+    oauth: OAuthSignIn,
     cloudId: string | undefined,
     host: string | undefined,
   ): JiraConnectionResolution {
     const validCloudId = JiraCloudIdSchema.safeParse(cloudId);
     if (validCloudId.success && host !== undefined) {
-      const connection = { host, cloudId: validCloudId.data, accessToken: () => Promise.resolve(oauthToken) };
+      const connection = { host, cloudId: validCloudId.data, accessToken: oauth.accessToken };
       return { kind: "connected", connection, signIn: "OAuth token" };
     }
 
@@ -67,7 +91,7 @@ export class ConfiguredJiraConnectionSource implements JiraConnectionSource {
     if (cloudId === undefined) {
       absent.push({
         name: "JIRA_CLOUD_ID (or jiraCloudId in the config)",
-        message: `JIRA_CLOUD_ID environment variable or jiraCloudId config is required with JIRA_OAUTH_TOKEN; ${lookup}`,
+        message: `JIRA_CLOUD_ID environment variable or jiraCloudId config is required with ${oauth.variable}; ${lookup}`,
       });
     } else if (!validCloudId.success) {
       absent.push({

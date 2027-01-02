@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { JiraAccessTokenSchema } from "./jira-access-token.schema.js";
 import { UnusableJiraAccessTokenError } from "./jira-connection-errors.js";
 import { JiraConnectionPropsSchema, type JiraConnection } from "./jira-connection.schema.js";
 
@@ -7,7 +7,6 @@ const defaultRetryAfterSeconds = 2;
 const maxBackoffMs = 30_000;
 const gatewayUrl = "https://api.atlassian.com/ex";
 
-const AccessTokenSchema = z.string().regex(/^[\x21-\x7e]+$/);
 
 export type AtlassianProduct = "jira" | "confluence";
 
@@ -71,7 +70,7 @@ export class SigningAtlassianTransport implements AtlassianTransport {
       return Buffer.from(`${this.connection.email}:${this.connection.token}`).toString("base64");
     }
 
-    const token = AccessTokenSchema.safeParse(await this.connection.accessToken(refused));
+    const token = JiraAccessTokenSchema.safeParse(await this.connection.accessToken(refused));
     if (!token.success) throw new UnusableJiraAccessTokenError();
     return token.data;
   }

@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { adfBuilder } from '../adf.js'
 import { JiraApiError } from '../jira-api-error.js'
 import { JiraClient } from '../jira-client.js'
+import { FileJiraAccessTokenSource } from '../jira-connection/file-jira-access-token-source.js'
 
 const makeClient = () => new JiraClient({ host: 'acme.atlassian.net', email: 'me@acme.com', token: 'tok' })
 
@@ -309,6 +313,28 @@ describe('JiraClient with an OAuth connection', () => {
 
     expect(authorizations(fetchMock)).toEqual(['Bearer first-token', 'Bearer second-token'])
     expect(accessToken).toHaveBeenLastCalledWith('first-token')
+  })
+
+  it('retries a 401 with the token written to the file since the refused request', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'fr-jira-client-token-'))
+    const tokenFile = join(root, 'token')
+    writeFileSync(tokenFile, 'first-token\n')
+    const source = new FileJiraAccessTokenSource({ tokenFile })
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        writeFileSync(tokenFile, 'second-token\n')
+        return unauthorized()
+      })
+      .mockResolvedValueOnce(jsonResponse({ key: 'FOO-1' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(oauthClient(() => source.accessToken()).request('GET', '/issue/FOO-1')).resolves.toEqual({
+      key: 'FOO-1',
+    })
+
+    expect(authorizations(fetchMock)).toEqual(['Bearer first-token', 'Bearer second-token'])
+    rmSync(root, { recursive: true, force: true })
   })
 
   it('does not resend a refused request when the token has not changed', async () => {

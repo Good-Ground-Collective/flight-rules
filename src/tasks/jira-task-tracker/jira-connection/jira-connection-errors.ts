@@ -27,3 +27,17 @@ export class UnlistedJiraCredentialError extends Error {
     super("Jira sign-in is incomplete, but no missing setting is listed");
   }
 }
+
+export type JiraTokenFileProblem =
+  | "is missing or cannot be read"
+  | "is empty"
+  | "does not hold a single value of printable characters";
+
+/** No message may carry the file's path or content. */
+export class UnusableJiraTokenFileError extends Error {
+  override name = "UnusableJiraTokenFileError";
+
+  constructor(problem: JiraTokenFileProblem) {
+    super(`The Jira OAuth token file named by JIRA_OAUTH_TOKEN_FILE ${problem}`);
+  }
+}
