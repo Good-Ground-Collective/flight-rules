@@ -103,6 +103,13 @@ const run = (tracker: TaskTracker, args: string[], host: PullRequestHost = makeH
 describe('epic command', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('passes --reporter through "create"', async () => {
+    const tracker = makeTracker()
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    await run(tracker, ['create', '--title', 'T', '--body', layeredBody('B'), '--reporter', 'acct-7'])
+    expect(tracker.createEpic).toHaveBeenCalledWith(expect.objectContaining({ reporter: 'acct-7' }))
+  })
+
   it('calls createEpic and prints JSON for "create"', async () => {
     const tracker = makeTracker()
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { adfBuilder, type AdfDocNode } from "../adf.js";
 import { jiraAdfMetadataService } from "../adf-metadata.js";
+import { markdownAdfConverter } from "../markdown-adf.js";
 import type { EntityMetadata } from "../../task-tracker/task-tracker.js";
 
 const request = vi.hoisted(() => vi.fn());
@@ -10,6 +11,7 @@ vi.mock("../jira-client.js", () => ({
   },
 }));
 
+import { JiraApiError } from "../jira-api-error.js";
 import { JiraTaskTracker } from "../jira-task-tracker.js";
 import { noTicketShapes } from "./no-ticket-shapes.js";
 
@@ -824,5 +826,173 @@ describe("JiraTaskTracker sandbox", () => {
     const read = await tracker[get]("PROJ-1");
 
     expect(read.metadata).toEqual({ sandbox: "host" });
+  });
+});
+
+describe("JiraTaskTracker create reporter", () => {
+  beforeEach(() => {
+    request.mockReset();
+  });
+
+  const site = { token: "tok", host: "acme.atlassian.net", email: "me@acme.com", project: "PROJ", jpdProject: "DISC" };
+  const reporting = (defaultReporter?: string) =>
+    new JiraTaskTracker({
+      ...site,
+      ticketShapes: noTicketShapes,
+      ...(defaultReporter === undefined ? {} : { defaultReporter }),
+    });
+
+  const refusal = (status: number, field = "reporter") =>
+    new JiraApiError(status, [], { [field]: "You do not have permission to modify reporter in this project." });
+
+  const posts = () =>
+    request.mock.calls
+      .filter(([method, path]) => method === "POST" && path === "/issue")
+      .map((call) => (call[2] as { fields: Record<string, unknown> }).fields);
+
+  const installJira = (
+    options: {
+      refuseWith?: Error;
+      retryError?: Error;
+      user?: () => Promise<unknown>;
+      readBack?: () => Promise<unknown>;
+    } = {},
+  ) => {
+    request.mockImplementation((method: string, path: string, body?: { fields: Record<string, unknown> }) => {
+      if (path.startsWith("/issue/createmeta")) return Promise.resolve(createMeta);
+      if (method === "GET" && path === "/issueLinkType")
+        return Promise.resolve({
+          issueLinkTypes: [
+            ...blocksLinkTypes.issueLinkTypes,
+            { id: "2", name: "Polaris issue link", inward: "is implemented by", outward: "implements" },
+          ],
+        });
+      if (method === "GET" && path === "/project/DISC") return Promise.resolve({ projectTypeKey: "product_discovery" });
+      if (method === "POST" && path === "/issue") {
+        if (body?.fields["reporter"] !== undefined && options.refuseWith !== undefined)
+          return Promise.reject(options.refuseWith);
+        if (body?.fields["reporter"] === undefined && options.retryError !== undefined)
+          return Promise.reject(options.retryError);
+        return Promise.resolve({ id: "id-PROJ-9", key: "PROJ-9" });
+      }
+      if (method === "GET" && path === "/user")
+        return options.user?.() ?? Promise.resolve({ accountId: "acct-7", displayName: "Ada Lovelace" });
+      if (method === "GET" && path === "/issue/PROJ-9")
+        return options.readBack?.() ?? Promise.resolve(issue("PROJ-9", {}));
+      if (method === "GET" && path === "/search/jql") return Promise.resolve({ issues: [] });
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+  };
+
+  const newTicket = { title: "T", body: "do the thing", labels: [] };
+
+  it.each([
+    ["the given reporter", undefined, "acct-7", { id: "acct-7" }],
+    ["the default reporter", "acct-default", undefined, { id: "acct-default" }],
+    ["the given reporter over the default", "acct-default", "acct-7", { id: "acct-7" }],
+    ["no reporter when neither is set", undefined, undefined, undefined],
+  ])("sends %s", async (_, defaultReporter, given, sent) => {
+    installJira();
+
+    const ticket = await reporting(defaultReporter).createTicket({
+      ...newTicket,
+      ...(given === undefined ? {} : { reporter: given }),
+    });
+
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.["reporter"]).toEqual(sent);
+    expect(ticket.warnings).toBeUndefined();
+  });
+
+  it.each([400, 403])("creates without the reporter after a %i refusal and says who asked", async (status) => {
+    installJira({ refuseWith: refusal(status) });
+
+    const ticket = await reporting().createTicket({ ...newTicket, reporter: "acct-7" });
+
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).not.toHaveProperty("reporter");
+    const description = posts()[1]?.["description"] as AdfDocNode;
+    expect(description.content[0]).toEqual({
+      type: "paragraph",
+      content: [
+        { type: "text", text: "Requested by:", marks: [{ type: "strong" }] },
+        { type: "text", text: " Ada Lovelace" },
+      ],
+    });
+    expect(markdownAdfConverter.toMarkdown(description.content.slice(0, 2))).toBe(
+      "**Requested by:** Ada Lovelace\n\ndo the thing",
+    );
+    expect(request).toHaveBeenCalledWith("GET", "/user", undefined, { accountId: "acct-7" });
+    expect(ticket.warnings).toEqual([expect.stringContaining("Ada Lovelace")]);
+  });
+
+  it.each([
+    ["a 403 about another field", refusal(403, "assignee")],
+    ["another status about the reporter", refusal(500)],
+    ["an error that is not from Jira", new Error("socket hang up")],
+  ])("does not retry %s", async (_, error) => {
+    installJira({ refuseWith: error });
+
+    await expect(reporting().createTicket({ ...newTicket, reporter: "acct-7" })).rejects.toBe(error);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("does not retry a reporter refusal when no reporter was sent", async () => {
+    const error = refusal(400);
+    installJira({ retryError: error });
+
+    await expect(reporting().createTicket(newTicket)).rejects.toBe(error);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("reports the second failure when the create without a reporter fails too", async () => {
+    const error = new Error("still refused");
+    installJira({ refuseWith: refusal(403), retryError: error });
+
+    await expect(reporting().createTicket({ ...newTicket, reporter: "acct-7" })).rejects.toBe(error);
+    expect(posts()).toHaveLength(2);
+  });
+
+  it.each([
+    ["the lookup fails", () => Promise.reject(new Error("no browse permission"))],
+    ["the lookup returns no name", () => Promise.resolve({ accountId: "acct-7" })],
+  ])("names the account id when %s", async (_, user) => {
+    installJira({ refuseWith: refusal(403), user });
+
+    const ticket = await reporting().createTicket({ ...newTicket, reporter: "acct-7" });
+
+    expect(JSON.stringify(posts()[1]?.["description"])).toContain(" acct-7");
+    expect(ticket.warnings).toEqual([expect.stringContaining("acct-7")]);
+  });
+
+  type Create = (tracker: JiraTaskTracker) => Promise<{ warnings?: string[] | undefined }>;
+  const newEntities: [string, Create][] = [
+    ["an epic", (tracker: JiraTaskTracker) => tracker.createEpic({ title: "E", body: "b", labels: [], reporter: "acct-7" })],
+    ["an idea", (tracker: JiraTaskTracker) => tracker.createInitiative({ title: "I", body: "b", reporter: "acct-7" })],
+  ];
+
+  it.each(newEntities)("creates %s without a refused reporter and warns", async (_, create) => {
+    installJira({ refuseWith: refusal(403) });
+
+    const created = await create(reporting());
+
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).not.toHaveProperty("reporter");
+    expect(JSON.stringify(posts()[1]?.["description"])).toContain("Ada Lovelace");
+    expect(created.warnings).toEqual([expect.stringContaining("Ada Lovelace")]);
+  });
+
+  it.each<[string, Create]>([
+    ["a ticket", (tracker) => tracker.createTicket({ ...newTicket, reporter: "acct-7" })],
+    ...newEntities,
+  ])("keeps the warning and the new id when reading %s back fails", async (_, create) => {
+    installJira({ refuseWith: refusal(403), readBack: () => Promise.reject(new Error("read unavailable")) });
+
+    await expect(create(reporting())).rejects.toMatchObject({
+      name: "TaskTrackerPartialWriteError",
+      id: "PROJ-9",
+      warnings: [expect.stringContaining("Ada Lovelace")],
+      message: expect.stringMatching(/^read unavailable\n.*Ada Lovelace/),
+    });
   });
 });

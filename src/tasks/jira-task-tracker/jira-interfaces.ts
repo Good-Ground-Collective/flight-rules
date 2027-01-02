@@ -8,6 +8,8 @@ export interface JiraTrackerProjectConfig {
   jpdProject?: string
   confluenceSpaceKey?: string
   ticketShapes?: TicketShapeStore
+  /** Account id reported on a create that names no reporter. */
+  defaultReporter?: string
 }
 
 /** Construction contract for {@link JiraTaskTracker} with an API token. */

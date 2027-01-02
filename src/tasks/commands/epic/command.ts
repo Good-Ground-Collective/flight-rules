@@ -21,6 +21,7 @@ type CreateEpicOptions = {
   body?: string;
   bodyFile?: string;
   labels?: string;
+  reporter?: string;
   sandbox?: string;
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
@@ -71,6 +72,7 @@ export function createEpicCommand(
         "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)",
       ).choices(SandboxSchema.options),
     )
+    .option("--reporter <accountId>", "account id of the person who asked, set as the Jira reporter")
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -87,6 +89,7 @@ export function createEpicCommand(
           title: opts.title,
           body,
           labels: opts.labels !== undefined ? opts.labels.split(",") : [],
+          ...(opts.reporter !== undefined ? { reporter: opts.reporter } : {}),
           ...(opts.sandbox !== undefined ? { sandbox: opts.sandbox } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
           skipBodyValidation: opts.skipBodyValidation ?? false,

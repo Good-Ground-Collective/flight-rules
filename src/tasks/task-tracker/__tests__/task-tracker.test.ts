@@ -10,6 +10,7 @@ import {
   CreateTechnicalDesignInputSchema,
   InitiativeSchema,
   CreateInitiativeInputSchema,
+  TaskTrackerPartialWriteError,
 } from '../task-tracker.js'
 
 describe('CommentSchema', () => {
@@ -226,3 +227,20 @@ describe("sandbox metadata", () => {
     expect(schema.safeParse(input).success).toBe(false);
   });
 });
+
+describe('TaskTrackerPartialWriteError.isPartialWrite', () => {
+  const failure = (extra: Record<string, unknown>) =>
+    Object.assign(new Error('readback failed'), { name: 'TaskTrackerPartialWriteError', id: '7' }, extra)
+
+  it.each([
+    ['string warnings', { warnings: ['not applied'] }],
+    ['no warnings key', {}],
+    ['undefined warnings', { warnings: undefined }],
+  ])('accepts an error with %s', (_, extra) => {
+    expect(TaskTrackerPartialWriteError.isPartialWrite(failure(extra))).toBe(true)
+  })
+
+  it('rejects an error whose warnings are not a list', () => {
+    expect(TaskTrackerPartialWriteError.isPartialWrite(failure({ warnings: 'not-an-array' }))).toBe(false)
+  })
+})

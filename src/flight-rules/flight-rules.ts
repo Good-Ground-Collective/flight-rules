@@ -249,6 +249,7 @@ export class DefaultFlightRules implements FlightRules {
     return new JiraTaskTracker({
       ...jira.connection,
       project: config.jiraProject,
+      ...(env.jiraReporterAccountId !== undefined ? { defaultReporter: env.jiraReporterAccountId } : {}),
       ...(config.jpdProject !== undefined ? { jpdProject: config.jpdProject } : {}),
       ...(config.confluenceSpaceKey !== undefined
         ? { confluenceSpaceKey: config.confluenceSpaceKey }

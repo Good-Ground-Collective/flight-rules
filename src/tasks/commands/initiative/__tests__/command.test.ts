@@ -96,6 +96,13 @@ const run = (tracker: InitiativeTracker, args: string[], host: PullRequestHost =
 describe("initiative command", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('passes --reporter through "create"', async () => {
+    const tracker = makeTracker();
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await run(tracker, ["create", "--title", "I", "--body", layeredBody("B"), "--reporter", "acct-7"]);
+    expect(tracker.createInitiative).toHaveBeenCalledWith(expect.objectContaining({ reporter: "acct-7" }));
+  });
+
   it('calls createInitiative and prints JSON for "create"', async () => {
     const tracker = makeTracker();
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);

@@ -784,6 +784,24 @@ describe("GitHubTracker.createTicket", () => {
     expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
   });
 
+  it("creates the issue and warns that a given reporter was not applied", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockResolvedValue(createdIssue as never);
+    const warning = [expect.stringContaining("acct-7 was not applied")];
+
+    const ticket = await tracker.createTicket({ title: "T", body: "b", labels: [], reporter: "acct-7" });
+    const epic = await tracker.createEpic({ title: "E", body: "b", labels: [], reporter: "acct-7" });
+    const unreported = await tracker.createTicket({ title: "T", body: "b", labels: [] });
+
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+    expect(mockCreate.mock.calls[0]?.[0]).not.toHaveProperty("reporter");
+    expect(ticket.warnings).toEqual(warning);
+    expect(epic.warnings).toEqual(warning);
+    expect(unreported.warnings).toBeUndefined();
+  });
+
   it("stores the repository in the body's LLM Context block", async () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup
@@ -935,6 +953,25 @@ describe("GitHubTracker.createTicket", () => {
       id: "7",
       message: "Parent link unavailable",
     } satisfies Partial<TaskTrackerPartialWriteError>);
+  });
+
+  it("keeps the reporter warning when linking the parent fails", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    // @ts-expect-error — accessing private field for test setup
+    const mockRequest = vi.mocked(tracker.octokit.request);
+
+    mockCreate.mockResolvedValueOnce(createdIssue as never);
+    mockRequest.mockRejectedValueOnce(new Error("Parent link unavailable"));
+
+    await expect(
+      tracker.createTicket({ title: "T", body: "b", epicId: "10", labels: [], reporter: "acct-7" }),
+    ).rejects.toMatchObject({
+      name: "TaskTrackerPartialWriteError",
+      id: "7",
+      warnings: [expect.stringContaining("acct-7 was not applied")],
+    });
   });
 
   it("creates a standalone ticket without touching the sub-issue API when no epicId is given", async () => {
@@ -2351,6 +2388,32 @@ describe("GitHubTracker initiatives (GitHub Projects)", () => {
       id: "7",
       message: "readme denied",
     } satisfies Partial<TaskTrackerPartialWriteError>);
+  });
+
+  it("warns that a given reporter was not applied to the initiative", async () => {
+    const { tracker } = storedProject();
+
+    const created = await tracker.createInitiative({ title: "Q3 Platform", body: "The big push", reporter: "acct-7" });
+
+    expect(created.warnings).toEqual([expect.stringContaining("acct-7 was not applied")]);
+  });
+
+  it("keeps the reporter warning when the README update fails", async () => {
+    const tracker = makeTracker();
+    gqlOf(tracker)
+      .mockResolvedValueOnce({ repository: { id: "R_1", owner: { id: "O_1" } } } as never)
+      .mockResolvedValueOnce({
+        createProjectV2: { projectV2: { id: "PVT_7", number: 7, title: "Q3 Platform" } },
+      } as never)
+      .mockRejectedValueOnce(new Error("readme denied"));
+
+    await expect(
+      tracker.createInitiative({ title: "Q3 Platform", body: "The big push", reporter: "acct-7" }),
+    ).rejects.toMatchObject({
+      name: "TaskTrackerPartialWriteError",
+      id: "7",
+      warnings: [expect.stringContaining("acct-7 was not applied")],
+    });
   });
 
   it("returns the project README and its epic-labelled issues from every repo, across pages", async () => {

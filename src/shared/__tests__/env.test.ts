@@ -47,6 +47,14 @@ describe("EnvLoader", () => {
     ).toBe("primary");
   });
 
+  it("trims JIRA_REPORTER_ACCOUNT_ID", () => {
+    expect(new EnvLoader().load({ JIRA_REPORTER_ACCOUNT_ID: " acct-7\n" }).jiraReporterAccountId).toBe("acct-7");
+  });
+
+  it("treats a blank JIRA_REPORTER_ACCOUNT_ID as unset", () => {
+    expect(new EnvLoader().load({ JIRA_REPORTER_ACCOUNT_ID: "  " }).jiraReporterAccountId).toBeUndefined();
+  });
+
   it("leaves credentials undefined when nothing is set", () => {
     expect(new EnvLoader().load({})).toEqual({});
   });

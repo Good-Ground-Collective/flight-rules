@@ -142,6 +142,7 @@ describe("run", () => {
     );
     vi.stubEnv("JIRA_TOKEN", "jira-token");
     vi.stubEnv("JIRA_EMAIL", "me@acme.com");
+    vi.stubEnv("JIRA_REPORTER_ACCOUNT_ID", undefined);
     vi.stubEnv("FLIGHT_RULES_CONFIG", configPath);
 
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -164,6 +165,7 @@ describe("run", () => {
     vi.stubEnv("JIRA_API_KEY", undefined);
     vi.stubEnv("JIRA_EMAIL", undefined);
     vi.stubEnv("JIRA_API_TOKEN", "jira-token");
+    vi.stubEnv("JIRA_REPORTER_ACCOUNT_ID", undefined);
     vi.stubEnv("FLIGHT_RULES_CONFIG", configPath);
 
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);

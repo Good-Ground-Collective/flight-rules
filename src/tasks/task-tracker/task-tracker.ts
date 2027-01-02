@@ -3,6 +3,7 @@ import type { BodyFormat } from "../body-sections/body-sections.js";
 import { RepositorySlugSchema } from "../../git/repository/repository-slug.schema.js";
 import { SandboxSchema } from "./sandbox.schema.js";
 import { StoredSandboxSchema } from "./stored-sandbox.schema.js";
+import { ReporterAccountIdSchema } from "./reporter-account-id.schema.js";
 
 export const entitySizes = ["ticket", "epic", "initiative"] as const;
 export type EntitySize = (typeof entitySizes)[number];
@@ -38,6 +39,16 @@ export type EntityMetadata = z.infer<typeof EntityMetadataSchema>;
 
 /** Metadata a create may store: unlike a read, it refuses a `sandbox` it does not know. */
 const createEntityMetadata = EntityMetadataSchema.extend({ sandbox: SandboxSchema.optional() }).partial().optional();
+
+const createReporter = ReporterAccountIdSchema.optional().describe(
+  "Account id of the person who asked for the work, set as its reporter. When Jira refuses it, the work is created " +
+    "without one and says who asked; GitHub cannot set a reporter. Either case returns a warning.",
+);
+
+export const CreateWarningsSchema = z
+  .array(z.string())
+  .optional()
+  .describe("What was asked of a create and not applied, such as a reporter.");
 
 export const CommentSchema = z.object({
   id: z.string(),
@@ -101,7 +112,10 @@ export const TicketSchema = z.object({
   warnings: z
     .array(z.string())
     .optional()
-    .describe("Problems found while assembling the body from mapped fields, such as a field of an unsupported type."),
+    .describe(
+      "Problems found while assembling the body from mapped fields, such as a field of an unsupported type, " +
+        "and what a create did not apply, such as a reporter.",
+    ),
   updatedAt: z.string(),
 });
 
@@ -117,6 +131,7 @@ export const EpicSchema = z.object({
   tdd: TechnicalDesignSchema.optional(),
   metadata: EntityMetadataSchema.default({}),
   updatedAt: z.string(),
+  warnings: CreateWarningsSchema,
 });
 
 export const CreateEpicInputSchema = z.object({
@@ -124,6 +139,7 @@ export const CreateEpicInputSchema = z.object({
   body: z.string(),
   labels: z.array(z.string()).default([]),
   metadata: createEntityMetadata,
+  reporter: createReporter,
 });
 
 export const CreateTicketInputSchema = z.object({
@@ -133,6 +149,7 @@ export const CreateTicketInputSchema = z.object({
   epicId: z.string().optional(),
   labels: z.array(z.string()).default([]),
   assignee: z.string().optional(),
+  reporter: createReporter,
   metadata: createEntityMetadata,
   repository: RepositorySlugSchema.optional(),
   kind: z
@@ -194,12 +211,14 @@ export const InitiativeSchema = z.object({
   body: z.string(),
   epics: z.array(z.object({ id: z.string(), title: z.string() })).default([]),
   metadata: EntityMetadataSchema.default({}),
+  warnings: CreateWarningsSchema,
 });
 
 export const CreateInitiativeInputSchema = z.object({
   title: z.string(),
   body: z.string(),
   metadata: createEntityMetadata,
+  reporter: createReporter,
 });
 
 export type Comment = z.infer<typeof CommentSchema>;
@@ -231,18 +250,23 @@ const partialWriteErrorSchema = z.object({
   name: z.literal("TaskTrackerPartialWriteError"),
   id: z.string().min(1),
   message: z.string(),
+  warnings: CreateWarningsSchema,
 });
 
-/** A tracker write completed, but a follow-up step failed; callers can reconcile by id. */
+/**
+ * A tracker write completed, but a follow-up step failed; callers can reconcile by id. Warnings the
+ * write already earned join the message, which is all the command line prints.
+ */
 export class TaskTrackerPartialWriteError extends Error {
   override name = "TaskTrackerPartialWriteError";
   readonly id: string;
+  readonly warnings: string[] | undefined;
 
-  constructor(props: { id: string; cause: unknown }) {
-    super(props.cause instanceof Error ? props.cause.message : String(props.cause), {
-      cause: props.cause,
-    });
+  constructor(props: { id: string; cause: unknown; warnings?: string[] | undefined }) {
+    const failure = props.cause instanceof Error ? props.cause.message : String(props.cause);
+    super([failure, ...(props.warnings ?? [])].join("\n"), { cause: props.cause });
     this.id = props.id;
+    this.warnings = props.warnings;
   }
 
   /** Recognizes adapter failures across independently bundled package entry points. */

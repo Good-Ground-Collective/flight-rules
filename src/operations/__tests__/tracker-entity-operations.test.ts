@@ -484,6 +484,30 @@ describe("tracker entity operations", () => {
   });
 
   it.each([
+    { id: "ticket-create", write: "createTicket" },
+    { id: "epic-create", write: "createEpic" },
+    { id: "initiative-create", write: "createInitiative" },
+  ] as const)("passes the reporter to $id and keeps its warnings on a partial result", async ({ id, write }) => {
+    const tracker = makeTracker();
+    vi.mocked(tracker[write]).mockRejectedValueOnce(
+      new TaskTrackerPartialWriteError({ id: "NEW-1", cause: new Error("read failed"), warnings: ["not applied"] }),
+    );
+    const registry = new DefaultTrackerEntityOperations({
+      getTracker: () => tracker,
+      cwd: makeRoot(),
+    }).registry(new LaunchOperationAccessPolicy({ allowedEffects: ["write", "network"] }));
+
+    await expect(
+      registry.invoke(id, { title: "T", body: layeredBody("Body"), reporter: "acct-7" }),
+    ).resolves.toMatchObject({
+      status: "partial",
+      data: { id: "NEW-1", warnings: ["not applied"] },
+      error: { message: "read failed\nnot applied" },
+    });
+    expect(tracker[write]).toHaveBeenCalledWith(expect.objectContaining({ reporter: "acct-7" }));
+  });
+
+  it.each([
     {
       id: "epic-create",
       setup: (tracker: TaskTracker) =>

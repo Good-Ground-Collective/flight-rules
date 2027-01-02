@@ -151,7 +151,9 @@ export class GitHubTaskTracker implements TaskTracker {
       body,
       labels: ["epic", ...input.labels],
     });
+    const warnings = this.unappliedReporterWarnings(input.reporter);
     return {
+      ...(warnings === undefined ? {} : { warnings }),
       id: String(data.number),
       size: "epic",
       status: data.state,
@@ -190,12 +192,14 @@ export class GitHubTaskTracker implements TaskTracker {
     );
     const project = createProjectV2.projectV2;
     const id = String(project.number);
+    const warnings = this.unappliedReporterWarnings(input.reporter);
     try {
       await this.updateProjectReadme(project.id, readme);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id, cause });
+      throw new TaskTrackerPartialWriteError({ id, cause, warnings });
     }
     return {
+      ...(warnings === undefined ? {} : { warnings }),
       id,
       size: "initiative",
       title: project.title,
@@ -380,14 +384,16 @@ export class GitHubTaskTracker implements TaskTracker {
       ...(input.assignee !== undefined ? { assignee: input.assignee } : {}),
     };
     const { data } = await this.createIssue(request, input.kind === "bug" ? "Bug" : undefined);
+    const warnings = this.unappliedReporterWarnings(input.reporter);
     if (input.epicId !== undefined) {
       try {
         await this.linkTicketToEpic(String(data.number), input.epicId);
       } catch (cause) {
-        throw new TaskTrackerPartialWriteError({ id: String(data.number), cause });
+        throw new TaskTrackerPartialWriteError({ id: String(data.number), cause, warnings });
       }
     }
-    return this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? ""));
+    const ticket = this.mapTicket(data, [], [], [], this.bodyMetadata.parse(data.body ?? ""));
+    return warnings === undefined ? ticket : { ...ticket, warnings };
   }
 
   async getTicket(id: string): Promise<Ticket> {
@@ -984,6 +990,11 @@ export class GitHubTaskTracker implements TaskTracker {
     const project = repositoryOwner?.projectV2;
     if (!project) throw this.initiativeNotFound(initiativeId);
     return { id: project.id, readme: project.readme ?? "" };
+  }
+
+  private unappliedReporterWarnings(reporter: string | undefined): string[] | undefined {
+    if (reporter === undefined) return undefined;
+    return [`The reporter ${reporter} was not applied: GitHub does not let a reporter be set.`];
   }
 
   /** The README to store: the body with its metadata spliced in, refused when too long to be written. */

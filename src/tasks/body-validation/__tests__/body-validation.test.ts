@@ -59,6 +59,13 @@ describe('StandardsBodyValidationGuard', () => {
     expect(() => guard.assertValid('prose', { format: 'layered-body' })).not.toThrow(/skip/i)
   })
 
+  it.each([
+    ['layered-body', layeredBody('Something is off')],
+    ['bug-report', bugReportBody('It crashes')],
+  ] as const)('accepts a %s body that starts by naming who asked', (format, body) => {
+    expect(guard.validate(`**Requested by:** Ada Lovelace\n\n${body}`, format).problems).toEqual([])
+  })
+
   it('passes anything through when validation is skipped', () => {
     expect(() => guard.assertValid('prose', { format: 'layered-body', skipBodyValidation: true })).not.toThrow()
   })

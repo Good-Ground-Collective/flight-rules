@@ -21,6 +21,7 @@ type CreateTicketOptions = {
   assignee?: string;
   kind?: "bug" | "story";
   repository?: string;
+  reporter?: string;
   sandbox?: string;
   allowLocalPaths?: boolean;
   skipBodyValidation?: boolean;
@@ -75,6 +76,7 @@ export function createTicketCommand(
         "where the work must run: host for iOS or macOS work; container when unset (see docs/layered-body-format.md)",
       ).choices(SandboxSchema.options),
     )
+    .option("--reporter <accountId>", "account id of the person who asked, set as the Jira reporter")
     .option(
       "--allow-local-paths",
       "accept machine-local paths in the body (see docs/layered-body-format.md)",
@@ -95,6 +97,7 @@ export function createTicketCommand(
           ...(opts.assignee !== undefined ? { assignee: opts.assignee } : {}),
           ...(opts.kind !== undefined ? { kind: opts.kind } : {}),
           ...(opts.repository !== undefined ? { repository: opts.repository } : {}),
+          ...(opts.reporter !== undefined ? { reporter: opts.reporter } : {}),
           ...(opts.sandbox !== undefined ? { sandbox: opts.sandbox } : {}),
           allowLocalPaths: opts.allowLocalPaths ?? false,
           skipBodyValidation: opts.skipBodyValidation ?? false,
