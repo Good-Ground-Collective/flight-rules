@@ -36488,7 +36488,8 @@ import { existsSync as existsSync2, readFileSync as readFileSync2, statSync as s
 import { dirname as dirname2, isAbsolute, join as join3, resolve as resolve2 } from "node:path";
 
 // src/tasks/jira-task-tracker/jira-cloud-id.schema.ts
-var JiraCloudIdSchema = external_exports.guid("jiraCloudId is not a valid cloud id; https://<jiraHost>/_edge/tenant_info shows it");
+var jiraTenantInfoPath = "/_edge/tenant_info";
+var JiraCloudIdSchema = external_exports.guid(`jiraCloudId is not a valid cloud id; https://<jiraHost>${jiraTenantInfoPath} shows it`);
 
 // src/tasks/jira-task-tracker/jira-host.ts
 var JiraHostSchema = external_exports.string().transform((host) => host.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, ""));
@@ -37294,8 +37295,9 @@ var EvidenceLocation = class {
 var ReporterAccountIdSchema = external_exports.string().trim().min(1);
 
 // src/shared/env.ts
+var jiraApiTokenVariables = ["JIRA_TOKEN", "JIRA_API_TOKEN", "JIRA_API_KEY"];
 var SetVariableSchema = external_exports.preprocess(
-  (value) => [value].flat().find((candidate) => candidate !== void 0 && (typeof candidate !== "string" || candidate.trim() !== "")),
+  (value) => typeof value === "string" && value.trim() === "" ? void 0 : value,
   external_exports.string().optional()
 );
 var EnvSchema = external_exports.object({
@@ -37304,6 +37306,7 @@ var EnvSchema = external_exports.object({
   githubAppTokenFile: external_exports.string().optional(),
   githubAppSlug: external_exports.string().optional(),
   jiraToken: SetVariableSchema,
+  jiraTokenVariable: external_exports.enum(jiraApiTokenVariables).optional().describe("The variable jiraToken was read from."),
   jiraEmail: SetVariableSchema,
   jiraHost: SetVariableSchema.pipe(JiraHostSchema.optional()),
   jiraOauthTokenFile: SetVariableSchema,
@@ -37319,12 +37322,14 @@ var EnvLoader = class {
   }
   load(source = process.env, forceRefresh = false) {
     if (!forceRefresh && this.cachedEnv) return this.cachedEnv;
+    const jiraTokenVariable = jiraApiTokenVariables.find((name) => SetVariableSchema.safeParse(source[name]).data !== void 0);
     this.cachedEnv = EnvSchema.parse({
       githubToken: source["GITHUB_TOKEN"],
       githubAppToken: source["FLIGHT_RULES_GITHUB_APP_TOKEN"],
       githubAppTokenFile: source["FLIGHT_RULES_GITHUB_APP_TOKEN_FILE"],
       githubAppSlug: source["FLIGHT_RULES_GITHUB_APP_SLUG"],
-      jiraToken: [source["JIRA_TOKEN"], source["JIRA_API_TOKEN"], source["JIRA_API_KEY"]],
+      jiraToken: jiraTokenVariable === void 0 ? void 0 : source[jiraTokenVariable],
+      jiraTokenVariable,
       jiraEmail: source["JIRA_EMAIL"],
       jiraHost: source["JIRA_HOST"],
       jiraOauthTokenFile: source["JIRA_OAUTH_TOKEN_FILE"],
@@ -55383,7 +55388,10 @@ import { execFile as execFile3 } from "node:child_process";
 import { promisify as promisify3 } from "node:util";
 
 // src/tasks/readiness/probe-diagnostics.ts
-var ProbeDiagnosticsPropsSchema = external_exports.object({ env: external_exports.record(external_exports.string(), external_exports.string().optional()) });
+var ProbeDiagnosticsPropsSchema = external_exports.object({
+  env: external_exports.record(external_exports.string(), external_exports.string().optional()),
+  secrets: external_exports.array(external_exports.string()).default([]).describe("Credentials to hide that no environment variable holds.")
+});
 var ErrorFactsSchema = external_exports.object({
   code: external_exports.union([external_exports.string(), external_exports.number()]).nullable().optional(),
   status: external_exports.number().optional(),
@@ -55397,18 +55405,24 @@ var ErrorFactsSchema = external_exports.object({
 var RedactedProbeDiagnostics = class {
   secrets;
   constructor(props) {
-    const { env } = ProbeDiagnosticsPropsSchema.parse({
+    const { env, secrets } = ProbeDiagnosticsPropsSchema.parse({
       ...props,
       env: props.env === void 0 ? void 0 : { ...props.env }
     });
-    this.secrets = Object.entries(env).filter(
-      ([key, value]) => /token|secret|password|api[_-]?key|credential/i.test(key) && Boolean(value?.trim())
-    ).flatMap(([, value]) => value === void 0 ? [] : [value, encodeURIComponent(value)]).sort((a, b) => b.length - a.length);
+    const named = Object.entries(env).filter(([key]) => /token|secret|password|api[_-]?key|credential/i.test(key)).map(([, value]) => value);
+    this.secrets = [...named, ...secrets].flatMap((value) => value?.trim() ? [value, encodeURIComponent(value)] : []).sort((a, b) => b.length - a.length);
   }
+  /** Known secrets go first, so that a pattern can't cut one in two and leave its tail readable. */
   redact(text6) {
-    let result = text6.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[REDACTED]@").replace(/\b(Bearer|Basic)\s+[^\s,'";]+/gi, "$1 [REDACTED]").replace(/([?&](?:token|access_token|api_key|key|signature)=)[^&#\s]+/gi, "$1[REDACTED]").replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED]").replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]").replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, "[REDACTED]");
-    for (const secret of this.secrets) result = result.replaceAll(secret, "[REDACTED]");
-    return result;
+    const withoutSecrets = this.secrets.reduce((result, secret) => result.replaceAll(secret, "[REDACTED]"), text6);
+    return withoutSecrets.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[REDACTED]@").replace(/\b(Bearer|Basic)\s+[^\s,'";]+/gi, "$1 [REDACTED]").replace(/([?&](?:token|access_token|api_key|key|signature)=)[^&#\s]+/gi, "$1[REDACTED]").replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED]").replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]").replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, "[REDACTED]");
+  }
+  redactChecks(checks) {
+    return checks.map((check2) => ({
+      ...check2,
+      detail: this.redact(check2.detail),
+      ...check2.remedy === void 0 ? {} : { remedy: this.redact(check2.remedy) }
+    }));
   }
   failure(name, error62, required2, fallback = "UNKNOWN") {
     const parsed = ErrorFactsSchema.safeParse(error62);
@@ -55635,15 +55649,16 @@ var FileJiraAccessTokenSource = class {
 var ConfiguredJiraConnectionSource = class {
   resolve(config2, env) {
     const host = this.nonBlank(env.jiraHost) ?? this.nonBlank(config2.jiraHost);
-    const oauth = this.oauthSignIn(env);
+    const oauth = this.oauthToken(env);
     if (oauth !== void 0) {
       const cloudId = this.nonBlank(env.jiraCloudId)?.trim() ?? this.nonBlank(config2.jiraCloudId);
       return this.resolveOAuth(oauth, cloudId, host);
     }
     const token = this.nonBlank(env.jiraToken);
     const email3 = this.nonBlank(env.jiraEmail) ?? this.nonBlank(config2.jiraEmail);
+    const signIn = { method: "API token", variable: env.jiraTokenVariable ?? "JIRA_TOKEN" };
     if (token !== void 0 && email3 !== void 0 && host !== void 0) {
-      return { kind: "connected", connection: { host, email: email3, token }, signIn: "API token" };
+      return { kind: "connected", connection: { host, email: email3, token }, signIn };
     }
     const absent = [];
     if (token === void 0) {
@@ -55659,9 +55674,9 @@ var ConfiguredJiraConnectionSource = class {
       });
     }
     if (host === void 0) absent.push(this.missingHost());
-    return this.missing(absent);
+    return this.missing(absent, token === void 0 ? void 0 : signIn);
   }
-  oauthSignIn(env) {
+  oauthToken(env) {
     const tokenFile = this.nonBlank(env.jiraOauthTokenFile);
     if (tokenFile !== void 0) {
       return { variable: "JIRA_OAUTH_TOKEN_FILE", source: new FileJiraAccessTokenSource({ tokenFile }) };
@@ -55671,13 +55686,14 @@ var ConfiguredJiraConnectionSource = class {
     return { variable: "JIRA_OAUTH_TOKEN", source: new EnvJiraAccessTokenSource({ token }) };
   }
   resolveOAuth(oauth, cloudId, host) {
+    const signIn = { method: "OAuth token", variable: oauth.variable };
     const validCloudId = JiraCloudIdSchema.safeParse(cloudId);
     if (validCloudId.success && host !== void 0) {
       const accessToken = () => oauth.source.accessToken();
       const connection = { host, cloudId: validCloudId.data, accessToken };
-      return { kind: "connected", connection, signIn: "OAuth token" };
+      return { kind: "connected", connection, signIn };
     }
-    const lookup = `https://${host ?? "<host>"}/_edge/tenant_info shows the id`;
+    const lookup = `https://${host ?? "<host>"}${jiraTenantInfoPath} shows the id`;
     const absent = [];
     if (cloudId === void 0) {
       absent.push({
@@ -55691,7 +55707,7 @@ var ConfiguredJiraConnectionSource = class {
       });
     }
     if (host === void 0) absent.push(this.missingHost());
-    return this.missing(absent);
+    return this.missing(absent, signIn);
   }
   missingHost() {
     return {
@@ -55699,10 +55715,10 @@ var ConfiguredJiraConnectionSource = class {
       message: "JIRA_HOST environment variable or jiraHost config is required"
     };
   }
-  missing(absent) {
+  missing(absent, signIn) {
     const [first, ...rest] = absent;
     if (first === void 0) throw new UnlistedJiraCredentialError();
-    return { kind: "missing", missing: [first, ...rest] };
+    return { kind: "missing", missing: [first, ...rest], ...signIn === void 0 ? {} : { signIn } };
   }
   nonBlank(value) {
     return value?.trim() ? value : void 0;
@@ -56398,6 +56414,85 @@ var NodeJiraTokenFileCheck = class {
   }
 };
 
+// src/tasks/readiness/jira-cloud-id-check/jira-cloud-id-check.schema.ts
+var JiraCloudIdCheckPropsSchema = external_exports.object({
+  host: external_exports.string().min(1).describe("The Jira site's own address."),
+  cloudId: JiraCloudIdSchema.describe("The cloud id requests are sent to."),
+  timeoutMs: external_exports.int().positive().max(6e4)
+});
+var JiraTenantInfoSchema = external_exports.object({ cloudId: JiraCloudIdSchema });
+
+// src/tasks/readiness/jira-cloud-id-check/node-jira-cloud-id-check.ts
+var NodeJiraCloudIdCheck = class {
+  host;
+  cloudId;
+  timeoutMs;
+  constructor(props) {
+    const parsed = JiraCloudIdCheckPropsSchema.parse(props);
+    this.host = parsed.host;
+    this.cloudId = parsed.cloudId;
+    this.timeoutMs = parsed.timeoutMs;
+  }
+  async inspect() {
+    const address = `https://${this.host}${jiraTenantInfoPath}`;
+    const siteCloudId = await this.siteCloudId(address);
+    if (siteCloudId === void 0) return void 0;
+    const name = "jira:cloud-id";
+    if (siteCloudId.toLowerCase() === this.cloudId.toLowerCase()) {
+      return { name, ok: true, required: false, detail: `the cloud id belongs to ${this.host}` };
+    }
+    return {
+      name,
+      ok: false,
+      required: false,
+      code: "CONFIGURATION",
+      detail: `the cloud id belongs to another site than ${this.host}`,
+      remedy: `Set JIRA_CLOUD_ID (or jiraCloudId in the config) to the id ${address} shows, or correct jiraHost.`
+    };
+  }
+  async siteCloudId(address) {
+    try {
+      const response = await fetch(address, { signal: AbortSignal.timeout(this.timeoutMs) });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return void 0;
+      }
+      return JiraTenantInfoSchema.safeParse(await response.json()).data?.cloudId;
+    } catch {
+      return void 0;
+    }
+  }
+};
+
+// src/tasks/readiness/jira-sign-in-diagnostics/jira-sign-in-diagnostics.schema.ts
+var JiraSignInDiagnosticsPropsSchema = external_exports.object({
+  connection: JiraConnectionPropsSchema
+});
+
+// src/tasks/readiness/jira-sign-in-diagnostics/node-jira-sign-in-diagnostics.ts
+var NodeJiraSignInDiagnostics = class {
+  connection;
+  constructor(props) {
+    this.connection = JiraSignInDiagnosticsPropsSchema.parse(props).connection;
+  }
+  async currentTokens() {
+    if (!("accessToken" in this.connection)) return [];
+    try {
+      return [await this.connection.accessToken()];
+    } catch {
+      return [];
+    }
+  }
+  async redactorSince(env, tokensBefore) {
+    const tokensNow = await this.currentTokens();
+    return new RedactedProbeDiagnostics({ env, secrets: [...tokensBefore, ...tokensNow] });
+  }
+  refusalRemedy() {
+    if (!("accessToken" in this.connection)) return void 0;
+    return "The OAuth token may have expired, or be missing a scope flight-rules needs. Supply a current token with the scopes listed in the flight-rules README, then rerun.";
+  }
+};
+
 // src/tasks/readiness/repository-readiness.ts
 var RepositoryReadinessPropsSchema = external_exports.object({
   cwd: external_exports.string().optional(),
@@ -56463,12 +56558,14 @@ var NodeRepositoryReadiness = class {
       detail: `tracker=${config2.tracker} repo=${config2.repo}`
     });
     let env;
+    let jira;
     let missing;
     let identityCheck;
     try {
       identityCheck = this.getIdentityCheck?.();
       env = new EnvLoader().load(this.env);
-      missing = this.missingCredentials(config2, env, identityCheck?.actingAsApp() === true);
+      jira = config2.tracker === "jira" ? jiraConnectionSource.resolve(config2, env) : void 0;
+      missing = this.missingCredentials(jira, env, identityCheck?.actingAsApp() === true);
     } catch (error62) {
       checks.push(diagnostics.failure("credentials", error62, true, "CONFIGURATION"));
       return {
@@ -56483,45 +56580,24 @@ var NodeRepositoryReadiness = class {
     checks.push({
       name: "credentials",
       ok: missing.length === 0,
-      detail: missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`,
+      detail: this.credentialsDetail(missing, jira),
       ...missing.length ? { code: "AUTHENTICATION" } : {}
     });
     if (config2.tracker === "jira" && env.jiraOauthTokenFile !== void 0)
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
-    if (missing.length === 0) {
-      const controller = new AbortController();
-      const timer = setTimeout(
-        () => controller.abort(
-          new DOMException("Tracker reachability probe timed out", "TimeoutError")
-        ),
-        this.timeoutMs
-      );
-      try {
-        await Promise.race([
-          input2.tracker().ping({ signal: controller.signal }),
-          new Promise(
-            (_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
-              once: true
-            })
-          )
-        ]);
-        checks.push({
-          name: "reachable",
-          ok: true,
-          detail: `${config2.repo ?? config2.jiraProject} responded; write operations were not tested`
-        });
-      } catch (error62) {
-        checks.push(diagnostics.failure("reachable", error62, true));
-      } finally {
-        clearTimeout(timer);
-      }
-    } else
-      checks.push({
+    const connection = jira?.kind === "connected" ? jira.connection : void 0;
+    const signInDiagnostics = connection === void 0 ? void 0 : new NodeJiraSignInDiagnostics({ connection });
+    const tokensBefore = await signInDiagnostics?.currentTokens() ?? [];
+    const [cloudIdChecks, reachable] = await Promise.all([
+      this.inspectCloudId(connection),
+      missing.length === 0 ? this.inspectReachability(input2, config2, signInDiagnostics, tokensBefore) : {
         name: "reachable",
         ok: false,
         detail: "skipped \u2014 credentials missing",
         code: "AUTHENTICATION"
-      });
+      }
+    ]);
+    checks.push(...cloudIdChecks, reachable);
     const qaWorkflow = options.workflow === "reproduce-bug" || options.workflow === "verify-ticket";
     let qa = { found: false, sources: [] };
     try {
@@ -56571,11 +56647,8 @@ var NodeRepositoryReadiness = class {
           ...config2.worktreeRoot === void 0 ? {} : { worktreeRoot: config2.worktreeRoot }
         }).inspect(options.workflow, options.evidence)
       );
-    const redacted = checks.map((check2) => ({
-      ...check2,
-      detail: diagnostics.redact(check2.detail),
-      ...check2.remedy === void 0 ? {} : { remedy: diagnostics.redact(check2.remedy) }
-    }));
+    const redactor = await signInDiagnostics?.redactorSince(this.env, tokensBefore) ?? diagnostics;
+    const redacted = redactor.redactChecks(checks);
     return {
       tracker: config2.tracker,
       repo: config2.repo,
@@ -56585,10 +56658,50 @@ var NodeRepositoryReadiness = class {
       ...options.workflow === void 0 ? {} : { workflow: options.workflow }
     };
   }
-  missingCredentials(config2, env, actingAsApp) {
-    if (config2.tracker === "github") return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
-    const jira = jiraConnectionSource.resolve(config2, env);
+  /** Gives an entry only under an OAuth token, and only when the site says what its cloud id is. */
+  async inspectCloudId(connection) {
+    if (connection === void 0 || !("accessToken" in connection)) return [];
+    const { host, cloudId } = connection;
+    const check2 = await new NodeJiraCloudIdCheck({ host, cloudId, timeoutMs: this.timeoutMs }).inspect();
+    return check2 === void 0 ? [] : [check2];
+  }
+  async inspectReachability(input2, config2, signInDiagnostics, tokensBefore) {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new DOMException("Tracker reachability probe timed out", "TimeoutError")),
+      this.timeoutMs
+    );
+    try {
+      await Promise.race([
+        input2.tracker().ping({ signal: controller.signal }),
+        new Promise(
+          (_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
+            once: true
+          })
+        )
+      ]);
+      return {
+        name: "reachable",
+        ok: true,
+        detail: `${config2.repo ?? config2.jiraProject} responded; write operations were not tested`
+      };
+    } catch (error62) {
+      const redacting = await signInDiagnostics?.redactorSince(this.env, tokensBefore) ?? new RedactedProbeDiagnostics({ env: this.env });
+      const failure3 = redacting.failure("reachable", error62, true);
+      const remedy = failure3.code === "AUTHENTICATION" ? signInDiagnostics?.refusalRemedy() : void 0;
+      return remedy === void 0 ? failure3 : { ...failure3, remedy };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  missingCredentials(jira, env, actingAsApp) {
+    if (jira === void 0) return actingAsApp || env.githubToken?.trim() ? [] : ["GITHUB_TOKEN"];
     return jira.kind === "missing" ? jira.missing.map((item) => item.name) : [];
+  }
+  credentialsDetail(missing, jira) {
+    const state = missing.length === 0 ? "present" : `not set: ${missing.join(", ")}`;
+    if (jira?.signIn === void 0) return state;
+    return `${state} \u2014 Jira sign-in: ${jira.signIn.method}, from ${jira.signIn.variable}`;
   }
 };
 
@@ -57995,7 +58108,7 @@ import { dirname as dirname10, join as join13 } from "node:path";
 
 // src/version.ts
 var devAppVersion = "0.0.0-dev";
-var appVersion = false ? devAppVersion : "3.77.1";
+var appVersion = false ? devAppVersion : "3.78.0";
 
 // src/git/commit-message-builder/commit-message-builder.ts
 var DefaultCommitMessageBuilder = class _DefaultCommitMessageBuilder {
@@ -58943,21 +59056,28 @@ var JiraMappingFieldCheck = class {
       const names = jira.missing.map((item) => item.name).join(" and ");
       return [...checks, this.skipped(`no Jira credentials: set ${names}`)];
     }
+    const signInDiagnostics = new NodeJiraSignInDiagnostics({ connection: jira.connection });
+    const tokensBefore = await signInDiagnostics.currentTokens();
+    const found = await this.queryMappings(sameSite, site, jira.connection, signInDiagnostics);
+    const diagnostics = await signInDiagnostics.redactorSince(this.env, tokensBefore);
+    return diagnostics.redactChecks([...checks, ...found]);
+  }
+  async queryMappings(mappings, site, connection, signInDiagnostics) {
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), this.timeoutMs);
     try {
-      const requester = this.connect(jira.connection);
+      const requester = this.connect(connection);
       const expired = new Promise(
         (_, reject) => deadline.signal.addEventListener("abort", () => reject(new Error("deadline passed")), { once: true })
       );
-      const found = await Promise.race([this.checkMappings(sameSite, requester, deadline.signal), expired]);
-      return [...checks, ...found];
+      return await Promise.race([this.checkMappings(mappings, requester, deadline.signal), expired]);
     } catch (error62) {
       if (deadline.signal.aborted) {
-        return [...checks, this.skipped(`${site} did not answer within ${this.timeoutMs} ms`)];
+        return [this.skipped(`${site} did not answer within ${this.timeoutMs} ms`)];
       }
       const reason = error62 instanceof Error ? error62.message : String(error62);
-      return [...checks, this.skipped(`${site} could not be queried: ${reason}`)];
+      const remedy = error62 instanceof JiraApiError && error62.status === 401 ? signInDiagnostics.refusalRemedy() : void 0;
+      return [this.skipped(`${site} could not be queried: ${reason}`, remedy)];
     } finally {
       clearTimeout(timer);
     }
@@ -59064,13 +59184,13 @@ var JiraMappingFieldCheck = class {
       detail: `${mapping.file}: project ${mapping.project} on ${mapping.site} not checked; the configured Jira site is ${configuredSite}`
     };
   }
-  skipped(reason) {
+  skipped(reason, remedy = "Set the Jira credentials and make the site reachable to verify mapped fields.") {
     return {
       name: checkName2,
       ok: false,
       required: false,
       detail: `Mapping field check skipped: ${reason}`,
-      remedy: "Set the Jira credentials and make the site reachable to verify mapped fields."
+      remedy
     };
   }
   hostName(host) {

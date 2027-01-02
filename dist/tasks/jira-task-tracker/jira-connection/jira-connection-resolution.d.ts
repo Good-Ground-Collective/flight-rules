@@ -1,3 +1,4 @@
+import type { JiraApiTokenVariable } from "../../../shared/env.js";
 import type { JiraConnection } from "./jira-connection.schema.js";
 export interface MissingJiraCredential {
     /** What to set, as listed in check output. */
@@ -5,7 +6,15 @@ export interface MissingJiraCredential {
     /** The full sentence for a command that cannot go on without it. */
     message: string;
 }
-export type JiraSignIn = "API token" | "OAuth token";
+export type JiraOAuthTokenVariable = "JIRA_OAUTH_TOKEN_FILE" | "JIRA_OAUTH_TOKEN";
+/** How a command signs in, and the variable that chose it, as named in messages. */
+export type JiraSignIn = {
+    method: "API token";
+    variable: JiraApiTokenVariable;
+} | {
+    method: "OAuth token";
+    variable: JiraOAuthTokenVariable;
+};
 export type JiraConnectionResolution = {
     kind: "connected";
     connection: JiraConnection;
@@ -13,4 +22,6 @@ export type JiraConnectionResolution = {
 } | {
     kind: "missing";
     missing: [MissingJiraCredential, ...MissingJiraCredential[]];
+    /** Absent while no token is set. */
+    signIn?: JiraSignIn;
 };

@@ -28,7 +28,9 @@ A mission can span repositories. `orchestrate` and `execute-wave` read the repos
 
 | Observation | Scope and limit |
 | --- | --- |
-| Config and credentials | Required values are present; secrets are never printed |
+| Config and credentials | Required values are present; secrets are never printed. For a Jira tracker, `credentials` names the sign-in in use (API token or OAuth token) and the variable holding it |
+| Jira token file | Only with `JIRA_OAUTH_TOKEN_FILE`: `jira:token-file-mode` is advisory (`required: false`) and warns when other users can access the file |
+| Jira cloud id | Only with a Jira OAuth sign-in: `jira:cloud-id` compares the cloud id with the one `https://<jiraHost>/_edge/tenant_info` gives, asked without a login. It is advisory (`required: false`), warns when they differ, and is left out when the site doesn't answer |
 | Tracker reachability | Existing GitHub repository/Jira identity read succeeds; tracker writes are not tested |
 | GitHub login | Existing `gh auth status` probe succeeds |
 | GitHub push entitlement | Existing repository permission query reports account entitlement; no push occurs and transport/branch rules remain untested |
@@ -49,7 +51,7 @@ Native subprocess probes have a 10-second timeout and a bounded output buffer; t
 
 Use the running harness’s named agent tools and respect its permission and scheduling controls. Handle an actual dispatch or operation failure with its cause and remedy. Missing numeric limits or a permission snapshot do not prevent native execution. See [native bindings](./native-orchestration.md) for task identity, report validation and ticket subagents bounded by `maxTicketsInFlight` when capacity is not exposed.
 
-`AUTHENTICATION` identifies credential/login failures; `MISSING_TOOL` identifies an absent executable. `NETWORK` covers DNS, connectivity and service failures, including connection refusal. It does not identify a sandbox. `PERMISSION_DENIED` records a known operation/account-policy denial; `TIMEOUT` identifies a probe that exceeded its deadline. Unexpected failures remain `UNKNOWN`. Diagnostics redact known credential values, authorization headers, URL credentials and common token parameters.
+`AUTHENTICATION` identifies credential/login failures; `MISSING_TOOL` identifies an absent executable. `NETWORK` covers DNS, connectivity and service failures, including connection refusal. It does not identify a sandbox. `PERMISSION_DENIED` records a known operation/account-policy denial; `TIMEOUT` identifies a probe that exceeded its deadline. Unexpected failures remain `UNKNOWN`. Diagnostics redact known credential values, including a token read from a file, authorization headers, URL credentials and common token parameters. Under an OAuth sign-in, the advice for a 401 from Jira covers an expired token and missing scopes.
 
 Unattended reproduction and verification return failed checks or operation errors as named `needs` results without prompting. Existing user authorization remains valid; preflight is not an additional approval requirement. The harness still enforces access when each operation runs.
 

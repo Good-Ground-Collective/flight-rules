@@ -32,6 +32,10 @@ export declare class NodeRepositoryReadiness implements RepositoryReadiness {
     private readonly getIdentityCheck;
     constructor(props?: z.input<typeof RepositoryReadinessPropsSchema>);
     inspect(input: ReadinessInputs): Promise<ReadinessReport>;
+    /** Gives an entry only under an OAuth token, and only when the site says what its cloud id is. */
+    private inspectCloudId;
+    private inspectReachability;
     private missingCredentials;
+    private credentialsDetail;
 }
 export {};

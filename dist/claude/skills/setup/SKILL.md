@@ -151,25 +151,36 @@ The command prints a JSON array of `{ accountId, displayName }` pairs — the `a
 
 ## Step 3 (Jira): Check credentials
 
-Jira, Jira Product Discovery, and Confluence all authenticate with one Atlassian API token plus the account email (HTTP Basic auth).
+Jira, Jira Product Discovery, and Confluence share one sign-in, which is one of two kinds:
 
-The CLI reads the token from the first of these that is set: `JIRA_TOKEN`, `JIRA_API_TOKEN`, `JIRA_API_KEY`. Any one is enough. Do not ask the user to rename or re-export a token they already have under another of these names. Run:
+| Sign-in | Variables | Also needs |
+| --- | --- | --- |
+| OAuth token | `JIRA_OAUTH_TOKEN_FILE` (a file something else keeps renewed), else `JIRA_OAUTH_TOKEN` | The site's cloud id, in `JIRA_CLOUD_ID` or the config's `jiraCloudId` |
+| API token | `JIRA_TOKEN`, `JIRA_API_TOKEN` or `JIRA_API_KEY` | The account email, in `JIRA_EMAIL` or the config's `jiraEmail` |
+
+The CLI uses the first that is set: `JIRA_OAUTH_TOKEN_FILE`, then `JIRA_OAUTH_TOKEN`, then the API token variables. Once an OAuth variable is set, nothing falls back to the API token. Any one token variable is enough. Do not ask the user to rename or re-export a token they already have under one of these names. Run:
 
 ```bash
-for v in JIRA_TOKEN JIRA_API_TOKEN JIRA_API_KEY; do printenv "$v" >/dev/null && echo "token: $v"; done; echo "email: ${JIRA_EMAIL:+set}"
+for v in JIRA_OAUTH_TOKEN_FILE JIRA_OAUTH_TOKEN JIRA_TOKEN JIRA_API_TOKEN JIRA_API_KEY; do [ -n "$(printenv "$v")" ] && echo "token: $v"; done; echo "email: ${JIRA_EMAIL:+set}"; echo "cloud id: ${JIRA_CLOUD_ID:+set}"
 ```
 
 If no `token:` line prints, tell the user:
 
-> "Jira needs an Atlassian API token (id.atlassian.com → Security → API tokens). Export it under any one of `JIRA_TOKEN`, `JIRA_API_TOKEN`, or `JIRA_API_KEY`, for example:
+> "Jira needs a sign-in. To sign in as yourself, create an Atlassian API token (id.atlassian.com → Security → API tokens) and export it, for example:
 > ```bash
 > export JIRA_TOKEN=your_atlassian_api_token
 > ```
-> The same token works for Jira, Jira Product Discovery, and Confluence."
+> The same token works for Jira, Jira Product Discovery, and Confluence. If something else provides you a short-lived OAuth token, export `JIRA_OAUTH_TOKEN_FILE` or `JIRA_OAUTH_TOKEN` instead."
 
 Stop if no token is present.
 
-The email does not need to be exported. Step 4 asks for it and writes it to the config as `jiraEmail`. When `JIRA_EMAIL` is set, it overrides the config value, so offer it as the default answer in Step 4.
+A service account's own API token also goes through Atlassian's gateway, so it belongs in `JIRA_OAUTH_TOKEN`, not `JIRA_TOKEN`, and needs the cloud id.
+
+An OAuth token, and a service account's token, needs scopes. The flight-rules README lists them under [Jira scopes](https://github.com/Good-Ground-Collective/flight-rules#jira-scopes) and [Confluence scopes](https://github.com/Good-Ground-Collective/flight-rules#confluence-scopes), and says which were tested.
+
+`JIRA_EMAIL` is only for API tokens. It does not need to be exported: Step 4 asks for the email and writes it to the config as `jiraEmail`. When `JIRA_EMAIL` is set, it overrides the config value, so offer it as the default answer in Step 4.
+
+`JIRA_REPORTER_ACCOUNT_ID` is optional and is not a sign-in setting. While it is set, Jira tickets, epics and ideas are created with that Atlassian account as reporter. Where Jira refuses the reporter, the work is still created, its description says who asked, and the output warns. It is set by whatever starts a run on someone's behalf; do not write it to any config file or ask for it here.
 
 ## Step 4 (Jira): Collect configuration
 
@@ -178,10 +189,17 @@ Ask each question in order, one at a time.
 **Host**
 > "What's your Atlassian Cloud host? Just the domain, e.g. `acme.atlassian.net`."
 
-**Atlassian email**
+**Atlassian email** (API token only)
 > "Which Atlassian account email does the API token belong to?"
 
 Offer `$JIRA_EMAIL` as the default when it is set.
+
+**Cloud id** (OAuth token only, when `JIRA_CLOUD_ID` is not set)
+Do not ask. Read it from the site, which needs no login:
+
+```bash
+curl -s https://<host>/_edge/tenant_info
+```
 
 **Jira project key**
 > "Which Jira project key will hold epics and tickets? (e.g. `PROJ`)"
@@ -215,7 +233,8 @@ Jira identifies *work* by project keys, but `repo` is still required, because pu
 ```bash
 flight-rules config set tracker jira --scope user
 flight-rules config set jiraHost <host> --scope user
-flight-rules config set jiraEmail <email> --scope user
+flight-rules config set jiraEmail <email> --scope user             # API token only
+flight-rules config set jiraCloudId <cloud id> --scope user        # OAuth token only
 flight-rules config set jiraProject <project key> --scope user
 flight-rules config set jpdProject <jpd project key> --scope user   # only if given
 flight-rules config set rfcStorage <local|global> --scope user
@@ -227,7 +246,7 @@ flight-rules config set repo <owner/repo> --scope project
 - If this repository uses a different Jira project from the user's other repositories, write `jiraProject` with `--scope project` instead.
 - Add `defaultLabels` only if the user provided labels.
 
-The API token stays in the environment. Never write a token into any config file.
+The token stays in the environment or in its file. Never write a token into any config file.
 
 ## Step 6 (Jira): Smoke test
 
@@ -240,8 +259,10 @@ flight-rules check
 - If the JSON report shows `"ok": true`: setup is complete. Tell the user:
   > "Setup complete. `flight-rules` is configured for Jira project `<project key>`. Try `/new` to start your first piece of work."
 - If a check fails, show the report and explain by failed check:
-  - `credentials` — the detail names what is missing: no token under `JIRA_TOKEN`, `JIRA_API_TOKEN`, or `JIRA_API_KEY`, or no email in either `JIRA_EMAIL` or the config's `jiraEmail`.
-  - `reachable` — 401 means the token/email pair is wrong; 404 means the host or project key is wrong; a network error means the host domain is unreachable.
+  - `credentials` — the detail names the sign-in in use, the variable holding it, and what is missing.
+  - `reachable` — under an API token, 401 means the token/email pair is wrong. Under an OAuth token, 401 means the token has expired or lacks a scope. 404 means the host or project key is wrong; a network error means the host domain is unreachable.
+  - `jira:token-file-mode` — other users can access the token file; the remedy fixes it. It does not fail the check.
+  - `jira:cloud-id` — the cloud id belongs to another site than `jiraHost`. It does not fail the check, but requests will go to the wrong site, so fix it.
   - `config` — the config file was written incorrectly; show the file and offer to fix it.
 
 ---

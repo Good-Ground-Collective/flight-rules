@@ -23,6 +23,7 @@ export declare class JiraMappingFieldCheck implements MappingFieldCheck {
     private readonly connect;
     constructor(props: JiraMappingFieldCheckProps);
     inspect(input: MappingFieldCheckInput): Promise<ReadinessCheck[]>;
+    private queryMappings;
     private checkMappings;
     private problemWith;
     private referencesIn;
