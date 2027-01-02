@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { StoredRepositorySchema } from "../task-tracker/stored-repository.schema.js";
 import { JiraClient } from "./jira-client.js";
+import { JiraApiError } from "./jira-api-error.js";
 import { JiraTaskTrackerPropsSchema } from "./jira-task-tracker-props.schema.js";
 import { JiraIssueMediaResolver, type IssueMediaResolver } from "./jira-issue-media-resolver.js";
 import { AmbiguousBugIssueTypeError } from "./ambiguous-bug-issue-type-error.js";
@@ -81,6 +82,8 @@ const deliveryLinkOutward = "implements";
 const footerCommentConcurrency = 4
 const tddMetadataPropertyKey = "flight-rules-metadata";
 
+const JiraUserNameSchema = z.object({ displayName: z.string().trim().min(1) });
+
 const JiraUploadedAttachmentSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   filename: z.string(),
@@ -135,6 +138,7 @@ export class JiraTaskTracker implements TaskTracker {
   private readonly project: string;
   private readonly jpdProject: string | undefined;
   private readonly confluenceSpaceKey: string | undefined;
+  private readonly defaultReporter: string | undefined;
   private readonly metadata: AdfMetadataService = new JiraAdfMetadataService();
   private readonly bodyFormat: MarkdownAdfConverter = markdownAdfConverter;
   private readonly mimeTypes: MimeTypeResolver = new ExtensionMimeTypeResolver();
@@ -168,6 +172,7 @@ export class JiraTaskTracker implements TaskTracker {
     this.project = props.project;
     this.jpdProject = props.jpdProject;
     this.confluenceSpaceKey = props.confluenceSpaceKey;
+    this.defaultReporter = props.defaultReporter;
   }
 
   async createEpic(input: CreateEpicInput): Promise<Epic> {
@@ -177,20 +182,21 @@ export class JiraTaskTracker implements TaskTracker {
       input.metadata ?? {},
     );
 
-    const created = await this.client.request<JiraCreatedIssue>("POST", "/issue", {
-      fields: {
+    const { key, warnings } = await this.createIssue(
+      {
         project: { key: this.project },
         issuetype: { name: issuetype },
         summary: input.title,
         description,
         labels: input.labels,
       },
-    });
+      input.reporter,
+    );
 
     try {
-      return await this.getEpic(created.key);
+      return this.withWarnings(await this.getEpic(key), warnings);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: created.key, cause });
+      throw new TaskTrackerPartialWriteError({ id: key, cause, warnings });
     }
   }
 
@@ -226,14 +232,15 @@ export class JiraTaskTracker implements TaskTracker {
       },
     );
 
-    const created = await this.client.request<JiraCreatedIssue>("POST", "/issue", {
-      fields: { ...baseFields, description, ...plan?.fields },
-    });
+    const { key, warnings } = await this.createIssue(
+      { ...baseFields, description, ...plan?.fields },
+      input.reporter,
+    );
 
     try {
-      return await this.getTicket(created.key);
+      return this.withWarnings(await this.getTicket(key), warnings);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: created.key, cause });
+      throw new TaskTrackerPartialWriteError({ id: key, cause, warnings });
     }
   }
 
@@ -460,19 +467,20 @@ export class JiraTaskTracker implements TaskTracker {
   async createInitiative(input: CreateInitiativeInput): Promise<Initiative> {
     const projectKey = await this.ensureJpdProject();
 
-    const created = await this.client.request<JiraCreatedIssue>("POST", "/issue", {
-      fields: {
+    const { key, warnings } = await this.createIssue(
+      {
         project: { key: projectKey },
         issuetype: { name: ideaIssueType },
         summary: input.title,
         description: this.ideaDescription(this.bodyFormat.toAdf(input.body), input.metadata ?? {}),
       },
-    });
+      input.reporter,
+    );
 
     try {
-      return await this.getInitiative(created.key);
+      return this.withWarnings(await this.getInitiative(key), warnings);
     } catch (cause) {
-      throw new TaskTrackerPartialWriteError({ id: created.key, cause });
+      throw new TaskTrackerPartialWriteError({ id: key, cause, warnings });
     }
   }
 
@@ -703,6 +711,73 @@ export class JiraTaskTracker implements TaskTracker {
   async ping(options?: { signal?: AbortSignal }): Promise<void> {
     if (options?.signal === undefined) await this.client.request("GET", "/myself");
     else await this.client.request("GET", "/myself", undefined, undefined, options.signal);
+  }
+
+  /**
+   * Creates an issue reported by `reporter`, else by the default reporter. Jira refuses the whole
+   * issue when it cannot set the reporter, so a refused create is sent once more without one, its
+   * description starting with who asked.
+   */
+  private async createIssue(
+    fields: Record<string, unknown> & { description: AdfDocNode },
+    reporter: string | undefined,
+  ): Promise<{ key: string; warnings?: string[] }> {
+    const accountId = reporter ?? this.defaultReporter;
+    if (accountId === undefined) return this.postIssue(fields);
+
+    try {
+      return await this.postIssue({ ...fields, reporter: { id: accountId } });
+    } catch (error) {
+      if (!this.isReporterRefusal(error)) throw error;
+    }
+
+    const name = await this.reporterName(accountId);
+    const { key } = await this.postIssue({ ...fields, description: this.withRequester(fields.description, name) });
+
+    return {
+      key,
+      warnings: [`Jira refused the reporter, so ${key} was created without one. Its description says ${name} asked.`],
+    };
+  }
+
+  private async postIssue(fields: Record<string, unknown>): Promise<JiraCreatedIssue> {
+    return this.client.request<JiraCreatedIssue>("POST", "/issue", { fields });
+  }
+
+  private isReporterRefusal(error: unknown): boolean {
+    if (!(error instanceof JiraApiError)) return false;
+    return (error.status === 400 || error.status === 403) && Object.hasOwn(error.fieldErrors, "reporter");
+  }
+
+  /** The person's display name, or the account id when Jira will not give one. */
+  private async reporterName(accountId: string): Promise<string> {
+    try {
+      const user = await this.client.request<unknown>("GET", "/user", undefined, { accountId });
+      return JiraUserNameSchema.parse(user).displayName;
+    } catch {
+      return accountId;
+    }
+  }
+
+  /** Names the person as plain text rather than a mention, so nobody is notified. */
+  private withRequester(description: AdfDocNode, name: string): AdfDocNode {
+    const line: AdfNode = {
+      type: "paragraph",
+      content: [
+        { type: "text", text: "Requested by:", marks: [{ type: "strong" }] },
+        { type: "text", text: ` ${name}` },
+      ],
+    };
+
+    return { ...description, content: [line, ...description.content] };
+  }
+
+  private withWarnings<TEntity extends { warnings?: string[] | undefined }>(
+    entity: TEntity,
+    warnings: string[] | undefined,
+  ): TEntity {
+    if (warnings === undefined) return entity;
+    return { ...entity, warnings: [...(entity.warnings ?? []), ...warnings] };
   }
 
   private async searchChildren(epicKey: string): Promise<Ticket[]> {

@@ -13,6 +13,7 @@ vi.mock("../jira-client.js", () => ({
   },
 }));
 
+import { JiraApiError } from "../jira-api-error.js";
 import { AmbiguousBugIssueTypeError } from "../ambiguous-bug-issue-type-error.js";
 import { JiraTaskTracker } from "../jira-task-tracker.js";
 import { EmptyRequiredSectionError, ReadOnlyMappedSectionError, UnwritableRequiredFieldError } from "../mapped-ticket/mapped-ticket-errors.js";
@@ -794,5 +795,35 @@ describe("JiraTaskTracker creating a bug on a project with its own bug type", ()
     await makeTracker(storeOf([bugMapping()])).createTicket({ title: "T", body: "## Symptom\n\nIt crashes", labels: [], kind: "bug" });
 
     expect(createdType()).toEqual({ name: "Bug" });
+  });
+});
+
+describe("JiraTaskTracker.createTicket on a mapped project whose reporter is refused", () => {
+  beforeEach(() => {
+    request.mockReset();
+  });
+
+  it("names the requester in the description and in no mapped field", async () => {
+    installFakeJira();
+    const fake = request.getMockImplementation();
+    request.mockImplementation((method: string, path: string, body?: { fields?: Record<string, unknown> }, params?: unknown) => {
+      if (method === "GET" && path === "/user") return Promise.resolve({ displayName: "Ada Lovelace" });
+      if (method === "POST" && path === "/issue" && body?.fields?.["reporter"] !== undefined)
+        return Promise.reject(new JiraApiError(403, [], { reporter: "no permission" }));
+      return fake?.(method, path, body, params);
+    });
+
+    await makeTracker(storeOf([mapping()])).createTicket({
+      title: "T",
+      body: "## Symptom\n\nIt breaks\n\n## Solution\n\nFix it.",
+      labels: [],
+      reporter: "acct-7",
+    });
+
+    const sent = calls("POST").at(-1)?.[2] as { fields: Record<string, unknown> };
+    expect(sent.fields["customfield_90001"]).toEqual(adfOf("It breaks"));
+    expect(sent.fields["description"]).toEqual(
+      jiraAdfMetadataService.splice(adfOf("**Requested by:** Ada Lovelace\n\n## Solution\n\nFix it."), {}),
+    );
   });
 });

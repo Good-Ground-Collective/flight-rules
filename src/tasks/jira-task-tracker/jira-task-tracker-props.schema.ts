@@ -13,6 +13,7 @@ const projectShape = {
   ticketShapes: z
     .custom<TicketShapeStore>((value) => typeof value === "object" && value !== null)
     .optional(),
+  defaultReporter: z.string().optional(),
 };
 
 export const ApiTokenJiraTaskTrackerPropsSchema = z.object({

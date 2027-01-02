@@ -784,6 +784,24 @@ describe("GitHubTracker.createTicket", () => {
     expect(mockCreate.mock.calls[1]?.[0]).not.toHaveProperty("type");
   });
 
+  it("creates the issue and warns that a given reporter was not applied", async () => {
+    const tracker = makeTracker();
+    // @ts-expect-error — accessing private field for test setup
+    const mockCreate = vi.mocked(tracker.octokit.rest.issues.create);
+    mockCreate.mockResolvedValue(createdIssue as never);
+    const warning = [expect.stringContaining("acct-7 was not applied")];
+
+    const ticket = await tracker.createTicket({ title: "T", body: "b", labels: [], reporter: "acct-7" });
+    const epic = await tracker.createEpic({ title: "E", body: "b", labels: [], reporter: "acct-7" });
+    const unreported = await tracker.createTicket({ title: "T", body: "b", labels: [] });
+
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+    expect(mockCreate.mock.calls[0]?.[0]).not.toHaveProperty("reporter");
+    expect(ticket.warnings).toEqual(warning);
+    expect(epic.warnings).toEqual(warning);
+    expect(unreported.warnings).toBeUndefined();
+  });
+
   it("stores the repository in the body's LLM Context block", async () => {
     const tracker = makeTracker();
     // @ts-expect-error — accessing private field for test setup

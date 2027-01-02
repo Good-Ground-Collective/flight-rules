@@ -449,6 +449,27 @@ describe("trackerIdentity", () => {
     expect(core.trackerIdentity()).toBe("jira:acme.atlassian.net");
   });
 
+  it("reports the JIRA_REPORTER_ACCOUNT_ID account on a Jira create", async () => {
+    writeConfig("jira");
+    const env = { JIRA_TOKEN: "made-up-token", JIRA_EMAIL: "me@acme.com", JIRA_REPORTER_ACCOUNT_ID: " acct-7 " };
+    const tracker = createFlightRules({ cwd, env }).tracker();
+    const sent: unknown[] = [];
+    const client: unknown = Reflect.get(tracker, "client");
+    const { request } = client as { request: ReturnType<typeof vi.fn> };
+    request.mockImplementation((method: string, path: string, body: unknown) => {
+      if (path === "/issue/createmeta/PROJ/issuetypes") return Promise.resolve({ issueTypes: [{ id: "1", name: "Epic" }] });
+      if (method === "POST" && path === "/issue") {
+        sent.push(body);
+        return Promise.resolve({ id: "1", key: "PROJ-1" });
+      }
+      return Promise.reject(new Error("read unavailable"));
+    });
+
+    await expect(tracker.createEpic({ title: "E", body: "b", labels: [] })).rejects.toMatchObject({ id: "PROJ-1" });
+
+    expect(sent).toMatchObject([{ fields: { reporter: { id: "acct-7" } } }]);
+  });
+
   it("builds a GitHub tracker despite a bad JIRA_CLOUD_ID", () => {
     writeConfig();
     const env = { GITHUB_TOKEN: "gh-token", JIRA_OAUTH_TOKEN: "oauth-token", JIRA_CLOUD_ID: "not-an-id" };

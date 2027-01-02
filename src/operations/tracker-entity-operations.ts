@@ -26,6 +26,7 @@ import { portableContextGuard } from "../tasks/portable-context/portable-context
 import {
   CreateEpicInputSchema,
   CreateInitiativeInputSchema,
+  CreateWarningsSchema,
   CommentSchema,
   CreateTechnicalDesignInputSchema,
   CreateTicketInputSchema,
@@ -136,13 +137,14 @@ const partialTicketEdit = z.object({
     .describe("Writes that landed before the failure."),
 });
 const ticketEditResult = z.union([TicketSchema, partialTicketEdit]);
-const partialTicketCreate = z.object({ id: entityId, title: z.string() });
+const partialTicketCreate = z.object({ id: entityId, title: z.string(), warnings: CreateWarningsSchema });
 const ticketCreateResult = z.union([TicketSchema, partialTicketCreate]);
 const partialEntityWrite = z.object({
   id: entityId,
   title: z.string().optional(),
   body: z.string().optional(),
 });
+const partialParentCreate = partialEntityWrite.extend({ warnings: CreateWarningsSchema });
 const partialParentEdit = z.object({
   ...partialEntityWrite.shape,
   completedSteps: z
@@ -236,7 +238,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         ["write", "network"],
         ["epic", "create"],
         createEpicInput,
-        z.union([EpicSchema, partialEntityWrite]),
+        z.union([EpicSchema, partialParentCreate]),
         (input) => this.createEpic(input),
       ),
       this.descriptor(
@@ -278,7 +280,7 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
         ["write", "network"],
         ["initiative", "create"],
         createInitiativeInput,
-        z.union([InitiativeSchema, partialEntityWrite]),
+        z.union([InitiativeSchema, partialParentCreate]),
         (input) => this.createInitiative(input),
       ),
       this.descriptor(
@@ -400,7 +402,12 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error)) throw error;
       return {
         status: "partial" as const,
-        data: { id: error.id, title: fields.title, body: fields.body },
+        data: {
+          id: error.id,
+          title: fields.title,
+          body: fields.body,
+          ...(error.warnings === undefined ? {} : { warnings: error.warnings }),
+        },
         error: { name: error.name, message: error.message },
       };
     }
@@ -607,7 +614,11 @@ export class DefaultTrackerEntityOperations implements TrackerEntityOperations {
       if (!TaskTrackerPartialWriteError.isPartialWrite(error)) throw error;
       return {
         status: "partial" as const,
-        data: { id: error.id, title: fields.title },
+        data: {
+          id: error.id,
+          title: fields.title,
+          ...(error.warnings === undefined ? {} : { warnings: error.warnings }),
+        },
         error: { name: error.name, message: error.message },
       };
     }

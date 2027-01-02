@@ -18,6 +18,7 @@ const EnvSchema = z.object({
   jiraOauthTokenFile: SetVariableSchema,
   jiraOauthToken: SetVariableSchema,
   jiraCloudId: SetVariableSchema,
+  jiraReporterAccountId: SetVariableSchema.pipe(z.string().trim().optional()),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -47,6 +48,7 @@ export class EnvLoader {
       jiraOauthTokenFile: source["JIRA_OAUTH_TOKEN_FILE"],
       jiraOauthToken: source["JIRA_OAUTH_TOKEN"],
       jiraCloudId: source["JIRA_CLOUD_ID"],
+      jiraReporterAccountId: source["JIRA_REPORTER_ACCOUNT_ID"],
     });
 
     this.cachedEnv = {
