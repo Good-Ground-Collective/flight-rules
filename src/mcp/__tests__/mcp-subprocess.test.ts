@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { cliRouteCoverage } from "../../operations/cli-coverage.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const binary = join(root, "bin", "flight-rules.mjs");
@@ -93,6 +94,29 @@ describe("MCP stdio subprocess", () => {
     try {
       const result = await client.callTool({ name: "config-path", arguments: {} });
       expect(result.structuredContent).toEqual({ status: "success", data: { path: realpathSync(checkout) + "/flight-rules.yml" } });
+    } finally {
+      await client.close();
+      await transport.close();
+    }
+  });
+
+  it.each([
+    { launch: "without --tools", args: [] },
+    { launch: "with --tools tracker pr", args: ["--tools", "tracker", "pr"] },
+  ])("names the command in the description of every tool it lists $launch", async ({ args }) => {
+    const cwd = fixture();
+    const commandById = new Map(
+      cliRouteCoverage
+        .list()
+        .flatMap((entry) => (entry.status === "supported" ? [[entry.operationId, entry.route.path.join(" ")] as const] : [])),
+    );
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), args);
+
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.length).toBeGreaterThan(0);
+      for (const tool of tools)
+        expect(tool.description).toContain(`\`flight-rules ${commandById.get(tool.name)}\``);
     } finally {
       await client.close();
       await transport.close();

@@ -9,8 +9,9 @@ import {
   UnknownOperationError,
   operationInputShape,
   type OperationRegistry,
-  type OperationSummary,
 } from "../operations/operation-registry.js";
+import { CliOperationRoutes, type OperationRoute } from "../operations/operation-routes/operation-routes.js";
+import type { OperationRoutesPropsSchema } from "../operations/operation-routes/operation-routes.schema.js";
 import type { OperationEffect } from "../operations/operation.schema.js";
 import type { OrchestrationPolicy } from "../orchestration/orchestration-policy.js";
 import {
@@ -389,32 +390,19 @@ export interface ShellOperationRedirects {
   redirectFor(command: string): ShellOperationRedirect | undefined;
 }
 
-const SkillOperationRoutesPropsSchema = z.strictObject({
-  operations: z.array(z.custom<OperationSummary>()),
-});
-
 /** Maps the operations a launch admits to the `flight-rules <route>` commands skills write, for the prompt that names them and the guard that redirects shell calls to them. */
 export class SkillOperationRoutes implements ShellOperationRedirects {
-  private readonly routes: { words: string[]; operationId: string; shape: string }[];
+  private readonly routes: OperationRoute[];
 
-  constructor(props: z.input<typeof SkillOperationRoutesPropsSchema>) {
-    const { operations } = SkillOperationRoutesPropsSchema.parse(props);
-    this.routes = operations
-      .flatMap(({ id, cli, input }) =>
-        [cli.path, ...cli.aliases.map((alias) => [...cli.path.slice(0, -1), alias])].map((words) => ({
-          words,
-          operationId: id,
-          shape: input === undefined || input.length === 0 ? "" : operationInputShape.render(input),
-        })),
-      )
-      .sort((left, right) => right.words.length - left.words.length);
+  constructor(props: z.input<typeof OperationRoutesPropsSchema>) {
+    this.routes = new CliOperationRoutes(props).list();
   }
 
   promptSection(): string {
     if (this.routes.length === 0) return "";
     const lines = this.routes.map(
-      ({ words, operationId, shape }) =>
-        `- \`flight-rules ${words.join(" ")}\` -> \`${operationId}\`${shape === "" ? "" : ` \`${shape}\``}`,
+      ({ command, operationId, shape }) =>
+        `- \`${command}\` -> \`${operationId}\`${shape === "" ? "" : ` \`${shape}\``}`,
     );
     return [
       "## Operations instead of the shell",
