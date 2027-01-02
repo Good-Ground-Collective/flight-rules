@@ -60,6 +60,14 @@ const leasesIn = (state: string): RepositoryLeaseStore => new RepositoryLeaseSto
 
 const stopPayload = { session_id: "s1", hook_event_name: "Stop", stop_hook_active: false };
 
+const storeLegacyRuns = (runs: MissionRunStore, roots: string[]): void => {
+  mkdirSync(runs.folder(), { recursive: true });
+  for (const root of roots) {
+    const digest = createHash("sha256").update(JSON.stringify([root, "epic", "100"])).digest("hex").slice(0, 32);
+    writeFileSync(join(runs.folder(), `${digest}.json`), JSON.stringify({ v: 1, repositoryRoot: root, scope: "epic", id: "100", goAhead, settled: [] }));
+  }
+};
+
 const setup = (statusFn: MissionStatusFunction, armed = true) => {
   const state = mkdtempSync(join(tmpdir(), "flight-rules-mission-stop-"));
   directories.push(state);
@@ -229,13 +237,19 @@ describe("MissionStopHook", () => {
     ]);
   });
 
+  it("leaves no run file when the complete mission's one legacy run is stored under another checkout", async () => {
+    const { runs, hook } = setup(() => Promise.resolve(status({}, true)));
+    storeLegacyRuns(runs, ["/legacy-a"]);
+
+    expect(await hook.handle("claude-code", stopPayload)).toBeUndefined();
+
+    expect(readdirSync(runs.folder())).toEqual([]);
+    expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "100" })).toBeUndefined();
+  });
+
   it("still clears the marker and run and sweeps the launch root when two legacy runs make the stored run ambiguous", async () => {
     const { markers, runs, leases, startSweep, hook } = setup(() => Promise.resolve(status({}, true)));
-    const digest = (parts: string[]): string => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
-    mkdirSync(runs.folder(), { recursive: true });
-    for (const root of ["/legacy-a", "/legacy-b"]) {
-      writeFileSync(join(runs.folder(), `${digest([root, "epic", "100"])}.json`), JSON.stringify({ v: 1, repositoryRoot: root, scope: "epic", id: "100", goAhead, settled: [] }));
-    }
+    storeLegacyRuns(runs, ["/legacy-a", "/legacy-b"]);
     const holder = new SessionLeaseHolders().forSession("claude-code", "s1");
     leases.acquire("/repo", { kind: "scope", trackerIdentity: tracker, scope: "epic", id: "100" }, holder, 600_000);
 

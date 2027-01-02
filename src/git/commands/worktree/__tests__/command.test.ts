@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -7,6 +7,8 @@ import type { TicketLifecycleAdvancer } from "../../../../tasks/ticket-lifecycle
 import type { TicketAdvanceResult } from "../../../../tasks/ticket-lifecycle/ticket-lifecycle.schema.js";
 import { MissionMarkerStore } from "../../../../hooks/mission-marker/mission-marker-store.js";
 import { MissionRunStore } from "../../../../tasks/mission-run/mission-run-store.js";
+import type { MissionRun } from "../../../../tasks/mission-run/mission-run.schema.js";
+import { MissionStateFile } from "../../../../tasks/mission-run/mission-state-file.js";
 import { NodeGitExecutor } from "../../../git-executor/git-executor.js";
 import { PackageInstallError } from "../../../package-installer/package-installer-errors.js";
 import type { PackageInstaller } from "../../../package-installer/package-installer.js";
@@ -66,7 +68,7 @@ describe("flight-rules worktree against real repos", () => {
     const goAhead = { givenAt: "2026-12-07T10:00:00Z", trustedLogins: [], baseBranch: "main", bases: {}, subset: null };
 
     const recording = (cwd: string, env: Record<string, string>, directoryTracker = tracker) => {
-      const stateEnv = { FLIGHT_RULES_HOME: join(root, "home"), ...env };
+      const stateEnv = { FLIGHT_RULES_HOME: join(root, "home"), XDG_STATE_HOME: join(root, "state"), ...env };
       const runs = new MissionRunStore({ env: stateEnv });
       const markers = new MissionMarkerStore({ env: stateEnv });
       const invoke = async (ticket: string): Promise<void> => {
@@ -150,6 +152,19 @@ describe("flight-rules worktree against real repos", () => {
       const expected = [other, { repository: "acme/widgets", mainCheckout: main }];
       expect(runs.read({ trackerIdentity: tracker, scope: "epic", id: "7" })?.repositories).toEqual(expected);
       expect(markers.read("claude-code", "sess-1")?.repositories).toEqual(expected);
+    });
+
+    it("moves a legacy run stored under another checkout to the tracker key, with the repository added", async () => {
+      const { runs, invoke } = recording(main, { CLAUDE_CODE_SESSION_ID: "sess-1" });
+      const repositoryRoot = join(root, "legacy");
+      mkdirSync(runs.folder(), { recursive: true });
+      writeFileSync(join(runs.folder(), new MissionStateFile().fileName([repositoryRoot, "epic", "7"])), JSON.stringify({ v: 1, repositoryRoot, scope: "epic", id: "7", goAhead, settled: [] }));
+
+      await invoke("T-1");
+
+      const expected: MissionRun = { v: 2, trackerIdentity: tracker, scope: "epic", id: "7", goAhead, settled: [], repositories: [{ repository: "acme/widgets", mainCheckout: main }] };
+      const stored = readdirSync(runs.folder()).map((name) => JSON.parse(readFileSync(join(runs.folder(), name), "utf8")) as unknown);
+      expect(stored).toEqual([expected]);
     });
 
     it("records the repository when the worktree already exists", async () => {

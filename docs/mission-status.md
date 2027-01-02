@@ -144,7 +144,7 @@ The status of each blocker outside the mission (from `crossEpicEdges`) is read f
 
 ## The stored run
 
-`flight-rules mission start` records the go-ahead a person gave for a mission, `flight-rules mission settle` records the items a run has given up on, and `flight-rules mission hold` and `flight-rules mission unhold` pause the run and lift the pause. All are stored per person and per tracker, scope and id, so a run survives the session's context being compacted, and a new session can resume it from any directory. A run stored under the old checkout key is found and adopted on the first lookup. See `mission-stop-hook` for the commands and where the file lives.
+`flight-rules mission start` records the go-ahead a person gave for a mission, `flight-rules mission settle` records the items a run has given up on, and `flight-rules mission hold` and `flight-rules mission unhold` pause the run and lift the pause. All are stored per person and per tracker, scope and id, so a run survives the session's context being compacted, and a new session can resume it from any directory. A run stored under the old checkout key is still found: `mission status` returns it without changing a file, and the next command that writes or removes the run moves it to the new key. See `mission-stop-hook` for the commands and where the file lives.
 
 ```json
 {

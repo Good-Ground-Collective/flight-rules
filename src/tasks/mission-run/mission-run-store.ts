@@ -27,8 +27,10 @@ export type MissionRunStoreProps = z.input<typeof MissionRunStorePropsSchema>
  * A run stored under the earlier key, the checkout it started in, is found
  * through the checkout the caller is in when there is one, otherwise by
  * scanning both runs folders (this one and the old
- * `$XDG_STATE_HOME/flight-rules/missions/runs/`) for the scope and id. A single
- * match is rewritten under the new key and its old file removed; matches from
+ * `$XDG_STATE_HOME/flight-rules/missions/runs/`) for the scope and id. `read`
+ * returns a single match and changes no file, so an operation that only reads
+ * can call it; `adopt`, for a caller about to write or remove the run, also
+ * rewrites the match under the new key and removes its old file. Matches from
  * several checkouts fail with a `MissionRunError` naming them, since merging
  * them could lose a go-ahead. Only a run whose checkout reads the same tracker
  * as the key is a match, the checkout's tracker being resolved from its own
@@ -56,21 +58,35 @@ export class MissionRunStore {
     return this.flightRulesHome.path('missions', 'runs')
   }
 
-  /** `legacyRoot` is the main checkout the caller is in, where a run stored under the earlier key is looked for first. */
+  /**
+   * Changes no file: a run stored under the earlier key is returned in the current shape and left where it is.
+   * `legacyRoot` is the main checkout the caller is in, where such a run is looked for first.
+   */
   read(key: MissionRunKey, legacyRoot?: string): MissionRun | undefined {
-    const run = this.readFile(this.pathFor(key))
-    if (run !== undefined && run.trackerIdentity === key.trackerIdentity && run.scope === key.scope && run.id === key.id) return run
-    return this.adoptLegacy(key, legacyRoot)
+    return this.currentRun(key) ?? this.legacyRun(key, legacyRoot)?.run
   }
 
   /** Like `read`, but a run that cannot be told apart from another, such as two legacy runs for one scope, reads as absent. */
   readIfUnambiguous(key: MissionRunKey, legacyRoot?: string): MissionRun | undefined {
-    try {
-      return this.read(key, legacyRoot)
-    } catch (error) {
-      if (error instanceof MissionRunError) return undefined
-      throw error
-    }
+    return this.absentIfAmbiguous(() => this.read(key, legacyRoot))
+  }
+
+  /** Like `read`, but moves a run stored under the earlier key to the current one, for a caller about to write or remove it. */
+  adopt(key: MissionRunKey, legacyRoot?: string): MissionRun | undefined {
+    const current = this.currentRun(key)
+    if (current !== undefined) return current
+
+    const legacy = this.legacyRun(key, legacyRoot)
+    if (legacy === undefined) return undefined
+
+    this.write(legacy.run)
+    for (const file of legacy.files) rmSync(file, { force: true })
+    return legacy.run
+  }
+
+  /** Like `adopt`, but a run that cannot be told apart from another reads as absent, and none is moved. */
+  adoptIfUnambiguous(key: MissionRunKey, legacyRoot?: string): MissionRun | undefined {
+    return this.absentIfAmbiguous(() => this.adopt(key, legacyRoot))
   }
 
   write(run: MissionRun): void {
@@ -95,7 +111,23 @@ export class MissionRunStore {
     return join(base, 'flight-rules', 'missions', 'runs')
   }
 
-  private adoptLegacy(key: MissionRunKey, legacyRoot: string | undefined): MissionRun | undefined {
+  private absentIfAmbiguous(find: () => MissionRun | undefined): MissionRun | undefined {
+    try {
+      return find()
+    } catch (error) {
+      if (error instanceof MissionRunError) return undefined
+      throw error
+    }
+  }
+
+  private currentRun(key: MissionRunKey): MissionRun | undefined {
+    const run = this.readFile(this.pathFor(key))
+    const isForKey = run?.trackerIdentity === key.trackerIdentity && run.scope === key.scope && run.id === key.id
+    return isForKey ? run : undefined
+  }
+
+  /** The one run stored under the earlier key, in the current shape, with every file that holds it. */
+  private legacyRun(key: MissionRunKey, legacyRoot: string | undefined): { run: MissionRun; files: string[] } | undefined {
     const matches = this.legacyMatches(key, legacyRoot)
     const roots = [...new Set(matches.map((match) => match.run.repositoryRoot))]
     if (roots.length > 1) {
@@ -107,10 +139,8 @@ export class MissionRunStore {
     if (match === undefined) return undefined
 
     const { scope, id, goAhead, settled } = match.run
-    const adopted: MissionRun = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled }
-    this.write(adopted)
-    for (const file of matches.map((entry) => entry.file)) rmSync(file, { force: true })
-    return adopted
+    const run: MissionRun = { v: 2, trackerIdentity: key.trackerIdentity, scope, id, goAhead, settled }
+    return { run, files: matches.map((entry) => entry.file) }
   }
 
   private legacyMatches(key: MissionRunKey, legacyRoot: string | undefined): { file: string; run: LegacyMissionRun }[] {
