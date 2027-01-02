@@ -1,6 +1,7 @@
 import { text } from "node:stream/consumers";
 import { Command } from "commander";
 import { z } from "zod";
+import { loginRenewals } from "../../../atlassian-sign-in/renewal/in-process-login-renewals.js";
 import { createFlightRules } from "../../../flight-rules/flight-rules.js";
 import { PreBashHook } from "../../pre-bash/pre-bash.js";
 import { MissionMarkerHook } from "../../mission-marker/mission-marker-hook.js";
@@ -103,6 +104,8 @@ export function createHookCommand(
       } catch {
         answer = undefined;
       }
+
+      await loginRenewals.finish();
       if (answer === undefined) {
         endProcess(0);
         return;
