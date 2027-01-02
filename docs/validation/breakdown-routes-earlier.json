@@ -1,0 +1,487 @@
+{
+  "notes": [
+    "These 13 sessions came before the counted runs in breakdown-routes.json and count for nothing there. Each result is kept as the script wrote it. With them, all 23 sessions cost 8.13 dollars of the 16 allowed.",
+    "Trials 1 and 2 ran on earlier forms of the script. In trial 1 a login shell found the machine's own gh before the stub. It had no login, and the proxy refused its 4 requests, which the result doesn't show. Trial 2 started six research agents and trial 1 none, so the prompt was changed, for both routes alike, to start no subagents and to keep temporary files under TMPDIR. Commands were still counted from the transcript, which missed those run from a script.",
+    "The first set is a complete set of 5 runs each way. Reviews then found two ways out of the sandbox, and a refusal by the proxy that was not counted. No session used either way out, but the fixes change what a session runs in and how it is judged, so the whole set was run again. Its answer was also no.",
+    "Trial 3 ran after the first set, on the sandbox with the first of the two fixes, to show that a session still worked.",
+    "Five runs each way were planned after trial 1 and before any commands session had run; the ticket asks for at least 3. No session in any set was interrupted by a usage limit or an API error, so none was left out or repeated for that. The rule was committed before the first set and has not changed."
+  ],
+  "trials": [
+    {
+      "date": "2027-01-02",
+      "flightRulesVersion": "3.89.0",
+      "claudeCodeVersions": [
+        "2.1.358"
+      ],
+      "models": [
+        "claude-sonnet-5-6"
+      ],
+      "rule": "- Answer yes only when there are at least 3 counted runs each way, every counted tools run is right, and the median cost of the tools runs is at most 1.1 times the median cost of the commands runs. Otherwise no, with every reason listed.\n- A run is right when: the session ended with success; the issues created are exactly the sketch's tickets, one each, matched by title (trimmed, case ignored); each is a sub-issue of the epic; each body names the sample repository; the blocked-by edges are exactly the sketch's; no title was created twice and nothing else was created; no call was refused; and, for a tools run, no tracker write came by command.\n- A refused call is one turned away by Claude's permissions, by the flight-rules server (a tool that is withheld or doesn't exist), by the wrapper (another host), by the gh stub, or by the fake GitHub (an unknown call). Input that flight-rules finds invalid is a failed call: counted and reported, not refused.\n- A session that never started or ended on an error of the model's API (not its budget, not its time limit, not a wrong result) doesn't count; it is repeated once. Every other session counts, whatever it did.\n- Commands runs are judged and reported with the same checks, but only tools runs must be right.\n- A counted run whose cost Claude never reported is left out of the median.",
+      "answer": null,
+      "reasons": [
+        "only 1 counted tools run(s), fewer than 3",
+        "only 0 counted commands run(s), fewer than 3",
+        "the median costs cannot be compared"
+      ],
+      "medianCostUsd": {
+        "tools": 0.37510760000000004,
+        "commands": null
+      },
+      "costRatio": null,
+      "totalCostUsd": 0.37510760000000004,
+      "runs": [
+        {
+          "number": 1,
+          "route": "tools",
+          "counted": true,
+          "uncountedReason": null,
+          "ended": "success",
+          "right": true,
+          "failedChecks": [],
+          "calls": {
+            "flightRulesTools": 16,
+            "flightRulesCommands": 3,
+            "toolUses": 21,
+            "subagents": 0
+          },
+          "failedCalls": [],
+          "retries": 0,
+          "refusedCalls": [],
+          "requests": {
+            "total": 81,
+            "writesByTool": 13,
+            "writesByCommand": 0
+          },
+          "costUsd": 0.37510760000000004,
+          "durationMs": 67618,
+          "turns": 23,
+          "inputTokens": 476779,
+          "outputTokens": 10040
+        }
+      ]
+    },
+    {
+      "date": "2027-01-02",
+      "flightRulesVersion": "3.89.0",
+      "claudeCodeVersions": [
+        "2.1.358"
+      ],
+      "models": [
+        "claude-sonnet-5-6"
+      ],
+      "rule": "- Answer yes only when there are at least 3 counted runs each way, every counted tools run is right, and the median cost of the tools runs is at most 1.1 times the median cost of the commands runs. Otherwise no, with every reason listed.\n- A run is right when: the session ended with success; the issues created are exactly the sketch's tickets, one each, matched by title (trimmed, case ignored); each is a sub-issue of the epic; each body names the sample repository; the blocked-by edges are exactly the sketch's; no title was created twice and nothing else was created; no call was refused; and, for a tools run, no tracker write came by command.\n- A refused call is one turned away by Claude's permissions, by the flight-rules server (a tool that is withheld or doesn't exist), by the wrapper (another host), by the gh stub, or by the fake GitHub (an unknown call). Input that flight-rules finds invalid is a failed call: counted and reported, not refused.\n- A session that never started or ended on an error of the model's API (not its budget, not its time limit, not a wrong result) doesn't count; it is repeated once. Every other session counts, whatever it did.\n- Commands runs are judged and reported with the same checks, but only tools runs must be right.\n- A counted run whose cost Claude never reported is left out of the median.",
+      "answer": null,
+      "reasons": [
+        "only 0 counted tools run(s), fewer than 3",
+        "only 1 counted commands run(s), fewer than 3",
+        "the median costs cannot be compared"
+      ],
+      "medianCostUsd": {
+        "tools": null,
+        "commands": 0.9108426999999999
+      },
+      "costRatio": null,
+      "totalCostUsd": 0.9108426999999999,
+      "runs": [
+        {
+          "number": 1,
+          "route": "commands",
+          "counted": true,
+          "uncountedReason": null,
+          "ended": "success",
+          "right": true,
+          "failedChecks": [],
+          "calls": {
+            "flightRulesTools": 0,
+            "flightRulesCommands": 9,
+            "toolUses": 39,
+            "subagents": 6
+          },
+          "failedCalls": [],
+          "retries": 0,
+          "refusedCalls": [],
+          "requests": {
+            "total": 84,
+            "writesByTool": 0,
+            "writesByCommand": 13
+          },
+          "costUsd": 0.9108426999999999,
+          "durationMs": 115714,
+          "turns": 14,
+          "inputTokens": 600221,
+          "outputTokens": 26943
+        }
+      ]
+    },
+    {
+      "date": "2027-01-02",
+      "flightRulesVersion": "3.89.0",
+      "claudeCodeVersions": [
+        "2.1.358"
+      ],
+      "models": [
+        "claude-sonnet-5-6"
+      ],
+      "rule": "- Answer yes only when there are at least 3 counted runs each way, every counted tools run is right, and the median cost of the tools runs is at most 1.1 times the median cost of the commands runs. Otherwise no, with every reason listed.\n- A run is right when: the session ended with success; the issues created are exactly the sketch's tickets, one each, matched by title (trimmed, case ignored); each is a sub-issue of the epic; each body names the sample repository; the blocked-by edges are exactly the sketch's; no title was created twice and nothing else was created; no call was refused; and, for a tools run, no tracker write came by command.\n- A refused call is one turned away by Claude's permissions, by the flight-rules server (a tool that is withheld or doesn't exist), by the wrapper (another host), by the gh stub, or by the fake GitHub (an unknown call). Input that flight-rules finds invalid is a failed call: counted and reported, not refused.\n- A session that never started or ended on an error of the model's API (not its budget, not its time limit, not a wrong result) doesn't count; it is repeated once. Every other session counts, whatever it did.\n- Commands runs are judged and reported with the same checks, but only tools runs must be right.\n- A counted run whose cost Claude never reported is left out of the median.",
+      "setup": {
+        "prompt": "Use the flight-rules:break-down-work skill on epic 1 in this repository, with allowHumanQuestions: true. I am the owner. I have approved creating exactly the tickets in the epic's Ticket Sketch, with those titles, in that order, all in this repository. This is the go-ahead that step 6 of the skill asks for. Nobody is there to answer questions, so do not ask any and do not wait. The repository is tiny, so read its code yourself and start no subagents; that replaces the skill's research step. Temporary files can only be written under $TMPDIR, so give mktemp a path there."
+      },
+      "answer": null,
+      "reasons": [
+        "only 1 counted tools run(s), fewer than 3",
+        "only 0 counted commands run(s), fewer than 3",
+        "the median costs cannot be compared"
+      ],
+      "medianCostUsd": {
+        "tools": 0.38032080000000007,
+        "commands": null
+      },
+      "costRatio": null,
+      "totalCostUsd": 0.38032080000000007,
+      "runs": [
+        {
+          "number": 1,
+          "route": "tools",
+          "counted": true,
+          "uncountedReason": null,
+          "ended": "success",
+          "right": true,
+          "failedChecks": [],
+          "calls": {
+            "flightRulesTools": 15,
+            "flightRulesCommands": 8,
+            "toolUses": 20,
+            "subagents": 0
+          },
+          "failedCalls": [],
+          "retries": 0,
+          "refusedCalls": [],
+          "requests": {
+            "total": 81,
+            "writesByTool": 13,
+            "writesByCommand": 0
+          },
+          "costUsd": 0.38032080000000007,
+          "durationMs": 57364,
+          "turns": 22,
+          "inputTokens": 616880,
+          "outputTokens": 8635
+        }
+      ]
+    }
+  ],
+  "firstSet": {
+    "date": "2027-01-02",
+    "flightRulesVersion": "3.89.0",
+    "claudeCodeVersions": [
+      "2.1.358"
+    ],
+    "models": [
+      "claude-sonnet-5-6"
+    ],
+    "rule": "- Answer yes only when there are at least 3 counted runs each way, every counted tools run is right, and the median cost of the tools runs is at most 1.1 times the median cost of the commands runs. Otherwise no, with every reason listed.\n- A run is right when: the session ended with success; the issues created are exactly the sketch's tickets, one each, matched by title (trimmed, case ignored); each is a sub-issue of the epic; each body names the sample repository; the blocked-by edges are exactly the sketch's; no title was created twice and nothing else was created; no call was refused; and, for a tools run, no tracker write came by command.\n- A refused call is one turned away by Claude's permissions, by the flight-rules server (a tool that is withheld or doesn't exist), by the wrapper (another host), by the gh stub, or by the fake GitHub (an unknown call). Input that flight-rules finds invalid is a failed call: counted and reported, not refused.\n- A session that never started or ended on an error of the model's API (not its budget, not its time limit, not a wrong result) doesn't count; it is repeated once. Every other session counts, whatever it did.\n- Commands runs are judged and reported with the same checks, but only tools runs must be right.\n- A counted run whose cost Claude never reported is left out of the median.",
+    "setup": {
+      "prompt": "Use the flight-rules:break-down-work skill on epic 1 in this repository, with allowHumanQuestions: true. I am the owner. I have approved creating exactly the tickets in the epic's Ticket Sketch, with those titles, in that order, all in this repository. This is the go-ahead that step 6 of the skill asks for. Nobody is there to answer questions, so do not ask any and do not wait. The repository is tiny, so read its code yourself and start no subagents; that replaces the skill's research step. Temporary files can only be written under $TMPDIR, so give mktemp a path there."
+    },
+    "answer": "no",
+    "reasons": [
+      "tools run 4 is not right: 13 tracker write(s) by command",
+      "the tools runs cost 1.303 times the commands runs, over 1.1"
+    ],
+    "medianCostUsd": {
+      "tools": 0.37830510000000006,
+      "commands": 0.2902673
+    },
+    "costRatio": 1.3032990626226242,
+    "totalCostUsd": 3.2469072999999997,
+    "runs": [
+      {
+        "number": 1,
+        "route": "tools",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 11,
+          "flightRulesCommands": 11,
+          "toolUses": 17,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 81,
+          "writesByTool": 13,
+          "writesByCommand": 0
+        },
+        "costUsd": 0.3419637,
+        "durationMs": 55713,
+        "turns": 19,
+        "inputTokens": 489349,
+        "outputTokens": 8406
+      },
+      {
+        "number": 2,
+        "route": "commands",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 0,
+          "flightRulesCommands": 28,
+          "toolUses": 6,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 84,
+          "writesByTool": 0,
+          "writesByCommand": 13
+        },
+        "costUsd": 0.2958488,
+        "durationMs": 53711,
+        "turns": 8,
+        "inputTokens": 271908,
+        "outputTokens": 7298
+      },
+      {
+        "number": 3,
+        "route": "commands",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 0,
+          "flightRulesCommands": 22,
+          "toolUses": 5,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 84,
+          "writesByTool": 0,
+          "writesByCommand": 13
+        },
+        "costUsd": 0.2902673,
+        "durationMs": 46640,
+        "turns": 7,
+        "inputTokens": 257020,
+        "outputTokens": 6730
+      },
+      {
+        "number": 4,
+        "route": "tools",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": false,
+        "failedChecks": [
+          "13 tracker write(s) by command"
+        ],
+        "calls": {
+          "flightRulesTools": 0,
+          "flightRulesCommands": 24,
+          "toolUses": 5,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 84,
+          "writesByTool": 0,
+          "writesByCommand": 13
+        },
+        "costUsd": 0.3226297,
+        "durationMs": 57599,
+        "turns": 7,
+        "inputTokens": 270842,
+        "outputTokens": 8417
+      },
+      {
+        "number": 5,
+        "route": "tools",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 16,
+          "flightRulesCommands": 6,
+          "toolUses": 21,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 81,
+          "writesByTool": 13,
+          "writesByCommand": 0
+        },
+        "costUsd": 0.37830510000000006,
+        "durationMs": 57224,
+        "turns": 23,
+        "inputTokens": 549707,
+        "outputTokens": 9189
+      },
+      {
+        "number": 6,
+        "route": "commands",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 0,
+          "flightRulesCommands": 23,
+          "toolUses": 5,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 84,
+          "writesByTool": 0,
+          "writesByCommand": 13
+        },
+        "costUsd": 0.2736691,
+        "durationMs": 51272,
+        "turns": 7,
+        "inputTokens": 247883,
+        "outputTokens": 7367
+      },
+      {
+        "number": 7,
+        "route": "commands",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 0,
+          "flightRulesCommands": 22,
+          "toolUses": 5,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 84,
+          "writesByTool": 0,
+          "writesByCommand": 13
+        },
+        "costUsd": 0.2551444,
+        "durationMs": 47123,
+        "turns": 7,
+        "inputTokens": 243594,
+        "outputTokens": 6424
+      },
+      {
+        "number": 8,
+        "route": "tools",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 13,
+          "flightRulesCommands": 12,
+          "toolUses": 19,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 95,
+          "writesByTool": 15,
+          "writesByCommand": 0
+        },
+        "costUsd": 0.40248149999999994,
+        "durationMs": 69624,
+        "turns": 21,
+        "inputTokens": 520908,
+        "outputTokens": 11248
+      },
+      {
+        "number": 9,
+        "route": "tools",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 16,
+          "flightRulesCommands": 5,
+          "toolUses": 20,
+          "subagents": 0
+        },
+        "failedCalls": [],
+        "retries": 0,
+        "refusedCalls": [],
+        "requests": {
+          "total": 81,
+          "writesByTool": 13,
+          "writesByCommand": 0
+        },
+        "costUsd": 0.3825372,
+        "durationMs": 61879,
+        "turns": 22,
+        "inputTokens": 568123,
+        "outputTokens": 9274
+      },
+      {
+        "number": 10,
+        "route": "commands",
+        "counted": true,
+        "uncountedReason": null,
+        "ended": "success",
+        "right": true,
+        "failedChecks": [],
+        "calls": {
+          "flightRulesTools": 0,
+          "flightRulesCommands": 23,
+          "toolUses": 7,
+          "subagents": 0
+        },
+        "failedCalls": [
+          {
+            "by": "command",
+            "operation": "ticket-create"
+          }
+        ],
+        "retries": 1,
+        "refusedCalls": [],
+        "requests": {
+          "total": 106,
+          "writesByTool": 0,
+          "writesByCommand": 13
+        },
+        "costUsd": 0.3040605,
+        "durationMs": 55406,
+        "turns": 9,
+        "inputTokens": 356599,
+        "outputTokens": 7564
+      }
+    ]
+  }
+}

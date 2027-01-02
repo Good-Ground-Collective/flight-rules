@@ -68,6 +68,7 @@
     "test": "vitest run",
     "test:agents:codex-config": "npm run build && node scripts/test-codex-agent-config.mjs",
     "test:agents:live": "npm run build && node scripts/test-agents-live.mjs",
+    "test:breakdown-routes": "npm run build && node scripts/test-breakdown-routes.mjs",
     "test:installation:native": "npm run build && node scripts/test-native-installation.mjs",
     "test:installed-consumers": "node scripts/test-installed-consumers.mjs",
     "test:release:artifacts": "node scripts/test-release-artifacts.mjs",
