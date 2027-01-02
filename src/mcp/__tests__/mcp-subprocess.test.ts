@@ -283,6 +283,25 @@ describe("MCP stdio subprocess", () => {
     }
   });
 
+  it("offers no sign-in tool, whatever is allowed", async () => {
+    const cwd = fixture();
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), [
+      "--allow-effect",
+      "write",
+      "network",
+      "process",
+    ]);
+
+    try {
+      const names = await listToolNames(client);
+      expect(names).toContain("ticket-create");
+      expect(names.filter((name) => /(^|-)(auth|login|sign-in)(-|$)/.test(name))).toEqual([]);
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
   it("adds exactly the one tool a grant names", async () => {
     const cwd = fixture();
     const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), [

@@ -2,6 +2,7 @@ import { createFlightRules, type FlightRules } from "../flight-rules/flight-rule
 import { Command, Option } from "commander";
 import { parse } from "node:path";
 import { configScopes } from "../shared/config-store.js";
+import { processEnv } from "../shared/env.js";
 import { createDocCommand } from "../bundled-docs/commands/doc/command.js";
 import { DocOperation } from "../operations/doc-operation.js";
 import { DefaultLocalDiscoveryOperations } from "../operations/local-discovery-operations.js";
@@ -43,6 +44,7 @@ import { DefaultMergeCoAuthorResolver } from "../github-app/merge-co-author-reso
 import { DefaultIdentityOperations } from "../operations/identity-operations.js";
 import { createWhoamiCommand } from "../github-app/commands/whoami/command.js";
 import { createMcpCommand } from "../mcp/command.js";
+import { createAuthCommand } from "../atlassian-sign-in/commands/auth/command.js";
 import type { CloneLocator } from "../git/clone-locator/clone-locator.js";
 import { DefaultRepositoryOperations } from "../operations/repository-operations.js";
 import { createRepositoryCommand } from "../git/commands/repository/command.js";
@@ -222,6 +224,12 @@ export function buildProgram(
     }),
   );
   program.addCommand(createMcpCommand());
+  program.addCommand(
+    createAuthCommand({
+      env: processEnv.snapshot(),
+      configuredValues: () => services.configStore().inspect().values,
+    }),
+  );
   cliRouteCoverage.check(program, operationRegistry);
   return program;
 }
