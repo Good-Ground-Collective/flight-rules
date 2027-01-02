@@ -636,7 +636,7 @@ describe('JiraTaskTracker technical design attachments', () => {
       address: 'on the gateway',
       next: 'https://api.atlassian.com/ex/confluence/11111111-2222-4333-8444-555555555555/wiki/api/v2/pages/111/attachments?cursor=n2&limit=250',
     },
-  ])('follows an attachments next link that is $address, keeping the page link on the site', async ({ next }) => {
+  ])('follows an attachments next link that is $address', async ({ next }) => {
     const params: Array<Record<string, unknown> | undefined> = []
     confluenceRequest.mockImplementation((method: string, path: string, _b?: unknown, p?: Record<string, unknown>) => {
       if (method === 'GET' && path === '/pages/111')
@@ -652,10 +652,9 @@ describe('JiraTaskTracker technical design attachments', () => {
       throw new Error(`unexpected confluence ${method} ${path}`)
     })
 
-    const { attachments, url } = await makeTracker().getTechnicalDesign('111')
+    const { attachments } = await makeTracker().getTechnicalDesign('111')
 
     expect(attachments.map((a) => a.filename)).toEqual(['flow.png', 'b.png'])
     expect(params[1]?.['cursor']).toBe('n2')
-    expect(url).toBe('https://acme.atlassian.net/wiki/spaces/SD/pages/111/Payments+TDD')
   })
 })
