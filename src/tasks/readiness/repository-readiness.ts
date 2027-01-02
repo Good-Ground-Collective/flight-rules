@@ -51,6 +51,15 @@ export interface RepositoryReadiness {
   inspect(input: ReadinessInputs): Promise<ReadinessReport>;
 }
 
+interface ResolvedSignIns {
+  identityCheck: GitHubAppIdentityCheck | undefined;
+  appLogin: string | undefined;
+  env: Env;
+  jira: JiraConnectionResolution | undefined;
+  githubSignIn: GitHubSignIn;
+  trackerSignIn: GitHubTrackerSignIn | undefined;
+}
+
 /** Combines existing environment checks with optional workflow evidence while preserving checks/ok consumers. */
 export class NodeRepositoryReadiness implements RepositoryReadiness {
   private readonly cwd: string;
@@ -114,25 +123,9 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       ok: true,
       detail: `tracker=${config.tracker} repo=${config.repo}`,
     });
-    let env: Env;
-    let jira: JiraConnectionResolution | undefined;
-    let missing: string[];
-    let identityCheck: GitHubAppIdentityCheck | undefined;
-    let appLogin: string | undefined;
-    let githubSignIn: GitHubSignIn;
-    let trackerSignIn: GitHubTrackerSignIn | undefined;
+    let signIns: ResolvedSignIns;
     try {
-      identityCheck = this.getIdentityCheck?.();
-      appLogin = identityCheck?.appLogin();
-      env = new EnvLoader().load(this.env);
-      jira = config.tracker === "jira" ? jiraConnectionSource.resolve(config, env) : undefined;
-      githubSignIn = new NodeGitHubSignIn({
-        env: this.env,
-        ...(this.githubLogin === undefined ? {} : { githubLogin: this.githubLogin }),
-        ...(appLogin === undefined ? {} : { appLogin }),
-      });
-      trackerSignIn = jira === undefined ? await this.inspectTrackerSignIn(githubSignIn) : undefined;
-      missing = this.missingCredentials(jira, trackerSignIn);
+      signIns = await this.resolveSignIns(config);
     } catch (error) {
       checks.push(diagnostics.failure("credentials", error, true, "CONFIGURATION"));
       return {
@@ -144,12 +137,9 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
         ...(options.workflow === undefined ? {} : { workflow: options.workflow }),
       };
     }
-    checks.push({
-      name: "credentials",
-      ok: missing.length === 0,
-      detail: this.credentialsDetail(missing, jira, trackerSignIn),
-      ...(missing.length ? { code: "AUTHENTICATION" } : {}),
-    });
+    const { env, jira, identityCheck, appLogin } = signIns;
+    const credentials = this.credentialsCheck(signIns);
+    checks.push(credentials);
     if (config.tracker === "jira" && env.jiraOauthTokenFile !== undefined)
       checks.push(await new NodeJiraTokenFileCheck({ tokenFile: env.jiraOauthTokenFile }).inspect());
 
@@ -158,7 +148,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     const tokensBefore = (await signInDiagnostics?.currentTokens()) ?? [];
     const [cloudIdChecks, { check: reachable, ping }] = await Promise.all([
       this.inspectCloudId(connection),
-      missing.length === 0
+      credentials.ok
         ? this.inspectReachability(input, config, signInDiagnostics, tokensBefore)
         : {
             check: {
@@ -215,11 +205,7 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
     });
     checks.push(
       ...toolChecks,
-      githubSignIn.report({
-        trackerSignIn,
-        ghAuthenticated: toolChecks.some((check) => check.name === "tools:gh-auth" && check.ok),
-        ping,
-      }),
+      this.githubSignInCheck(signIns, toolChecks, ping),
     );
     if (codeWorkflow && config.repo === undefined)
       checks.push({
@@ -251,6 +237,43 @@ export class NodeRepositoryReadiness implements RepositoryReadiness {
       scope,
       ...(options.workflow === undefined ? {} : { workflow: options.workflow }),
     };
+  }
+
+  /** Reads which identity commands act as and which sign-in each side of the configured tracker would use. */
+  private async resolveSignIns(config: Config): Promise<ResolvedSignIns> {
+    const identityCheck = this.getIdentityCheck?.();
+    const appLogin = identityCheck?.appLogin();
+    const env = new EnvLoader().load(this.env);
+    const jira = config.tracker === "jira" ? jiraConnectionSource.resolve(config, env) : undefined;
+    const githubSignIn = new NodeGitHubSignIn({
+      env: this.env,
+      ...(this.githubLogin === undefined ? {} : { githubLogin: this.githubLogin }),
+      ...(appLogin === undefined ? {} : { appLogin }),
+    });
+    const trackerSignIn = jira === undefined ? await this.inspectTrackerSignIn(githubSignIn) : undefined;
+    return { identityCheck, appLogin, env, jira, githubSignIn, trackerSignIn };
+  }
+
+  private credentialsCheck({ jira, trackerSignIn }: ResolvedSignIns): ReadinessCheck {
+    const missing = this.missingCredentials(jira, trackerSignIn);
+    return {
+      name: "credentials",
+      ok: missing.length === 0,
+      detail: this.credentialsDetail(missing, jira, trackerSignIn),
+      ...(missing.length ? { code: "AUTHENTICATION" } : {}),
+    };
+  }
+
+  private githubSignInCheck(
+    { githubSignIn, trackerSignIn }: ResolvedSignIns,
+    toolChecks: ReadinessCheck[],
+    ping: TrackerPing | undefined,
+  ): ReadinessCheck {
+    return githubSignIn.report({
+      trackerSignIn,
+      ghAuthenticated: toolChecks.some((check) => check.name === "tools:gh-auth" && check.ok),
+      ping,
+    });
   }
 
   /** Gives an entry only under an OAuth token, and only when the site says what its cloud id is. */
