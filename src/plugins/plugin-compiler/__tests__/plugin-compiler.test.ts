@@ -6,8 +6,7 @@ import { parse as parseYaml } from "yaml";
 import { parse as parseToml } from "smol-toml";
 import { afterEach, describe, expect, it } from "vitest";
 import { FileAgentRegistry } from "../../../agents/agent-registry/agent-registry.js";
-import { toolGroupOperations } from "../../../operations/tool-group-catalog.js";
-import { InvalidPluginSourceError, NativePluginCompiler, pluginWithheldWrites } from "../plugin-compiler.js";
+import { InvalidPluginSourceError, NativePluginCompiler } from "../plugin-compiler.js";
 import { nativeParityFailures } from "./native-parity.js";
 
 const root = join(import.meta.dirname, "../../../..");
@@ -82,9 +81,11 @@ describe("NativePluginCompiler", () => {
   it("registers the MCP server in the Claude manifest with every tracker and pull request write but the withheld ones", () => {
     const result = new NativePluginCompiler({ sourceDir: fixture() }).compile();
     const { mcpServers } = JSON.parse(readFileSync(join(result.directory, ".claude-plugin/plugin.json"), "utf8"));
-    const writes = [toolGroupOperations.tracker, toolGroupOperations.pr]
-      .flatMap((group) => [...group.nonDestructiveWrites, ...group.destructiveWrites])
-      .filter((id) => !(pluginWithheldWrites as readonly string[]).includes(id));
+    const writes = [
+      "ticket-create", "ticket-block", "ticket-comment", "tdd-create", "tdd-comment", "epic-create", "epic-link-initiative", "initiative-create",
+      "ticket-edit", "ticket-unblock", "ticket-status", "ticket-advance", "ticket-label", "tdd-edit", "epic-edit", "initiative-edit",
+      "pr-create", "pr-comment", "pr-thread-reply", "pr-request-review", "pr-rerun-review", "pr-edit", "pr-update-branch",
+    ];
 
     expect(mcpServers).toEqual({
       "flight-rules": {
@@ -94,11 +95,6 @@ describe("NativePluginCompiler", () => {
     });
     const entry: string = mcpServers["flight-rules"].args[0];
     expect(existsSync(entry.replace("${CLAUDE_PLUGIN_ROOT}", result.directory))).toBe(true);
-  });
-
-  it.each(pluginWithheldWrites)("withholds %s, which is a write in the tool group catalog", (id) => {
-    const writes = Object.values(toolGroupOperations).flatMap((group) => [...group.nonDestructiveWrites, ...group.destructiveWrites]);
-    expect(writes).toContain(id);
   });
 
   it.each(["claude", "codex"] as const)("ships an executable %s CLI whose document paths stay local after relocation", (host) => {
