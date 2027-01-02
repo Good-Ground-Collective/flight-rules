@@ -12,7 +12,7 @@ export class CatalogServerInstructions implements ServerInstructions {
     const opening = `flight-rules works with a team's ${subjects}.`;
 
     if (groups === undefined)
-      return `${opening} It also works with the repository's git, configuration, charters and docs, checks, QA and reviews. A tool that writes works only if it was allowed when the server started.`;
+      return `${opening} It also works with the acting identity, and the repository's git, branch names, commit messages, configuration, charters and docs, RFCs, checks, QA and reviews. A tool that writes works only if it was allowed when the server started.`;
 
     return `${opening} A tool that writes is listed only if it was allowed when the server started.`;
   }

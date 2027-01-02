@@ -353,6 +353,10 @@ describe("MCP stdio subprocess", () => {
         "charters and docs",
         "QA",
         "reviews",
+        "RFCs",
+        "branch names",
+        "commit messages",
+        "acting identity",
       ]) {
         expect(instructions).toContain(subject);
       }
