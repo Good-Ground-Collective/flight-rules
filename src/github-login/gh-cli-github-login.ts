@@ -29,7 +29,7 @@ export class GhCliGitHubLogin implements GitHubLogin {
   constructor(props: GhCliGitHubLoginProps) {
     const parsed = GhCliGitHubLoginPropsSchema.parse({
       ...props,
-      env: props.env && { ...props.env },
+      env: { ...props.env },
     });
     const env = props.env;
     const cwd = parsed.cwd ?? process.cwd();
