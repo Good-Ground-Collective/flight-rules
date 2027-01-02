@@ -29,6 +29,8 @@ export declare class ConfiguredJiraConnectionSource implements JiraConnectionSou
     private oauthToken;
     private resolveOAuth;
     private resolveSavedLogin;
+    /** Says that signing in would do instead, where the saved login can be used. */
+    private loginInstead;
     private missingHost;
     private missing;
     private nonBlank;

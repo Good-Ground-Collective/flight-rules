@@ -38,7 +38,7 @@ export declare class UnremovedJiraKeychainEntryError extends Error {
         reason: string;
     });
 }
-/** Raised when the login says its verifier is in a keychain, and this system has none. */
+/** Raised when the login says its verifier is in a keychain, and none can be reached from this process. */
 export declare class NoKeychainForJiraLoginError extends Error {
     name: string;
     constructor(props: {

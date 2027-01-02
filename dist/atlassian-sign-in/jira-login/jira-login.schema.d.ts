@@ -9,7 +9,7 @@ export declare const SignedInSitesSchema: z.ZodTuple<[z.ZodObject<{
     cloudId: z.ZodGUID;
     name: z.ZodString;
 }, z.core.$strip>>;
-/** A login as it is saved. The verifier is here only where there is no keychain to hold it. */
+/** A login as it is saved. The verifier is here only when no keychain holds it. */
 export declare const JiraLoginSchema: z.ZodObject<{
     service: z.ZodURL;
     login: z.ZodString;

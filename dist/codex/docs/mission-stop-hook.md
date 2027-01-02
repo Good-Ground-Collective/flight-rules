@@ -201,7 +201,7 @@ The marker stores a fingerprint of the next items (every ticket and action that 
 
 ## Failing open
 
-The hook allows the stop, printing nothing and exiting 0, on any error: a malformed or non-Stop payload, invalid JSON, a missing config or credentials, a tracker or git failure, a marker it cannot update, or mission status taking longer than its 20 second in-process deadline. A failed status leaves the marker's loop guard as it was. Before it answers, the command waits up to 8 seconds for a Jira login renewal underway in its own process. It then writes its answer and ends its process at once, so a tracker or `gh` call still in flight at the deadline does not hold the session until the host's 30 second timeout. `--deadline-ms <ms>` overrides the 20 second deadline (default 20000); a value that is not a positive integer allows the stop.
+The hook allows the stop, printing nothing and exiting 0, on any error: a malformed or non-Stop payload, invalid JSON, a missing config or credentials, a tracker or git failure, a marker it cannot update, or mission status taking longer than its 20 second in-process deadline. A failed status leaves the marker's loop guard as it was. With no Jira token variable set, the hook uses the saved Jira login ([Signing in to Jira](./jira-sign-in.md)). Before it answers, the command waits up to 8 seconds for a Jira login renewal underway in its own process. It then writes its answer and ends its process at once, so a tracker or `gh` call still in flight at the deadline does not hold the session until the host's 30 second timeout. `--deadline-ms <ms>` overrides the 20 second deadline (default 20000); a value that is not a positive integer allows the stop.
 
 ## Host limits
 

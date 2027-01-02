@@ -26,4 +26,6 @@ export type JiraConnectionResolution = {
     missing: [MissingJiraCredential, ...MissingJiraCredential[]];
     /** Absent while no token is set and no login is saved. */
     signIn?: JiraSignIn;
+    /** Says what signs in without the missing token and email, where something does. */
+    insteadOfToken?: string;
 };

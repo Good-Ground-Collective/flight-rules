@@ -15,7 +15,7 @@ The generic npm CLI keeps the historical Claude default. For Codex, export `FLIG
 | local | `.claude/settings.local.json` | `.agents/flight-rules.settings.local.json` |
 | file | Existing config selected by `flight-rules config path` | Same legacy compatibility and explicit override |
 
-Precedence remains user → project → local → file. Claude uses `pluginConfigs["flight-rules@flight-rules"].options`; Codex's neutral files hold the values directly. The CLI does not invent settings in Codex's native `config.toml`. Keep machine-local settings untracked. Credentials stay in the environment.
+Precedence remains user → project → local → file. Claude uses `pluginConfigs["flight-rules@flight-rules"].options`; Codex's neutral files hold the values directly. The CLI does not invent settings in Codex's native `config.toml`. Keep machine-local settings untracked. Credentials stay out of these settings: they are in the environment, or in the [saved Jira login](./jira-sign-in.md).
 
 Linked worktrees fall back to the main checkout for absent local/file layers. Existing legacy files retain their precedence, including a legacy file created under the other host. A new Codex file layer defaults to `.agents/flight-rules.local.md`. Use `config set/unset --scope` for changes. Migration is explicit: preserve the original, compare all values and sources, and remove it only after the user has authorized that migration.
 
