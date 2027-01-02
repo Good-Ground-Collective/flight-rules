@@ -196,6 +196,325 @@ describe("MCP stdio subprocess", () => {
     }
   });
 
+  const readTools = [
+    "epic-get",
+    "epic-plan",
+    "epic-review-plan",
+    "initiative-get",
+    "initiative-plan",
+    "initiative-review-plan",
+    "mission-status",
+    "pr-list",
+    "pr-merge-status",
+    "pr-threads",
+    "tdd-get",
+    "ticket-get",
+    "ticket-transitions",
+    "users-get",
+  ];
+
+  const destructiveTools = [
+    "epic-close",
+    "epic-edit",
+    "initiative-edit",
+    "pr-edit",
+    "pr-merge",
+    "pr-thread-resolve",
+    "pr-update-branch",
+    "tdd-edit",
+    "ticket-advance",
+    "ticket-edit",
+    "ticket-label",
+    "ticket-status",
+    "ticket-unblock",
+  ];
+
+  const otherWriteTools = [
+    "epic-create",
+    "epic-link-initiative",
+    "initiative-create",
+    "pr-comment",
+    "pr-create",
+    "pr-request-review",
+    "pr-rerun-review",
+    "pr-thread-reply",
+    "tdd-comment",
+    "tdd-create",
+    "ticket-block",
+    "ticket-comment",
+    "ticket-create",
+  ];
+
+  const listToolNames = async (client: Client): Promise<string[]> =>
+    (await client.listTools()).tools.map((tool) => tool.name).toSorted();
+
+  it("lists only the reading tracker and pull request tools, without instruction resources", async () => {
+    const cwd = fixture();
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), [
+      "--tools",
+      "tracker",
+      "pr",
+    ]);
+
+    try {
+      expect(await listToolNames(client)).toEqual(readTools);
+      expect(client.getServerCapabilities()?.resources).toBeUndefined();
+      await expect(
+        client.callTool({ name: "ticket-comment", arguments: { id: "1", body: "x" } }),
+      ).rejects.toThrow();
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  it("adds exactly the one tool a grant names", async () => {
+    const cwd = fixture();
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), [
+      "--tools",
+      "tracker",
+      "pr",
+      "--allow-operation",
+      "ticket-comment",
+    ]);
+
+    try {
+      expect(await listToolNames(client)).toEqual([...readTools, "ticket-comment"].toSorted());
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  it("marks only edits, closes, removals and merges as destructive", async () => {
+    const cwd = fixture();
+    const writes = [...destructiveTools, ...otherWriteTools];
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), [
+      "--tools",
+      "tracker",
+      "pr",
+      ...writes.flatMap((id) => ["--allow-operation", id]),
+    ]);
+
+    try {
+      const { tools } = await client.listTools();
+
+      expect(tools.map((tool) => tool.name).toSorted()).toEqual(
+        [...readTools, ...writes].toSorted(),
+      );
+      expect(
+        tools
+          .filter((tool) => tool.annotations?.destructiveHint === true)
+          .map((tool) => tool.name)
+          .toSorted(),
+      ).toEqual(destructiveTools);
+      expect(
+        tools
+          .filter((tool) => tool.annotations?.readOnlyHint === true)
+          .map((tool) => tool.name)
+          .toSorted(),
+      ).toEqual(readTools);
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  it("reports the package version", async () => {
+    const cwd = fixture();
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"));
+
+    try {
+      const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+      expect(client.getServerVersion()).toMatchObject({ name: "flight-rules", version });
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  const subjectsByFamily: Readonly<Record<string, string>> = {
+    branch: "branch names",
+    charter: "charters and docs",
+    check: "checks",
+    commit: "commit messages",
+    config: "configuration",
+    doc: "charters and docs",
+    epic: "epics",
+    git: "git",
+    initiative: "initiatives",
+    mission: "mission status",
+    pr: "pull requests",
+    qa: "QA",
+    repository: "repository",
+    review: "reviews",
+    rfc: "RFCs",
+    tdd: "technical designs",
+    ticket: "tickets",
+    users: "users",
+    whoami: "acting identity",
+  };
+
+  it("describes every kind of tool in short instructions without --tools", async () => {
+    const cwd = fixture();
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"));
+
+    try {
+      const instructions = client.getInstructions() ?? "";
+      const families = new Set((await listToolNames(client)).map((name) => name.replace(/-.*/, "")));
+
+      const undescribed = [...families].filter((family) => {
+        const subject = subjectsByFamily[family];
+        return subject === undefined || !instructions.includes(subject);
+      });
+
+      expect(undescribed, "operation families the instructions leave out").toEqual([]);
+      expect(instructions).toContain("A tool that writes works only if it was allowed");
+      expect(instructions.length).toBeLessThanOrEqual(512);
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  it.each([
+    {
+      groups: ["tracker"],
+      claimed: ["tickets", "epics"],
+      unclaimed: ["pull requests"],
+    },
+    {
+      groups: ["pr"],
+      claimed: ["pull requests"],
+      unclaimed: ["tickets", "epics"],
+    },
+    {
+      groups: ["tracker", "pr"],
+      claimed: ["tickets", "epics", "pull requests"],
+      unclaimed: [],
+    },
+  ])(
+    "describes only the chosen groups in short instructions with --tools $groups",
+    async ({ groups, claimed, unclaimed }) => {
+      const cwd = fixture();
+      const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"), [
+        "--tools",
+        ...groups,
+      ]);
+
+      try {
+        const instructions = client.getInstructions() ?? "";
+
+        for (const subject of claimed) expect(instructions).toContain(subject);
+        for (const subject of [...unclaimed, "git,", "configuration", "reviews"]) {
+          expect(instructions).not.toContain(subject);
+        }
+        expect(instructions).toContain("A tool that writes is listed only if it was allowed");
+        expect(instructions.length).toBeLessThanOrEqual(512);
+      } finally {
+        await client.close();
+        expect(transport.pid).toBeNull();
+      }
+    },
+  );
+
+  it("reports the package version when served from the published library entry", async () => {
+    const cwd = fixture();
+    const launcher = join(cwd, "serve.mjs");
+    const libraryEntry = new URL("../../../dist/mcp.js", import.meta.url).href;
+    writeFileSync(
+      launcher,
+      `import { StdioFlightRulesMcpTransport } from ${JSON.stringify(libraryEntry)};\nawait new StdioFlightRulesMcpTransport().serve();\n`,
+    );
+
+    const { client, transport } = await connect(
+      cwd,
+      join(cwd, "flight-rules.yml"),
+      [],
+      "auto",
+      launcher,
+    );
+
+    try {
+      const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+      expect(client.getServerVersion()).toMatchObject({ name: "flight-rules", version });
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  it("marks every write as destructive without --tools", async () => {
+    const cwd = fixture();
+    const { client, transport } = await connect(cwd, join(cwd, "flight-rules.yml"));
+
+    try {
+      const { tools } = await client.listTools();
+      const destructive = tools.filter((tool) => tool.annotations?.destructiveHint === true);
+
+      expect(destructive).toEqual(
+        tools.filter((tool) => tool.annotations?.readOnlyHint === false),
+      );
+      expect(destructive.map((tool) => tool.name)).toEqual(
+        expect.arrayContaining([...destructiveTools, ...otherWriteTools, "config-set"]),
+      );
+    } finally {
+      await client.close();
+      expect(transport.pid).toBeNull();
+    }
+  });
+
+  it("refuses an unknown group in one line that names it and lists the groups", () => {
+    const cwd = fixture();
+
+    const launch = spawnSync(process.execPath, [binary, "mcp", "--tools", "git"], {
+      cwd,
+      env: isolatedEnvironment(join(cwd, "flight-rules.yml")),
+      encoding: "utf8",
+    });
+
+    expect(launch.status).not.toBe(0);
+    expect(launch.stdout).toBe("");
+    expect(launch.stderr).toBe(
+      "error: option '--tools <group...>' argument 'git' is invalid. Allowed choices are tracker, pr.\n",
+    );
+  });
+
+  it.each([
+    {
+      refused: "an unknown operation id",
+      args: ["--tools", "tracker", "pr", "--allow-operation", "ticket-vanish"],
+      message: "chosen groups (tracker, pr): ticket-vanish",
+    },
+    {
+      refused: "an operation from the other group",
+      args: ["--tools", "tracker", "--allow-operation", "pr-create"],
+      message: "chosen groups (tracker): pr-create",
+    },
+    {
+      refused: "an operation in no group",
+      args: ["--tools", "pr", "--allow-operation", "config-set"],
+      message: "chosen groups (pr): config-set",
+    },
+    {
+      refused: "a blanket write grant",
+      args: ["--tools", "tracker", "--allow-effect", "write"],
+      message: "--allow-effect write cannot be used with --tools",
+    },
+  ])("refuses to launch with $refused", ({ args, message }) => {
+    const cwd = fixture();
+
+    const launch = spawnSync(process.execPath, [binary, "mcp", ...args], {
+      cwd,
+      env: isolatedEnvironment(join(cwd, "flight-rules.yml")),
+      encoding: "utf8",
+    });
+
+    expect(launch.status).not.toBe(0);
+    expect(launch.stdout).toBe("");
+    expect(launch.stderr).toContain(message);
+  });
+
   it("rejects QA instructions symlinks that resolve outside the launch checkout", async () => {
     const cwd = fixture();
     const outside = fixture();

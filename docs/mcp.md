@@ -10,7 +10,7 @@ For example, allow a local configuration edit in the checkout's project scope:
 flight-rules mcp --allow-operation config-set --allow-config-scope project
 ```
 
-The server publishes one MCP tool for each of the 61 shared core routes. The eight host-local hook/registration/credential routes and the MCP launcher remain transport exclusions. Each call goes through the shared input and output schemas and returns structured data with a text representation. An operation failure returns its domain error name and message without terminating the server. The route inventory and tests reject new unclassified routes.
+Without `--tools`, the server publishes one MCP tool for each shared core operation. Some CLI commands are transport exclusions and have no tool: the MCP launcher (`mcp`), raw host git (`git raw`), the git force grant (`git force-grant`), the `worktree` commands, the host hooks (`hook`), the session-bound commands (`ask`, `show`, `comments` and the local mission bookkeeping: `mission start`, `settle`, `hold`, `unhold`, `stop`, `lease` and `question`) and agent registration (`agents`). Each call goes through the shared input and output schemas and returns structured data with a text representation. An operation failure returns its domain error name and message without terminating the server. The route inventory and tests reject new unclassified routes.
 
 The review tools can bind trusted authority when the server starts. Pass `--review-ref` followed by the full 40-character commit SHA to enable `review-context`; the server reads review guidance from that committed tree even when the working copy has changed. Without a trusted ref, the server still starts and `review-context` returns `MissingTrustedReviewRefError`. A malformed ref or malformed owner mapping prevents stdio startup.
 
@@ -34,3 +34,15 @@ These values are validated launch configuration, also available through `StdioFl
 The `flight-rules://skills/<name>` resources return the canonical skill Markdown. The `flight-rules://agents/<name>` resources return each named registration's canonical prompt body; role metadata and variant settings remain separate. Reading an instruction resource supplies context only; it does not invoke a skill or dispatch an agent.
 
 The MCP SDK supports modern protocol discovery and the legacy initialize exchange. Cancellation prevents a late protocol reply, but an operation already in progress may finish because shared domain services do not accept abort signals. Cancellation cannot undo a completed file, Git, or remote mutation. Closing standard input requests graceful shutdown.
+
+## Tracker and pull request tools only
+
+`--tools` limits the server to one or both of two groups: `tracker` (tickets, epics, initiatives, technical designs, users and mission status) and `pr` (pull requests). The server then lists only what it will run: the group's tools that only read, plus each write named with `--allow-operation`. It does not publish the skill and agent resources.
+
+```sh
+flight-rules mcp --tools tracker pr --allow-operation ticket-comment --allow-operation pr-create
+```
+
+The launch fails if `--allow-operation` names an id outside the chosen groups, or if `--allow-effect write` is also given.
+
+With `--tools`, only the tools that edit, close, remove or merge are marked destructive, so a host can ask for approval. Without it, every tool that writes is marked destructive.

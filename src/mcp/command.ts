@@ -1,10 +1,12 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { ToolGroupSchema } from "../operations/operation.schema.js";
 import { ReviewOperationsLaunchPropsSchema } from "../operations/review-operations.js";
 import { StdioFlightRulesMcpTransport } from "./stdio.js";
 
 const CommandOptionsSchema = z.object({
+  tools: z.array(ToolGroupSchema).optional(),
   allowOperation: z.array(z.string()).default([]),
   allowEffect: z.array(z.enum(["read", "write", "network", "process"])).default([]),
   allowConfigScope: z.array(z.enum(["user", "project", "local", "file"])).default([]),
@@ -17,6 +19,12 @@ const CommandOptionsSchema = z.object({
 export function createMcpCommand(): Command {
   return new Command("mcp")
     .description("Serve flight-rules operations and canonical instructions over MCP stdio")
+    .addOption(
+      new Option(
+        "--tools <group...>",
+        "offer only the tools of these groups that this launch allows",
+      ).choices(ToolGroupSchema.options),
+    )
     .option("--allow-operation <id...>", "allow the named operation (repeatable)", [])
     .option("--allow-effect <effect...>", "allow operations with each named effect", [])
     .option("--allow-config-scope <scope...>", "allow config writes in the named scope", [])
@@ -38,6 +46,7 @@ export function createMcpCommand(): Command {
       await new StdioFlightRulesMcpTransport({
         cwd: process.cwd(),
         env: { ...process.env },
+        toolGroups: parsed.tools,
         allowedOperationIds: parsed.allowOperation,
         allowedEffects: [
           ...new Set(["read", "process", "network", ...parsed.allowEffect] as const),
